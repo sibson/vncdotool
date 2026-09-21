@@ -52,7 +52,10 @@ class TestRandomAccess(unittest.TestCase):
 
 class TestRetirement(unittest.TestCase):
     def test_every_lane_is_frozen_by_the_final_frame(self) -> None:
-        self.assertTrue(all(freeze < video.LENGTH for freeze in video.FREEZE.values()))
+        self.assertTrue(all(freeze <= video.LENGTH for freeze in video.FREEZE.values()))
+
+    def test_the_last_freeze_ends_the_video(self) -> None:
+        self.assertEqual(max(video.FREEZE.values()), video.LENGTH)
 
     def test_freezes_are_staggered(self) -> None:
         freezes = sorted(video.FREEZE.values())
@@ -198,7 +201,7 @@ class TestDirty(unittest.TestCase):
     def test_a_frozen_lane_is_never_dirty_again(self) -> None:
         for name, freeze in video.FREEZE.items():
             top, bottom = video.LANES[name]
-            for counter in (freeze + 1, freeze + 50, video.LENGTH, video.LENGTH + 1):
+            for counter in (freeze + 1, freeze + 50, video.LENGTH + 1, video.LENGTH + 500):
                 with self.subTest(lane=name, frame=counter):
                     overlap = [span for span in video.dirty(counter) if span[0] < bottom and top < span[1]]
                     self.assertEqual(overlap, [])

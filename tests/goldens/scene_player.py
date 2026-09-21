@@ -17,7 +17,6 @@ DEFAULT_SCENE_DIR = Path(__file__).resolve().parent / "scenes"
 # Keeps each PutImage request under the server's maximum request length.
 BAND_ROWS = 32
 
-VIDEO_KEY = "v"
 HELD_INTERVAL = 0.02
 
 
@@ -30,6 +29,7 @@ class ScenePlayer:
     def __init__(self, scene_dir: Path) -> None:
         self.scene_dir = scene_dir
         self.video: Optional[int] = None
+        self.next_frame = 0.0
         self.display = display.Display()
         if self.display.display.info.image_byte_order != 0:
             raise SystemExit("scene_player: X server is not LSBFirst; ZPixmap byte order would be wrong")
@@ -80,8 +80,11 @@ class ScenePlayer:
         self.show(click_targets.scene_at(x, y) or "")
 
     def show(self, key: str) -> None:
-        if key == VIDEO_KEY:
+        from tests.goldens import video as video_module
+
+        if key == video_module.PLAY_KEY:
             self.video = 0
+            self.next_frame = time.monotonic()
             return
         path = self.scene_dir / f"{key}.png"
         if not key or not path.exists():
@@ -99,8 +102,8 @@ class ScenePlayer:
         for first, last in video_module.dirty(counter):
             self._put(buffer, first, last)
         self.video = counter + 1
-        if counter >= video_module.LENGTH:
-            time.sleep(HELD_INTERVAL)
+        interval = HELD_INTERVAL if counter >= video_module.LENGTH else video_module.PLAY_INTERVAL
+        self.next_frame = max(time.monotonic(), self.next_frame + interval)
 
     def dispatch(self, event) -> None:
         if event.type == X.Expose:
@@ -120,8 +123,12 @@ class ScenePlayer:
                 continue
             for _ in range(self.display.pending_events()):
                 self.dispatch(self.display.next_event())
-            if self.video is not None:
-                self.advance()
+            if self.video is None:
+                continue
+            wait = self.next_frame - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            self.advance()
 
     @staticmethod
     def keysym_to_key(keysym: int) -> str:

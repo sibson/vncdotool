@@ -67,3 +67,7 @@ goldens:
 .PHONY: scenes
 scenes:
 	uv run python -m tests.goldens.scenes
+
+.PHONY: soak
+soak:
+	uv run python -m unittest discover $(UNITTEST_ARGS) -s tests/functional -t . -p 'test_video_soak.py'

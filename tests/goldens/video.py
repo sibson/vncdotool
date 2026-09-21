@@ -11,6 +11,8 @@ STRIDE = WIDTH * 4
 
 SEED = 0x5643444F
 LENGTH = 2000
+PLAY_KEY = "v"
+PLAY_INTERVAL = 1.0 / 60
 
 MASK = (1 << 64) - 1
 
@@ -26,11 +28,11 @@ LANES: Dict[str, Tuple[int, int]] = {
 PATCH_AT = (WIDTH // 2, 22)
 
 FREEZE: Dict[str, int] = {
-    "scroll": int(LENGTH * 0.2),
-    "palette": int(LENGTH * 0.35),
-    "gradient": int(LENGTH * 0.5),
-    "noise": int(LENGTH * 0.65),
-    "confetti": int(LENGTH * 0.8),
+    "scroll": int(LENGTH * 0.25),
+    "palette": int(LENGTH * 0.45),
+    "gradient": int(LENGTH * 0.6),
+    "noise": int(LENGTH * 0.8),
+    "confetti": LENGTH,
 }
 
 QUIET = (120, 180)
@@ -91,6 +93,19 @@ def phase_glyph(phase: int) -> str:
 def _patch_rows() -> Tuple[int, int]:
     top = PATCH_AT[1] - scenes.PATCH_SIZE[1] // 2
     return top, top + scenes.PATCH_SIZE[1]
+
+
+def patch_box() -> Tuple[int, int, int, int]:
+    top, bottom = _patch_rows()
+    left = PATCH_AT[0] - scenes.PATCH_SIZE[0] // 2
+    return left, top, scenes.PATCH_SIZE[0], bottom - top
+
+
+def mask_ticker(image: Image.Image) -> Image.Image:
+    left, top, width, height = TICKER_BOX
+    masked = image.copy()
+    masked.paste((0, 0, 0), (left, top, left + width, top + height))
+    return masked
 
 
 def dirty(counter: int) -> Tuple[Tuple[int, int], ...]:

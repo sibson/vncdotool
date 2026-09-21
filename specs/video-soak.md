@@ -129,16 +129,37 @@ random access the next section requires.
 
 Freezing is what makes the terminal comparison worth anything. The server
 tracks damage against its own previous frame, not against the client's, so it
-never repaints a region it considers clean. Corruption a decoder introduced at
-frame 50 therefore survives to frame L and is still there to be found. A video
-that ended on a full repaint would launder all of it.
+never repaints a region it considers clean. Each lane's last painted state
+therefore survives to the capture, and a video ending on a full repaint would
+launder every one of them.
+
+What that buys is precise, and narrower than a claim that corruption
+survives. A lane
+still running is repainted constantly, so a defect decoded into it is
+overwritten on the next frame. What reaches the capture is each lane's *final*
+paint, and those happen at five separated points in one connection's history.
+The capture is thus five samples of decoder correctness taken thousands of
+rectangles apart, rather than one taken at the end.
+
+Measured by mutation, which is the standard
+[decoder-goldens.md](decoder-goldens.md) sets. Inverting every Basic rectangle
+in the window from rectangle 300 to rectangle 1500 leaves 12288 wrong pixels in
+the scroll lane, whose freeze falls inside that window, and none anywhere else.
+Moving the window to rectangles 3000 through 4200 moves the damage to the
+gradient lane alone. A defect confined to an early stretch of the stream is
+still legible at the end, and the lane it lands in says when it happened.
 
 Freezing is permanent within a run. Thawing a lane would repaint it, with the
 same effect.
 
-Freezes are staggered across L at 0.2, 0.35, 0.5, 0.65 and 0.8, and the phase
-glyph names which of those the run has passed. Reaching L means every lane is
-frozen and the whole screen is evidence.
+Freezes are staggered across L at 0.25, 0.45, 0.6, 0.8 and 1.0, and the phase
+glyph names which of those the run has passed.
+
+**The last freeze is L itself.** An earlier draft stopped the last lane at 0.8
+and left 400 frames in which nothing but the ticker moved. `rstable` cannot
+tell that from the end of the video, so it settled early and the capture found
+the phase glyph rather than the terminal one, every run. Ending the video on
+its last freeze is what makes lanes going quiet mean the video is over.
 
 ## The generator
 
@@ -200,6 +221,18 @@ still running.
 
 `run()` blocks in `display.next_event()`, which cannot drive a free-running
 loop. Video mode polls `pending_events()` and paints between events instead.
+
+**The video is paced, and that is what sets the stress.** Left to run flat out
+the generator reaches about 800 frames a second, and the server samples a small
+fraction of them: the first working run drew all 2000 frames in three seconds
+and the decoder saw 534 rectangles. Paced to 60 frames a second the same 2000
+frames take 33 seconds and the decoder sees 5301 rectangles and 27.9 MB of
+pixels, ten times the work.
+
+The rate the server sustains is the same 183 rectangles a second either way.
+Frames drawn faster than that are drawn into a void, so stress scales with L
+and not with the frame rate, and a deeper soak is a larger L rather than a
+faster player.
 
 ## Driving
 
@@ -307,10 +340,13 @@ is decided once its runtime and its failure rate are known, and not before.
   mismatch: unmistakable, and mislabelled as a decoder defect. The manifest is
   what labels it correctly, and until it lands the first comparison of a new
   run is read with this in mind.
-- **`rstable` has no timeout.** A decoder corrupting a lane badly enough to
-  keep changing restarts the window every update and the command never returns.
-  The subprocess timeout in `run_vncdo` is the containment, and the failure
-  reads as a hang rather than as a mismatch.
+- **Neither `rexpect` nor `rstable` has a timeout.** A decoder broken from the
+  first rectangle never draws the patch `rexpect` waits for, and one corrupting
+  a lane badly enough to keep it changing restarts `rstable`'s window every
+  update. Both then run until `run_vncdo` reaps the subprocess, and the failure
+  reads as a hang rather than as a mismatch. Observed, not predicted: inverting
+  every Basic rectangle from the first hung the run. The containment is the
+  test's own timeout, which is why it is minutes rather than tens of them.
 - **The server may not keep up.** Heavy coalescing turns many frames into one
   update. That is a case worth having rather than a defect, but it means
   elapsed time says nothing about how many updates a run decoded. A rectangle

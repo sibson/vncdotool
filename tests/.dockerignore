@@ -7,6 +7,5 @@ servers/screen-sharing/
 servers/ultravnc/
 goldens/capture.py
 goldens/distill.py
-goldens/scenes.py
 goldens/scene.vdo
 **/__pycache__/
