@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
+from typing import Optional
 
 from PIL import Image
 from Xlib import X, display
@@ -15,6 +17,9 @@ DEFAULT_SCENE_DIR = Path(__file__).resolve().parent / "scenes"
 # Keeps each PutImage request under the server's maximum request length.
 BAND_ROWS = 32
 
+VIDEO_KEY = "v"
+HELD_INTERVAL = 0.02
+
 
 def _to_zpixmap(image: Image.Image) -> bytes:
     """Depth-24 ZPixmap data: B, G, R, pad per pixel on an LSBFirst server."""
@@ -24,6 +29,7 @@ def _to_zpixmap(image: Image.Image) -> bytes:
 class ScenePlayer:
     def __init__(self, scene_dir: Path) -> None:
         self.scene_dir = scene_dir
+        self.video: Optional[int] = None
         self.display = display.Display()
         if self.display.display.info.image_byte_order != 0:
             raise SystemExit("scene_player: X server is not LSBFirst; ZPixmap byte order would be wrong")
@@ -51,11 +57,13 @@ class ScenePlayer:
         self.paint()
 
     def paint(self) -> None:
-        width, height = self.screen_image.size
-        data = _to_zpixmap(self.screen_image)
+        self._put(_to_zpixmap(self.screen_image), 0, self.screen_image.size[1])
+
+    def _put(self, data: bytes, first: int, last: int) -> None:
+        width = self.screen_image.size[0]
         stride = width * 4
-        for top in range(0, height, BAND_ROWS):
-            rows = min(BAND_ROWS, height - top)
+        for top in range(first, last, BAND_ROWS):
+            rows = min(BAND_ROWS, last - top)
             self.window.put_image(
                 self.gc, 0, top, width, rows, X.ZPixmap, self.display.screen().root_depth, 0,
                 data[top * stride:(top + rows) * stride],
@@ -72,21 +80,48 @@ class ScenePlayer:
         self.show(click_targets.scene_at(x, y) or "")
 
     def show(self, key: str) -> None:
+        if key == VIDEO_KEY:
+            self.video = 0
+            return
         path = self.scene_dir / f"{key}.png"
         if not key or not path.exists():
             return
+        self.video = None
         self.screen_image = Image.open(path)
         self.paint()
 
+    def advance(self) -> None:
+        from tests.goldens import video as video_module
+
+        counter = self.video
+        buffer = video_module.frame(video_module.SEED, counter)
+        self.screen_image = video_module.to_image(buffer)
+        for first, last in video_module.dirty(counter):
+            self._put(buffer, first, last)
+        self.video = counter + 1
+        if counter >= video_module.LENGTH:
+            time.sleep(HELD_INTERVAL)
+
+    def dispatch(self, event) -> None:
+        if event.type == X.Expose:
+            if self.video is not None:
+                self.video = 0
+            else:
+                self.paint()
+        elif event.type == X.KeyPress:
+            self.handle_key(event.detail)
+        elif event.type == X.ButtonPress:
+            self.handle_button(event.event_x, event.event_y)
+
     def run(self) -> None:
         while True:
-            event = self.display.next_event()
-            if event.type == X.Expose:
-                self.paint()
-            elif event.type == X.KeyPress:
-                self.handle_key(event.detail)
-            elif event.type == X.ButtonPress:
-                self.handle_button(event.event_x, event.event_y)
+            if self.video is None:
+                self.dispatch(self.display.next_event())
+                continue
+            for _ in range(self.display.pending_events()):
+                self.dispatch(self.display.next_event())
+            if self.video is not None:
+                self.advance()
 
     @staticmethod
     def keysym_to_key(keysym: int) -> str:

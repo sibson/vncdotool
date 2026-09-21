@@ -209,24 +209,24 @@ def _centre(image: Image.Image) -> tuple:
     return width // 2, height // 2
 
 
-def _glyph_origin(image: Image.Image) -> Tuple[int, int]:
-    x, y = _centre(image)
+def _glyph_origin(image: Image.Image, at: Optional[Tuple[int, int]] = None) -> Tuple[int, int]:
+    x, y = _centre(image) if at is None else at
     columns, rows = GLYPH_SIZE
     return x - columns * GLYPH_CELL // 2, y - rows * GLYPH_CELL // 2
 
 
-def stamp_patch(image: Image.Image, key: str) -> None:
+def stamp_patch(image: Image.Image, key: str, at: Optional[Tuple[int, int]] = None) -> None:
     width, height = PATCH_SIZE
     if image.size[0] < width or image.size[1] < height:
         raise ValueError(f"a {width}x{height} patch does not fit a {image.size[0]}x{image.size[1]} screen")
 
-    x, y = _centre(image)
+    x, y = _centre(image) if at is None else at
     draw = ImageDraw.Draw(image)
     draw.rectangle(
         [x - width // 2, y - height // 2, x - width // 2 + width - 1, y - height // 2 + height - 1],
         fill=GLYPH_PAPER,
     )
-    left, top = _glyph_origin(image)
+    left, top = _glyph_origin(image, at)
     for row, line in enumerate(GLYPHS[key]):
         for column, cell in enumerate(line):
             if cell == "#":
@@ -237,13 +237,12 @@ def stamp_patch(image: Image.Image, key: str) -> None:
                 )
 
 
-def read_patch(image: Image.Image) -> Optional[str]:
-    """Which scene this frame's centre patch names, or None if it names none."""
+def read_patch(image: Image.Image, at: Optional[Tuple[int, int]] = None) -> Optional[str]:
     if image.size[0] < PATCH_SIZE[0] or image.size[1] < PATCH_SIZE[1]:
         return None
 
     frame = image.convert("RGB")
-    left, top = _glyph_origin(image)
+    left, top = _glyph_origin(image, at)
     columns, rows = GLYPH_SIZE
 
     def cell(column: int, row: int) -> str:
