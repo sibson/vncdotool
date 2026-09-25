@@ -1,8 +1,9 @@
 # Video Soak: Design
 
-Status: not built. The scope below is the smallest thing that runs; the
-encoding matrix, the deep soak and the digest manifest are TDD entry points,
-see Phasing. Extends the scene player of
+Status: phases 1 and 2 built. `make soak` runs every encoding tigervnc emits
+against every pixel format, fifteen cases at about 36 seconds each, all green.
+The digest manifest and the Deferred items are not built. Extends the scene
+player of
 [decoder-goldens.md](decoder-goldens.md) and depends on the polling loop of
 [screen-stability.md](screen-stability.md).
 
@@ -307,7 +308,10 @@ viewer.
    `make soak`, and one functional test against tigervnc at the default
    encoding and `bgrx8888`.
 2. The encoding and pixel-format cross product, one case per pair through
-   `load_tests`.
+   `load_tests`: the encodings are `test_encodings.EMITTED["tigervnc"]`, so
+   the soak offers only what the server was measured to send. Each case
+   compares within the format's per-channel `channel_tolerance`, which
+   `assert_images_match` accepts as a triple for this.
 3. The digest manifest.
 
 `make soak` is manual, as `make goldens` is. Whether a short run belongs in CI
