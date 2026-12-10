@@ -403,12 +403,15 @@ Tier 1 follow-ups:
 - **Image build tax: done.** The `servers` job in `ci.yml` pulls the fleet
   from GHCR, tagged by `tests/servers/fleet-tag.sh`, instead of
   rebuilding it. A miss falls back to building, so a PR that edits the
-  fleet (and any fork PR) behaves as it did before the registry existed,
-  and a `main` push that built publishes what it built once the suite is
-  green. Publishing lives in that same job because a separate workflow
-  raced it: on the one push where the tag was new, both started together
-  and CI pulled a tag its publisher had not yet written, so the change that
-  introduced an image always paid for a build. The packages have to be public for the
+  fleet (and any fork PR) behaves as it did before the registry existed.
+  The suite runs as three matrix shards (`FUNCTIONAL_SHARD=i/3`), each
+  with its own fleet, so on a miss each shard builds. A `main` push whose
+  tag is missing from the registry rebuilds and publishes it in
+  `publish-fleet`, which waits on every shard. Publishing stays in this
+  workflow because a separate workflow raced it: on the one push where
+  the tag was new, both started together and CI pulled a tag its
+  publisher had not yet written, so the change that introduced an image
+  always paid for a build. The packages have to be public for the
   anonymous pull to work; a private package fails the pull and silently
   costs a build every run. A tag also maps to one set of apt packages
   forever, so Debian updates only arrive when that tree changes.

@@ -119,16 +119,19 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   servers:
-    name: Test server functional tests
+    name: Functional tests (shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
-      packages: write
-      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       VNCDOTOOL_SCREENSHOT_DIR: screenshots
       FLEET_IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/vncdotool-test
+      FUNCTIONAL_SHARD: ${{ matrix.shard }}/3
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -146,12 +149,7 @@ jobs:
 
       - name: Fetch or build the VNC test servers
         run: |
-          if docker compose -f tests/servers/docker-compose.yml pull --quiet; then
-            echo "FLEET_IMAGES_BUILT=false" >> "$GITHUB_ENV"
-          else
-            docker compose -f tests/servers/docker-compose.yml build
-            echo "FLEET_IMAGES_BUILT=true" >> "$GITHUB_ENV"
-          fi
+          docker compose -f tests/servers/docker-compose.yml pull --quiet || docker compose -f tests/servers/docker-compose.yml build
           docker compose -f tests/servers/docker-compose.yml up -d --wait
 
       - name: Wait for the test servers to serve their screens
@@ -180,21 +178,94 @@ jobs:
 
       - name: Upload the failed image comparisons
         if: always() && steps.diffs.outputs.found == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-diffs-${{ matrix.shard }}
+          path: screenshots/failures/
+
+      - name: Upload coverage data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-fleet-${{ matrix.shard }}
+          path: .coverage.*
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Capture screenshots and build the gallery
+        if: failure()
+        timeout-minutes: 3
+        run: uv run python tests/functional/capture_screenshots.py
+
+      - name: Dump test server container logs
+        if: always()
+        run: docker compose -f tests/servers/docker-compose.yml logs
+
+      - name: Upload screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.shard }}
+          path: |
+            screenshots/
+            !screenshots/failures/
+          if-no-files-found: ignore
+
+      - name: Stop the VNC test servers
+        if: always()
+        run: docker compose -f tests/servers/docker-compose.yml down --timeout 2
+
+  servers-gate:
+    name: Test server functional tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: servers
+    if: always()
+    steps:
+      - name: Require every shard to pass
+        env:
+          SHARDS: ${{ needs.servers.result }}
+        run: test "$SHARDS" = success
+
+  image-diffs:
+    name: Report image comparison failures
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: servers
+    # Forks get a read-only token, so the comment would fail rather than
+    # be refused.
+    if: >
+      always() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Download the failed image comparisons
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: image-diffs-*
+          path: screenshots/failures
+          merge-multiple: true
+
+      - name: Look for image comparison failures
+        id: diffs
+        run: test -d screenshots/failures && echo "found=true" >> "$GITHUB_OUTPUT" || true
+
+      - name: Upload the failed image comparisons
+        if: steps.diffs.outputs.found == 'true'
         id: image-diffs
         uses: actions/upload-artifact@v4
         with:
           name: image-diffs
           path: screenshots/failures/
 
-      # Forks get a read-only token, so the comment would fail rather than
-      # be refused.
       - name: Comment on the pull request
-        if: >
-          always() && steps.diffs.outputs.found == 'true' &&
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository
+        if: steps.diffs.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           ARTIFACT_URL: ${{ steps.image-diffs.outputs.artifact-url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -216,43 +287,40 @@ jobs:
           } > image-diffs.md
           gh pr comment "$PR" --body-file image-diffs.md --edit-last --create-if-none
 
-      - name: Upload coverage data
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-fleet
-          path: .coverage.*
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
+  # Without `if: always()`: a fleet reaches the registry only after every
+  # shard of the suite it exists to serve has passed.
+  publish-fleet:
+    name: Publish the fleet images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: servers
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    env:
+      FLEET_IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/vncdotool-test
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
 
-      - name: Capture screenshots and build the gallery
-        if: failure()
-        timeout-minutes: 3
-        run: uv run python tests/functional/capture_screenshots.py
+      - name: Resolve the fleet image tag
+        run: echo "FLEET_TAG=$(tests/servers/fleet-tag.sh)" >> "$GITHUB_ENV"
 
-      - name: Dump test server container logs
-        if: always()
-        run: docker compose -f tests/servers/docker-compose.yml logs
+      - name: Look for the fleet in the registry
+        id: registry
+        run: |
+          for image in $(docker compose -f tests/servers/docker-compose.yml config --images | sort -u); do
+            docker manifest inspect "$image" > /dev/null || exit 0
+          done
+          echo "published=true" >> "$GITHUB_OUTPUT"
 
-      - name: Upload screenshots
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshots
-          path: |
-            screenshots/
-            !screenshots/failures/
-          if-no-files-found: ignore
+      - name: Build the fleet
+        if: steps.registry.outputs.published != 'true'
+        run: docker compose -f tests/servers/docker-compose.yml build
 
-      - name: Stop the VNC test servers
-        if: always()
-        run: docker compose -f tests/servers/docker-compose.yml down --timeout 2
-
-      # Last, and without `if: always()`: a fleet reaches the registry only
-      # after passing the suite it exists to serve.
       - name: Log in to GHCR
-        if: env.FLEET_IMAGES_BUILT == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: steps.registry.outputs.published != 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -260,7 +328,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish the fleet images
-        if: env.FLEET_IMAGES_BUILT == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: steps.registry.outputs.published != 'true'
         run: |
           docker compose -f tests/servers/docker-compose.yml push
           {
@@ -302,8 +370,9 @@ jobs:
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: coverage-fleet
+          pattern: coverage-fleet-*
           path: data/fleet
+          merge-multiple: true
 
       - name: Report
         run: |
