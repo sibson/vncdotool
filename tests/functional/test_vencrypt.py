@@ -14,6 +14,7 @@ from .utils import (
     VENCRYPT_CA_CERT,
     WAYVNC,
     WAYVNC_CA_CERT,
+    fetch_fleet_certs,
     port_open,
     run_vncdo,
     screenshot_dir,
@@ -29,6 +30,10 @@ ANON_NO_PASSWORD = VENCRYPT_ANON._replace(password=None)
 
 class _VeNCryptTestMixin:
     server = VENCRYPT
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        fetch_fleet_certs()
 
     def setUp(self) -> None:
         if not port_open(HOST, self.server.port):
