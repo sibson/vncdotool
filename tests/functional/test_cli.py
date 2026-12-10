@@ -5,7 +5,12 @@ are the checks about vncdo's own behaviour, kept in one place rather than
 duplicated per server.
 """
 
+import random
+import tempfile
+from pathlib import Path
 from unittest import TestCase
+
+from PIL import Image
 
 from vncdotool.command import ExitStatus
 
@@ -78,10 +83,11 @@ class TestExpect(TestCase):
         )
 
     def test_mismatch_exits_timeout(self) -> None:
-        result = run_vncdo(
-            TIGERVNC, "key", "0", *awaiting("0"), "expect", str(SCENES_DIR / "x.png"), "0",
-            options=("--timeout", "5"),
-        )
+        noise = Image.frombytes("RGB", (8, 8), random.Random(371).randbytes(8 * 8 * 3))
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "noise.png"
+            noise.save(target)
+            result = run_vncdo(TIGERVNC, "expect", str(target), "0", options=("--timeout", "1"))
         self.assertEqual(
             result.returncode, ExitStatus.TIMEOUT, f"mismatched expect exited {result.returncode}:\n{result.stderr}"
         )
