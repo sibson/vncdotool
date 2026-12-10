@@ -237,6 +237,26 @@ class TestRFB(TestCase):
         # never grew a buffer waiting for the declared length
         assert not self.client._packet
 
+    def test_oversized_desktop_name_is_a_diagnosed_disconnect(self):
+        self.client.vncProtocolError = mock.Mock()
+        self.client.vncConnectionMade = mock.Mock()
+        self.client.factory.shared = 0
+        pixel_format = rfb.PixelFormat(32, 24, False, True, 255, 255, 255, 16, 8, 0)
+        oversized = self.client.MAX_MESSAGE_PAYLOAD + 1
+        self.client._packet += (
+            b"RFB 003.008\n"
+            b"\x01"
+            b"\x01"
+            b"\x00\x00\x00\x00"
+            + pack("!HH16sI", 640, 480, pixel_format.to_bytes(), oversized)
+        )
+        self.client._handler()
+        self.client.vncProtocolError.assert_called_once()
+        self.client.transport.loseConnection.assert_called_once()
+        self.client.vncConnectionMade.assert_not_called()
+        assert self.client._aborted
+        assert not self.client._packet
+
     def test_auth_vnc38(self):
         challenge = bytes(range(16))
         self.client._packet += (
