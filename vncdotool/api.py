@@ -100,13 +100,11 @@ class ThreadedVNCClientProxy:
             def threaded_call(
                 protocol: VNCDoToolClient, *args: Any, **kwargs: Any
             ) -> Deferred:
-                def result_callback(result: V) -> V:
+                def deliver(result: Any) -> VNCDoToolClient:
                     results.put(result)
-                    return result
+                    return protocol
 
-                d = maybeDeferred(method, protocol, *args, **kwargs)
-                d.addBoth(result_callback)
-                return d
+                return maybeDeferred(method, protocol, *args, **kwargs).addBoth(deliver)
 
             def errback_not_connected(
                 reason: Failure, *args: Any, **kwargs: Any
