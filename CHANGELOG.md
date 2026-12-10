@@ -1,4 +1,5 @@
 ## 2.0.0.dev0 (UNRELEASED)
+- `vncdo` and `vnclog` start about 70ms sooner: importing the client no longer loads every PIL image plugin up front (@sibson)
 - [WARNING] A `vncdo` command missing an argument, or given a non-number where it takes one (`click`, `move 10`, `move a b`), exits 2 with a usage message instead of a traceback and exit 1 (@Qrytics, #530)
 - The unit suite runs from a source tarball with vncdotool installed anywhere: it no longer needs the console scripts beside the interpreter or a git checkout, so a distribution build such as pybuild can run it (@sibson, #556)
 - Fix `capture`, `expect` and `stable` hanging forever instead of failing when the connection drops mid-call; they now raise `ConnectionLostError` (@sibson)
