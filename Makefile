@@ -35,13 +35,13 @@ release: test-unit
 	grep -Eq '^## [^ ]+ \(UNRELEASED\)$$' CHANGELOG.md
 	uv version --bump stable --no-sync
 	sd '^## \S+ \(UNRELEASED\)$$' "## $(VERSION) ($(shell date +%Y-%m-%d))" CHANGELOG.md
-	git add pyproject.toml CHANGELOG.md
+	git add pyproject.toml uv.lock CHANGELOG.md
 	git commit -m "Release $(VERSION)"
 	git tag v$(VERSION)
 	git push origin main v$(VERSION)
 	uv version --bump patch --bump dev=0 --no-sync
 	printf '## $(NEXT_VERSION) (UNRELEASED)\n\n' | cat - CHANGELOG.md > CHANGELOG.md.tmp && mv CHANGELOG.md.tmp CHANGELOG.md
-	git add pyproject.toml CHANGELOG.md
+	git add pyproject.toml uv.lock CHANGELOG.md
 	git commit -m "Bump version to $(NEXT_VERSION)"
 	git push origin main
 
