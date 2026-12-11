@@ -73,10 +73,9 @@ class TestStable(TestCase):
 
         self.assertEqual(scenes.read_patch(screen), "d")
 
-    def test_a_window_the_timeout_cannot_cover_exits_40(self) -> None:
-        """A screen that never settles inside --timeout ends the run, not the wait."""
-        result = run_vncdo(self.server, "--timeout", "2", "stable", "60", "0")
+    def test_a_window_longer_than_the_timeout_is_waited_out(self) -> None:
+        result = run_vncdo(self.server, "--timeout", "1", "stable", "3", "0")
 
         self.assertEqual(
-            result.returncode, 40, f"stderr:\n{result.stderr}"
+            result.returncode, 0, f"stderr:\n{result.stderr}"
         )

@@ -144,12 +144,16 @@ command exists to remove.
 
 ## Timeout
 
-`--timeout` covers it: exit status 40 (`ExitStatus.TIMEOUT`, `command.py:69`),
-already documented under Exit Status in `docs/usage.rst`. No second timeout
-argument.
+`--timeout` covers it: exit status 40 (`ExitStatus.TIMEOUT`), documented under
+Exit Status in `docs/usage.md`. No second timeout argument.
+
+From 2.0 `--timeout` bounds each wait rather than the run, defaulting to 60
+seconds. `stable` and `rstable` are bounded at SECONDS plus `--timeout`: the
+window is a floor the command cannot beat, so a bound of `--timeout` alone
+would fail every window longer than it however quiet the screen.
 
 A screen that changes more often than every SECONDS never satisfies the window
-and hangs until that fires. There is deliberately **no "quietest window seen"
+and waits until that fires. There is deliberately **no "quietest window seen"
 fallback**: a command that sometimes returns a frame it knows to be unstable
 gives the caller no way to tell the two outcomes apart, and the caller in the
 motivating case is an agent that believes it. Fail loudly; the recovery is
@@ -201,7 +205,7 @@ survives a repaint within FUZZ, a request stays outstanding across the window,
 no baseline means a non-incremental first request.
 
 Functional, against the fleet (`tests/functional/test_stable.py`): the window
-is really waited out, and a window longer than `--timeout` exits 40.
+is really waited out, including one longer than `--timeout`.
 
 What that suite cannot show is `stable` closing a race, because the fleet has
 no race to close. `test_scene_player.py` captures behind a `pause 0.3` for a

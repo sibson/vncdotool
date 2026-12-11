@@ -19,11 +19,12 @@ import shlex
 import socket
 import sys
 import tempfile
+from collections.abc import Callable
 from types import TracebackType
 
 from twisted.internet import protocol, reactor
 from twisted.internet.error import ConnectError, ConnectionClosed, DNSLookupError
-from twisted.internet.interfaces import IConnector
+from twisted.internet.interfaces import IConnector, IDelayedCall
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
@@ -255,12 +256,50 @@ def _type_text(factory: VNCDoCLIFactory, text: str, delay: float | None) -> None
             factory.deferred.addCallback(VNCDoCLIClient.pause, delay)
 
 
+def _arm_timeout(
+    factory: VNCDoCLIFactory, timeout: float, step: str
+) -> IDelayedCall:
+    failure = Failure(TimeoutError(f"{step} within {timeout:g}s"))
+    return reactor.callLater(timeout, factory.error, failure)
+
+
+def _disarm_timeouts(result: object, timers: list[IDelayedCall]) -> object:
+    for timer in timers:
+        if timer is not None and timer.active():
+            timer.cancel()
+    timers.clear()
+    return result
+
+
+def _bounded(
+    factory: VNCDoCLIFactory,
+    timeout: float | None,
+    step: str,
+    callback: Callable[..., object],
+    *args: object,
+) -> None:
+    if not timeout:
+        factory.deferred.addCallback(callback, *args)
+        return
+
+    timers: list[IDelayedCall] = []
+
+    def arm(client: object) -> object:
+        timers.append(_arm_timeout(factory, timeout, step))
+        return client
+
+    factory.deferred.addCallback(arm)
+    factory.deferred.addCallback(callback, *args)
+    factory.deferred.addBoth(_disarm_timeouts, timers)
+
+
 def build_command_list(
     factory: VNCDoCLIFactory,
     args: list[str],
     delay: float | None = None,
     warp: float = 1.0,
     incremental_refreshes: bool = False,
+    timeout: float | None = None,
 ) -> None:
     client = VNCDoCLIClient
 
@@ -308,13 +347,15 @@ def build_command_list(
                 raise CommandParseError(
                     f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
                 )
-            factory.deferred.addCallback(
-                client.captureScreen, filename, int(incremental_refreshes)
+            _bounded(
+                factory, timeout, f"capture {filename}: no screen update",
+                client.captureScreen, filename, int(incremental_refreshes),
             )
         elif cmd == "expect":
             filename = args.pop(0)
-            factory.deferred.addCallback(
-                client.expectScreen, filename, _trailing_fuzz(args)
+            _bounded(
+                factory, timeout, f"expect {filename}: no match",
+                client.expectScreen, filename, _trailing_fuzz(args),
             )
         elif cmd == "rcapture":
             filename = args.pop(0)
@@ -327,18 +368,24 @@ def build_command_list(
                 raise CommandParseError(
                     f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
                 )
-            factory.deferred.addCallback(client.captureRegion, filename, x, y, w, h)
+            _bounded(
+                factory, timeout, f"rcapture {filename}: no screen update",
+                client.captureRegion, filename, x, y, w, h,
+            )
         elif cmd == "rexpect":
             filename = args.pop(0)
             x = int(args.pop(0))
             y = int(args.pop(0))
-            factory.deferred.addCallback(
-                client.expectRegion, filename, x, y, _trailing_fuzz(args)
+            _bounded(
+                factory, timeout, f"rexpect {filename}: no match",
+                client.expectRegion, filename, x, y, _trailing_fuzz(args),
             )
         elif cmd == "stable":
             seconds = float(args.pop(0))
-            factory.deferred.addCallback(
-                client.stableScreen, seconds, _trailing_fuzz(args, cmd)
+            _bounded(
+                factory, timeout and seconds + timeout,
+                f"stable {seconds:g}: screen never settled",
+                client.stableScreen, seconds, _trailing_fuzz(args, cmd),
             )
         elif cmd == "rstable":
             seconds = float(args.pop(0))
@@ -346,15 +393,20 @@ def build_command_list(
             y = int(args.pop(0))
             w = int(args.pop(0))
             h = int(args.pop(0))
-            factory.deferred.addCallback(
-                client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd)
+            _bounded(
+                factory, timeout and seconds + timeout,
+                f"rstable {seconds:g}: region never settled",
+                client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd),
             )
         elif cmd in ("pause", "sleep"):
             duration = float(args.pop(0)) / warp
             factory.deferred.addCallback(client.pause, duration)
         elif cmd == "resize":
             width, height = int(args.pop(0)), int(args.pop(0))
-            factory.deferred.addCallback(client.resizeScreen, width, height)
+            _bounded(
+                factory, timeout, f"resize {width} {height}: no answer",
+                client.resizeScreen, width, height,
+            )
         elif cmd == "drag":
             x, y = int(args.pop(0)), int(args.pop(0))
             factory.deferred.addCallback(client.mouseDrag, x, y)
@@ -407,6 +459,11 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory.tls_ca_certs = options.tls_ca_cert
     factory.tls_allow_unverified = options.tls_insecure_skip_verify
 
+    if options.timeout:
+        where = format_address(options.host, options.port)
+        handshake = [_arm_timeout(factory, options.timeout, f"connect to {where}: no handshake")]
+        factory.deferred.addBoth(_disarm_timeouts, handshake)
+
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
 
@@ -417,7 +474,12 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
 
     try:
         build_command_list(
-            factory, args, options.delay, options.warp, options.incremental_refreshes
+            factory,
+            args,
+            options.delay,
+            options.warp,
+            options.incremental_refreshes,
+            options.timeout,
         )
     except CommandParseError as exc:
         print(exc, file=sys.stderr)
@@ -746,7 +808,9 @@ def vncdo(argv: list[str] | None = None) -> None:
         "--timeout",
         type=float,
         metavar="SECONDS",
-        help="abort if unable to complete all actions within TIMEOUT seconds",
+        default=os.environ.get("VNCDOTOOL_TIMEOUT", 60),
+        help="give up on connecting, or on any expect, stable, capture or resize, "
+        "that waits longer than SECONDS; 0 waits forever [%(default)ss]",
     )
     parser.add_argument(
         "-w",
@@ -827,6 +891,9 @@ def vncdo(argv: list[str] | None = None) -> None:
     setup_logging(options)
     options.address_family, options.host, options.port = parse_server(options.server)
 
+    if options.timeout < 0:
+        parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
+
     log.info("connecting to %s", format_address(options.host, options.port))
 
     factory = build_tool(options, args)
@@ -881,11 +948,6 @@ def vncdo(argv: list[str] | None = None) -> None:
         parser.error(f"--blur takes a radius of 0 or more, not {options.blur}")
     else:
         factory.blur = options.blur
-
-    if options.timeout:
-        message = "TIMEOUT Exceeded (%ss)" % options.timeout
-        failure = Failure(TimeoutError(message))
-        reactor.callLater(options.timeout, factory.error, failure)
 
     reactor.run()
 

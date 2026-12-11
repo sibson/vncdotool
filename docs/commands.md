@@ -46,8 +46,8 @@ sets the same bound for every `expect`. A FUZZ that is not a whole number
 in 0..255 exits 2; a trailing argument that is not a number at all is read as
 the next command rather than reported.
 
-Without `--timeout` a screen that never matches waits forever; with one,
-the wait ends at `TIMEOUT` seconds, exit 40. A target image larger than
+A screen that never matches gives up after `--timeout` seconds (60 unless
+set; `0` waits forever), exit 40. A target image larger than
 the screen can never match and fails immediately, exit 30. Needs [Pillow](https://pillow.readthedocs.io/).
 
 ## key KEY
@@ -128,8 +128,8 @@ Only servers offering the ExtendedDesktopSize pseudo-encoding can be asked,
 and one that offers it is still free to refuse every request. A server that
 refuses fails with a message naming the reason, exit 30. Asking for the size
 the desktop already has sends nothing and succeeds. A server that never
-answers at all waits forever, the same as `expect`/`stable` without
-`--timeout`.
+answers at all gives up after `--timeout` seconds, exit 40, the same as
+`expect`.
 
 A single screen covering the whole framebuffer is requested, so a multi-head
 layout collapses to one head.
@@ -158,9 +158,9 @@ successive frames rather than against a file; `--fuzz` and
 
 The wait takes at least SECONDS, because the absence of a change cannot be
 observed before the window has passed, and longer whenever a late update
-restarts it. A screen that changes more often than that never settles: with
-`--timeout` the run ends at `TIMEOUT` seconds, exit 40, and without one it
-waits forever. Needs [Pillow](https://pillow.readthedocs.io/).
+restarts it. A screen that changes more often than that never settles, and
+gives up `--timeout` seconds after the window, exit 40; a window longer than
+`--timeout` is still waited out. Needs [Pillow](https://pillow.readthedocs.io/).
 
 ## type TEXT
 
