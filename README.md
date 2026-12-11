@@ -7,9 +7,9 @@
 
 # vncdotool
 
-vncdotool is a command line VNC client.
-It can be useful to automating interactions with virtual machines or
-hardware devices that are otherwise difficult to control.
+vncdotool is a CLI and Python library to automate and test anything that runs a VNC server.
+It drives virtual machines, remote desktops and hardware devices that are
+otherwise difficult to control.
 
 It's under active development and seems to be working, but please report any problems you have.
 
