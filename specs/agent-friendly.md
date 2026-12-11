@@ -478,7 +478,10 @@ unchanged; a separate `status` string was dropped as a restatement of it.
   out-of-range `--timeout`) still prints the object, `kind` `USAGE`; one
   argparse raises while parsing them (an unknown option, a non-number
   `--delay`) cannot, since `--json` is not known yet, and exits 2 with
-  stdout empty. `command` is the command as `shlex.join` writes it back.
+  stdout empty. `command` is the command as `shlex.join` writes it back,
+  except that `type` shows the length of its text (`type '<7 characters>'`)
+  rather than the text: what an agent types is often a password, and the
+  object lands in its transcript.
 
 This is what lets a shell-only agent (no MCP) parse an outcome instead of
 reading prose, and gives it the screen size without a capture.
