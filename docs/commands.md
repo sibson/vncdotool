@@ -166,7 +166,7 @@ region fails as for `rcapture`, exit 30. Needs [Pillow](https://pillow.readthedo
 Waiting on a region is the way past a server that never goes quiet: exclude
 the clock or the blinking cursor, and the rest of the screen can settle.
 
-## scroll DIRECTION [N] [X Y]
+## scroll DIRECTION [N] \[X Y\]
 
 Turn the mouse wheel N notches (1 if left out) `up`, `down`, `left` or
 `right`, at X,Y if given, as for `click`. Each notch is a press and release
