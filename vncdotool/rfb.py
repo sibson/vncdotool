@@ -587,10 +587,10 @@ class RFBClient(Protocol):
             return
         self.sendPassword(self.factory.password)
 
-    def vncAuthFailed(self, reason: Failure) -> None:
+    def vncAuthFailed(self, reason: bytes | str) -> None:
         """called when the authentication failed.
         the connection is closed."""
-        log.msg(f"Cannot connect {reason}")
+        log.msg(f"Cannot connect {reason!r}")
 
     def vncProtocolError(self, reason: str) -> None:
         """called when the server sends something we cannot handle.

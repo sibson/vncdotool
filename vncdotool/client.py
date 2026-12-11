@@ -13,12 +13,12 @@ import time
 from functools import partial
 from pathlib import Path
 from struct import pack
-from typing import IO, Any, Callable, Iterator, Sequence, TypeVar, Union, cast
+from typing import IO, Any, Callable, Generator, Sequence, TypeVar, Union, cast
 
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred, inlineCallbacks, returnValue
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
-from twisted.internet.interfaces import IConnector, ITCPTransport
+from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport
 from twisted.internet.protocol import connectionDone
 from twisted.python.failure import Failure
 
@@ -290,7 +290,7 @@ class VNCDoToolClient(rfb.RFBClient):
         return [KEYMAP.get(k) or _char_keysym(k) for k in keys]
 
     def pause(self, duration: float) -> Deferred:
-        d = Deferred()
+        d: Deferred = Deferred()
         reactor.callLater(duration, d.callback, self)
         return d
 
@@ -430,6 +430,7 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._render(box)
 
     def _render(self, box: tuple[int, int, int, int] | None = None) -> Image.Image:
+        assert self.screen is not None
         rendered = self.screen.crop(box) if box else self.screen.copy()
 
         if self.factory.cursor is not CursorMode.LOCAL or not self.cursor:
@@ -460,7 +461,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def expectScreen(
         self, filename: str, fuzz: int | None = None, blur: int | None = None
-    ) -> Deferred:
+    ) -> Deferred | VNCDoToolClient:
         """Wait until the display matches a target image
 
         :param filename: an image file to read and compare against.
@@ -476,7 +477,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def expectRegion(
         self, filename: str, x: int, y: int, fuzz: int | None = None, blur: int | None = None
-    ) -> Deferred:
+    ) -> Deferred | VNCDoToolClient:
         """Wait until a portion of the screen matches the target image
 
         The region compared is defined by the box
@@ -533,7 +534,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def _expectFramebuffer(
         self, filename: str, x: int, y: int, fuzz: int | None, blur: int | None
-    ) -> Deferred:
+    ) -> Deferred | VNCDoToolClient:
         image = Image.open(filename)
         w, h = image.size
         self.expected_image = image.convert("RGB")
@@ -560,7 +561,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def _expectCompare(
         self, data: object, box: tuple[int, int, int, int], fuzz: int, blur: int
-    ) -> Deferred:
+    ) -> Deferred | VNCDoToolClient:
         self._requireOnScreen(box)
         incremental = False
         if self.screen:
@@ -583,7 +584,7 @@ class VNCDoToolClient(rfb.RFBClient):
         return self
 
     @inlineCallbacks
-    def mouseDrag(self: TClient, x: int, y: int, step: int = 1) -> Iterator[Deferred]:
+    def mouseDrag(self, x: int, y: int, step: int = 1) -> Generator[Deferred, Any, None]:
         """Move the mouse point to position (x, y) in increments of step"""
         log.debug("mouseDrag %d,%d", x, y)
         ox, oy = self.x, self.y
@@ -849,7 +850,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self._fullscreen = _FullScreenReceived.awaiting(width, height)
 
 
-class KasmVNCDialect:
+class KasmVNCDialect(rfb.RFBClient):
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
         # KasmVNC reads a U16 button mask and a trailing pair of scroll deltas:
         # eleven bytes where RFB 6143 defines six.
@@ -858,7 +859,7 @@ class KasmVNCDialect:
         )
 
 
-class VMWareDialect:
+class VMWareDialect(rfb.RFBClient):
     SINGLE_PIXEL_UPDATE = pack(
         "!BxHHHHHixxxx",
         rfb.MsgS2C.FRAMEBUFFER_UPDATE,  # message-type
@@ -909,10 +910,9 @@ def apply_dialect(factory: VNCDoToolFactory, name: str) -> None:
     dialect = DIALECTS[name]
     if dialect is None:
         return
-    factory.protocol = type(
-        dialect.__name__ + factory.protocol.__name__,
-        (dialect, factory.protocol),
-        {},
+    factory.protocol = cast(
+        "type[VNCDoToolClient]",
+        type(dialect.__name__ + factory.protocol.__name__, (dialect, factory.protocol), {}),
     )
 
 
@@ -938,10 +938,10 @@ class VNCDoToolFactory(rfb.RFBFactory):
     blur: int = 0
 
     def __init__(self) -> None:
-        self.deferred = Deferred()
+        self.deferred: Deferred = Deferred()
         self._disconnect_callbacks: list[Callable[[Failure], None]] = []
 
-    def buildProtocol(self, addr: object) -> VNCDoToolClient:
+    def buildProtocol(self, addr: IAddress | None) -> VNCDoToolClient:
         protocol = cast("VNCDoToolClient", super().buildProtocol(addr))
         protocol.requested_pixel_format = self.pixel_format
         protocol.requested_encodings = self.encodings
@@ -955,7 +955,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
             cb(reason)
         self._disconnect_callbacks.clear()
 
-    def clientConnectionFailed(self, connector: IConnector, reason: Failure) -> None:
+    def clientConnectionFailed(self, connector: object, reason: Failure) -> None:
         self.deferred.errback(reason)
 
     def clientConnectionMade(self, protocol: VNCDoToolClient) -> None:

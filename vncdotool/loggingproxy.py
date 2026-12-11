@@ -517,6 +517,7 @@ class VNCLoggingServerFactory(portforward.ProxyFactory):
 
     password_required = False
     password: str | None = None
+    listen_port: int = 0
 
     output: IO[str] | str = sys.stdout
     _out: IO[str] | None = None

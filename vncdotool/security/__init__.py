@@ -21,7 +21,7 @@ HANDLERS: Dict[AuthTypes, Type[SecurityHandler]] = {
 }
 
 
-def for_connection() -> Dict[AuthTypes, SecurityHandler]:
+def for_connection() -> Dict[int, SecurityHandler]:
     return {sec_type: cls() for sec_type, cls in HANDLERS.items()}
 
 

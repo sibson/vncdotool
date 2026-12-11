@@ -13,10 +13,11 @@ import socket
 import sys
 import threading
 from types import TracebackType
-from typing import Any, TypeVar, overload
+from typing import Any, TypeVar, cast, overload
 
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred, maybeDeferred
+from twisted.internet.interfaces import IReactorThreads
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
@@ -39,7 +40,7 @@ def shutdown() -> None:
     if not reactor.running:
         return
 
-    reactor.callFromThread(reactor.stop)
+    cast(IReactorThreads, reactor).callFromThread(reactor.stop)
     global _THREAD
     if _THREAD is not None:
         _THREAD.join()
@@ -48,7 +49,7 @@ def shutdown() -> None:
 
 class ThreadedVNCClientProxy:
     def __init__(
-        self, factory: type[VNCDoToolFactory], timeout: float | None = 60 * 60
+        self, factory: VNCDoToolFactory, timeout: float | None = 60 * 60
     ) -> None:
         self.factory = factory
         self.timeout = timeout
@@ -71,7 +72,7 @@ class ThreadedVNCClientProxy:
             return protocol
 
         self.factory.deferred.addCallback(capture_protocol)
-        reactor.callFromThread(factory_connect, self.factory, host, port, family)
+        cast(IReactorThreads, reactor).callFromThread(factory_connect, self.factory, host, port, family)
 
     def disconnect(self) -> None:
         event = threading.Event()
@@ -86,7 +87,7 @@ class ThreadedVNCClientProxy:
             self.factory._disconnect_callbacks.append(on_disconnected)
             self.protocol.transport.loseConnection()
 
-        reactor.callFromThread(self.factory.deferred.addBoth, disconnector)
+        cast(IReactorThreads, reactor).callFromThread(self.factory.deferred.addBoth, disconnector)
         event.wait(timeout=self.timeout)
 
     def __getattr__(self, attr: str) -> Any:
@@ -112,7 +113,7 @@ class ThreadedVNCClientProxy:
                 results.put(reason)
                 return reason
 
-            reactor.callFromThread(
+            cast(IReactorThreads, reactor).callFromThread(
                 self.factory.deferred.addCallbacks,  # ensure we're connected
                 threaded_call,
                 errback_not_connected,

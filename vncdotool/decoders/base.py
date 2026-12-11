@@ -1,7 +1,7 @@
 """specs/decoder-architecture.md is the design."""
 from __future__ import annotations
 
-from typing import Any, ClassVar, Generator, Iterator, NamedTuple, Optional, Tuple
+from typing import Any, ClassVar, Generator, NamedTuple, Optional, Tuple
 
 from ..const import Encoding
 from ..pixelformat import PixelFormat
@@ -73,7 +73,7 @@ class PixelDecoder(Decoder):
 
     def decodePixels(
         self, target: RectBuffer, pixel_format: PixelFormat
-    ) -> Iterator[int]:
+    ) -> Generator[int, bytes, None]:
         raise NotImplementedError
 
 
@@ -109,7 +109,7 @@ class ClientDecoder(Decoder):
 
     def decodeForClient(
         self, client: Any, rect: Rect, pixel_format: PixelFormat
-    ) -> Iterator[int]:
+    ) -> Generator[int, bytes, None]:
         raise NotImplementedError
 
 

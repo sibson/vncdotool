@@ -116,9 +116,9 @@ class HandshakeScrubber:
             # Not watching this direction, so nothing pending here is a
             # secret: flush it with the new data, unmodified.
             buf += data
-            out = bytes(buf)
+            flushed = bytes(buf)
             del buf[:]
-            return out
+            return flushed
 
         buf += data
         out = bytearray()
