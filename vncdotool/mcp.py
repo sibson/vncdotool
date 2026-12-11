@@ -15,7 +15,7 @@ from . import api
 from .client import SCROLL_BUTTONS, ConnectionLostError, VNCDoToolFactory
 from .command import EXIT_STATUS_FOR_ERROR, TYPED_KEY_NAMES, ExitStatus, parse_size
 from .cursor import CursorMode
-from .vdo import SETTLE, Recorder
+from .vdo import SETTLE, Recorder, is_checkpoint_name
 
 try:
     from mcp.server.mcpserver import MCPServer
@@ -54,7 +54,7 @@ DESCRIPTIONS = {
     "info": "Desktop name, size, screenshot scale, pointer position, encodings and pixel format.",
     "checkpoint": "Save the settled screen, or region, as NAME.png beside the recorded script, "
     "and expect it there on replay.",
-    "export_script": "This session as a .vdo script that vncdo replays; written to path if given.",
+    "export_script": "This session as a .vdo script that vncdo replays; --record FILE also writes it to FILE.",
 }
 
 
@@ -265,8 +265,8 @@ class Session:
         }
 
     def checkpoint(self, name: str, region: list[int] | None) -> Shot:
-        if not name or os.sep in name or (os.altsep and os.altsep in name):
-            raise UsageError(f"checkpoint takes a name for NAME.png, not a path: {name!r}")
+        if not is_checkpoint_name(name):
+            raise UsageError(f"checkpoint takes a name of letters, digits, '_', '.' and '-', not a path: {name!r}")
         if self.config.record is None:
             raise UsageError("checkpoint saves NAME.png beside the script: start vncdo-mcp with --record FILE")
         client = self.client()
@@ -281,12 +281,8 @@ class Session:
             self.recorder.write("expect", path)
         return self.encode(client.scaleImage(image))
 
-    def export_script(self, path: str | None) -> str:
-        text = self.recorder.text()
-        if path:
-            with open(path, "w") as fh:
-                fh.write(text)
-        return text
+    def export_script(self) -> str:
+        return self.recorder.text()
 
 
 def build_server(session: Session) -> Any:
@@ -376,8 +372,8 @@ def build_server(session: Session) -> Any:
         return await call("checkpoint", {"name": name, "region": region}, lambda: session.checkpoint(name, region))
 
     @tool
-    async def export_script(path: str | None = None) -> CallToolResult:
-        return await call("export_script", {"path": path}, lambda: session.export_script(path))
+    async def export_script() -> CallToolResult:
+        return await call("export_script", {}, session.export_script)
 
     return server
 

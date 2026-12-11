@@ -362,7 +362,9 @@ leaving the process dead.
   once something changes, so on a still screen it never returns.
   `checkpoint` needs `--record FILE`, the directory `NAME.png` goes in,
   and is a `USAGE` error without it; `export_script` works either way
-  from the lines kept in memory. `click` takes `count` 1-3 (a triple
+  from the lines kept in memory, and takes no `path`: a model choosing
+  where a file is written is the host choice above again, and a screen
+  can prompt-inject it. `--record FILE` is where a script lands. `click` takes `count` 1-3 (a triple
   click is recorded as `dclick` then `click`), `drag` is recorded as
   `mousedown`, `drag`, `mouseup`, and `resize` also returns the scale.
   A connection is dropped and reopened on the next call after any of

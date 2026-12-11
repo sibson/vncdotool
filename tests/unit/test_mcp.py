@@ -87,19 +87,19 @@ class TestSession(unittest.TestCase):
         self.assertIn(("mouseMove", 20, 40), self.fake.calls)
         self.assertIn(("mousePress", 1), self.fake.calls)
         self.assertIn(("stableScreen", 0.5), self.fake.calls)
-        self.assertEqual(self.session.export_script(None), "click 1 20 40\nstable 0.5\n")
+        self.assertEqual(self.session.export_script(), "click 1 20 40\nstable 0.5\n")
         assert shot is not None
         self.assertEqual((shot.width, shot.height, shot.scale), (128, 96, 0.5))
 
     def test_a_triple_click_records_a_dclick_and_a_click(self) -> None:
         self.session.click(1, 1, 1, 3, 0.5, False)
         self.assertEqual(self.fake.calls.count(("mousePress", 1)), 3)
-        self.assertEqual(self.session.export_script(None), "dclick 1 2 2\nclick 1 2 2\nstable 0.5\n")
+        self.assertEqual(self.session.export_script(), "dclick 1 2 2\nclick 1 2 2\nstable 0.5\n")
 
     def test_settle_zero_neither_waits_nor_records_a_stable(self) -> None:
         self.assertIsNone(self.session.key("ctrl-c", 0, False))
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
-        self.assertEqual(self.session.export_script(None), "key ctrl-c\n")
+        self.assertEqual(self.session.export_script(), "key ctrl-c\n")
 
     def test_a_settle_wait_extends_the_timeout_only_while_it_runs(self) -> None:
         self.session.key("a", 2.0, False)
@@ -108,7 +108,7 @@ class TestSession(unittest.TestCase):
 
     def test_a_drag_records_press_move_and_release(self) -> None:
         self.session.drag(1, 2, 11, 12, 1, 0, False)
-        self.assertEqual(self.session.export_script(None), "mousedown 1 2 4\ndrag 22 24\nmouseup 1 22 24\n")
+        self.assertEqual(self.session.export_script(), "mousedown 1 2 4\ndrag 22 24\nmouseup 1 22 24\n")
         self.assertEqual(self.fake.calls[-1], ("mouseUp", 1))
 
     def test_typed_text_presses_named_keys_for_newline_and_minus(self) -> None:
@@ -151,8 +151,9 @@ class TestSession(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             session = session_for(self.fake, record=str(Path(tmp) / "session.vdo"))
             self.addCleanup(session.recorder.close)
-            with self.assertRaises(UsageError):
-                session.checkpoint("../one", None)
+            for name in ("../one", "C:one"):
+                with self.subTest(name=name), self.assertRaises(UsageError):
+                    session.checkpoint(name, None)
 
     def test_info_reports_the_scaled_pointer(self) -> None:
         self.fake.protocol.x, self.fake.protocol.y = 100, 50

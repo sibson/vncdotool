@@ -51,7 +51,7 @@ A second machine is a second configured server.
 | `resize` | `width, height` | `{width, height, scale}` |
 | `info` | -- | desktop name, size, scale, pointer, encodings, pixel format |
 | `checkpoint` | `name, region?` | the reference image it saved |
-| `export_script` | `path?` | the session as a `.vdo` script |
+| `export_script` | -- | the session as a `.vdo` script |
 
 A region is `[x, y, width, height]`. Every acting tool takes
 `screenshot=true` and `settle=0.5`: after acting it waits until the screen
@@ -75,7 +75,7 @@ connects again.
 ## Recording
 
 Every tool call that acts is kept as a `.vdo` script, which
-`export_script` returns or writes. Started with `--record FILE`, the server
+`export_script` returns. Started with `--record FILE`, the server
 also appends each line to FILE as it goes, and `checkpoint NAME` saves the
 settled screen as `NAME.png` beside FILE and adds an `expect` on it, as
 `vncdo --record` does (see [Usage](usage.md#recording-what-worked)). The
