@@ -208,6 +208,19 @@ def _trailing_fuzz(args: list[str], cmd: str = "expect") -> int | None:
     return int(fuzz)
 
 
+TYPED_KEY_NAMES = {"\n": "enter", "\t": "tab", "-": "minus"}
+
+
+def _type_text(factory: VNCDoCLIFactory, text: str, delay: float | None) -> None:
+    for char in text:
+        if char == "\r":
+            continue
+        key = TYPED_KEY_NAMES.get(char, char)
+        factory.deferred.addCallback(VNCDoCLIClient.keyPress, key)
+        if delay:
+            factory.deferred.addCallback(VNCDoCLIClient.pause, delay)
+
+
 def build_command_list(
     factory: VNCDoCLIFactory,
     args: list[str],
@@ -244,28 +257,11 @@ def build_command_list(
             button = int(args.pop(0))
             factory.deferred.addCallback(client.mouseUp, button)
         elif cmd == "type":
-            for key in args.pop(0):
-                if key == "-":
-                    key = "minus"
-                factory.deferred.addCallback(client.keyPress, key)
-                if delay:
-                    factory.deferred.addCallback(client.pause, delay)
+            _type_text(factory, args.pop(0), delay)
         elif cmd == "typefile":
             filename = args.pop(0)
             with open(filename) if filename != "-" else sys.stdin as f:
-                content = f.read()
-                for key in content:
-                    if key == "\r":
-                        continue
-                    if key == "\n":
-                        key = "enter"
-                    if key == "\t":
-                        key = "tab"
-                    if key == "-":
-                        key = "minus"
-                    factory.deferred.addCallback(client.keyPress, key)
-                    if delay:
-                        factory.deferred.addCallback(client.pause, delay)
+                _type_text(factory, f.read(), delay)
         elif cmd == "pastefile":
             filename = args.pop(0)
             with open(filename) if filename != "-" else sys.stdin as f:
