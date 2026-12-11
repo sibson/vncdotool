@@ -57,7 +57,7 @@ vncdo-replay = "vncdotool.command:vncdo_replay"
 
 [dependency-groups]
 dev = [
-    "coverage>=7.10",
+    "coverage>=7.18.0",
     "flake8",
     "mypy",
     "mypy-zope",  # understands zope.interface, which Twisted is built on
