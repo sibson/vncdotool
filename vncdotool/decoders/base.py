@@ -69,18 +69,12 @@ class PixelDecoder(Decoder):
     ) -> Generator[int, bytes, Outcome]:
         target = client.rectBuffer(rect[2], rect[3])
         yield from self.decodePixels(target, pixel_format)
-        return Outcome(True, Paste(target.tobytes(), self.output_format(pixel_format)))
+        return Outcome(True, Paste(target.tobytes(), pixel_format))
 
     def decodePixels(
         self, target: RectBuffer, pixel_format: PixelFormat
     ) -> Iterator[int]:
         raise NotImplementedError
-
-    def output_format(self, pixel_format: PixelFormat) -> PixelFormat:
-        """The layout the bytes this decoder wrote are in, which is not
-        always the negotiated one.
-        """
-        return pixel_format
 
 
 class WholeRectDecoder(Decoder):
