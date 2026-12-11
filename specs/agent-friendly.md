@@ -375,9 +375,14 @@ leaving the process dead.
   checkpoint with the scene's oracle image, and replays the recorded
   script with `vncdo`. It opens no second connection while the session
   is up: the fleet's KasmVNC refuses one, exiting 20, and drops the first.
-- `server.json` is at the repository root. Publishing it is not wired up
-  yet: the registry checks that the PyPI release it names exists, so a
-  `make release` step would race the upload that the tag starts.
+- `server.json` is at the repository root, and `publish.yml`'s
+  `github-release` job publishes it, not `make release` as approved: the
+  registry checks that the PyPI release it names exists, so a
+  `make release` step would race the upload the tag starts. The job runs
+  after that upload, stamps the tag's version into `server.json`, and
+  publishes with a pinned `mcp-publisher` whose sigstore bundle is
+  verified against the registry's release workflow, logging in with
+  GitHub OIDC so no token is stored. Decided 2026-12-11.
 
 ### 5. Screenshot scaling with coordinate mapping (impact high, effort M)
 
