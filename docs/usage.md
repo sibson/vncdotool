@@ -136,7 +136,8 @@ rather than against a file.
 It always takes at least the window you ask for, since there is no way to
 observe the absence of a change early, and longer whenever a late update
 restarts the window. A screen that never goes quiet -- a clock, a blinking
-cursor -- never satisfies it, and the run ends when `--timeout` fires.
+cursor -- never satisfies it, and gives up `--timeout` seconds after the
+window, exit 40.
 
 Sometimes you only care about a portion of the screen, in which case you can
 use rcapture, rexpect, and rstable. For instance, if your login window appears
@@ -153,6 +154,30 @@ region that excludes whatever is animating.
 
 The region has to lie on the screen; [commands](commands.md) says what each command
 does with its arguments and how it fails.
+
+## Credentials and the Environment
+
+When the server asks for a password and none was given, vncdo prompts for it
+on the terminal. With no terminal to prompt on -- CI, a container, a cron
+job -- it exits 3 at once instead, naming the options it needed. A piped
+script still gets its prompt, since the prompt reads the terminal, not stdin.
+
+Each of these environment variables supplies the default for an option, so
+a password set this way stays out of `ps` and out of shell history:
+
+| Variable              | Option             |
+| --------------------- | ------------------ |
+| `VNCDOTOOL_SERVER`    | `-s`/`--server`    |
+| `VNCDOTOOL_USERNAME`  | `-u`/`--username`  |
+| `VNCDOTOOL_PASSWORD`  | `-p`/`--password`  |
+| `VNCDOTOOL_DELAY`     | `--delay`          |
+
+An option given on the command line wins over the environment:
+
+```
+> export VNCDOTOOL_SERVER=10.11.12.13::5901 VNCDOTOOL_PASSWORD=sekrit
+> vncdo capture screen.png
+```
 
 ## Server Addresses
 
@@ -263,12 +288,27 @@ a script can tell a server that is down from one that rejected the password:
 | 11   | connection closed before the actions finished |
 | 20   | server spoke something vncdo could not understand |
 | 30   | an action failed, such as writing a capture to an unwritable path |
-| 40   | `--timeout` elapsed before the actions finished |
+| 40   | connecting, or one `expect`, `stable`, `capture` or `resize`, waited longer than `--timeout` |
 
 Single digits are for things you supplied: the command line and the
 credentials. Failures out on the wire are grouped in tens by cause, so
 new codes can be added to a group later. Match on the group when you
 only care about the category.
+
+`-t`/`--timeout` bounds each wait on the server, not the whole run: the
+handshake, and every `expect`, `rexpect`, `capture`, `rcapture` and `resize`,
+gives up after 60 seconds by default and names itself in the message.
+`stable` and `rstable` get that long beyond their window. `pause` is never
+bounded, and a run whose waits each finish in time can take as long as it
+needs. `VNCDOTOOL_TIMEOUT` sets a different default, and `0` waits forever:
+
+```
+> vncdo -t 300 expect slow_boot.png
+> VNCDOTOOL_TIMEOUT=0 vncdo expect eventually.png
+```
+
+Before 2.0 `--timeout` had no default and bounded the whole run. To cap a
+whole job, use your CI job's timeout or `timeout(1)`.
 
 ## Running Scripts
 

@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 from struct import unpack_from
-from typing import Any, ClassVar, Generator
+from typing import TYPE_CHECKING, ClassVar, Generator
 
 from ..const import Encoding, Screen
 from ..pixelformat import PixelFormat
 from .base import NOTHING, ControlDecoder, Decoder, Outcome, Rect
+
+if TYPE_CHECKING:
+    from ..rfb import RFBClient
 
 SCREEN_LEN = 16
 
@@ -15,7 +18,7 @@ class DesktopSizeDecoder(ControlDecoder):
     ENCODING: ClassVar[Encoding] = Encoding.PSEUDO_DESKTOP_SIZE
 
     def decodeForControl(
-        self, client: object, x: int, y: int, width: int, height: int
+        self, client: RFBClient, x: int, y: int, width: int, height: int
     ) -> None:
         client.updateDesktopSize(width, height)
 
@@ -24,7 +27,7 @@ class PointerPosDecoder(ControlDecoder):
     ENCODING: ClassVar[Encoding] = Encoding.PSEUDO_POINTER_POS
 
     def decodeForControl(
-        self, client: object, x: int, y: int, width: int, height: int
+        self, client: RFBClient, x: int, y: int, width: int, height: int
     ) -> None:
         client.updatePointerPos(x, y)
 
@@ -33,7 +36,7 @@ class ExtendedDesktopSizeDecoder(Decoder):
     ENCODING: ClassVar[Encoding] = Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE
 
     def decode(
-        self, client: Any, rect: Rect, pixel_format: PixelFormat
+        self, client: RFBClient, rect: Rect, pixel_format: PixelFormat
     ) -> Generator[int, bytes, Outcome]:
         reason, result, width, height = rect
         header = yield 4
@@ -52,6 +55,6 @@ class QemuExtendedKeyDecoder(ControlDecoder):
     ENCODING: ClassVar[Encoding] = Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT
 
     def decodeForControl(
-        self, client: object, x: int, y: int, width: int, height: int
+        self, client: RFBClient, x: int, y: int, width: int, height: int
     ) -> None:
         client.negotiated_encodings.add(Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT)

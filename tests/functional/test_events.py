@@ -9,6 +9,7 @@ the only handle either sink offers.
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import List
@@ -125,6 +126,60 @@ class TestVNCEVSink(TestCase):
             f"no matching pointer event seen in vncev logs:\n{logs}",
         )
 
+    def test_click_button_two_seen_by_vncev(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(VNCEV, "move", "10", "20", "click", "2")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        logs = wait_for_log_line("vncev", [r"Ptr: mouse button mask 0x2 at 10,20"], offset=offset)
+        self.assertRegex(logs, r"Ptr: mouse button mask 0x2 at 10,20", f"no button-2 press in vncev logs:\n{logs}")
+
+    def test_drag_sends_every_intermediate_point(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(VNCEV, "move", "10", "20", "mousedown", "1", "drag", "15", "20", "mouseup", "1")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        points = [rf"Ptr: mouse button mask 0x1 at {x},20\b" for x in range(10, 16)]
+        logs = wait_for_log_line("vncev", points, offset=offset)
+        self.assertInOrder(logs, points)
+
+    def test_type_seen_by_vncev(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(VNCEV, "type", "abc")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        events = [rf"{edge}:.*\({k}\)" for k in ("0x61", "0x62", "0x63") for edge in ("down", "up")]
+        logs = wait_for_log_line("vncev", events, offset=offset)
+        self.assertInOrder(logs, events)
+
+    def test_type_above_latin1_sends_unicode_keysyms(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(VNCEV, "type", "éα😀")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        downs = [rf"down:.*\({k}\)" for k in ("0xe9", "0x10003b1", "0x101f600")]
+        logs = wait_for_log_line("vncev", downs, offset=offset)
+        self.assertInOrder(logs, downs)
+
+    def test_vdo_file_argument_runs_inline(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "middle.vdo"
+            script.write_text("key y\n")
+            result = run_vncdo(VNCEV, "key", "x", str(script), "key", "z")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        downs = [rf"down:.*\({k}\)" for k in ("0x78", "0x79", "0x7a")]
+        logs = wait_for_log_line("vncev", downs, offset=offset)
+        self.assertInOrder(logs, downs)
+
+    def assertInOrder(self, logs: str, patterns: List[str]) -> None:
+        position = 0
+        for pattern in patterns:
+            match = re.compile(pattern, re.MULTILINE).search(logs, position)
+            self.assertIsNotNone(match, f"{pattern!r} not seen after offset {position} in vncev logs:\n{logs}")
+            position = match.end()
+
 
 class TestX11SideSink(TestCase):
     """Server processing: did x11vnc's X display see a real X event.
@@ -153,3 +208,12 @@ class TestX11SideSink(TestCase):
             r"xev: KeyPress event",
             f"no KeyPress seen in x11vnc's xev log:\n{logs}",
         )
+
+    def test_unicode_keysym_resolved_by_x(self) -> None:
+        offset = len(_compose_logs("x11vnc"))
+        result = run_vncdo(X11VNC, "type", "α")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        pattern = r"KeyPress event.*\n.*\n.*\(keysym 0x10003b1, U03B1\)"
+        logs = wait_for_log_line("x11vnc", [pattern], offset=offset)
+        self.assertRegex(logs, pattern, f"no KeyPress for U+03B1 in x11vnc's xev log:\n{logs}")

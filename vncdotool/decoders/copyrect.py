@@ -2,20 +2,23 @@
 from __future__ import annotations
 
 from struct import unpack
-from typing import ClassVar, Iterator
+from typing import TYPE_CHECKING, ClassVar, Generator
 
 from ..const import Encoding
 from ..pixelformat import PixelFormat
 from .base import ClientDecoder
 from .errors import DecodeError
 
+if TYPE_CHECKING:
+    from ..rfb import RFBClient
+
 
 class CopyRectDecoder(ClientDecoder):
     ENCODING: ClassVar[Encoding] = Encoding.COPY_RECTANGLE
 
     def decodeForClient(
-        self, client: object, rect: tuple[int, int, int, int], pixel_format: PixelFormat
-    ) -> Iterator[int]:
+        self, client: RFBClient, rect: tuple[int, int, int, int], pixel_format: PixelFormat
+    ) -> Generator[int, bytes, None]:
         block = yield 4
         srcx, srcy = unpack("!HH", block)
         x, y, width, height = rect

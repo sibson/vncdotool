@@ -4,7 +4,7 @@ and it is RRE with U8 subrectangle coordinates, which is why it inherits.
 from __future__ import annotations
 
 from struct import Struct, unpack
-from typing import ClassVar, Iterator
+from typing import ClassVar, Generator
 
 from ..const import Encoding
 from ..pixelformat import PixelFormat
@@ -19,7 +19,7 @@ class RREDecoder(PixelDecoder):
 
     def decodePixels(
         self, target: RectBuffer, pixel_format: PixelFormat
-    ) -> Iterator[int]:
+    ) -> Generator[int, bytes, None]:
         bypp = target.bypp
         header = yield 4 + bypp
         (count,) = unpack("!I", header[:4])

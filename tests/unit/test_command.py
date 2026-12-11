@@ -6,16 +6,21 @@ import os
 import socket
 import tempfile
 import unittest
+from struct import pack
 from unittest import mock, skipUnless
 
+from twisted.internet.defer import Deferred
 from twisted.internet.error import ConnectionDone, ConnectionRefusedError, DNSLookupError
+from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
 from vncdotool import command, pixelformat, websocket
 from vncdotool.client import AuthenticationError, ProtocolError, RegionError
+from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
 from vncdotool.loggingproxy import VNCLoggingServerProxy
 from vncdotool.replay import Capture
+from vncdotool.security import SecurityError
 
 
 class TestBuildCommandList(unittest.TestCase):
@@ -74,6 +79,11 @@ class TestBuildCommandList(unittest.TestCase):
         call = self.factory.deferred.addCallback
         for key in 'foobar':
             call.assert_any_call(self.client.keyPress, key)
+
+    def test_type_sends_newline_and_tab_as_their_keys(self) -> None:
+        command.build_command_list(self.factory, ['type', 'a\tb\r\n-'])
+        keys = [c.args[1] for c in self.deferred.addCallback.call_args_list]
+        self.assertEqual(keys, ['a', 'tab', 'b', 'enter', 'minus'])
 
     def test_type_missing(self) -> None:
         pass
@@ -386,8 +396,10 @@ class TestVNCDoCLIClient(unittest.TestCase):
         self.client = command.VNCDoCLIClient()
         self.client.factory = mock.Mock()
 
+    @mock.patch('sys.stdin', new_callable=io.StringIO)
+    @mock.patch('vncdotool.command.has_terminal', return_value=True)
     @mock.patch('getpass.getpass')
-    def test_vncRequestPassword_prompt(self, getpass):
+    def test_vncRequestPassword_prompts_on_the_terminal_whatever_stdin_is(self, getpass, has_terminal, stdin):
         client = self.client
         client.factory.password = None
         client.sendPassword = mock.Mock()
@@ -397,6 +409,89 @@ class TestVNCDoCLIClient(unittest.TestCase):
         assert command.getpass.getpass.called
         assert client.factory.password == password
         client.sendPassword.assert_called_once_with(password)
+
+    @mock.patch('vncdotool.command.has_terminal', return_value=False)
+    @mock.patch('getpass.getpass')
+    def test_vncRequestPassword_without_a_terminal_fails_naming_the_options(self, getpass, has_terminal):
+        client = self.client
+        client.transport = mock.Mock()
+        client.factory.password = None
+        client.sendPassword = mock.Mock()
+        client.vncRequestPassword()
+
+        getpass.assert_not_called()
+        client.sendPassword.assert_not_called()
+        client.transport.loseConnection.assert_called_once()
+        (_, reason), _ = client.factory.clientConnectionFailed.call_args
+        assert reason.check(AuthenticationError)
+        assert '-p/--password' in reason.getErrorMessage()
+        assert 'VNCDOTOOL_PASSWORD' in reason.getErrorMessage()
+
+    @mock.patch('vncdotool.command.has_terminal', return_value=False)
+    def test_vncRequestPassword_given_a_password_needs_no_terminal(self, has_terminal):
+        client = self.client
+        client.factory.password = 'sekrit'
+        client.sendPassword = mock.Mock()
+        client.vncRequestPassword()
+
+        client.sendPassword.assert_called_once_with('sekrit')
+        client.factory.clientConnectionFailed.assert_not_called()
+
+    @mock.patch('vncdotool.command.has_terminal', return_value=True)
+    def test_ardRequestCredentials_prompts_on_the_terminal(self, has_terminal):
+        client = self.client
+        client.factory.username = None
+        client.factory.password = None
+        with (
+            mock.patch('builtins.input', return_value='alice') as input_,
+            mock.patch('getpass.getpass', return_value='secret'),
+        ):
+            client.ardRequestCredentials()
+
+        input_.assert_called_once()
+        assert client.factory.username == 'alice'
+        assert client.factory.password == 'secret'
+
+    @mock.patch('vncdotool.command.has_terminal', return_value=False)
+    def test_ardRequestCredentials_without_a_terminal_fails_naming_the_options(self, has_terminal):
+        client = self.client
+        client.transport = mock.Mock()
+        client.factory.username = 'alice'
+        client.factory.password = None
+        with (
+            mock.patch('builtins.input') as input_,
+            mock.patch('getpass.getpass') as getpass_,
+            self.assertRaises(SecurityError),
+        ):
+            client.ardRequestCredentials()
+
+        input_.assert_not_called()
+        getpass_.assert_not_called()
+        (_, reason), _ = client.factory.clientConnectionFailed.call_args
+        assert reason.check(AuthenticationError)
+        for named in ('-u/--username', '-p/--password', 'VNCDOTOOL_USERNAME', 'VNCDOTOOL_PASSWORD'):
+            assert named in reason.getErrorMessage(), named
+
+    @mock.patch('vncdotool.command.has_terminal', return_value=False)
+    def test_ardRequestCredentials_given_both_needs_no_terminal(self, has_terminal):
+        client = self.client
+        client.factory.username = 'alice'
+        client.factory.password = 'secret'
+        client.ardRequestCredentials()
+
+        client.factory.clientConnectionFailed.assert_not_called()
+
+
+class TestHasTerminal(unittest.TestCase):
+
+    @mock.patch('builtins.open', new_callable=mock.mock_open)
+    def test_an_openable_terminal(self, open_) -> None:
+        assert command.has_terminal()
+        open_.assert_called_once_with(command.TERMINAL, 'rb')
+
+    @mock.patch('builtins.open', side_effect=OSError(6, 'Device not configured'))
+    def test_no_controlling_terminal(self, open_) -> None:
+        assert not command.has_terminal()
 
 
 class TestExitStatus(unittest.TestCase):
@@ -416,24 +511,7 @@ class TestExitStatus(unittest.TestCase):
         }
 
 
-class FakeReactor:
-    """Records the exit status instead of stopping the real reactor.
-
-    A bare Mock would report an auto-created attribute for exit_status, which
-    the factory reads as an outcome having already been decided.
-    """
-
-    def __init__(self) -> None:
-        self.exit_status = None
-
-    def callLater(self, delay, fn, *args, **kwargs) -> None:
-        pass
-
-    def stop(self) -> None:
-        pass
-
-
-@mock.patch('vncdotool.command.reactor', new_callable=FakeReactor)
+@mock.patch('vncdotool.command.reactor', new_callable=mock.Mock)
 class TestVNCDoCLIFactory(unittest.TestCase):
 
     def setUp(self) -> None:
@@ -448,51 +526,51 @@ class TestVNCDoCLIFactory(unittest.TestCase):
             None, Failure(AuthenticationError('Authentication failure'))
         )
 
-        assert reactor.exit_status == command.ExitStatus.AUTHENTICATION_FAILED
+        assert self.factory.exit_status == command.ExitStatus.AUTHENTICATION_FAILED
 
     def test_protocol_error(self, reactor) -> None:
         self.factory.clientConnectionFailed(
             None, Failure(ProtocolError('unknown encoding received'))
         )
 
-        assert reactor.exit_status == command.ExitStatus.PROTOCOL_ERROR
+        assert self.factory.exit_status == command.ExitStatus.PROTOCOL_ERROR
 
     def test_connection_refused(self, reactor) -> None:
         self.factory.clientConnectionFailed(None, Failure(ConnectionRefusedError()))
 
-        assert reactor.exit_status == command.ExitStatus.CONNECTION_FAILED
+        assert self.factory.exit_status == command.ExitStatus.CONNECTION_FAILED
 
     def test_dns_lookup_failure(self, reactor) -> None:
         self.factory.clientConnectionFailed(None, Failure(DNSLookupError()))
 
-        assert reactor.exit_status == command.ExitStatus.CONNECTION_FAILED
+        assert self.factory.exit_status == command.ExitStatus.CONNECTION_FAILED
 
     def test_clean_close_before_commands_run(self, reactor) -> None:
         # the server hanging up cleanly is not evidence the commands ran
         self.factory.clientConnectionLost(None, Failure(ConnectionDone()))
 
-        assert reactor.exit_status == command.ExitStatus.CONNECTION_LOST
+        assert self.factory.exit_status == command.ExitStatus.CONNECTION_LOST
 
     def test_command_failure(self, reactor) -> None:
         self.factory.error(Failure(IOError('cannot write capture')))
 
-        assert reactor.exit_status == command.ExitStatus.COMMAND_FAILED
+        assert self.factory.exit_status == command.ExitStatus.COMMAND_FAILED
 
     def test_region_off_the_screen(self, reactor) -> None:
         self.factory.error(Failure(RegionError('region (0, 0, 1, 1) is not inside the 0x0 screen')))
 
-        assert reactor.exit_status == command.ExitStatus.COMMAND_FAILED
+        assert self.factory.exit_status == command.ExitStatus.COMMAND_FAILED
 
     def test_timeout(self, reactor) -> None:
         self.factory.error(Failure(command.TimeoutError('TIMEOUT Exceeded (5s)')))
 
-        assert reactor.exit_status == command.ExitStatus.TIMEOUT
+        assert self.factory.exit_status == command.ExitStatus.TIMEOUT
 
     def test_clean_close_after_commands_run_keeps_success(self, reactor) -> None:
         self.factory.done(command.ExitStatus.SUCCESS)
         self.factory.clientConnectionLost(None, Failure(ConnectionDone()))
 
-        assert reactor.exit_status == command.ExitStatus.SUCCESS
+        assert self.factory.exit_status == command.ExitStatus.SUCCESS
 
     def test_failure_is_reported_as_a_cli_error(self, reactor) -> None:
         self.factory.clientConnectionFailed(None, Failure(ConnectionRefusedError()))
@@ -510,11 +588,42 @@ class TestVNCDoCLIFactory(unittest.TestCase):
         self.factory.error(Failure(AuthenticationError('denied')))
         self.factory.done(command.ExitStatus.SUCCESS)
 
-        assert reactor.exit_status == command.ExitStatus.AUTHENTICATION_FAILED
+        assert self.factory.exit_status == command.ExitStatus.AUTHENTICATION_FAILED
+
+
+@mock.patch('vncdotool.command.has_terminal', return_value=False)
+@mock.patch('vncdotool.command.reactor', new_callable=mock.Mock)
+class TestNoTerminalExitStatus(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.client = command.VNCDoCLIClient()
+        self.client.transport = mock.Mock()
+        self.factory = self.client.factory = command.VNCDoCLIFactory()
+        self.stderr = io.StringIO()
+        patcher = mock.patch('sys.stderr', self.stderr)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_vnc_authentication_exits_3(self, reactor, has_terminal) -> None:
+        self.client.dataReceived(b'RFB 003.008\n')
+        self.client.dataReceived(pack('!BB', 1, AuthTypes.VNC_AUTHENTICATION))
+        self.client.dataReceived(bytes(16))
+
+        assert self.factory.exit_status == command.ExitStatus.AUTHENTICATION_FAILED
+        assert 'VNCDOTOOL_PASSWORD' in self.stderr.getvalue()
+
+    def test_apple_remote_desktop_exits_3_not_as_a_protocol_error(self, reactor, has_terminal) -> None:
+        self.client.dataReceived(b'RFB 003.008\n')
+        self.client.dataReceived(pack('!BB', 1, AuthTypes.DIFFIE_HELLMAN))
+        self.client.dataReceived(pack('!HH', 2, 1))
+        self.client.dataReceived(b'\x17\x05')
+
+        assert self.factory.exit_status == command.ExitStatus.AUTHENTICATION_FAILED
+        assert 'VNCDOTOOL_USERNAME' in self.stderr.getvalue()
 
 
 @mock.patch('vncdotool.command.factory_connect')
-@mock.patch('vncdotool.command.reactor', new_callable=FakeReactor)
+@mock.patch('vncdotool.command.reactor', new_callable=mock.Mock)
 class TestBuildTool(unittest.TestCase):
 
     def setUp(self) -> None:
@@ -526,14 +635,13 @@ class TestBuildTool(unittest.TestCase):
             host='127.0.0.1',
             port=5900,
             address_family=socket.AF_INET,
+            timeout=0,
         )
 
     def test_undecided_exit_status_starts_none(self, reactor, connect) -> None:
-        reactor.exit_status = 'left over from an earlier run'
+        factory = command.build_tool(self.options, [])
 
-        command.build_tool(self.options, [])
-
-        assert reactor.exit_status is None
+        assert factory.exit_status is None
 
     def test_completed_commands_close_connection_and_exit_zero(
         self, reactor, connect
@@ -544,14 +652,14 @@ class TestBuildTool(unittest.TestCase):
         factory.deferred.callback(client)
 
         client.transport.loseConnection.assert_called_once_with()
-        assert reactor.exit_status == command.ExitStatus.SUCCESS
+        assert factory.exit_status == command.ExitStatus.SUCCESS
 
     def test_failed_command_exits_command_failed(self, reactor, connect) -> None:
         factory = command.build_tool(self.options, [])
 
         factory.deferred.errback(Failure(IOError('cannot write capture')))
 
-        assert reactor.exit_status == command.ExitStatus.COMMAND_FAILED
+        assert factory.exit_status == command.ExitStatus.COMMAND_FAILED
 
     def test_unparsable_command_exits_usage(self, reactor, connect) -> None:
         with self.assertRaises(SystemExit) as raised:
@@ -573,7 +681,7 @@ class TestBuildTool(unittest.TestCase):
 
 
 @mock.patch('vncdotool.command.factory_connect')
-@mock.patch('vncdotool.command.reactor', new_callable=FakeReactor)
+@mock.patch('vncdotool.command.reactor', new_callable=mock.Mock)
 class TestVncdoArgvParameter(unittest.TestCase):
     """vncdo(argv) must feed the parser instead of mutating sys.argv, so a
     caller like _replay_client can build a synthetic invocation directly."""
@@ -899,6 +1007,48 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
             options, args = self.parse(['key', 'a'])
         assert options.delay == 25
 
+    def test_the_timeout_defaults_to_a_minute(self) -> None:
+        with mock.patch.dict(os.environ):
+            os.environ.pop('VNCDOTOOL_TIMEOUT', None)
+            options, args = self.parse(['key', 'a'])
+        assert options.timeout == 60
+
+    def test_the_timeout_default_comes_from_the_environment(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_TIMEOUT': '2.5'}):
+            options, args = self.parse(['key', 'a'])
+        assert options.timeout == 2.5
+
+    def test_a_zero_timeout_is_accepted(self) -> None:
+        options, args = self.parse(['-t', '0', 'key', 'a'])
+        assert options.timeout == 0
+
+    def test_a_negative_timeout_is_a_usage_error(self) -> None:
+        assert '--timeout' in self.usage_error(['-t', '-1', 'key', 'a'])
+
+    def test_credentials_and_server_default_from_the_environment(self) -> None:
+        env = {
+            'VNCDOTOOL_PASSWORD': 'sekrit',
+            'VNCDOTOOL_USERNAME': 'alice',
+            'VNCDOTOOL_SERVER': '1.2.3.4::5901',
+        }
+        with mock.patch.dict(os.environ, env):
+            options, args = self.parse(['key', 'a'])
+        assert options.password == 'sekrit'
+        assert options.username == 'alice'
+        assert options.server == '1.2.3.4::5901'
+
+    def test_options_override_the_environment(self) -> None:
+        env = {
+            'VNCDOTOOL_PASSWORD': 'sekrit',
+            'VNCDOTOOL_USERNAME': 'alice',
+            'VNCDOTOOL_SERVER': '1.2.3.4::5901',
+        }
+        with mock.patch.dict(os.environ, env):
+            options, args = self.parse(['-p', 'other', '-u', 'bob', '-s', '5.6.7.8', 'key', 'a'])
+        assert options.password == 'other'
+        assert options.username == 'bob'
+        assert options.server == '5.6.7.8'
+
     def test_server_defaults_to_loopback(self) -> None:
         options, args = self.parse(['key', 'a'])
         assert options.server == '127.0.0.1'
@@ -1088,3 +1238,131 @@ class TestResolveCursorMode(unittest.TestCase):
         """
         error = self.usage_error(cursor=CursorMode.OMIT, localcursor=True)
         assert '--cursor none contradicts --localcursor' in error
+
+
+class ClockReactor(Clock):
+    def stop(self) -> None:
+        pass
+
+
+class TestPerWaitTimeout(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.reactor = ClockReactor()
+        patcher = mock.patch('vncdotool.command.reactor', self.reactor)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.stderr = io.StringIO()
+        redirect = contextlib.redirect_stderr(self.stderr)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
+        self.factory = command.VNCDoCLIFactory()
+        self.client = mock.Mock()
+        self.waits: list[Deferred] = []
+
+    def pending(self, *args) -> Deferred:
+        d: Deferred = Deferred()
+        self.waits.append(d)
+        return d
+
+    def build(self, args, timeout=60) -> None:
+        with mock.patch.object(command.VNCDoCLIClient, 'expectScreen', self.pending), \
+                mock.patch.object(command.VNCDoCLIClient, 'stableScreen', self.pending), \
+                mock.patch.object(command.VNCDoCLIClient, 'resizeScreen', self.pending), \
+                mock.patch.object(command.VNCDoCLIClient, 'captureScreen', self.pending), \
+                mock.patch.object(command.VNCDoCLIClient, 'pause', self.pending):
+            command.build_command_list(self.factory, args, timeout=timeout)
+        self.factory.deferred.callback(self.client)
+
+    def test_a_wait_that_never_finishes_exits_timeout_naming_the_step(self) -> None:
+        self.build(['expect', 'login.png'])
+
+        self.reactor.advance(60)
+
+        assert self.factory.exit_status == command.ExitStatus.TIMEOUT
+        assert 'expect login.png: no match within 60s' in self.stderr.getvalue()
+
+    def assertTimesOut(self, args, step, after=60) -> None:
+        self.build(args)
+        self.reactor.advance(after)
+        assert self.factory.exit_status == command.ExitStatus.TIMEOUT
+        assert f'{step} within {after}s' in self.stderr.getvalue()
+
+    def test_a_stable_that_never_settles_times_out_past_its_window(self) -> None:
+        self.assertTimesOut(['stable', '90'], 'stable 90: screen never settled', after=150)
+
+    def test_a_stable_window_longer_than_the_timeout_is_waited_out(self) -> None:
+        self.build(['stable', '90'])
+
+        self.reactor.advance(149)
+
+        assert self.factory.exit_status is None
+
+    def test_a_resize_never_answered_times_out(self) -> None:
+        self.assertTimesOut(['resize', '800', '600'], 'resize 800 600: no answer')
+
+    def test_a_capture_never_updated_times_out(self) -> None:
+        self.assertTimesOut(['capture', 'shot.png'], 'capture shot.png: no screen update')
+
+    def test_waits_that_each_finish_in_time_never_add_up_to_a_timeout(self) -> None:
+        self.build(['expect', 'a.png', 'expect', 'b.png'])
+
+        self.reactor.advance(40)
+        self.waits[0].callback(self.client)
+        self.reactor.advance(40)
+        self.waits[1].callback(self.client)
+        self.reactor.advance(60)
+
+        assert self.factory.exit_status is None
+        assert not self.reactor.getDelayedCalls()
+
+    def test_a_pause_is_not_bounded(self) -> None:
+        self.build(['pause', '120'])
+
+        self.reactor.advance(121)
+
+        assert self.factory.exit_status is None
+
+    def test_a_zero_timeout_bounds_nothing(self) -> None:
+        self.build(['expect', 'login.png'], timeout=0)
+
+        self.reactor.advance(3600)
+
+        assert self.factory.exit_status is None
+
+
+@mock.patch('vncdotool.command.factory_connect')
+class TestHandshakeTimeout(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.reactor = ClockReactor()
+        patcher = mock.patch('vncdotool.command.reactor', self.reactor)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.options = mock.Mock(
+            verbose=False,
+            delay=None,
+            warp=1.0,
+            incremental_refreshes=0,
+            host='10.0.0.5',
+            port=5900,
+            address_family=socket.AF_INET,
+            timeout=60,
+        )
+
+    def test_a_server_that_never_finishes_the_handshake_exits_timeout(self, connect) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            factory = command.build_tool(self.options, ['key', 'a'])
+            self.reactor.advance(60)
+
+        assert factory.exit_status == command.ExitStatus.TIMEOUT
+        assert 'connect to 10.0.0.5:5900: no handshake within 60s' in stderr.getvalue()
+
+    def test_connecting_in_time_disarms_the_handshake_bound(self, connect) -> None:
+        factory = command.build_tool(self.options, [])
+
+        self.reactor.advance(59)
+        factory.deferred.callback(mock.Mock())
+
+        assert not [c for c in self.reactor.getDelayedCalls() if c.func != self.reactor.stop]

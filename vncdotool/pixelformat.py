@@ -174,6 +174,7 @@ def _cpixel_placement(pixel_format: PixelFormat) -> str | None:
     return None
 
 
+@functools.lru_cache(maxsize=None)
 def cpixel_bytes(pixel_format: PixelFormat) -> int:
     """3 for a CPIXEL-eligible format, otherwise ``bypp`` (a PIXEL).
 
@@ -191,6 +192,7 @@ def cpixel_bytes(pixel_format: PixelFormat) -> int:
     return pixel_format.bypp
 
 
+@functools.lru_cache(maxsize=None)
 def cpixel_offset(pixel_format: PixelFormat) -> int:
     """Byte offset of the 3 CPIXEL bytes within a PIXEL: 0 or ``bypp - 3``.
 

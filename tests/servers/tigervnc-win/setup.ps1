@@ -66,6 +66,10 @@ New-ItemProperty -Path $RegPath -Name 'PortNumber' -Value $Port -PropertyType DW
 New-ItemProperty -Path $RegPath -Name 'LocalHost' -Value 1 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $RegPath -Name 'QueryConnect' -Value 0 -PropertyType DWord -Force | Out-Null
 New-ItemProperty -Path $RegPath -Name 'SecurityTypes' -Value 'VncAuth' -PropertyType String -Force | Out-Null
+# The server process logs nowhere by default; a release build's file logger
+# writes C:\temp\WinVNC4.log and does not create the directory.
+New-Item -ItemType Directory -Force -Path 'C:\temp' | Out-Null
+New-ItemProperty -Path $RegPath -Name 'Log' -Value '*:file:100' -PropertyType String -Force | Out-Null
 Set-RegistryBinary -Path $RegPath -Name 'Password' -Hex (Get-VncPasswordHex -Password $Password)
 Write-Host "wrote $RegPath (port $Port, password set)"
 
@@ -81,4 +85,23 @@ if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) {
 Start-Service -Name $ServiceName
 Write-Host "started service $ServiceName"
 
-Wait-ForPort -Server 'TigerVNC winvnc' -Port $Port -WaitSeconds $WaitSeconds
+# The service's winvnc4 -service_run child can hang at startup and never listen.
+# A hung child spins a core and never reads the registry.
+# Killing it makes the service start a new child, which listened within two seconds in CI.
+$Attempts = 3
+for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+    try {
+        Wait-ForPort -Server 'TigerVNC winvnc' -Port $Port -WaitSeconds ([math]::Ceiling($WaitSeconds / $Attempts))
+        break
+    } catch {
+        if ($attempt -eq $Attempts) { throw }
+    }
+    Get-CimInstance Win32_Process -Filter "Name = 'winvnc4.exe'" |
+        Where-Object { $_.CommandLine -match '-service_run' } |
+        ForEach-Object {
+            $cpu = (Get-Process -Id $_.ProcessId).TotalProcessorTime.TotalSeconds
+            Write-Host ("::warning::winvnc4 -service_run (pid $($_.ProcessId), started $($_.CreationDate)) " +
+                "has used $([math]::Round($cpu, 1)) s of CPU without listening; killing it")
+            Stop-Process -Id $_.ProcessId -Force
+        }
+}

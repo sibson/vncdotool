@@ -46,13 +46,14 @@ sets the same bound for every `expect`. A FUZZ that is not a whole number
 in 0..255 exits 2; a trailing argument that is not a number at all is read as
 the next command rather than reported.
 
-Without `--timeout` a screen that never matches waits forever; with one,
-the wait ends at `TIMEOUT` seconds, exit 40. A target image larger than
+A screen that never matches gives up after `--timeout` seconds (60 unless
+set; `0` waits forever), exit 40. A target image larger than
 the screen can never match and fails immediately, exit 30. Needs [Pillow](https://pillow.readthedocs.io/).
 
 ## key KEY
 
-Press and release KEY. A single character is sent as itself; longer names
+Press and release KEY. A single character is sent as itself, by the
+same rule as `type`; longer names
 come from the keysym table -- `enter`, `tab`, `del`, `f1`. `-`
 joins modifiers to a key: `ctrl-c`, `shift-a`, `ctrl-alt-del`.
 
@@ -128,8 +129,8 @@ Only servers offering the ExtendedDesktopSize pseudo-encoding can be asked,
 and one that offers it is still free to refuse every request. A server that
 refuses fails with a message naming the reason, exit 30. Asking for the size
 the desktop already has sends nothing and succeeds. A server that never
-answers at all waits forever, the same as `expect`/`stable` without
-`--timeout`.
+answers at all gives up after `--timeout` seconds, exit 40, the same as
+`expect`.
 
 A single screen covering the whole framebuffer is requested, so a multi-head
 layout collapses to one head.
@@ -158,24 +159,28 @@ successive frames rather than against a file; `--fuzz` and
 
 The wait takes at least SECONDS, because the absence of a change cannot be
 observed before the window has passed, and longer whenever a late update
-restarts it. A screen that changes more often than that never settles: with
-`--timeout` the run ends at `TIMEOUT` seconds, exit 40, and without one it
-waits forever. Needs [Pillow](https://pillow.readthedocs.io/).
+restarts it. A screen that changes more often than that never settles, and
+gives up `--timeout` seconds after the window, exit 40; a window longer than
+`--timeout` is still waited out. Needs [Pillow](https://pillow.readthedocs.io/).
 
 ## type TEXT
 
-Send TEXT as one keypress per character, with `--delay` between them. Only
-characters that stand for themselves are sent: there is no way to write a
-newline or a tab, and a literal `-` is sent as `minus`. Use `key` for
-anything else, or `typefile` for text that has line breaks in it.
+Send TEXT as one keypress per character, with `--delay` between them.
+Newlines are sent as `enter`, tabs as `tab`, `-` as `minus`, and carriage
+returns are dropped. Use `key` for named keys and combinations.
+
+A character up to U+00FF is sent as its Latin-1 keysym; anything above, as
+the X11 Unicode keysym, `0x01000000` plus its code point. X-based servers
+(TigerVNC, KasmVNC, x11vnc) type either. A server that maps keysyms through
+a fixed keyboard layout, as wayvnc and QEMU do, drops a character its layout
+has no key for.
 
 ## typefile FILENAME
 
-Type out the contents of FILENAME as keypresses, as `type` does, with
-`--delay` between them. Newlines are sent as `enter`, tabs as `tab`,
-`-` as `minus`, and carriage returns are dropped, so a CRLF file types the
-same as an LF one. `-` reads from stdin. Slow for anything large;
-`pastefile` sends the same text in one message.
+Type out the contents of FILENAME exactly as `type` would, with `--delay`
+between keypresses, so a CRLF file types the same as an LF one. `-` reads
+from stdin. Slow for anything large; `pastefile` sends the same text in one
+message, if it is all Latin-1.
 
 ## Reading commands from a file or stdin
 

@@ -1,7 +1,19 @@
-## 2.0.0.dev0 (UNRELEASED)
+## 2.0.1.dev0 (UNRELEASED)
 - `vncdo` and `vnclog` start about 70ms sooner: importing the client no longer loads every PIL image plugin up front (@sibson)
+
+## 2.0.0 (2026-12-10)
+- [BREAKING] Python 3.10 is no longer supported; vncdotool needs 3.11 or later. 3.10 reached end of life in October 2026, and the Pillow and autobahn releases that fix their open security advisories no longer support it (@sibson)
+- Python 3.14 is supported and tested (@sibson)
+- The source tarball carries the package, `tests/`, `docs/` with `mkdocs.yml`, and the top-level README, CHANGELOG, DEVELOP and LICENSE; it no longer picks up `specs/`, `debian/` or the repository's contributor tooling (@sibson)
+- [BREAKING] `vncdo --timeout` now bounds each wait on the server instead of the whole run, and defaults to 60 seconds instead of none: connecting, and each `expect`, `rexpect`, `capture`, `rcapture` and `resize`, exits 40 naming the step once it waits that long, and `stable`/`rstable` get that long beyond their window. A run of waits that each finish in time no longer fails on their total, and a single wait over a minute needs `-t SECONDS` or `VNCDOTOOL_TIMEOUT`; `-t 0` waits forever (@sibson, #565)
+- Fix `vncdo` hanging on a password prompt, or reading a line of its script as the password, when there is no terminal: with no credentials given it now exits 3 naming `-p`/`--password` and `VNCDOTOOL_PASSWORD`, for VNC Authentication and Apple Remote Desktop alike. `VNCDOTOOL_PASSWORD`, `VNCDOTOOL_USERNAME` and `VNCDOTOOL_SERVER` supply defaults for `-p`, `-u` and `-s`; based on @aplatogg's #572 (@sibson, @aplatogg, #566)
+- Fix `vncdo type` sending a newline or tab as keysym 0x0a or 0x09 rather than the X keysyms for Return and Tab; it now presses Enter and Tab, and skips a carriage return, as `typefile` already did (@sibson, #567)
+- Fix `type`, `typefile` and `key` sending a character above U+00FF as the keysym that shares its number, which X servers type as nothing or as some other character; it now goes out as the X11 Unicode keysym (`0x01000000` + code point), which TigerVNC, KasmVNC and x11vnc all type correctly. Latin-1 is unchanged. wayvnc and QEMU still drop anything outside their keyboard layout (@sibson, #567)
+- Fix `vncdo` spinning at 100% CPU, past any `--timeout`, when an RFB 3.8 server refuses authentication with an empty reason string; it now exits 3 (@sibson, #262)
 - [WARNING] A `vncdo` command missing an argument, or given a non-number where it takes one (`click`, `move 10`, `move a b`), exits 2 with a usage message instead of a traceback and exit 1 (@Qrytics, #530)
 - The unit suite runs from a source tarball with vncdotool installed anywhere: it no longer needs the console scripts beside the interpreter or a git checkout, so a distribution build such as pybuild can run it (@sibson, #556)
+- Fix a threaded API call returning the result of an earlier call that had timed out, before its own command finished; every later call then stayed one result behind (@NikitaMGrimm, #553)
+- Fix an `api.connect()` client breaking for good after one call returned something other than the client or raised: after `renderScreen()`, the next call ran against the returned `Image`, and after a failed call, such as a `renderRegion` off the screen, every later call raised that same error again (@sibson)
 - Fix `capture`, `expect` and `stable` hanging forever instead of failing when the connection drops mid-call; they now raise `ConnectionLostError` (@sibson)
 - `vnclog -s ws://...`/`wss://...` now works, including `--capture-raw`, for recording a session against a server only reachable over a WebSocket -- Proxmox's console among them. `vnclog` previously refused any `ws://` address outright (@sibson, #138)
 - `docs/library.md` no longer says an application hangs at exit without `api.shutdown()` -- true only before 1.4.0 -- and its VM example calls `api.connect` and `api.shutdown()` instead of a nonexistent `client.connect` (@sibson, #255, #273)
@@ -33,6 +45,9 @@
 - VNC Authentication takes its DES from `cryptography.hazmat.decrepit`, where upstream moved it, rather than the `hazmat.primitives` alias it has been deprecating since 43.0.0 and says it will drop; `cryptography>=43` is now required
 - `vncdo`, `vnclog` and `vncdo-replay` parse their arguments with `argparse` instead of the deprecated `optparse`. Where the command list starts is unchanged -- `vncdo move -10 20`, `vncdo -- key a`, and options after the first command all read as before. Two cases do change: a password given as a separate argument that itself looks like an option now needs the attached spelling, `vncdo -p-dash` or `vncdo --password=-dash`; and `vncdo-replay` reads its own options before the archive or after the command list, no longer between the two -- `vncdo-replay -v ARCHIVE CMD`, not `vncdo-replay ARCHIVE -v CMD` (#354)
 - [BREAKING] `RFBClient.updateRectangle` takes the `PixelFormat` its bytes are in and is called once per rectangle (`fillRectangle` no longer called for a migrated encoding, warned since 1.4.1, #385); `VNCDoToolClient.image_mode` is gone (warned since 1.4, #385); `vncdotool.rfb.Rect` is gone, annotate rectangles as `tuple[int, int, int, int]` (#415). The `FutureWarning` naming this change now says it happened rather than that it will; #385 stays open through the 2.0 release for anyone it broke
+
+## 1.4.2 (2026-09-06)
+- Fix ReadTheDocs builds: install the package before Sphinx runs, since `docs/conf.py` imports `vncdotool` to read `__version__` (@sibson)
 
 ## 1.4.1 (2026-08-19)
 - Start the pluggable-decoders migration (see `specs/decoder-architecture.md`): subclassing `RFBClient.fillRectangle` or `RFBClient.updateRectangle`, or reading/writing `VNCDoToolClient.image_mode`, now raises a `FutureWarning`, since both contracts will change once decoders move out of `rfb.py`. No behavior changes yet; comment on #385 if you rely on either (@sibson, #385)

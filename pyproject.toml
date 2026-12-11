@@ -4,10 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vncdotool"
-version = "2.0.0.dev0"
-description = "Command line VNC client"
+version = "2.0.1.dev0"
+description = "CLI and Python library to automate and test anything that runs a VNC server"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE.txt"]
 authors = [{ name = "Marc Sibson", email = "sibson+vncdotool@gmail.com" }]
@@ -22,10 +22,10 @@ classifiers = [
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX",
     "Programming Language :: Python",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Multimedia :: Graphics :: Viewers",
     "Topic :: Software Development :: Testing",
 ]
@@ -69,12 +69,15 @@ packages = ["vncdotool"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "vncdotool",
-    "tests",
-    "docs",
-    "*.md",
-    "*.txt",
-    "pyproject.toml",
+    "/vncdotool",
+    "/tests",
+    "/docs",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/DEVELOP.md",
+    "/LICENSE.txt",
+    "/mkdocs.yml",
+    "/pyproject.toml",
 ]
 
 [tool.mypy]

@@ -317,6 +317,27 @@ class TestRFB(TestCase):
         assert "VNC Authentication (2)" in reason
         assert self.client._aborted
 
+    def test_auth_failure_with_empty_reason_ends_the_handshake_once(self):
+        finish = mock.Mock()
+
+        def stop_parser_if_reentered(proceed: bool) -> None:
+            if finish.call_count > 1:
+                self.client._aborted = True
+
+        finish.side_effect = stop_parser_if_reentered
+        self.client._finishSecurity = finish
+        self.client.vncAuthFailed = mock.Mock()
+
+        self.client.dataReceived(b"RFB 003.008\n")
+        self.client.dataReceived(b"\x01\x01")  # one security type: None
+        self.client.dataReceived(
+            b"\x00\x00\x00\x01"  # SecurityResult: failed
+            b"\x00\x00\x00\x00"  # reason-length 0
+        )
+
+        self.client.vncAuthFailed.assert_called_once_with(b"")
+        finish.assert_called_once_with(False)
+
     def test_ardRequestCredentials_prompts_when_factory_has_no_username(self):
         self.client.factory = rfb.RFBFactory()
         with (

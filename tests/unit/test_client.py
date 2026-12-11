@@ -240,6 +240,29 @@ class TestVNCDoToolClient(TestCase):
         client.keyEvent.assert_any_call(Key.ForwardSlash, down=1)
         client.keyEvent.assert_any_call(Key.ForwardSlash, down=0)
 
+    def test_keyPress_latin1_sends_its_code_point(self):
+        client = self.client
+        client.keyPress('é')
+        client.keyEvent.assert_any_call(0xE9, down=1)
+        client.keyEvent.assert_any_call(0xE9, down=0)
+
+    def test_keyPress_above_latin1_sends_unicode_keysym(self):
+        client = self.client
+        client.keyPress('α')
+        client.keyEvent.assert_any_call(0x10003B1, down=1)
+        client.keyEvent.assert_any_call(0x10003B1, down=0)
+
+    def test_keyPress_outside_bmp_sends_unicode_keysym(self):
+        client = self.client
+        client.keyPress('😀')
+        client.keyEvent.assert_any_call(0x101F600, down=1)
+
+    def test_keyPress_modifier_with_unicode_char(self):
+        client = self.client
+        client.keyPress('ctrl-ж')
+        client.keyEvent.assert_any_call(Key.ControlLeft, down=1)
+        client.keyEvent.assert_any_call(0x1000436, down=1)
+
     @mock.patch('vncdotool.client.Deferred')
     def test_captureScreen(self, Deferred):
         client = self.client

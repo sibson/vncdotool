@@ -1,11 +1,14 @@
 """Raw encoding. RFC 6143 section 7.7.1."""
 from __future__ import annotations
 
-from typing import Any, ClassVar, Generator
+from typing import TYPE_CHECKING, ClassVar, Generator
 
 from ..const import Encoding
 from ..pixelformat import PixelFormat
 from .base import Outcome, Paste, PixelDecoder, Rect
+
+if TYPE_CHECKING:
+    from ..rfb import RFBClient
 
 
 class RawDecoder(PixelDecoder):
@@ -17,9 +20,8 @@ class RawDecoder(PixelDecoder):
     ENCODING: ClassVar[Encoding] = Encoding.RAW
 
     def decode(
-        self, client: Any, rect: Rect, pixel_format: PixelFormat
+        self, client: RFBClient, rect: Rect, pixel_format: PixelFormat
     ) -> Generator[int, bytes, Outcome]:
         client.requireFits(rect[2], rect[3])
-        output_format = self.output_format(pixel_format)
-        data = yield rect[2] * rect[3] * output_format.bypp
-        return Outcome(True, Paste(data, output_format))
+        data = yield rect[2] * rect[3] * pixel_format.bypp
+        return Outcome(True, Paste(data, pixel_format))
