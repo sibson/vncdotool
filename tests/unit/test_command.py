@@ -9,7 +9,9 @@ import unittest
 from struct import pack
 from unittest import mock, skipUnless
 
+from twisted.internet.defer import Deferred
 from twisted.internet.error import ConnectionDone, ConnectionRefusedError, DNSLookupError
+from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
 from vncdotool import command, pixelformat, websocket
@@ -650,6 +652,7 @@ class TestBuildTool(unittest.TestCase):
             host='127.0.0.1',
             port=5900,
             address_family=socket.AF_INET,
+            timeout=0,
         )
 
     def test_undecided_exit_status_starts_none(self, reactor, connect) -> None:
@@ -1023,6 +1026,24 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
             options, args = self.parse(['key', 'a'])
         assert options.delay == 25
 
+    def test_the_timeout_defaults_to_a_minute(self) -> None:
+        with mock.patch.dict(os.environ):
+            os.environ.pop('VNCDOTOOL_TIMEOUT', None)
+            options, args = self.parse(['key', 'a'])
+        assert options.timeout == 60
+
+    def test_the_timeout_default_comes_from_the_environment(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_TIMEOUT': '2.5'}):
+            options, args = self.parse(['key', 'a'])
+        assert options.timeout == 2.5
+
+    def test_a_zero_timeout_is_accepted(self) -> None:
+        options, args = self.parse(['-t', '0', 'key', 'a'])
+        assert options.timeout == 0
+
+    def test_a_negative_timeout_is_a_usage_error(self) -> None:
+        assert '--timeout' in self.usage_error(['-t', '-1', 'key', 'a'])
+
     def test_credentials_and_server_default_from_the_environment(self) -> None:
         env = {
             'VNCDOTOOL_PASSWORD': 'sekrit',
@@ -1236,3 +1257,133 @@ class TestResolveCursorMode(unittest.TestCase):
         """
         error = self.usage_error(cursor=CursorMode.OMIT, localcursor=True)
         assert '--cursor none contradicts --localcursor' in error
+
+
+class ClockReactor(Clock):
+    exit_status = None
+
+    def stop(self) -> None:
+        pass
+
+
+class TestPerWaitTimeout(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.reactor = ClockReactor()
+        patcher = mock.patch('vncdotool.command.reactor', self.reactor)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.stderr = io.StringIO()
+        redirect = contextlib.redirect_stderr(self.stderr)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
+        self.factory = command.VNCDoCLIFactory()
+        self.client = mock.Mock()
+        self.waits: list[Deferred] = []
+
+    def pending(self, *args) -> Deferred:
+        d: Deferred = Deferred()
+        self.waits.append(d)
+        return d
+
+    def build(self, args, timeout=60) -> None:
+        with mock.patch.object(command.VNCDoCLIClient, 'expectScreen', self.pending), \
+                mock.patch.object(command.VNCDoCLIClient, 'stableScreen', self.pending), \
+                mock.patch.object(command.VNCDoCLIClient, 'resizeScreen', self.pending), \
+                mock.patch.object(command.VNCDoCLIClient, 'captureScreen', self.pending), \
+                mock.patch.object(command.VNCDoCLIClient, 'pause', self.pending):
+            command.build_command_list(self.factory, args, timeout=timeout)
+        self.factory.deferred.callback(self.client)
+
+    def test_a_wait_that_never_finishes_exits_timeout_naming_the_step(self) -> None:
+        self.build(['expect', 'login.png'])
+
+        self.reactor.advance(60)
+
+        assert self.reactor.exit_status == command.ExitStatus.TIMEOUT
+        assert 'expect login.png: no match within 60s' in self.stderr.getvalue()
+
+    def assertTimesOut(self, args, step, after=60) -> None:
+        self.build(args)
+        self.reactor.advance(after)
+        assert self.reactor.exit_status == command.ExitStatus.TIMEOUT
+        assert f'{step} within {after}s' in self.stderr.getvalue()
+
+    def test_a_stable_that_never_settles_times_out_past_its_window(self) -> None:
+        self.assertTimesOut(['stable', '90'], 'stable 90: screen never settled', after=150)
+
+    def test_a_stable_window_longer_than_the_timeout_is_waited_out(self) -> None:
+        self.build(['stable', '90'])
+
+        self.reactor.advance(149)
+
+        assert self.reactor.exit_status is None
+
+    def test_a_resize_never_answered_times_out(self) -> None:
+        self.assertTimesOut(['resize', '800', '600'], 'resize 800 600: no answer')
+
+    def test_a_capture_never_updated_times_out(self) -> None:
+        self.assertTimesOut(['capture', 'shot.png'], 'capture shot.png: no screen update')
+
+    def test_waits_that_each_finish_in_time_never_add_up_to_a_timeout(self) -> None:
+        self.build(['expect', 'a.png', 'expect', 'b.png'])
+
+        self.reactor.advance(40)
+        self.waits[0].callback(self.client)
+        self.reactor.advance(40)
+        self.waits[1].callback(self.client)
+        self.reactor.advance(60)
+
+        assert self.reactor.exit_status is None
+        assert not self.reactor.getDelayedCalls()
+
+    def test_a_pause_is_not_bounded(self) -> None:
+        self.build(['pause', '120'])
+
+        self.reactor.advance(121)
+
+        assert self.reactor.exit_status is None
+
+    def test_a_zero_timeout_bounds_nothing(self) -> None:
+        self.build(['expect', 'login.png'], timeout=0)
+
+        self.reactor.advance(3600)
+
+        assert self.reactor.exit_status is None
+
+
+@mock.patch('vncdotool.command.factory_connect')
+class TestHandshakeTimeout(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.reactor = ClockReactor()
+        patcher = mock.patch('vncdotool.command.reactor', self.reactor)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.options = mock.Mock(
+            verbose=False,
+            delay=None,
+            warp=1.0,
+            incremental_refreshes=0,
+            host='10.0.0.5',
+            port=5900,
+            address_family=socket.AF_INET,
+            timeout=60,
+        )
+
+    def test_a_server_that_never_finishes_the_handshake_exits_timeout(self, connect) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            command.build_tool(self.options, ['key', 'a'])
+            self.reactor.advance(60)
+
+        assert self.reactor.exit_status == command.ExitStatus.TIMEOUT
+        assert 'connect to 10.0.0.5:5900: no handshake within 60s' in stderr.getvalue()
+
+    def test_connecting_in_time_disarms_the_handshake_bound(self, connect) -> None:
+        factory = command.build_tool(self.options, [])
+
+        self.reactor.advance(59)
+        factory.deferred.callback(mock.Mock())
+
+        assert not [c for c in self.reactor.getDelayedCalls() if c.func != self.reactor.stop]
