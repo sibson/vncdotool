@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred); nothing built yet. Exploration of
+Status: design accepted (items 1-7; 8 deferred). Built: 1. Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.

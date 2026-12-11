@@ -1,5 +1,5 @@
 site_name: VNCDoTool
-site_description: CLI and Python library to automate and test anything that runs a VNC server
+site_description: VNC client and CLI for automation, testing and AI computer-use agents
 repo_url: https://github.com/sibson/vncdotool
 edit_uri: edit/main/docs/
 

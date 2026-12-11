@@ -1,10 +1,20 @@
 # vncdotool
 
-vncdotool is a CLI and Python library to automate and test anything that runs a VNC server.
-It drives virtual machines, remote desktops and hardware devices that are
-otherwise difficult to control.
+vncdotool is a VNC client, CLI and Python library for automation, testing and
+AI computer-use agents. It sees and drives any machine with a VNC server --
+virtual machines, remote desktops, hypervisor consoles, hardware devices --
+including the ones you cannot install anything on.
 
-It's under active development and seems to be working, but please report any problems you have.
+- **Honest screenshots.** A capture holds what the server drew: no stray
+  mouse pointer, and lossless unless you ask for JPEG. `stable` waits for
+  the screen to stop changing before you look.
+- **Tested against real servers.** Every change runs against real VNC
+  servers, across encodings and security types; please report any problems
+  you have.
+- **Replayable.** What worked once becomes a `.vdo` script that `vncdo`
+  replays in CI with no person, or model, in the loop. [Exit
+  statuses](usage.md#exit-status) are grouped by cause, so a script or an
+  agent can branch on why it failed.
 
 ## Quick Start
 
