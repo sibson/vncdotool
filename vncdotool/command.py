@@ -145,6 +145,7 @@ class VNCDoCLIClient(VNCDoToolClient):
 
 class VNCDoCLIFactory(VNCDoToolFactory):
     protocol = VNCDoCLIClient
+    exit_status: ExitStatus | None = None
 
     def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:
         # losing the connection is never itself a success: the command chain
@@ -158,7 +159,7 @@ class VNCDoCLIFactory(VNCDoToolFactory):
     def error(
         self, reason: Failure, default: ExitStatus = ExitStatus.COMMAND_FAILED
     ) -> None:
-        if reactor.exit_status is not None:
+        if self.exit_status is not None:
             return
         print(reason.getErrorMessage(), file=sys.stderr)
         log.debug(reason.getTraceback())
@@ -173,9 +174,9 @@ class VNCDoCLIFactory(VNCDoToolFactory):
 
     def done(self, exit_code: ExitStatus) -> None:
         # first outcome wins; the expected close follows a completed run
-        if reactor.exit_status is not None:
+        if self.exit_status is not None:
             return
-        reactor.exit_status = exit_code
+        self.exit_status = exit_code
         reactor.callLater(0.1, reactor.stop)
 
 
@@ -488,9 +489,6 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
         print(f"invalid command arguments: {exc}", file=sys.stderr)
         sys.exit(ExitStatus.USAGE)
 
-    # no outcome decided yet; set before connecting so a synchronous
-    # connection failure has somewhere to record itself
-    reactor.exit_status = None
     factory_connect(factory, options.host, options.port, options.address_family)
 
     factory.deferred.addCallback(lambda client: client.transport.loseConnection())
@@ -506,7 +504,6 @@ def build_proxy(options: argparse.Namespace) -> VNCLoggingServerFactory:
     factory.server_address = options.server
     factory.address_family = options.address_family
     port = reactor.listenTCP(options.listen, factory)
-    reactor.exit_status = 0
     factory.listen_port = port.getHost().port
 
     return factory
@@ -741,11 +738,11 @@ def vnclog() -> None:
             env=os.environ,
         )
     reactor.run()
-    if factory.capture_failed and not reactor.exit_status:
+    if factory.capture_failed:
         # Aborted or unwritable capture: the contributor has no archive, so
         # exiting 0 would tell a script the capture succeeded.
         sys.exit(ExitStatus.COMMAND_FAILED)
-    sys.exit(reactor.exit_status)
+    sys.exit(ExitStatus.SUCCESS)
 
 
 def vncdo(argv: list[str] | None = None) -> None:
@@ -951,7 +948,7 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     reactor.run()
 
-    sys.exit(ExitStatus.ERROR if reactor.exit_status is None else reactor.exit_status)
+    sys.exit(ExitStatus.ERROR if factory.exit_status is None else factory.exit_status)
 
 
 def vncdo_replay() -> None:

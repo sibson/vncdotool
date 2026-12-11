@@ -121,7 +121,7 @@ def _wrapping_factory_class() -> type:
         protocol = ClosingProtocol
         log = handshake_log
 
-        def __init__(self, factory: ClientFactory, url: str, **kwargs: Any) -> None:
+        def __init__(self, factory: ClientFactory[Any], url: str, **kwargs: Any) -> None:
             super().__init__(factory, url, **kwargs)
             # Go's x/net/websocket, which Selenoid is built on, refuses a
             # handshake offering two subprotocols and one carrying no Origin
@@ -142,7 +142,7 @@ def _wrapping_factory_class() -> type:
     return ClosingFactory
 
 
-def connect(reactor: IReactorCore, factory: ClientFactory, url: str) -> Deferred:
+def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Deferred:
     """Connect `factory` to `url`, tunnelling its byte stream over a WebSocket."""
     wrapping_factory = _wrapping_factory_class()
 
