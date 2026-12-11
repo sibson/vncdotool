@@ -8,7 +8,7 @@ from PIL import Image
 from vncdotool import command
 from vncdotool.client import apply_max_size
 from vncdotool.cursor import CursorMode
-from vncdotool.vdo import Recorder, vdo_line
+from vncdotool.vdo import Recorder, is_checkpoint_name, vdo_line
 
 
 class TestVdoLine(unittest.TestCase):
@@ -134,8 +134,14 @@ class TestCheckpointParsing(unittest.TestCase):
             command.build_command_list(mock.Mock(), ["checkpoint", "x"])
 
     def test_checkpoint_takes_a_name_not_a_path(self) -> None:
-        with self.assertRaisesRegex(command.CommandParseError, "not a path"):
-            command.build_command_list(mock.Mock(), ["checkpoint", "a/b"], recorder=mock.Mock())
+        for name in ("a/b", "a\\b", "C:b", "..", ".hidden", "", "a b"):
+            with self.subTest(name=name), self.assertRaisesRegex(command.CommandParseError, "not a path"):
+                command.build_command_list(mock.Mock(), ["checkpoint", name], recorder=mock.Mock())
+
+    def test_checkpoint_names(self) -> None:
+        for name in ("start", "step-2.done", "_x"):
+            with self.subTest(name=name):
+                self.assertTrue(is_checkpoint_name(name))
 
     def test_checkpoint_takes_a_whole_region(self) -> None:
         with self.assertRaisesRegex(command.CommandParseError, "X Y W H"):

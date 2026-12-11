@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
 from typing import IO
 
 SETTLE = 0.5
+CHECKPOINT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
+
+
+def is_checkpoint_name(name: str) -> bool:
+    return CHECKPOINT_NAME.fullmatch(name) is not None
 
 
 def vdo_line(*tokens: object) -> str:

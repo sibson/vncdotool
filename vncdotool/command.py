@@ -51,7 +51,7 @@ from .client import (
 from .loggingproxy import VNCLoggingServerFactory
 from .replay import Capture
 from .security import SecurityError
-from .vdo import SETTLE, Recorder
+from .vdo import SETTLE, Recorder, is_checkpoint_name
 
 log = logging.getLogger()
 
@@ -632,8 +632,10 @@ def build_command_list(
             if recorder is None:
                 raise CommandParseError("checkpoint adds to a script being recorded: pass --record FILE")
             name = args.pop(0)
-            if not name or os.sep in name or (os.altsep and os.altsep in name):
-                raise CommandParseError(f'checkpoint takes a name for NAME.png, not a path: "{name}"')
+            if not is_checkpoint_name(name):
+                raise CommandParseError(
+                    f'checkpoint takes a name of letters, digits, "_", "." and "-" for NAME.png, not a path: "{name}"'
+                )
             region = _leading_ints(args, 4)
             if len(region) not in (0, 4):
                 raise CommandParseError("checkpoint takes a region as X Y W H, or none")

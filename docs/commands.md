@@ -26,7 +26,7 @@ Only with `--record FILE`. Wait for the screen, or the W by H region at X,Y,
 to go half a second without changing, save it as `NAME.png` in FILE's
 directory, and add `expect NAME.png` (or `rexpect NAME.png X Y`) to the
 script, so a replay checks the screen got there. The image is always in the
-server's pixels, whatever `--max-size` says. NAME is a name, not a path.
+server's pixels, whatever `--max-size` says. NAME is letters, digits, `_`, `.` and `-`, not starting with `.`; never a path.
 Without `--record`, or with a region of other than four numbers, it exits 2.
 
 ## click BUTTON [X Y]
