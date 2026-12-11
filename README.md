@@ -4,14 +4,19 @@
 [![Coverage](https://codecov.io/gh/sibson/vncdotool/branch/main/graph/badge.svg)](https://app.codecov.io/gh/sibson/vncdotool)
 [![ReadTheDocs](https://readthedocs.org/projects/vncdotool/badge/?version=latest&style=flat)](https://vncdotool.readthedocs.io/en/latest/)
 
+<!-- --8<-- [start:body] -->
 # vncdotool
 
-vncdotool is a CLI and Python library to automate and test anything that runs a VNC server.
-It drives virtual machines, remote desktops and hardware devices that are
-otherwise difficult to control.
+vncdotool is a VNC client, CLI and Python library for automation, testing and
+AI computer-use agents. It types, clicks, takes screenshots and waits for the
+screen on any machine with a VNC server: virtual machines, remote desktops,
+hypervisor consoles, hardware devices.
 
-Every change is tested against real VNC servers, listed under
-[Server Support](#server-support); please report any problems you have.
+- Screenshots hold what the server drew, without the mouse pointer.
+- A session can be saved as a `.vdo` script and replayed in CI.
+- Every change is tested against the servers under
+  [Server Support](#server-support);
+  please report any problems you have.
 
 ## Quick Start
 
@@ -53,7 +58,7 @@ You can also take a screen capture with:
 vncdo -s vncserver capture screen.png
 ```
 
-More documentation can be found on [Read the Docs](http://vncdotool.readthedocs.org).
+See [Installation](https://vncdotool.readthedocs.io/en/latest/install/) and [Usage](https://vncdotool.readthedocs.io/en/latest/usage/) for the rest.
 
 ## Server Support
 
@@ -108,3 +113,4 @@ and the VNC server you are using it with.
 Thanks to Chris Liechti, techtonik and Todd Whiteman for developing the RFB
 and DES implementations used by vncdotool.
 Also, to the [rfbproto](https://github.com/rfbproto/rfbproto) project for maintaining the community RFB specification.
+<!-- --8<-- [end:body] -->

@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred); nothing built yet. Exploration of
+Status: design accepted (items 1-7; 8 deferred). Built: 1. Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -210,6 +210,11 @@ week or more.
   `commands`, `library` and this proposal's eventual user doc.
 
 No new dependency. One new file (`llms.txt`).
+
+- As built: `docs/index.md` is now only a `pymdownx.snippets` include of
+  the README between `[start:body]` and `[end:body]` markers, because the two
+  had drifted into near copies (index was carrying a stale acknowledgement).
+  The positioning is a plain list of facts rather than bold-headed claims.
 
 ### 2. Make the CLI safe for a non-interactive caller (impact high, effort S)
 

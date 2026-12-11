@@ -136,7 +136,7 @@ rough order of speed:
 ```
 git log -S'<symbol>' --oneline -- vncdotool/        # when did this change?
 git log -L<start>,<end>:vncdotool/client.py         # history of these lines
-grep -n '#<NNN>' CHANGELOG.rst                      # changelog references
+grep -n '#<NNN>' CHANGELOG.md changes.d/*.txt        # changelog references
 ```
 
 plus `search_issues` for a *merged* PR mentioning the number. A fix you can name
@@ -148,7 +148,7 @@ Check for a shallow clone first (`.git/shallow`, or a suspiciously short
 older, which reads exactly like "changed recently" and will walk you into naming
 the wrong commit. When history is truncated, get it from the API instead —
 `search_commits` and the closed issue or PR will date a fix properly where local
-history can't. Failing that, cite `CHANGELOG.rst`: an honest `CHANGELOG.rst:12`
+history can't. Failing that, cite `CHANGELOG.md`: an honest `CHANGELOG.md:12`
 is worth more than a confident sha that means nothing.
 
 **4. Check version relevance.** The tree supports python >= 3.9 (CI runs

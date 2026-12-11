@@ -24,16 +24,36 @@ help:
 	@echo "coverage:	run both suites under coverage and report"
 	@echo "docs:		build documentation"
 	@echo "prose-lint:	check docs, README, and specs with vale"
+	@echo "changes-preview:	show the unreleased CHANGELOG section with changes.d/ folded in"
 	@echo "release:	tag and push current version to trigger PyPI release"
 
 VERSION := $(shell uv version --bump stable --dry-run --short --no-sync 2>/dev/null)
 NEXT_VERSION := $(shell uv version --bump patch --bump dev=0 --dry-run --short --no-sync 2>/dev/null)
+
+ASSEMBLE_CHANGES = awk ' \
+	FILENAME != "CHANGELOG.md" { \
+		if (NF == 0) next; \
+		sub(/^[ \t]+/, ""); sub(/[ \t]+$$/, ""); \
+		if (FILENAME != cur) { if (cur != "") buf = buf "\n"; cur = FILENAME; sub(/^- /, ""); buf = buf "- " $$0 } \
+		else buf = buf " " $$0; \
+		next \
+	} \
+	{ print } \
+	FNR == 1 && buf != "" { print buf } \
+	' $$(ls changes.d/*.txt 2>/dev/null | sort) CHANGELOG.md
+
+.PHONY: changes-preview
+changes-preview:
+	@$(ASSEMBLE_CHANGES) | awk 'NR > 1 && /^## / { exit } { print }'
 
 .PHONY: release
 release: test-unit
 	@echo "Releasing $(VERSION)"
 	grep -Eq '^## [^ ]+ \(UNRELEASED\)$$' CHANGELOG.md
 	uv version --bump stable --no-sync
+	$(ASSEMBLE_CHANGES) > CHANGELOG.md.new
+	mv CHANGELOG.md.new CHANGELOG.md
+	git rm -q --ignore-unmatch 'changes.d/*.txt'
 	sd '^## \S+ \(UNRELEASED\)$$' "## $(VERSION) ($(shell date +%Y-%m-%d))" CHANGELOG.md
 	git add pyproject.toml uv.lock CHANGELOG.md
 	git commit -m "Release $(VERSION)"
