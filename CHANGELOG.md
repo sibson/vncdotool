@@ -1,4 +1,4 @@
-## 2.0.0.dev0 (UNRELEASED)
+## 2.0.0 (2026-12-10)
 - [BREAKING] Python 3.10 is no longer supported; vncdotool needs 3.11 or later. 3.10 reached end of life in October 2026, and the Pillow and autobahn releases that fix their open security advisories no longer support it (@sibson)
 - Python 3.14 is supported and tested (@sibson)
 - The source tarball carries the package, `tests/`, `docs/` with `mkdocs.yml`, and the top-level README, CHANGELOG, DEVELOP and LICENSE; it no longer picks up `specs/`, `debian/` or the repository's contributor tooling (@sibson)

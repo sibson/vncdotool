@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vncdotool"
-version = "2.0.0.dev0"
+version = "2.0.0"
 description = "CLI and Python library to automate and test anything that runs a VNC server"
 readme = "README.md"
 requires-python = ">=3.11"
