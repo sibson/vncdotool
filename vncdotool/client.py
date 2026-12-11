@@ -242,6 +242,9 @@ class VNCDoToolClient(rfb.RFBClient):
     cursor: Image.Image | None = None
     cmask: Image.Image | None = None
 
+    max_size: tuple[int, int] | None = None
+    captured_size: tuple[int, int] | None = None
+
     screens: tuple[rfb.Screen, ...] = ()
     _resize: _PendingResize | None = None
     _saw_extended_desktop_size: bool = False
@@ -418,6 +421,36 @@ class VNCDoToolClient(rfb.RFBClient):
         if box[0] < 0 or box[1] < 0 or box[2] > width or box[3] > height:
             raise RegionError(f"region {box} is not inside the {width}x{height} screen")
 
+    @property
+    def scale(self) -> float:
+        if self.max_size is None or not self.width or not self.height:
+            return 1.0
+        return min(1.0, self.max_size[0] / self.width, self.max_size[1] / self.height)
+
+    def toNative(self, x: int, y: int) -> tuple[int, int]:
+        scale = self.scale
+        return (
+            min(round(x / scale), max(self.width - 1, 0)),
+            min(round(y / scale), max(self.height - 1, 0)),
+        )
+
+    def toScaled(self, x: int, y: int) -> tuple[int, int]:
+        scale = self.scale
+        return round(x * scale), round(y * scale)
+
+    def regionToNative(self, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
+        scale = self.scale
+        left, top = round(x / scale), round(y / scale)
+        return left, top, round((x + w) / scale) - left, round((y + h) / scale) - top
+
+    def scaleImage(self, image: Image.Image) -> Image.Image:
+        scale = self.scale
+        if scale == 1.0:
+            return image
+        width, height = image.size
+        size = (max(1, round(width * scale)), max(1, round(height * scale)))
+        return image.resize(size, Image.Resampling.LANCZOS)
+
     def renderScreen(self) -> Image.Image:
         """The display as a capture or a comparison sees it.
 
@@ -460,7 +493,9 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("captureSave %s", fp)
         if box:
             self._requireOnScreen(box)
-        self._render(box).save(fp, format=format)
+        image = self.scaleImage(self._render(box))
+        image.save(fp, format=format)
+        self.captured_size = image.size
 
         return self
 
@@ -941,6 +976,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
     jpeg_quality: int | None = None
     fuzz: int | None = None
     blur: int = 0
+    max_size: tuple[int, int] | None = None
 
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()
@@ -953,6 +989,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
         protocol.requested_jpeg_quality = self.jpeg_quality
         protocol.fuzz = self.fuzz
         protocol.blur = self.blur
+        protocol.max_size = self.max_size
         return protocol
 
     def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:

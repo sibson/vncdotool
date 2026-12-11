@@ -694,6 +694,73 @@ class TestVNCDoToolClient(TestCase):
         assert 'unknown encoding' in str(reason.value)
 
 
+class TestMaxSize(TestCase):
+
+    def client(self, width: int, height: int, max_size=None) -> VNCDoToolClient:
+        client = VNCDoToolClient()
+        client.factory = mock.Mock(cursor=CursorMode.OMIT)
+        client.width, client.height, client.max_size = width, height, max_size
+        client.screen = Image.new("RGB", (width, height), "white")
+        return client
+
+    def test_no_max_size_is_unscaled(self) -> None:
+        client = self.client(2560, 1440)
+        self.assertEqual(client.scale, 1.0)
+        self.assertEqual(client.toNative(100, 200), (100, 200))
+
+    def test_a_screen_inside_the_box_is_not_enlarged(self) -> None:
+        self.assertEqual(self.client(1280, 800, (1920, 1080)).scale, 1.0)
+
+    def test_the_tighter_edge_sets_the_scale(self) -> None:
+        self.assertEqual(self.client(2560, 1440, (1920, 1920)).scale, 0.75)
+        self.assertEqual(self.client(2560, 1440, (2560, 720)).scale, 0.5)
+
+    def test_a_desktop_resize_recomputes_the_scale(self) -> None:
+        client = self.client(2560, 1440, (1280, 1280))
+        client.updateDesktopSize(1280, 720)
+        self.assertEqual(client.scale, 1.0)
+
+    def test_coordinates_map_back_with_rounding(self) -> None:
+        client = self.client(2560, 1440, (1920, 1080))
+        self.assertEqual(client.toNative(640, 400), (853, 533))
+        self.assertEqual(client.toScaled(853, 533), (640, 400))
+
+    def test_the_far_edge_maps_onto_the_screen(self) -> None:
+        client = self.client(2560, 1440, (1920, 1080))
+        self.assertEqual(client.toNative(1920, 1080), (2559, 1439))
+
+    def test_a_region_maps_back_whole(self) -> None:
+        client = self.client(2000, 1000, (1000, 1000))
+        self.assertEqual(client.regionToNative(10, 20, 30, 40), (20, 40, 60, 80))
+
+    def test_a_capture_is_written_at_the_scaled_size(self) -> None:
+        client = self.client(2560, 1440, (1920, 1080))
+        out = io.BytesIO()
+        client._captureSave(None, out, format="PNG")
+        self.assertEqual(Image.open(out).size, (1920, 1080))
+        self.assertEqual(client.captured_size, (1920, 1080))
+
+    def test_a_region_capture_is_scaled_too(self) -> None:
+        client = self.client(2000, 1000, (1000, 1000))
+        out = io.BytesIO()
+        client._captureSave(None, out, client_box(client, 10, 20, 30, 40), format="PNG")
+        self.assertEqual(Image.open(out).size, (30, 40))
+
+    def test_comparisons_stay_native(self) -> None:
+        client = self.client(2560, 1440, (1920, 1080))
+        self.assertEqual(client.renderScreen().size, (2560, 1440))
+
+    def test_the_factory_hands_its_max_size_to_the_protocol(self) -> None:
+        factory = VNCDoToolFactory()
+        factory.max_size = (800, 600)
+        self.assertEqual(factory.buildProtocol(None).max_size, (800, 600))
+
+
+def client_box(client: VNCDoToolClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
+    nx, ny, nw, nh = client.regionToNative(x, y, w, h)
+    return nx, ny, nx + nw, ny + nh
+
+
 class TestVNCDoToolFactory(TestCase):
 
     def setUp(self) -> None:

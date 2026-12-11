@@ -151,6 +151,15 @@ class TestVNCEVSink(TestCase):
         logs = wait_for_log_line("vncev", points, offset=offset)
         self.assertInOrder(logs, points)
 
+    def test_max_size_maps_a_click_back_to_the_server(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(VNCEV, "click", "1", "10", "20", "pointer", options=("--max-size", "50x50"))
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+        self.assertEqual(result.stdout.strip(), "10 20")
+
+        logs = wait_for_log_line("vncev", [r"Ptr: mouse button mask 0x1 at 20,40"], offset=offset)
+        self.assertRegex(logs, r"Ptr: mouse button mask 0x1 at 20,40", f"no click at 20,40 in vncev logs:\n{logs}")
+
     def test_pointer_prints_where_the_pointer_was_put(self) -> None:
         result = run_vncdo(VNCEV, "move", "51", "62", "pointer")
         self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")

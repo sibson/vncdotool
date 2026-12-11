@@ -143,10 +143,29 @@ class TestBuildCommandList(unittest.TestCase):
     def test_pointer_prints_the_clients_position(self) -> None:
         self.call_build_commands_list('pointer')
         [(report,)] = self.added()
-        client = mock.Mock(x=12, y=34)
+        client = command.VNCDoCLIClient()
+        client.x, client.y = 12, 34
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertIs(report(client), client)
         self.assertEqual(out.getvalue(), '12 34\n')
+
+    def test_pointer_under_max_size_prints_the_scaled_position(self) -> None:
+        self.call_build_commands_list('pointer')
+        [(report,)] = self.added()
+        client = command.VNCDoCLIClient()
+        client.width, client.height, client.max_size = 2000, 1000, (1000, 1000)
+        client.x, client.y = 600, 401
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            report(client)
+        self.assertEqual(out.getvalue(), '300 200\n')
+
+    def test_max_size_maps_coordinates_when_the_command_runs(self) -> None:
+        self.call_build_commands_list('move 1 2 click 1 3 4 drag 5 6 rcapture r.png 1 2 3 4 rstable 1 1 2 3 4', scaled=True)
+        called = [c.args[0] for c in self.deferred.addCallback.call_args_list]
+        for scaled in (command._scaled_move, command._scaled_drag, command._scaled_capture_region,
+                       command._scaled_stable_region):
+            self.assertIn(scaled, called)
+        self.assertNotIn(self.client.mouseMove, called)
 
     def test_type(self) -> None:
         self.call_build_commands_list('type foobar')
@@ -711,6 +730,7 @@ class TestBuildTool(unittest.TestCase):
             address_family=socket.AF_INET,
             timeout=0,
             report=None,
+            max_size=None,
         )
 
     def test_undecided_exit_status_starts_none(self, reactor, connect) -> None:
@@ -1148,6 +1168,14 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_an_unknown_pixel_format_is_a_usage_error(self) -> None:
         assert 'rgb999' in self.usage_error(['--pixel-format', 'rgb999', 'key', 'a'])
 
+    def test_max_size_is_width_x_height(self) -> None:
+        self.assertEqual(command.parse_size('1920x1080'), (1920, 1080))
+        self.assertEqual(command.parse_size('1280X800'), (1280, 800))
+
+    def test_a_malformed_max_size_is_a_usage_error(self) -> None:
+        for bad in ('1920', '0x100', 'axb', '1920x'):
+            assert '--max-size' in self.usage_error(['--max-size', bad, 'key', 'a']), bad
+
     def test_help_lists_the_command_vocabulary(self) -> None:
         help_text = self.output_of(['--help'])
         assert 'Common Commands (CMD):' in help_text
@@ -1329,10 +1357,18 @@ class TestJSONReport(unittest.TestCase):
     def rendered(self, report, status=command.ExitStatus.SUCCESS) -> dict:
         return json.loads(report.render(status))
 
-    def connected_client(self):
-        client = mock.Mock(screen=None, width=1280, height=800, x=640, y=400)
-        client.name = b'desk'
+    def connected_client(self, max_size=None):
+        client = command.VNCDoCLIClient()
+        client.name, client.width, client.height, client.x, client.y = b'desk', 1280, 800, 640, 400
+        client.max_size = max_size
         return client
+
+    def test_a_scaled_run_reports_the_scale_and_a_scaled_pointer(self) -> None:
+        report = command.JSONReport()
+        report.connected(self.connected_client(max_size=(640, 640)))
+        rendered = self.rendered(report)
+        self.assertEqual(rendered['desktop'], {'name': 'desk', 'width': 1280, 'height': 800, 'scale': 0.5})
+        self.assertEqual(rendered['pointer'], {'x': 320, 'y': 200})
 
     def test_a_run_that_never_connected_has_no_desktop(self) -> None:
         self.assertEqual(self.rendered(command.JSONReport(), command.ExitStatus.CONNECTION_FAILED), {
@@ -1349,9 +1385,10 @@ class TestJSONReport(unittest.TestCase):
     def test_a_capture_reports_the_size_written(self) -> None:
         report = command.JSONReport()
         client = self.connected_client()
-        client.screen = mock.Mock(size=(1024, 768))
+        client.captured_size = (1024, 768)
         report.captured(client, 'whole.png')
-        report.captured(client, 'part.png', (10, 20))
+        client.captured_size = (10, 20)
+        report.captured(client, 'part.png')
         self.assertEqual(self.rendered(report)['captures'], [
             {'path': 'whole.png', 'width': 1024, 'height': 768},
             {'path': 'part.png', 'width': 10, 'height': 20},
@@ -1374,7 +1411,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
     def options(self, report) -> mock.Mock:
         return mock.Mock(
             verbose=False, delay=None, warp=1.0, incremental_refreshes=0, host='127.0.0.1',
-            port=5900, address_family=socket.AF_INET, timeout=0, report=report,
+            port=5900, address_family=socket.AF_INET, timeout=0, report=report, max_size=None,
         )
 
     def test_a_failing_command_is_named_as_typed(self, reactor, connect) -> None:
