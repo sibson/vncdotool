@@ -154,6 +154,30 @@ region that excludes whatever is animating.
 The region has to lie on the screen; [commands](commands.md) says what each command
 does with its arguments and how it fails.
 
+## Credentials and the Environment
+
+When the server asks for a password and none was given, vncdo prompts for it
+on the terminal. With no terminal to prompt on -- CI, a container, a cron
+job -- it exits 3 at once instead, naming the options it needed. A piped
+script still gets its prompt, since the prompt reads the terminal, not stdin.
+
+Each of these environment variables supplies the default for an option, so
+a password set this way stays out of `ps` and out of shell history:
+
+| Variable              | Option             |
+| --------------------- | ------------------ |
+| `VNCDOTOOL_SERVER`    | `-s`/`--server`    |
+| `VNCDOTOOL_USERNAME`  | `-u`/`--username`  |
+| `VNCDOTOOL_PASSWORD`  | `-p`/`--password`  |
+| `VNCDOTOOL_DELAY`     | `--delay`          |
+
+An option given on the command line wins over the environment:
+
+```
+> export VNCDOTOOL_SERVER=10.11.12.13::5901 VNCDOTOOL_PASSWORD=sekrit
+> vncdo capture screen.png
+```
+
 ## Server Addresses
 
 `-s`/`--server` takes a TCP address as `HOST`, `HOST:DISPLAY` or

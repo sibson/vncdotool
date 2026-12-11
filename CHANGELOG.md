@@ -1,4 +1,7 @@
 ## 2.0.0.dev0 (UNRELEASED)
+- Fix `vncdo` hanging on a password prompt, or reading a line of its script as the password, when there is no terminal: with no credentials given it now exits 3 naming `-p`/`--password` and `VNCDOTOOL_PASSWORD`, for VNC Authentication and Apple Remote Desktop alike. `VNCDOTOOL_PASSWORD`, `VNCDOTOOL_USERNAME` and `VNCDOTOOL_SERVER` supply defaults for `-p`, `-u` and `-s`; based on @aplatogg's #572 (@sibson, @aplatogg, #566)
+- Fix `vncdo type` sending a newline or tab as keysym 0x0a or 0x09 rather than the X keysyms for Return and Tab; it now presses Enter and Tab, and skips a carriage return, as `typefile` already did (@sibson, #567)
+- Fix `vncdo` spinning at 100% CPU, past any `--timeout`, when an RFB 3.8 server refuses authentication with an empty reason string; it now exits 3 (@sibson, #262)
 - [WARNING] A `vncdo` command missing an argument, or given a non-number where it takes one (`click`, `move 10`, `move a b`), exits 2 with a usage message instead of a traceback and exit 1 (@Qrytics, #530)
 - The unit suite runs from a source tarball with vncdotool installed anywhere: it no longer needs the console scripts beside the interpreter or a git checkout, so a distribution build such as pybuild can run it (@sibson, #556)
 - Fix a threaded API call returning the result of an earlier call that had timed out, before its own command finished; every later call then stayed one result behind (@NikitaMGrimm, #553)

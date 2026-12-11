@@ -12,7 +12,7 @@ class ServerFenceHandler(MessageHandler):
 
     def handle(self, client: Any) -> Generator[int, bytes, None]:
         flags, length = unpack("!xxxIB", (yield 8))
-        payload = (yield length) if length else b""
+        payload = yield length
         if flags & FenceFlags.REQUEST:
             # Masking, not clearing REQUEST alone, is what lets the server
             # learn which flags this client understands.
