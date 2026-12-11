@@ -34,17 +34,28 @@ foreach ($name in $registry.Keys) {
     }
 }
 
+$tigervnc = Join-Path $Destination 'tigervnc-win'
+Copy-Item 'C:\temp\WinVNC4.log', 'C:\temp\WinVNC4.log.bak' -Destination $tigervnc -ErrorAction SilentlyContinue
+Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'TigerVNC' } -MaxEvents 50 -ErrorAction SilentlyContinue |
+    Format-List TimeCreated, Id, LevelDisplayName, Message |
+    Out-File (Join-Path $tigervnc 'eventlog.txt')
+Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; StartTime = (Get-Date).AddMinutes(-30) } -ErrorAction SilentlyContinue |
+    Where-Object { $_.Message -match 'TigerVNC' } |
+    Format-List TimeCreated, Id, LevelDisplayName, Message |
+    Out-File (Join-Path $tigervnc 'scm.txt')
+
 Get-Service -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -match 'uvnc|winvnc|tvnserver|TigerVNC' -or $_.DisplayName -match 'VNC' } |
     Format-List * |
     Out-File (Join-Path $Destination 'services.txt')
 
-Get-Process -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match 'winvnc|tvnserver|winvnc4' } |
-    Format-List * |
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match 'winvnc|tvnserver' } |
+    Format-List ProcessId, ParentProcessId, SessionId, CreationDate, CommandLine |
     Out-File (Join-Path $Destination 'processes.txt')
 
 Get-NetTCPConnection -LocalPort 5900, 5901, 5902 -ErrorAction SilentlyContinue |
+    Format-Table LocalAddress, LocalPort, State, OwningProcess -AutoSize |
     Out-File (Join-Path $Destination 'ports.txt')
 
 Write-Host "collected Windows VNC diagnostics into $Destination"
