@@ -98,11 +98,33 @@ def log_connected(pcol: TClient) -> TClient:
     return pcol
 
 
+def _has_controlling_terminal() -> bool:
+    """Return True when a controlling terminal is available for interactive prompts."""
+    if os.name == "posix":
+        try:
+            with open("/dev/tty", "rb+", buffering=0):
+                return True
+        except OSError:
+            return False
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
 class VNCDoCLIClient(VNCDoToolClient):
     factory: VNCDoCLIFactory
 
     def vncRequestPassword(self) -> None:
         if self.factory.password is None:
+            if not _has_controlling_terminal():
+                self.factory.error(
+                    Failure(
+                        AuthenticationError(
+                            "VNC password required, but no controlling terminal is available; "
+                            "pass -p or set VNCDOTOOL_PASSWORD"
+                        )
+                    ),
+                    ExitStatus.AUTHENTICATION_FAILED,
+                )
+                return
             self.factory.password = getpass.getpass("VNC password:")
 
         self.sendPassword(self.factory.password)
@@ -424,17 +446,19 @@ def add_standard_options(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     parser.add_argument(
         "-p",
         "--password",
-        help="use password to access server",
+        default=os.environ.get("VNCDOTOOL_PASSWORD"),
+        help="use password to access server [VNCDOTOOL_PASSWORD]",
     )
     parser.add_argument(
         "-u",
         "--username",
-        help="use username to access server",
+        default=os.environ.get("VNCDOTOOL_USERNAME"),
+        help="use username to access server [VNCDOTOOL_USERNAME]",
     )
     parser.add_argument(
         "-s",
         "--server",
-        default="127.0.0.1",
+        default=os.environ.get("VNCDOTOOL_SERVER", "127.0.0.1"),
         help="connect to VNC server at ADDRESS[:DISPLAY|::PORT], a Unix socket "
         "path, or a ws://HOST:PORT/PATH or wss:// URL [%(default)s]",
     )

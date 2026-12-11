@@ -386,8 +386,9 @@ class TestVNCDoCLIClient(unittest.TestCase):
         self.client = command.VNCDoCLIClient()
         self.client.factory = mock.Mock()
 
+    @mock.patch('vncdotool.command._has_controlling_terminal', return_value=True)
     @mock.patch('getpass.getpass')
-    def test_vncRequestPassword_prompt(self, getpass):
+    def test_vncRequestPassword_prompt(self, getpass, _has_tty):
         client = self.client
         client.factory.password = None
         client.sendPassword = mock.Mock()
@@ -397,6 +398,23 @@ class TestVNCDoCLIClient(unittest.TestCase):
         assert command.getpass.getpass.called
         assert client.factory.password == password
         client.sendPassword.assert_called_once_with(password)
+
+    @mock.patch('vncdotool.command._has_controlling_terminal', return_value=False)
+    @mock.patch('getpass.getpass')
+    def test_vncRequestPassword_no_controlling_terminal(self, getpass, _has_tty):
+        client = self.client
+        client.factory.password = None
+        client.sendPassword = mock.Mock()
+        client.vncRequestPassword()
+
+        assert not getpass.called
+        client.sendPassword.assert_not_called()
+        client.factory.error.assert_called_once()
+        failure, status = client.factory.error.call_args[0]
+        assert status == command.ExitStatus.AUTHENTICATION_FAILED
+        msg = failure.getErrorMessage()
+        assert '-p' in msg
+        assert 'VNCDOTOOL_PASSWORD' in msg
 
 
 class TestExitStatus(unittest.TestCase):
@@ -898,6 +916,33 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
         with mock.patch.dict(os.environ, {'VNCDOTOOL_DELAY': '25'}):
             options, args = self.parse(['key', 'a'])
         assert options.delay == 25
+
+    def test_auth_and_server_defaults_come_from_environment(self) -> None:
+        with mock.patch.dict(
+            os.environ,
+            {
+                'VNCDOTOOL_PASSWORD': 'secret',
+                'VNCDOTOOL_USERNAME': 'alice',
+                'VNCDOTOOL_SERVER': 'vnc.example.com:1',
+            },
+        ):
+            options, args = self.parse(['key', 'a'])
+        assert options.password == 'secret'
+        assert options.username == 'alice'
+        assert options.server == 'vnc.example.com:1'
+
+        with mock.patch.dict(
+            os.environ,
+            {
+                'VNCDOTOOL_PASSWORD': 'secret',
+                'VNCDOTOOL_USERNAME': 'alice',
+                'VNCDOTOOL_SERVER': 'vnc.example.com:1',
+            },
+        ):
+            options, args = self.parse(['-p', 'override', '-u', 'bob', '-s', 'other:2', 'key', 'a'])
+        assert options.password == 'override'
+        assert options.username == 'bob'
+        assert options.server == 'other:2'
 
     def test_server_defaults_to_loopback(self) -> None:
         options, args = self.parse(['key', 'a'])
