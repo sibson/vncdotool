@@ -152,6 +152,15 @@ class TestVNCEVSink(TestCase):
         logs = wait_for_log_line("vncev", events, offset=offset)
         self.assertInOrder(logs, events)
 
+    def test_type_above_latin1_sends_unicode_keysyms(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(VNCEV, "type", "éα😀")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        downs = [rf"down:.*\({k}\)" for k in ("0xe9", "0x10003b1", "0x101f600")]
+        logs = wait_for_log_line("vncev", downs, offset=offset)
+        self.assertInOrder(logs, downs)
+
     def test_vdo_file_argument_runs_inline(self) -> None:
         offset = len(_compose_logs("vncev"))
         with tempfile.TemporaryDirectory() as tmp:
@@ -199,3 +208,12 @@ class TestX11SideSink(TestCase):
             r"xev: KeyPress event",
             f"no KeyPress seen in x11vnc's xev log:\n{logs}",
         )
+
+    def test_unicode_keysym_resolved_by_x(self) -> None:
+        offset = len(_compose_logs("x11vnc"))
+        result = run_vncdo(X11VNC, "type", "α")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        pattern = r"KeyPress event.*\n.*\n.*\(keysym 0x10003b1, U03B1\)"
+        logs = wait_for_log_line("x11vnc", [pattern], offset=offset)
+        self.assertRegex(logs, pattern, f"no KeyPress for U+03B1 in x11vnc's xev log:\n{logs}")

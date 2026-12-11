@@ -53,6 +53,15 @@ except ImportError:
     imagematch = _RuntimeImportError()  # type: ignore[assignment]
     PIL = _RuntimeImportError()
 
+UNICODE_KEYSYM_OFFSET = 0x01000000
+
+
+def _char_keysym(char: str) -> int:
+    codepoint = ord(char)
+    if codepoint <= 0xFF:
+        return codepoint
+    return UNICODE_KEYSYM_OFFSET + codepoint
+
 
 class VNCDoException(Exception):
     pass
@@ -278,7 +287,7 @@ class VNCDoToolClient(rfb.RFBClient):
         else:
             keys = key.split("-")
 
-        return [KEYMAP.get(k) or ord(k) for k in keys]
+        return [KEYMAP.get(k) or _char_keysym(k) for k in keys]
 
     def pause(self, duration: float) -> Deferred:
         d = Deferred()
