@@ -5,6 +5,7 @@ are the checks about vncdo's own behaviour, kept in one place rather than
 duplicated per server.
 """
 
+import json
 import random
 import tempfile
 from pathlib import Path
@@ -91,3 +92,50 @@ class TestExpect(TestCase):
         self.assertEqual(
             result.returncode, ExitStatus.TIMEOUT, f"mismatched expect exited {result.returncode}:\n{result.stderr}"
         )
+
+
+class TestJSON(TestCase):
+    def test_json_reports_a_failed_expect(self) -> None:
+        noise = Image.frombytes("RGB", (8, 8), random.Random(371).randbytes(8 * 8 * 3))
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "noise.png"
+            noise.save(target)
+            result = run_vncdo(TIGERVNC, "expect", str(target), "0", options=("--json", "--timeout", "1"))
+        report = json.loads(result.stdout)
+        self.assertEqual(report["exit_status"], ExitStatus.TIMEOUT)
+        self.assertEqual(report["error"]["kind"], "TIMEOUT")
+        self.assertEqual(report["error"]["command"], f"expect {target} 0")
+
+    def setUp(self) -> None:
+        if not port_open(HOST, TIGERVNC.port):
+            self.fail(f"{TIGERVNC.name} is not listening on {TIGERVNC.port}; {TIGERVNC.how_to_start}")
+
+    def test_a_successful_run_reports_desktop_pointer_and_captures(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            whole, part = Path(tmp) / "whole.png", Path(tmp) / "part.png"
+            result = run_vncdo(
+                TIGERVNC, "move", "12", "34", "capture", str(whole), "rcapture", str(part), "0", "0", "16", "8",
+                "pointer", options=("--json",),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            with Image.open(whole) as image:
+                width, height = image.size
+        self.assertEqual(report["exit_status"], 0)
+        self.assertIsNone(report["error"])
+        self.assertEqual(report["pointer"], {"x": 12, "y": 34})
+        self.assertEqual((report["desktop"]["width"], report["desktop"]["height"]), (width, height))
+        self.assertEqual(report["desktop"]["scale"], 1.0)
+        self.assertEqual(report["captures"], [
+            {"path": str(whole), "width": width, "height": height},
+            {"path": str(part), "width": 16, "height": 8},
+        ])
+
+    def test_an_unreachable_server_has_no_desktop(self) -> None:
+        closed = TIGERVNC._replace(port=1)
+        result = run_vncdo(closed, "pause", "0", options=("--json",))
+        report = json.loads(result.stdout)
+        self.assertEqual(report["exit_status"], ExitStatus.CONNECTION_FAILED)
+        self.assertIsNone(report["desktop"])
+        self.assertEqual(report["error"]["kind"], "CONNECTION_FAILED")
+        self.assertIsNone(report["error"]["command"])

@@ -1,6 +1,7 @@
 import argparse
 import contextlib
 import io
+import json
 import logging
 import os
 import socket
@@ -709,6 +710,7 @@ class TestBuildTool(unittest.TestCase):
             port=5900,
             address_family=socket.AF_INET,
             timeout=0,
+            report=None,
         )
 
     def test_undecided_exit_status_starts_none(self, reactor, connect) -> None:
@@ -1320,6 +1322,107 @@ class TestResolveCursorMode(unittest.TestCase):
         """
         error = self.usage_error(cursor=CursorMode.OMIT, localcursor=True)
         assert '--cursor none contradicts --localcursor' in error
+
+
+class TestJSONReport(unittest.TestCase):
+
+    def rendered(self, report, status=command.ExitStatus.SUCCESS) -> dict:
+        return json.loads(report.render(status))
+
+    def connected_client(self):
+        client = mock.Mock(screen=None, width=1280, height=800, x=640, y=400)
+        client.name = b'desk'
+        return client
+
+    def test_a_run_that_never_connected_has_no_desktop(self) -> None:
+        self.assertEqual(self.rendered(command.JSONReport(), command.ExitStatus.CONNECTION_FAILED), {
+            'exit_status': 10, 'desktop': None, 'pointer': None, 'captures': [], 'error': None,
+        })
+
+    def test_a_connected_run_reports_desktop_and_pointer(self) -> None:
+        report = command.JSONReport()
+        report.connected(self.connected_client())
+        rendered = self.rendered(report)
+        self.assertEqual(rendered['desktop'], {'name': 'desk', 'width': 1280, 'height': 800, 'scale': 1.0})
+        self.assertEqual(rendered['pointer'], {'x': 640, 'y': 400})
+
+    def test_a_capture_reports_the_size_written(self) -> None:
+        report = command.JSONReport()
+        client = self.connected_client()
+        client.screen = mock.Mock(size=(1024, 768))
+        report.captured(client, 'whole.png')
+        report.captured(client, 'part.png', (10, 20))
+        self.assertEqual(self.rendered(report)['captures'], [
+            {'path': 'whole.png', 'width': 1024, 'height': 768},
+            {'path': 'part.png', 'width': 10, 'height': 20},
+        ])
+
+    def test_the_first_failure_is_the_one_reported(self) -> None:
+        report = command.JSONReport()
+        report.running(None, ['expect done.png 5'])
+        report.failed(command.ExitStatus.TIMEOUT, 'expect done.png: no match within 60s')
+        report.failed(command.ExitStatus.CONNECTION_LOST, 'gone')
+        self.assertEqual(self.rendered(report, command.ExitStatus.TIMEOUT)['error'], {
+            'kind': 'TIMEOUT', 'message': 'expect done.png: no match within 60s', 'command': 'expect done.png 5',
+        })
+
+
+@mock.patch('vncdotool.command.factory_connect')
+@mock.patch('vncdotool.command.reactor', new_callable=mock.Mock)
+class TestJSONReportThroughBuildTool(unittest.TestCase):
+
+    def options(self, report) -> mock.Mock:
+        return mock.Mock(
+            verbose=False, delay=None, warp=1.0, incremental_refreshes=0, host='127.0.0.1',
+            port=5900, address_family=socket.AF_INET, timeout=0, report=report,
+        )
+
+    def test_a_failing_command_is_named_as_typed(self, reactor, connect) -> None:
+        report = command.JSONReport()
+        factory = command.build_tool(self.options(report), ['move', '1', '2', 'type', 'a b', 'key', 'a'])
+        client = mock.Mock()
+        client.name = b'desk'
+        client._decodeKey.side_effect = [[0x61], [0x20], [0x62], ValueError('no such key')]
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            factory.deferred.callback(client)
+
+        self.assertEqual(report.error, {'kind': 'COMMAND_FAILED', 'message': 'no such key', 'command': 'key a'})
+        self.assertIs(report.client, client)
+
+    def test_pointer_prints_nothing_of_its_own(self, reactor, connect) -> None:
+        factory = command.build_tool(self.options(command.JSONReport()), ['pointer'])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            factory.deferred.callback(mock.Mock(name='client'))
+        self.assertEqual(out.getvalue(), '')
+
+    def test_an_unparsable_command_still_prints_the_object(self, reactor, connect) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                command.build_tool(self.options(command.JSONReport()), ['nosuchcommand'])
+        rendered = json.loads(out.getvalue())
+        self.assertEqual(rendered['exit_status'], 2)
+        self.assertEqual(rendered['error'], {'kind': 'USAGE', 'message': 'unknown cmd "nosuchcommand"', 'command': None})
+
+
+class TestVncdoJsonOption(CLIParsingTestCase):
+
+    def test_a_bad_option_value_still_prints_the_object(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertUsageError(lambda: command.vncdo(['--json', '--timeout', '-1', 'key', 'a']))
+        self.assertEqual(json.loads(out.getvalue())['error']['kind'], 'USAGE')
+
+    def test_without_json_stdout_stays_empty(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertUsageError(lambda: command.vncdo(['--timeout', '-1', 'key', 'a']))
+        self.assertEqual(out.getvalue(), '')
+
+    def test_a_finished_run_prints_the_object(self) -> None:
+        self.patch('vncdotool.command.factory_connect')
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit):
+                command.vncdo(['--json', 'key', 'a'])
+        self.assertEqual(json.loads(out.getvalue())['exit_status'], int(command.ExitStatus.ERROR))
 
 
 class ClockReactor(Clock):
