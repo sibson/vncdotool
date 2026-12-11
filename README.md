@@ -14,7 +14,6 @@ hypervisor consoles, hardware devices.
 
 - Screenshots hold what the server drew, without the mouse pointer.
 - A session can be saved as a `.vdo` script and replayed in CI.
-- Exit statuses are grouped by cause: connection, authentication, timeout.
 - Every change is tested against the servers under
   [Server Support](#server-support);
   please report any problems you have.
