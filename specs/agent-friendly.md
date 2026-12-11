@@ -211,6 +211,11 @@ week or more.
 
 No new dependency. One new file (`llms.txt`).
 
+- As built: `docs/index.md` is now only a `pymdownx.snippets` include of
+  the README between `[start:body]` and `[end:body]` markers, because the two
+  had drifted into near copies (index was carrying a stale acknowledgement).
+  The positioning is a plain list of facts rather than bold-headed claims.
+
 ### 2. Make the CLI safe for a non-interactive caller (impact high, effort S)
 
 Decided and filed; see Decisions (#565, #566).

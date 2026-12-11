@@ -32,6 +32,8 @@ nav:
 markdown_extensions:
   - admonition
   - tables
+  - pymdownx.snippets:
+      check_paths: true
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid

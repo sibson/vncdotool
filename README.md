@@ -4,22 +4,20 @@
 [![Coverage](https://codecov.io/gh/sibson/vncdotool/branch/main/graph/badge.svg)](https://app.codecov.io/gh/sibson/vncdotool)
 [![ReadTheDocs](https://readthedocs.org/projects/vncdotool/badge/?version=latest&style=flat)](https://vncdotool.readthedocs.io/en/latest/)
 
+<!-- --8<-- [start:body] -->
 # vncdotool
 
 vncdotool is a VNC client, CLI and Python library for automation, testing and
-AI computer-use agents. It sees and drives any machine with a VNC server --
-virtual machines, remote desktops, hypervisor consoles, hardware devices --
-including the ones you cannot install anything on.
+AI computer-use agents. It types, clicks, takes screenshots and waits for the
+screen on any machine with a VNC server: virtual machines, remote desktops,
+hypervisor consoles, hardware devices.
 
-- **Honest screenshots.** A capture holds what the server drew: no stray
-  mouse pointer, and lossless unless you ask for JPEG. `stable` waits for
-  the screen to stop changing before you look.
-- **Tested against real servers.** Every change runs against the VNC servers
-  listed under [Server Support](#server-support), across encodings and
-  security types; please report any problems you have.
-- **Replayable.** What worked once becomes a `.vdo` script that `vncdo`
-  replays in CI with no person, or model, in the loop. Exit statuses are
-  grouped by cause, so a script or an agent can branch on why it failed.
+- Screenshots hold what the server drew, without the mouse pointer.
+- A session can be saved as a `.vdo` script and replayed in CI.
+- Exit statuses are grouped by cause: connection, authentication, timeout.
+- Every change is tested against the servers under
+  [Server Support](#server-support);
+  please report any problems you have.
 
 ## Quick Start
 
@@ -61,7 +59,7 @@ You can also take a screen capture with:
 vncdo -s vncserver capture screen.png
 ```
 
-More documentation can be found on [Read the Docs](http://vncdotool.readthedocs.org).
+See [Installation](https://vncdotool.readthedocs.io/en/latest/install/) and [Usage](https://vncdotool.readthedocs.io/en/latest/usage/) for the rest.
 
 ## Server Support
 
@@ -116,3 +114,4 @@ and the VNC server you are using it with.
 Thanks to Chris Liechti, techtonik and Todd Whiteman for developing the RFB
 and DES implementations used by vncdotool.
 Also, to the [rfbproto](https://github.com/rfbproto/rfbproto) project for maintaining the community RFB specification.
+<!-- --8<-- [end:body] -->
