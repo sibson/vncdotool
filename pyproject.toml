@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE.txt"]
 authors = [{ name = "Marc Sibson", email = "sibson+vncdotool@gmail.com" }]
-keywords = ["VNC", "RFB", "automation", "testing", "computer-use", "agent"]
+keywords = ["VNC", "RFB", "automation", "testing", "computer-use", "agent", "mcp"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
@@ -39,6 +39,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mcp = [
+    "mcp>=2.3,<3",
+]
 docs = [
     "mkdocs",
     "mkdocs-material",
@@ -54,6 +57,7 @@ vncdo = "vncdotool.command:vncdo"
 vncdotool = "vncdotool.command:vncdo"
 vnclog = "vncdotool.command:vnclog"
 vncdo-replay = "vncdotool.command:vncdo_replay"
+vncdo-mcp = "vncdotool.mcp:main"
 
 [dependency-groups]
 dev = [
@@ -61,7 +65,7 @@ dev = [
     "flake8",
     "mypy",
     "mypy-zope",  # understands zope.interface, which Twisted is built on
-    "vncdotool[docs]",
+    "vncdotool[docs,mcp]",
 ]
 
 [tool.hatch.build.targets.wheel]

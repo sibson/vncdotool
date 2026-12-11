@@ -35,6 +35,16 @@ and then send a message to the vncserver with:
 vncdo -s vncserver type "hello world"
 ```
 
+To give an AI agent the machine over MCP instead, start the
+[MCP server](https://vncdotool.readthedocs.io/en/latest/mcp/) from your agent's
+configuration:
+
+```
+uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver
+```
+
+<!-- mcp-name: io.github.sibson/vncdotool -->
+
 The `vncserver` argument needs to be in the format `address[:display|::port]`. For example:
 
 ```

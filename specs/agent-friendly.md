@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 5, 6, 7 (`--auth` left out: #568 closed without a report). Exploration of
+Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 4, 5, 6, 7 (`--auth` left out: #568 closed without a report). Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -353,6 +353,29 @@ name (`AUTHENTICATION_FAILED`, `CONNECTION_LOST`, `TIMEOUT`, ...) and
 `command` the tool call, so the MCP surface and the CLI share one
 vocabulary. A lost connection reconnects on the next call rather than
 leaving the process dead.
+
+- As built (`vncdotool/mcp.py`, `docs/mcp.md`): the SDK is pinned
+  `mcp>=2.3,<3`, whose server class is `MCPServer` (1.x called it
+  `FastMCP`). The connection is opened on the first tool call, not at
+  startup, so a client that only lists tools never touches the server.
+  Screenshots ask for a full refresh: an incremental one is answered only
+  once something changes, so on a still screen it never returns.
+  `checkpoint` needs `--record FILE`, the directory `NAME.png` goes in,
+  and is a `USAGE` error without it; `export_script` works either way
+  from the lines kept in memory. `click` takes `count` 1-3 (a triple
+  click is recorded as `dclick` then `click`), `drag` is recorded as
+  `mousedown`, `drag`, `mouseup`, and `resize` also returns the scale.
+  A connection is dropped and reopened on the next call after any of
+  `CONNECTION_FAILED`, `CONNECTION_LOST`, `AUTHENTICATION_FAILED`,
+  `PROTOCOL_ERROR` or `ERROR`, not only a lost one.
+- The functional scenario (`tests/functional/test_mcp.py`) drives
+  `vncdo-mcp` over stdio against every scene server, compares each
+  checkpoint with the scene's oracle image, and replays the recorded
+  script with `vncdo`. It opens no second connection while the session
+  is up: the fleet's KasmVNC refuses one, exiting 20, and drops the first.
+- `server.json` is at the repository root. Publishing it is not wired up
+  yet: the registry checks that the PyPI release it names exists, so a
+  `make release` step would race the upload that the tag starts.
 
 ### 5. Screenshot scaling with coordinate mapping (impact high, effort M)
 

@@ -7,6 +7,7 @@ Each `vncdo` invocation is a new connection that forgets where the pointer was, 
 ## Docs
 
 - [Usage](https://vncdotool.readthedocs.io/en/latest/usage/): commands by example, credentials and environment variables, server addresses, encodings, TLS, the exit-status table, scripts
+- [AI Agents over MCP](https://vncdotool.readthedocs.io/en/latest/mcp/): `vncdo-mcp`, an MCP server holding one session open, with screenshot-returning actions
 - [Command Reference](https://vncdotool.readthedocs.io/en/latest/commands/): every `vncdo` command, its arguments, and how it fails
 - [Embedding in Python Applications](https://vncdotool.readthedocs.io/en/latest/library/): `api.connect()`, a persistent session from Python
 
