@@ -1,11 +1,14 @@
 """specs/decoder-architecture.md is the design."""
 from __future__ import annotations
 
-from typing import Any, ClassVar, Generator, NamedTuple, Optional, Tuple
+from typing import TYPE_CHECKING, ClassVar, Generator, NamedTuple, Optional, Tuple
 
 from ..const import Encoding
 from ..pixelformat import PixelFormat
 from .buffer import RectBuffer
+
+if TYPE_CHECKING:
+    from ..rfb import RFBClient
 
 Rect = Tuple[int, int, int, int]
 
@@ -45,7 +48,7 @@ class Decoder:
     ENCODING: ClassVar[Encoding]
 
     def decode(
-        self, client: Any, rect: Rect, pixel_format: PixelFormat
+        self, client: RFBClient, rect: Rect, pixel_format: PixelFormat
     ) -> Generator[int, bytes, Outcome]:
         """Yield the byte counts this rectangle needs, each satisfied in full,
         and return what the pump is to do with the result.
@@ -65,7 +68,7 @@ class PixelDecoder(Decoder):
     """
 
     def decode(
-        self, client: Any, rect: Rect, pixel_format: PixelFormat
+        self, client: RFBClient, rect: Rect, pixel_format: PixelFormat
     ) -> Generator[int, bytes, Outcome]:
         target = client.rectBuffer(rect[2], rect[3])
         yield from self.decodePixels(target, pixel_format)
@@ -83,7 +86,7 @@ class WholeRectDecoder(Decoder):
     """
 
     def decode(
-        self, client: Any, rect: Rect, pixel_format: PixelFormat
+        self, client: RFBClient, rect: Rect, pixel_format: PixelFormat
     ) -> Generator[int, bytes, Outcome]:
         client.requireFits(rect[2], rect[3])
         pixels, output_format = yield from self.decodeRect(
@@ -101,14 +104,14 @@ class ClientDecoder(Decoder):
     """Consumes bytes, changes the framebuffer through a client method."""
 
     def decode(
-        self, client: Any, rect: Rect, pixel_format: PixelFormat
+        self, client: RFBClient, rect: Rect, pixel_format: PixelFormat
     ) -> Generator[int, bytes, Outcome]:
         client.requireFits(rect[2], rect[3])
         yield from self.decodeForClient(client, rect, pixel_format)
         return CHANGED
 
     def decodeForClient(
-        self, client: Any, rect: Rect, pixel_format: PixelFormat
+        self, client: RFBClient, rect: Rect, pixel_format: PixelFormat
     ) -> Generator[int, bytes, None]:
         raise NotImplementedError
 
@@ -118,13 +121,13 @@ class ControlDecoder(Decoder):
     recorded as a screen change."""
 
     def decode(
-        self, client: Any, rect: Rect, pixel_format: PixelFormat
+        self, client: RFBClient, rect: Rect, pixel_format: PixelFormat
     ) -> Generator[int, bytes, Outcome]:
         yield from ()  # consumes no bytes, so there is nothing to yield for
         self.decodeForControl(client, *rect)
         return NOTHING
 
     def decodeForControl(
-        self, client: Any, x: int, y: int, width: int, height: int
+        self, client: RFBClient, x: int, y: int, width: int, height: int
     ) -> None:
         raise NotImplementedError

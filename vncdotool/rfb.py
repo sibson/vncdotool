@@ -659,8 +659,8 @@ class RFBClient(Protocol):
 
     def updateExtendedDesktopSize(
         self,
-        reason: DesktopSizeReason,
-        result: DesktopSizeResult,
+        reason: int,
+        result: int,
         width: int,
         height: int,
         screens: Sequence[Screen],

@@ -639,8 +639,8 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def updateExtendedDesktopSize(
         self,
-        reason: rfb.DesktopSizeReason,
-        result: rfb.DesktopSizeResult,
+        reason: int,
+        result: int,
         width: int,
         height: int,
         screens: Sequence[rfb.Screen],
@@ -698,7 +698,7 @@ class VNCDoToolClient(rfb.RFBClient):
         if self.factory.password is None:
             self.transport.loseConnection()
             self.factory.clientConnectionFailed(
-                self, AuthenticationError("password required, but none provided")
+                None, Failure(AuthenticationError("password required, but none provided"))
             )
             return
         self.sendPassword(self.factory.password)
@@ -707,11 +707,11 @@ class VNCDoToolClient(rfb.RFBClient):
         super().vncAuthFailed(reason)
         if isinstance(reason, bytes):
             reason = reason.decode("utf-8", "replace")
-        self.factory.clientConnectionFailed(self, Failure(AuthenticationError(reason)))
+        self.factory.clientConnectionFailed(None, Failure(AuthenticationError(reason)))
 
     def vncProtocolError(self, reason: str) -> None:
         super().vncProtocolError(reason)
-        self.factory.clientConnectionFailed(self, Failure(ProtocolError(reason)))
+        self.factory.clientConnectionFailed(None, Failure(ProtocolError(reason)))
 
     def vncConnectionMade(self) -> None:
         self.setImageMode()
@@ -955,7 +955,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
             cb(reason)
         self._disconnect_callbacks.clear()
 
-    def clientConnectionFailed(self, connector: object, reason: Failure) -> None:
+    def clientConnectionFailed(self, connector: IConnector | None, reason: Failure) -> None:
         self.deferred.errback(reason)
 
     def clientConnectionMade(self, protocol: VNCDoToolClient) -> None:
