@@ -109,13 +109,26 @@ jobs:
           "$GITHUB_REF_NAME" dist/**
           --repo "$GITHUB_REPOSITORY"
 
+  publish-to-mcp-registry:
+    name: Publish server.json to the MCP registry
+    needs:
+      - publish-to-pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: startsWith(github.ref, 'refs/tags/')
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           path: source
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@v4.1.4
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
 
       - name: Install mcp-publisher
         env:

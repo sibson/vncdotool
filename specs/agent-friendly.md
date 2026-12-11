@@ -376,7 +376,8 @@ leaving the process dead.
   script with `vncdo`. It opens no second connection while the session
   is up: the fleet's KasmVNC refuses one, exiting 20, and drops the first.
 - `server.json` is at the repository root, and `publish.yml`'s
-  `github-release` job publishes it, not `make release` as approved: the
+  `publish-to-mcp-registry` job publishes it, with only `contents: read`
+  and `id-token: write`, not `make release` as approved: the
   registry checks that the PyPI release it names exists, so a
   `make release` step would race the upload the tag starts. The job runs
   after that upload, stamps the tag's version into `server.json`, and
