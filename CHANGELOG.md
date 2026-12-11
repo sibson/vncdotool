@@ -1,3 +1,5 @@
+## 2.0.1.dev0 (UNRELEASED)
+
 ## 2.0.0 (2026-12-10)
 - [BREAKING] Python 3.10 is no longer supported; vncdotool needs 3.11 or later. 3.10 reached end of life in October 2026, and the Pillow and autobahn releases that fix their open security advisories no longer support it (@sibson)
 - Python 3.14 is supported and tested (@sibson)
