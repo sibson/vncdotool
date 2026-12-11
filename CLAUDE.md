@@ -69,8 +69,10 @@ Lint is plain flake8, configured in `setup.cfg`: line length 127,
 `extend-ignore = E203`. CI runs `flake8 --count --statistics vncdotool tests`,
 so run that before pushing. No black, no isort.
 
-Every user-visible fix gets a `CHANGELOG.md` entry under the current
-`(UNRELEASED)` heading, in the form `- <description> (@author, #NNN)`.
+Every user-visible fix gets a changelog fragment, `changes.d/NNN.txt` (or a
+slug when there is no issue), in the form `<description> (@author, #NNN)`
+(see `changes.d/README.md`). Don't edit `CHANGELOG.md` in a PR: `make release`
+folds the fragments into it.
 
 Tests live in topical files -- `test_rfb.py` (wire protocol),
 `test_client.py` (client commands), `test_command.py` (CLI). A
@@ -106,6 +108,7 @@ pointer, not a section.
 Version lives in `[project] version` in `pyproject.toml`; `vncdotool.__version__`
 reads it back from the installed distribution's metadata. Always release from
 `main`; the target runs the unit tests, bumps the version with `uv version`,
-stamps `CHANGELOG.md`, tags `vX.Y.Z`, and pushes:
+folds `changes.d/` into `CHANGELOG.md` (preview with `make changes-preview`)
+and stamps it, tags `vX.Y.Z`, and pushes:
 
     make release
