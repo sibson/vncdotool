@@ -1,9 +1,8 @@
 [![PyPi Package](https://img.shields.io/pypi/v/vncdotool)](https://pypi.org/project/vncdotool/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/vncdotool.svg)](https://pypi.python.org/pypi/vncdotool)
-[![Actions Status](https://github.com/sibson/vncdotool/workflows/VNCDo%20CI/badge.svg)](https://github.com/sibson/vndotool/actions)
+[![Actions Status](https://github.com/sibson/vncdotool/actions/workflows/ci.yml/badge.svg)](https://github.com/sibson/vncdotool/actions)
 [![Coverage](https://codecov.io/gh/sibson/vncdotool/branch/main/graph/badge.svg)](https://app.codecov.io/gh/sibson/vncdotool)
 [![ReadTheDocs](https://readthedocs.org/projects/vncdotool/badge/?version=latest&style=flat)](https://vncdotool.readthedocs.io/en/latest/)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 
 # vncdotool
 
@@ -11,7 +10,8 @@ vncdotool is a CLI and Python library to automate and test anything that runs a 
 It drives virtual machines, remote desktops and hardware devices that are
 otherwise difficult to control.
 
-It's under active development and seems to be working, but please report any problems you have.
+Every change is tested against real VNC servers, listed under
+[Server Support](#server-support); please report any problems you have.
 
 ## Quick Start
 
@@ -69,8 +69,9 @@ server, [Selenoid](https://aerokube.com/selenoid/).
 
 **Supported on their own OS** — the same journey, but only on the pull
 requests that touch code able to affect it, since these servers need a
-Windows or macOS runner: UltraVNC on Windows, and Apple Screen Sharing on
-macOS for connect, auth and input. Screen Sharing's rendering is checked by
+Windows, macOS or KVM runner: UltraVNC, TightVNC and TigerVNC on Windows,
+QEMU/KVM on Linux, and Apple Screen Sharing on macOS for connect, auth and
+input. Screen Sharing's rendering is checked by
 hand rather than in CI: a hosted macOS runner has no attached display, so
 its captures come back near-solid whatever the client does.
 
@@ -87,7 +88,7 @@ server reads instead of RFB's six, which keeps the session alive and moves
 the pointer; a button press reaches the X server, but has not been seen to
 reach an application.
 
-**TBD** — no data gathered: RealVNC, TightVNC, TurboVNC, PiKVM, and everything
+**TBD** — no data gathered: RealVNC, TurboVNC, PiKVM, and everything
 else. It should work; we make no claim. A report either way is welcome, and is
 how a server moves up.
 
@@ -106,4 +107,4 @@ and the VNC server you are using it with.
 
 Thanks to Chris Liechti, techtonik and Todd Whiteman for developing the RFB
 and DES implementations used by vncdotool.
-Also, to the [TigerVNC](http://sourceforge.net/apps/mediawiki/tigervnc/index.php?title=Main_Page) project for creating a community focus RFB specification document
+Also, to the [rfbproto](https://github.com/rfbproto/rfbproto) project for maintaining the community RFB specification.
