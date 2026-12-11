@@ -51,6 +51,27 @@ class TestVNCDoToolClient(TestCase):
         self.client.keyEvent = mock.Mock()  # type: ignore[method-assign]
         self.client.setEncodings = mock.Mock()  # type: ignore[method-assign]
 
+    def test_mouseScroll_presses_and_releases_the_wheel_button_per_notch(self) -> None:
+        self.client.mouseMove(7, 8)
+        self.client.pointerEvent.reset_mock()
+
+        self.client.mouseScroll("down", 2)
+
+        self.assertEqual(
+            [c.args + tuple(c.kwargs.values()) for c in self.client.pointerEvent.call_args_list],
+            [(7, 8, 1 << 4), (7, 8, 0)] * 2,
+        )
+
+    def test_mouseScroll_buttons_follow_rfbproto(self) -> None:
+        for direction, button in (("up", 4), ("down", 5), ("left", 6), ("right", 7)):
+            self.client.pointerEvent.reset_mock()
+            self.client.mouseScroll(direction)
+            self.assertEqual(
+                self.client.pointerEvent.call_args_list[0].kwargs["buttonmask"],
+                1 << (button - 1),
+                direction,
+            )
+
     def test_connectionLost_accepts_twisted_calling_it_with_no_reason(self):
         self.client.connectionLost()
 

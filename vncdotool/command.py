@@ -35,6 +35,7 @@ from .cursor import CursorMode
 from .client import (
     DIALECTS,
     JPEG_QUALITY_ENCODINGS,
+    SCROLL_BUTTONS,
     AuthenticationError,
     ProtocolError,
     TClient,
@@ -200,7 +201,8 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  type TEXT\t\tsend alphanumeric string of TEXT\n"
             "  typefile FILENAME\t\ttype out the contents of FILENAME\n"
             "  move X Y\t\tmove the mouse cursor to position X,Y\n"
-            "  click BUTTON\t\tsend a mouse BUTTON click\n"
+            "  click BUTTON [X Y]\tsend a mouse BUTTON click, at X,Y if given\n"
+            "  scroll DIR [N] [X Y]\tturn the wheel N notches up, down, left or right\n"
             "  capture FILE\t\tsave current screen as FILE\n"
             "  expect FILE [FUZZ]\twait until screen matches FILE\n"
             "  stable SECONDS [FUZZ]\twait until screen stops changing\n"
@@ -209,9 +211,11 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "Other Commands (CMD):\n"
             "  keyup KEY\t\tsend KEY released\n"
             "  keydown KEY\t\tsend KEY pressed\n"
-            "  mousedown BUTTON\tsend BUTTON down\n"
+            "  dclick BUTTON [X Y]\tdouble-click BUTTON, at X,Y if given\n"
+            "  mousedown BUTTON [X Y]\tsend BUTTON down\n"
             "  mousemove X Y\t\talias for move\n"
-            "  mouseup BUTTON\tsend BUTTON up\n"
+            "  mouseup BUTTON [X Y]\tsend BUTTON up\n"
+            "  pointer\t\tprint where this client last put or saw the pointer, as X Y\n"
             "  drag X Y\t\tmove the mouse to X,Y in small steps\n"
             "  resize W H\t\task the server for a W x H desktop\n"
             "  rcapture FILE X Y W H\tcapture a region of the screen\n"
@@ -257,6 +261,53 @@ def _trailing_fuzz(args: list[str], cmd: str = "expect") -> int | None:
             f"{cmd} takes a whole-number fuzz from 0 (exact) to 255, not {written}"
         )
     return int(fuzz)
+
+
+def _leading_ints(args: list[str], most: int) -> list[int]:
+    found: list[int] = []
+    while args and len(found) < most:
+        try:
+            found.append(int(args[0]))
+        except ValueError:
+            break
+        args.pop(0)
+    return found
+
+
+def _trailing_position(args: list[str], cmd: str) -> tuple[int, int] | None:
+    position = _leading_ints(args, 2)
+    if len(position) == 1:
+        raise CommandParseError(f"{cmd} takes a position as X Y, not just {position[0]}")
+    return (position[0], position[1]) if position else None
+
+
+def _parse_scroll(args: list[str]) -> tuple[str, int, tuple[int, int] | None]:
+    direction = args.pop(0)
+    if direction not in SCROLL_BUTTONS:
+        raise CommandParseError(
+            f'scroll takes a direction of {", ".join(SCROLL_BUTTONS)}, not "{direction}"'
+        )
+    numbers = _leading_ints(args, 3)
+    amount = numbers.pop(0) if len(numbers) in (1, 3) else 1
+    if amount < 1:
+        raise CommandParseError(f"scroll takes a count of 1 or more, not {amount}")
+    position = (numbers[0], numbers[1]) if numbers else None
+    return direction, amount, position
+
+
+BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
+    "click": (VNCDoCLIClient.mousePress,),
+    "dclick": (VNCDoCLIClient.mousePress, VNCDoCLIClient.mousePress),
+    "mdown": (VNCDoCLIClient.mouseDown,),
+    "mousedown": (VNCDoCLIClient.mouseDown,),
+    "mup": (VNCDoCLIClient.mouseUp,),
+    "mouseup": (VNCDoCLIClient.mouseUp,),
+}
+
+
+def _report_pointer(client: VNCDoCLIClient) -> VNCDoCLIClient:
+    print(client.x, client.y, flush=True)
+    return client
 
 
 TYPED_KEY_NAMES = {"\n": "enter", "\t": "tab", "-": "minus"}
@@ -336,15 +387,20 @@ def build_command_list(
         elif cmd in ("move", "mousemove"):
             x, y = int(args.pop(0)), int(args.pop(0))
             factory.deferred.addCallback(client.mouseMove, x, y)
-        elif cmd == "click":
+        elif cmd in BUTTON_ACTIONS:
             button = int(args.pop(0))
-            factory.deferred.addCallback(client.mousePress, button)
-        elif cmd in ("mdown", "mousedown"):
-            button = int(args.pop(0))
-            factory.deferred.addCallback(client.mouseDown, button)
-        elif cmd in ("mup", "mouseup"):
-            button = int(args.pop(0))
-            factory.deferred.addCallback(client.mouseUp, button)
+            position = _trailing_position(args, cmd)
+            if position is not None:
+                factory.deferred.addCallback(client.mouseMove, position[0], position[1])
+            for action in BUTTON_ACTIONS[cmd]:
+                factory.deferred.addCallback(action, button)
+        elif cmd == "scroll":
+            direction, amount, position = _parse_scroll(args)
+            if position is not None:
+                factory.deferred.addCallback(client.mouseMove, position[0], position[1])
+            factory.deferred.addCallback(client.mouseScroll, direction, amount)
+        elif cmd == "pointer":
+            factory.deferred.addCallback(_report_pointer)
         elif cmd == "type":
             _type_text(factory, args.pop(0), delay)
         elif cmd == "typefile":

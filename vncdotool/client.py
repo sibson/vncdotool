@@ -50,6 +50,8 @@ except ImportError:
 
 UNICODE_KEYSYM_OFFSET = 0x01000000
 
+SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
+
 
 def _char_keysym(char: str) -> int:
     codepoint = ord(char)
@@ -327,6 +329,14 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("mousePress %s", button)
         self.mouseDown(button)
         self.mouseUp(button)
+
+        return self
+
+    def mouseScroll(self: TClient, direction: str, amount: int = 1) -> TClient:
+        log.debug("mouseScroll %s %d", direction, amount)
+        button = SCROLL_BUTTONS[direction]
+        for _ in range(amount):
+            self.mousePress(button)
 
         return self
 
