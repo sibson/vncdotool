@@ -1390,6 +1390,17 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         self.assertEqual(report.error, {'kind': 'COMMAND_FAILED', 'message': 'no such key', 'command': 'key a'})
         self.assertIs(report.client, client)
 
+    def test_a_failing_type_does_not_repeat_its_text(self, reactor, connect) -> None:
+        report = command.JSONReport()
+        factory = command.build_tool(self.options(report), ['type', 'hunter2'])
+        client = mock.Mock()
+        client._decodeKey.side_effect = ValueError('no such key')
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            factory.deferred.callback(client)
+
+        self.assertEqual(report.error['command'], "type '<7 characters>'")
+
     def test_pointer_prints_nothing_of_its_own(self, reactor, connect) -> None:
         factory = command.build_tool(self.options(command.JSONReport()), ['pointer'])
         with contextlib.redirect_stdout(io.StringIO()) as out:

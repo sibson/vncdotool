@@ -344,7 +344,8 @@ written. On failure `error` is `{"kind", "message", "command"}`: `kind` is
 the name of the exit status (`TIMEOUT`, `CONNECTION_FAILED`,
 `AUTHENTICATION_FAILED`, ...), `message` what stderr says, and `command` the
 command that failed as typed (`expect done.png 5`), or null when none had
-started. With `--json` the `pointer` command prints nothing of its own; its
+started. A failing `type` gives the length of its text rather than the
+text, which may be a password. With `--json` the `pointer` command prints nothing of its own; its
 answer is in the object.
 
 Without `--json`, vncdo prints nothing on stdout but what `pointer` asks

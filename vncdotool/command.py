@@ -571,7 +571,10 @@ def build_command_list(
             unparsed = [cmd] + args
         else:
             raise CommandParseError('unknown cmd "%s"' % cmd)
-        label.append(shlex.join(unparsed[: len(unparsed) - len(args)]))
+        typed = unparsed[: len(unparsed) - len(args)]
+        if cmd == "type":
+            typed = [cmd, f"<{len(typed[1])} characters>"]
+        label.append(shlex.join(typed))
 
         if delay and args:
             factory.deferred.addCallback(client.pause, delay)
