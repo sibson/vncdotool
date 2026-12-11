@@ -43,6 +43,7 @@ from .client import (
 )
 from .loggingproxy import VNCLoggingServerFactory
 from .replay import Capture
+from .security import SecurityError
 
 log = logging.getLogger()
 
@@ -98,14 +99,47 @@ def log_connected(pcol: TClient) -> TClient:
     return pcol
 
 
+TERMINAL = "CONIN$" if os.name == "nt" else "/dev/tty"
+
+
+def has_terminal() -> bool:
+    try:
+        with open(TERMINAL, "rb"):
+            return True
+    except OSError:
+        return False
+
+
 class VNCDoCLIClient(VNCDoToolClient):
     factory: VNCDoCLIFactory
 
     def vncRequestPassword(self) -> None:
         if self.factory.password is None:
+            if not has_terminal():
+                self.refuseCredentials(
+                    "the server wants a password and there is no terminal to ask "
+                    "for one on: pass -p/--password or set VNCDOTOOL_PASSWORD"
+                )
+                return
             self.factory.password = getpass.getpass("VNC password:")
 
         self.sendPassword(self.factory.password)
+
+    def ardRequestCredentials(self) -> None:
+        missing = self.factory.username is None or self.factory.password is None
+        if missing and not has_terminal():
+            reason = (
+                "the server wants a username and password and there is no terminal "
+                "to ask for them on: pass -u/--username and -p/--password, or set "
+                "VNCDOTOOL_USERNAME and VNCDOTOOL_PASSWORD"
+            )
+            self.refuseCredentials(reason)
+            raise SecurityError(reason)
+        super().ardRequestCredentials()
+
+    def refuseCredentials(self, reason: str) -> None:
+        self.transport.loseConnection()
+        self.factory.clientConnectionFailed(self, Failure(AuthenticationError(reason)))
 
 
 class VNCDoCLIFactory(VNCDoToolFactory):
@@ -420,17 +454,19 @@ def add_standard_options(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     parser.add_argument(
         "-p",
         "--password",
+        default=os.environ.get("VNCDOTOOL_PASSWORD"),
         help="use password to access server",
     )
     parser.add_argument(
         "-u",
         "--username",
+        default=os.environ.get("VNCDOTOOL_USERNAME"),
         help="use username to access server",
     )
     parser.add_argument(
         "-s",
         "--server",
-        default="127.0.0.1",
+        default=os.environ.get("VNCDOTOOL_SERVER", "127.0.0.1"),
         help="connect to VNC server at ADDRESS[:DISPLAY|::PORT], a Unix socket "
         "path, or a ws://HOST:PORT/PATH or wss:// URL [%(default)s]",
     )
@@ -995,7 +1031,7 @@ def _replay_client(
         log.warning(
             "%s was recorded with --capture-raw-unsafe, so its original handshake demands "
             "real credentials again: pass -p/--password to match how the original client "
-            "was configured, or the run will hang waiting for one",
+            "was configured, or the run will prompt for one, and fail with no terminal",
             archive,
         )
 

@@ -6,6 +6,7 @@ import os
 import socket
 import tempfile
 import unittest
+from struct import pack
 from unittest import mock, skipUnless
 
 from twisted.internet.error import ConnectionDone, ConnectionRefusedError, DNSLookupError
@@ -13,9 +14,11 @@ from twisted.python.failure import Failure
 
 from vncdotool import command, pixelformat, websocket
 from vncdotool.client import AuthenticationError, ProtocolError, RegionError
+from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
 from vncdotool.loggingproxy import VNCLoggingServerProxy
 from vncdotool.replay import Capture
+from vncdotool.security import SecurityError
 
 
 class TestBuildCommandList(unittest.TestCase):
@@ -391,8 +394,10 @@ class TestVNCDoCLIClient(unittest.TestCase):
         self.client = command.VNCDoCLIClient()
         self.client.factory = mock.Mock()
 
+    @mock.patch('sys.stdin', new_callable=io.StringIO)
+    @mock.patch('vncdotool.command.has_terminal', return_value=True)
     @mock.patch('getpass.getpass')
-    def test_vncRequestPassword_prompt(self, getpass):
+    def test_vncRequestPassword_prompts_on_the_terminal_whatever_stdin_is(self, getpass, has_terminal, stdin):
         client = self.client
         client.factory.password = None
         client.sendPassword = mock.Mock()
@@ -402,6 +407,89 @@ class TestVNCDoCLIClient(unittest.TestCase):
         assert command.getpass.getpass.called
         assert client.factory.password == password
         client.sendPassword.assert_called_once_with(password)
+
+    @mock.patch('vncdotool.command.has_terminal', return_value=False)
+    @mock.patch('getpass.getpass')
+    def test_vncRequestPassword_without_a_terminal_fails_naming_the_options(self, getpass, has_terminal):
+        client = self.client
+        client.transport = mock.Mock()
+        client.factory.password = None
+        client.sendPassword = mock.Mock()
+        client.vncRequestPassword()
+
+        getpass.assert_not_called()
+        client.sendPassword.assert_not_called()
+        client.transport.loseConnection.assert_called_once()
+        (_, reason), _ = client.factory.clientConnectionFailed.call_args
+        assert reason.check(AuthenticationError)
+        assert '-p/--password' in reason.getErrorMessage()
+        assert 'VNCDOTOOL_PASSWORD' in reason.getErrorMessage()
+
+    @mock.patch('vncdotool.command.has_terminal', return_value=False)
+    def test_vncRequestPassword_given_a_password_needs_no_terminal(self, has_terminal):
+        client = self.client
+        client.factory.password = 'sekrit'
+        client.sendPassword = mock.Mock()
+        client.vncRequestPassword()
+
+        client.sendPassword.assert_called_once_with('sekrit')
+        client.factory.clientConnectionFailed.assert_not_called()
+
+    @mock.patch('vncdotool.command.has_terminal', return_value=True)
+    def test_ardRequestCredentials_prompts_on_the_terminal(self, has_terminal):
+        client = self.client
+        client.factory.username = None
+        client.factory.password = None
+        with (
+            mock.patch('builtins.input', return_value='alice') as input_,
+            mock.patch('getpass.getpass', return_value='secret'),
+        ):
+            client.ardRequestCredentials()
+
+        input_.assert_called_once()
+        assert client.factory.username == 'alice'
+        assert client.factory.password == 'secret'
+
+    @mock.patch('vncdotool.command.has_terminal', return_value=False)
+    def test_ardRequestCredentials_without_a_terminal_fails_naming_the_options(self, has_terminal):
+        client = self.client
+        client.transport = mock.Mock()
+        client.factory.username = 'alice'
+        client.factory.password = None
+        with (
+            mock.patch('builtins.input') as input_,
+            mock.patch('getpass.getpass') as getpass_,
+            self.assertRaises(SecurityError),
+        ):
+            client.ardRequestCredentials()
+
+        input_.assert_not_called()
+        getpass_.assert_not_called()
+        (_, reason), _ = client.factory.clientConnectionFailed.call_args
+        assert reason.check(AuthenticationError)
+        for named in ('-u/--username', '-p/--password', 'VNCDOTOOL_USERNAME', 'VNCDOTOOL_PASSWORD'):
+            assert named in reason.getErrorMessage(), named
+
+    @mock.patch('vncdotool.command.has_terminal', return_value=False)
+    def test_ardRequestCredentials_given_both_needs_no_terminal(self, has_terminal):
+        client = self.client
+        client.factory.username = 'alice'
+        client.factory.password = 'secret'
+        client.ardRequestCredentials()
+
+        client.factory.clientConnectionFailed.assert_not_called()
+
+
+class TestHasTerminal(unittest.TestCase):
+
+    @mock.patch('builtins.open', new_callable=mock.mock_open)
+    def test_an_openable_terminal(self, open_) -> None:
+        assert command.has_terminal()
+        open_.assert_called_once_with(command.TERMINAL, 'rb')
+
+    @mock.patch('builtins.open', side_effect=OSError(6, 'Device not configured'))
+    def test_no_controlling_terminal(self, open_) -> None:
+        assert not command.has_terminal()
 
 
 class TestExitStatus(unittest.TestCase):
@@ -516,6 +604,37 @@ class TestVNCDoCLIFactory(unittest.TestCase):
         self.factory.done(command.ExitStatus.SUCCESS)
 
         assert reactor.exit_status == command.ExitStatus.AUTHENTICATION_FAILED
+
+
+@mock.patch('vncdotool.command.has_terminal', return_value=False)
+@mock.patch('vncdotool.command.reactor', new_callable=FakeReactor)
+class TestNoTerminalExitStatus(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.client = command.VNCDoCLIClient()
+        self.client.transport = mock.Mock()
+        self.client.factory = command.VNCDoCLIFactory()
+        self.stderr = io.StringIO()
+        patcher = mock.patch('sys.stderr', self.stderr)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_vnc_authentication_exits_3(self, reactor, has_terminal) -> None:
+        self.client.dataReceived(b'RFB 003.008\n')
+        self.client.dataReceived(pack('!BB', 1, AuthTypes.VNC_AUTHENTICATION))
+        self.client.dataReceived(bytes(16))
+
+        assert reactor.exit_status == command.ExitStatus.AUTHENTICATION_FAILED
+        assert 'VNCDOTOOL_PASSWORD' in self.stderr.getvalue()
+
+    def test_apple_remote_desktop_exits_3_not_as_a_protocol_error(self, reactor, has_terminal) -> None:
+        self.client.dataReceived(b'RFB 003.008\n')
+        self.client.dataReceived(pack('!BB', 1, AuthTypes.DIFFIE_HELLMAN))
+        self.client.dataReceived(pack('!HH', 2, 1))
+        self.client.dataReceived(b'\x17\x05')
+
+        assert reactor.exit_status == command.ExitStatus.AUTHENTICATION_FAILED
+        assert 'VNCDOTOOL_USERNAME' in self.stderr.getvalue()
 
 
 @mock.patch('vncdotool.command.factory_connect')
@@ -903,6 +1022,30 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
         with mock.patch.dict(os.environ, {'VNCDOTOOL_DELAY': '25'}):
             options, args = self.parse(['key', 'a'])
         assert options.delay == 25
+
+    def test_credentials_and_server_default_from_the_environment(self) -> None:
+        env = {
+            'VNCDOTOOL_PASSWORD': 'sekrit',
+            'VNCDOTOOL_USERNAME': 'alice',
+            'VNCDOTOOL_SERVER': '1.2.3.4::5901',
+        }
+        with mock.patch.dict(os.environ, env):
+            options, args = self.parse(['key', 'a'])
+        assert options.password == 'sekrit'
+        assert options.username == 'alice'
+        assert options.server == '1.2.3.4::5901'
+
+    def test_options_override_the_environment(self) -> None:
+        env = {
+            'VNCDOTOOL_PASSWORD': 'sekrit',
+            'VNCDOTOOL_USERNAME': 'alice',
+            'VNCDOTOOL_SERVER': '1.2.3.4::5901',
+        }
+        with mock.patch.dict(os.environ, env):
+            options, args = self.parse(['-p', 'other', '-u', 'bob', '-s', '5.6.7.8', 'key', 'a'])
+        assert options.password == 'other'
+        assert options.username == 'bob'
+        assert options.server == '5.6.7.8'
 
     def test_server_defaults_to_loopback(self) -> None:
         options, args = self.parse(['key', 'a'])
