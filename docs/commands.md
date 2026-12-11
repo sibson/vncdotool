@@ -52,7 +52,8 @@ the screen can never match and fails immediately, exit 30. Needs [Pillow](https:
 
 ## key KEY
 
-Press and release KEY. A single character is sent as itself; longer names
+Press and release KEY. A single character is sent as itself, by the
+same rule as `type`; longer names
 come from the keysym table -- `enter`, `tab`, `del`, `f1`. `-`
 joins modifiers to a key: `ctrl-c`, `shift-a`, `ctrl-alt-del`.
 
@@ -164,18 +165,22 @@ gives up `--timeout` seconds after the window, exit 40; a window longer than
 
 ## type TEXT
 
-Send TEXT as one keypress per character, with `--delay` between them. Only
-characters that stand for themselves are sent: there is no way to write a
-newline or a tab, and a literal `-` is sent as `minus`. Use `key` for
-anything else, or `typefile` for text that has line breaks in it.
+Send TEXT as one keypress per character, with `--delay` between them.
+Newlines are sent as `enter`, tabs as `tab`, `-` as `minus`, and carriage
+returns are dropped. Use `key` for named keys and combinations.
+
+A character up to U+00FF is sent as its Latin-1 keysym; anything above, as
+the X11 Unicode keysym, `0x01000000` plus its code point. X-based servers
+(TigerVNC, KasmVNC, x11vnc) type either. A server that maps keysyms through
+a fixed keyboard layout, as wayvnc and QEMU do, drops a character its layout
+has no key for.
 
 ## typefile FILENAME
 
-Type out the contents of FILENAME as keypresses, as `type` does, with
-`--delay` between them. Newlines are sent as `enter`, tabs as `tab`,
-`-` as `minus`, and carriage returns are dropped, so a CRLF file types the
-same as an LF one. `-` reads from stdin. Slow for anything large;
-`pastefile` sends the same text in one message.
+Type out the contents of FILENAME exactly as `type` would, with `--delay`
+between keypresses, so a CRLF file types the same as an LF one. `-` reads
+from stdin. Slow for anything large; `pastefile` sends the same text in one
+message, if it is all Latin-1.
 
 ## Reading commands from a file or stdin
 
