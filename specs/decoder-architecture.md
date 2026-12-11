@@ -688,6 +688,13 @@ the decoder's own work for a Hextile tile's one-byte reads. Hextile, about 30
 yields a rectangle, went from 5,602 to 5,034 us best (-10%); fixtures with a
 handful of yields a rectangle moved within noise.
 
+That left `RectBuffer.fill` the largest single cost in Hextile, at a quarter
+of the run: 165,000 calls a replay set, most of them a background tile or a
+subrectangle a row or a pixel high, each paying three helper calls before a
+row loop. Inlining the in-bounds path and writing a one-row fill as one slice
+took the fixture from about 5,200 to 4,800 us best (-7%), the checks
+unchanged.
+
 `make bench` runs this; `make bench-record` appends the run to `bench.jsonl`.
 
 **Each new encoding (N2).** Bytes over the wire against Raw on identical screen
