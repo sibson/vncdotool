@@ -417,19 +417,25 @@ class RFBClient(Protocol):
         errors: tuple[type[BaseException], ...] = _DECODE_ERRORS,
         verb: str = "decode",
     ) -> None:
+        packet = self._packet
+        send = generator.send
         try:
-            size = generator.send(block)
+            while True:
+                size = send(block)
+                if size < 0:
+                    generator.close()
+                    self.abortConnection(f"decoder asked for {size} bytes")
+                    return
+                if self._aborted or len(packet) < size:
+                    break
+                block = bytes(packet[:size])
+                del packet[:size]
         except StopIteration as stop:
             on_done(stop.value)
             return
         except errors as exc:
             generator.close()
             self.abortConnection(f"cannot {verb} {describe}: {exc}")
-            return
-
-        if size < 0:
-            generator.close()
-            self.abortConnection(f"decoder asked for {size} bytes")
             return
         self.expect(self._pump, size, generator, on_done, describe, errors, verb)
 
