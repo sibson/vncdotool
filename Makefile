@@ -32,8 +32,9 @@ NEXT_VERSION := $(shell uv version --bump patch --bump dev=0 --dry-run --short -
 .PHONY: release
 release: test-unit
 	@echo "Releasing $(VERSION)"
+	grep -Eq '^## [^ ]+ \(UNRELEASED\)$$' CHANGELOG.md
 	uv version --bump stable --no-sync
-	sd "^## $(VERSION) \(UNRELEASED\)" "## $(VERSION) ($(shell date +%Y-%m-%d))" CHANGELOG.md
+	sd '^## \S+ \(UNRELEASED\)$$' "## $(VERSION) ($(shell date +%Y-%m-%d))" CHANGELOG.md
 	git add pyproject.toml CHANGELOG.md
 	git commit -m "Release $(VERSION)"
 	git tag v$(VERSION)
