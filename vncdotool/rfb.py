@@ -220,10 +220,11 @@ class RFBClient(Protocol):
             )
 
     def _startSecurity(self, sec_type: int) -> None:
-        handler = self._security.get(sec_type)
+        auth_type = AuthTypes.lookup(sec_type)
+        handler = self._security.get(auth_type) if isinstance(auth_type, AuthTypes) else None
         if handler is None:
             self.abortConnection(
-                f"the server chose the {AuthTypes.lookup(sec_type)} security type; "
+                f"the server chose the {auth_type} security type; "
                 f"vncdotool supports {self._supportedAuths()}"
             )
             return
@@ -231,7 +232,7 @@ class RFBClient(Protocol):
             None,
             handler.handle(self),
             self._finishSecurity,
-            f"the {AuthTypes.lookup(sec_type)} security type",
+            f"the {auth_type} security type",
             _SECURITY_ERRORS,
             "negotiate",
         )
@@ -587,10 +588,10 @@ class RFBClient(Protocol):
             return
         self.sendPassword(self.factory.password)
 
-    def vncAuthFailed(self, reason: Failure) -> None:
+    def vncAuthFailed(self, reason: bytes | str) -> None:
         """called when the authentication failed.
         the connection is closed."""
-        log.msg(f"Cannot connect {reason}")
+        log.msg(f"Cannot connect {reason!r}")
 
     def vncProtocolError(self, reason: str) -> None:
         """called when the server sends something we cannot handle.
@@ -658,8 +659,8 @@ class RFBClient(Protocol):
 
     def updateExtendedDesktopSize(
         self,
-        reason: DesktopSizeReason,
-        result: DesktopSizeResult,
+        reason: int,
+        result: int,
         width: int,
         height: int,
         screens: Sequence[Screen],

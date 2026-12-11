@@ -4,7 +4,7 @@ from __future__ import annotations
 import zlib
 from functools import lru_cache
 from struct import unpack
-from typing import ClassVar, Iterator, Optional, Tuple
+from typing import ClassVar, Generator, Optional, Tuple
 
 from ..const import Encoding
 from ..pixelformat import PixelFormat, cpixel_bytes, cpixel_offset
@@ -63,7 +63,7 @@ class ZRLEDecoder(PixelDecoder):
 
     def decodePixels(
         self, target: RectBuffer, pixel_format: PixelFormat
-    ) -> Iterator[int]:
+    ) -> Generator[int, bytes, None]:
         cbytes = cpixel_bytes(pixel_format)
         coffset = cpixel_offset(pixel_format)
         bypp = target.bypp

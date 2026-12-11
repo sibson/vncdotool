@@ -23,6 +23,7 @@ from collections.abc import Callable
 from types import TracebackType
 
 from twisted.internet import protocol, reactor
+from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.error import ConnectError, ConnectionClosed, DNSLookupError
 from twisted.internet.interfaces import IConnector, IDelayedCall
 from twisted.python.failure import Failure
@@ -140,7 +141,7 @@ class VNCDoCLIClient(VNCDoToolClient):
 
     def refuseCredentials(self, reason: str) -> None:
         self.transport.loseConnection()
-        self.factory.clientConnectionFailed(self, Failure(AuthenticationError(reason)))
+        self.factory.clientConnectionFailed(None, Failure(AuthenticationError(reason)))
 
 
 class VNCDoCLIFactory(VNCDoToolFactory):
@@ -153,7 +154,7 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         # a close arriving first means the commands never finished
         self.error(reason, ExitStatus.CONNECTION_LOST)
 
-    def clientConnectionFailed(self, connector: IConnector, reason: Failure) -> None:
+    def clientConnectionFailed(self, connector: IConnector | None, reason: Failure) -> None:
         self.error(reason, ExitStatus.CONNECTION_FAILED)
 
     def error(
@@ -504,7 +505,9 @@ def build_proxy(options: argparse.Namespace) -> VNCLoggingServerFactory:
     factory.server_address = options.server
     factory.address_family = options.address_family
     port = reactor.listenTCP(options.listen, factory)
-    factory.listen_port = port.getHost().port
+    address = port.getHost()
+    assert isinstance(address, (IPv4Address, IPv6Address))
+    factory.listen_port = address.port
 
     return factory
 
@@ -687,7 +690,7 @@ def vnclog() -> None:
 
     options.address_family, options.host, options.port = parse_server(options.server)
 
-    output = None
+    output = ""
     # The error names only --one-shot; --capture-raw implies it.
     if (options.one_shot or options.capture_raw) and options.file_per_client:
         parser.error("--file-per-client records several clients, so it cannot be combined with --one-shot")
