@@ -38,11 +38,6 @@ log = logging.getLogger(__name__)
 try:
     from PIL import Image
 
-    # Init PIL to make sure it will not try to import plugin libraries
-    # in a thread.
-    Image.preinit()
-    Image.init()
-
     from . import imagematch
 except ImportError:
     class _RuntimeImportError:

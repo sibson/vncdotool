@@ -25,6 +25,14 @@ from . import command, websocket
 from .client import TClient, VNCDoToolClient, VNCDoToolFactory, factory_connect
 from .cursor import CursorMode
 
+try:
+    from PIL import Image
+except ImportError:
+    pass
+else:
+    Image.preinit()
+    Image.init()
+
 V = TypeVar("V")
 TProxy = TypeVar("TProxy", bound="ThreadedVNCClientProxy")
 

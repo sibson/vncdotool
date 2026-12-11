@@ -144,14 +144,11 @@ class VNCServer(NamedTuple):
     cursor_position_unverifiable: bool = False
 
 
-# Both written by their container into a bind mount at every start; neither
-# exists until the fleet has run.
-VENCRYPT_CA_CERT = (
-    Path(__file__).resolve().parents[1] / "servers" / "vencrypt-certs" / "cert.pem"
-)
-WAYVNC_CA_CERT = (
-    Path(__file__).resolve().parents[1] / "servers" / "wayvnc-certs" / "cert.pem"
-)
+# Each container writes a fresh certificate at every start, into a bind mount
+# of whichever checkout started the fleet; fetch_fleet_cert() copies them here.
+FLEET_CERTS_DIR = Path(tempfile.gettempdir()) / "vncdotool-fleet-certs"
+VENCRYPT_CA_CERT = FLEET_CERTS_DIR / "tigervnc-vencrypt.pem"
+WAYVNC_CA_CERT = FLEET_CERTS_DIR / "wayvnc.pem"
 
 # One constant per service in tests/servers/docker-compose.yml, named so a
 # test that needs a specific one can import it directly instead of
@@ -209,9 +206,35 @@ def vnclog_can_reach(server: VNCServer) -> bool:
 
 
 # QEMU presents a leaf signed by a CA rather than a self-signed certificate,
-# so the trust anchor cannot be read off the connection. Its service writes
-# the CA here at start-up.
-QEMU_TLS_CA = Path(__file__).resolve().parent.parent / "servers" / "qemu-tls" / "ca-cert.pem"
+# so the trust anchor cannot be read off the connection.
+QEMU_TLS_CA = FLEET_CERTS_DIR / "qemu-tls.pem"
+
+_FLEET_CERTS = {
+    "tigervnc-vencrypt": (VENCRYPT_CA_CERT, "/certs/cert.pem"),
+    "wayvnc": (WAYVNC_CA_CERT, "/certs/cert.pem"),
+    "qemu-tls": (QEMU_TLS_CA, "/tls/ca-cert.pem"),
+}
+_fetched_fleet_certs: Set[str] = set()
+
+
+def fetch_fleet_cert(server: VNCServer) -> None:
+    if server.name not in _FLEET_CERTS or server.name in _fetched_fleet_certs:
+        return
+    local, path = _FLEET_CERTS[server.name]
+    FLEET_CERTS_DIR.mkdir(exist_ok=True)
+    staged = local.with_name(f"{local.name}.{os.getpid()}")
+    try:
+        result = subprocess.run(
+            ["docker", "cp", f"{FLEET_PROJECT}-{server.name}-1:{path}", str(staged)],
+            capture_output=True,
+            timeout=FLEET_PROBE_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if result.returncode == 0:
+        os.replace(staged, local)
+        _fetched_fleet_certs.add(server.name)
+
 
 # 1280x800 is the mode OVMF's UEFI shell settles in.
 QEMU = VNCServer("qemu", 5944, size=(1280, 800), address="ws://127.0.0.1:5944/")
@@ -524,6 +547,7 @@ class FleetTestCase(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         assert_fleet_current(cls.server)
+        fetch_fleet_cert(cls.server)
 
     def setUp(self) -> None:
         if not server_is_up(self.server):
@@ -559,6 +583,7 @@ def connect(server: VNCServer, timeout: Optional[float] = None) -> api.ThreadedV
 @contextlib.contextmanager
 def probe_context(server: VNCServer) -> Iterator[Optional[Dict[str, str]]]:
     """What a bare `vncdo capture` of this server needs around it."""
+    fetch_fleet_cert(server)
     env = {"SSL_CERT_FILE": str(server.tls_ca)} if server.tls_ca else None
     if server.session is None:
         yield env
@@ -687,6 +712,7 @@ def run_vncdo(
     Never api.connect(): a hang is then contained by the kernel reaping the
     subprocess at `timeout`, not by anything in-process.
     """
+    fetch_fleet_cert(server)
     argv = vncdo_argv(server, *args, options=options)
     budget = (server.timeout if timeout is None else timeout) + SUBPROCESS_TIMEOUT_HEADROOM
     child_env = None if env is None else {**os.environ, **env}
