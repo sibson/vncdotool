@@ -397,6 +397,37 @@ You could run it with the following command:
 > vncdo login.vdo
 ```
 
+## Recording What Worked
+
+An agent, or a person, working a flow out one `vncdo` call at a time can
+have the calls written down as a script that replays with nobody in the
+loop. `--record FILE` appends every command that succeeds to FILE:
+
+```
+> vncdo --record login.vdo click 1 640 400
+> vncdo --record login.vdo type admin key tab
+> vncdo --record login.vdo key enter checkpoint logged-in
+> vncdo login.vdo
+```
+
+Each action is followed in the script by `stable 0.5`, because the time
+spent deciding between calls is not recorded and a replay would otherwise
+race the screen; delete the ones you do not need. Coordinates are written in
+the server's pixels, so a session driven with `--max-size` replays at any
+size, and a `click` is written with the position it happened at. `capture`,
+`rcapture` and `pointer` write nothing.
+
+A script without checkpoints only proves the keystrokes were sent.
+`checkpoint NAME [X Y W H]` waits for the screen, or that region, to settle,
+saves it as `NAME.png` beside the script, and adds an `expect` (or
+`rexpect`) on it, so a replay that drifts fails with exit 30 or 40. Choose
+the moments that matter -- the dialog is open, the page has loaded -- and
+leave clocks and blinking carets out of the region. `checkpoint` without
+`--record` is an error.
+
+`type` is recorded with its text, so keep a script that typed a password as
+private as the password.
+
 ## Creating Scripts
 
 While you can create scripts by hand it can often be a time consuming process.

@@ -20,6 +20,15 @@ and must be one of `png`, `jpg`, `jpeg`, `gif` or `bmp`; anything
 else is rejected before connecting, exit 2. A path that cannot be written
 exits 30. Needs [Pillow](https://pillow.readthedocs.io/).
 
+## checkpoint NAME [X Y W H]
+
+Only with `--record FILE`. Wait for the screen, or the W by H region at X,Y,
+to go half a second without changing, save it as `NAME.png` in FILE's
+directory, and add `expect NAME.png` (or `rexpect NAME.png X Y`) to the
+script, so a replay checks the screen got there. The image is always in the
+server's pixels, whatever `--max-size` says. NAME is a name, not a path.
+Without `--record`, or with a region of other than four numbers, it exits 2.
+
 ## click BUTTON [X Y]
 
 Press and release mouse BUTTON, a number from 1. Given X and Y, the pointer

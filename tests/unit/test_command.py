@@ -732,6 +732,7 @@ class TestBuildTool(unittest.TestCase):
             timeout=0,
             report=None,
             max_size=None,
+            recorder=None,
         )
 
     def test_undecided_exit_status_starts_none(self, reactor, connect) -> None:
@@ -1417,7 +1418,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
     def options(self, report) -> mock.Mock:
         return mock.Mock(
             verbose=False, delay=None, warp=1.0, incremental_refreshes=0, host='127.0.0.1',
-            port=5900, address_family=socket.AF_INET, timeout=0, report=report, max_size=None,
+            port=5900, address_family=socket.AF_INET, timeout=0, report=report, max_size=None, recorder=None,
         )
 
     def test_a_failing_command_is_named_as_typed(self, reactor, connect) -> None:

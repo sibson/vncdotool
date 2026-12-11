@@ -877,6 +877,8 @@ class ScaledMixin(VNCDoToolClient):
 
     def toNative(self, x: int, y: int) -> tuple[int, int]:
         scale = self.scale
+        if scale == 1.0:
+            return x, y
         return (
             min(round(x / scale), max(self.width - 1, 0)),
             min(round(y / scale), max(self.height - 1, 0)),

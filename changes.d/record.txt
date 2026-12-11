@@ -1,0 +1,1 @@
+Add `vncdo --record FILE`, appending each command that succeeds to a `.vdo` script in the server's coordinates with a `stable 0.5` after every action, and `checkpoint NAME [X Y W H]`, which saves the settled screen beside the script and adds an `expect` on it, so a session worked out one call at a time replays in CI. `vnclog` writes its lines through the same writer (@sibson)
