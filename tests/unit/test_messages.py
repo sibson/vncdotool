@@ -9,10 +9,11 @@ from vncdotool.decoders import DecodeError
 def drive(handler, client, *blocks):
     """Send a handler's generator each block in turn, like the pump would."""
     generator = handler.handle(client)
-    block = None
     for block in (None, *blocks):
         try:
-            generator.send(block)
+            size = generator.send(block)
+            while size == 0:
+                size = generator.send(b"")
         except StopIteration:
             return
     raise AssertionError("handler did not finish after the given blocks")

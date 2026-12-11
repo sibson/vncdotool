@@ -419,6 +419,8 @@ class RFBClient(Protocol):
     ) -> None:
         try:
             size = generator.send(block)
+            while size == 0:
+                size = generator.send(b"")
         except StopIteration as stop:
             on_done(stop.value)
             return
