@@ -219,6 +219,20 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  rstable SECONDS X Y W H [FUZZ]\tstable for a region of the screen\n"
             "\n"
             "If a filename is given commands will be read from it, or stdin `-`\n"
+            "\n"
+            "Each invocation is a new connection that forgets where the pointer was:\n"
+            "put move and click in the same invocation (move 100 100 click 1).\n"
+            "\n"
+            "Exit Status:\n"
+            "  0\tall actions completed\n"
+            "  1\tunexpected error\n"
+            "  2\tbad command line or unknown action\n"
+            "  3\tauthentication failed, or no terminal to ask for a password on\n"
+            "  10\tcould not connect: refused, unreachable, or name lookup failed\n"
+            "  11\tconnection closed before the actions finished\n"
+            "  20\tserver spoke something vncdo could not understand\n"
+            "  30\tan action failed, such as a capture to an unwritable path\n"
+            "  40\ta wait on the server took longer than --timeout\n"
         )
         return result
 

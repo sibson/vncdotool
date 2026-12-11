@@ -1079,6 +1079,15 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
         assert 'key KEY' in help_text
         assert 'rstable SECONDS X Y W H [FUZZ]' in help_text
 
+    def test_help_lists_every_exit_status(self) -> None:
+        help_text = self.output_of(['--help'])
+        listed = help_text.split('Exit Status:', 1)[1].split()
+        for status in command.ExitStatus:
+            assert str(int(status)) in listed, status
+
+    def test_help_says_the_pointer_does_not_survive_an_invocation(self) -> None:
+        assert 'move 100 100 click 1' in self.output_of(['--help'])
+
     def test_help_expands_every_placeholder(self) -> None:
         help_text = self.output_of(['--help'])
         assert '[options] CMD CMDARGS|-|filename' in help_text
