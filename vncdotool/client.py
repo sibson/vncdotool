@@ -441,7 +441,9 @@ class VNCDoToolClient(rfb.RFBClient):
     def regionToNative(self, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
         scale = self.scale
         left, top = round(x / scale), round(y / scale)
-        return left, top, round((x + w) / scale) - left, round((y + h) / scale) - top
+        right = min(round((x + w) / scale), self.width)
+        bottom = min(round((y + h) / scale), self.height)
+        return left, top, right - left, bottom - top
 
     def scaleImage(self, image: Image.Image) -> Image.Image:
         scale = self.scale

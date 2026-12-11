@@ -1433,6 +1433,24 @@ class JpegQualityLevel:
         assert offered[-1] == -32 + self.level  # type: ignore[attr-defined]
 
 
+ROUNDING_SCREENS = (
+    ((3440, 1440), (1024, 768)),
+    ((1600, 1200), (333, 333)),
+    ((1024, 768), (333, 333)),
+    ((1005, 1000), (1280, 720)),
+)
+
+
+class WholeScaledScreen:
+    native: tuple[int, int]
+    max_size: tuple[int, int]
+
+    def test_the_whole_scaled_screen_maps_onto_the_screen(self) -> None:
+        client = TestMaxSize.client(self, *self.native, self.max_size)  # type: ignore[arg-type]
+        width, height = client.scaleImage(client.screen).size
+        self.assertEqual(client.regionToNative(0, 0, width, height), (0, 0, *self.native))  # type: ignore[attr-defined]
+
+
 def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(tests)
@@ -1440,4 +1458,8 @@ def load_tests(loader, tests, pattern):
         name = f"TestJpegQualityLevel_{level}"
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})
         suite.addTest(case("test_offers_the_pseudo_encoding_that_carries_it"))
+    for native, max_size in ROUNDING_SCREENS:
+        name = f"TestWholeScaledScreen_{native[0]}x{native[1]}_in_{max_size[0]}x{max_size[1]}"
+        case = type(name, (WholeScaledScreen, TestCase), {"native": native, "max_size": max_size})
+        suite.addTest(case("test_the_whole_scaled_screen_maps_onto_the_screen"))
     return suite
