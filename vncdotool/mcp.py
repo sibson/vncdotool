@@ -9,7 +9,7 @@ import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Union
 
 from . import api
 from .client import SCROLL_BUTTONS, ConnectionLostError, VNCDoToolFactory
@@ -27,6 +27,7 @@ except ImportError:
 DEFAULT_MAX_SIZE = (1920, 1080)
 DRAG_STEPS = 10
 DRAG_STEP_PAUSE = 0.02
+PROXY_MARGIN = 5.0
 RECONNECT_AFTER = frozenset({
     ExitStatus.CONNECTION_FAILED,
     ExitStatus.CONNECTION_LOST,
@@ -58,6 +59,9 @@ DESCRIPTIONS = {
 }
 
 
+Acted = Union["Shot", dict[str, bool], None]
+
+
 class UsageError(ValueError):
     pass
 
@@ -80,6 +84,7 @@ class Shot:
     width: int
     height: int
     scale: float
+    settled: bool | None = None
 
 
 def error_kind(exc: BaseException) -> ExitStatus:
@@ -135,23 +140,17 @@ class Session:
     def forget(self) -> None:
         self.proxy = None
 
-    def waiting(self, seconds: float) -> None:
-        self.client().timeout = (seconds + self.config.timeout) if self.config.timeout else None
-
-    def done_waiting(self) -> None:
-        if self.proxy is not None:
-            self.proxy.timeout = self.config.timeout or None
-
     def wait_for_quiet(self, seconds: float, native: tuple[int, int, int, int] | None = None) -> None:
         client = self.client()
-        self.waiting(seconds)
+        limit = seconds + self.config.timeout if self.config.timeout else None
+        client.timeout = limit + PROXY_MARGIN if limit is not None else None
         try:
             if native:
-                client.stableRegion(seconds, *native)
+                client.stableRegion(seconds, *native, timeout=limit)
             else:
-                client.stableScreen(seconds)
+                client.stableScreen(seconds, timeout=limit)
         finally:
-            self.done_waiting()
+            client.timeout = self.config.timeout or None
 
     def native_region(self, region: list[int] | None) -> tuple[int, int, int, int] | None:
         if region is None:
@@ -172,11 +171,19 @@ class Session:
         image.save(out, format="PNG")
         return Shot(out.getvalue(), image.width, image.height, self.client().scale)
 
-    def after_action(self, tokens: list[object], settle: float, screenshot: bool) -> Shot | None:
+    def after_action(self, tokens: list[object], settle: float, screenshot: bool) -> Acted:
+        settled = True
         if settle > 0:
-            self.wait_for_quiet(settle)
-        self.recorder.acted(*tokens, settle=settle)
-        return self.shot() if screenshot else None
+            try:
+                self.wait_for_quiet(settle)
+            except TimeoutError:
+                settled = False
+        self.recorder.acted(*tokens, settle=settle if settled else 0)
+        if screenshot:
+            shot = self.shot()
+            shot.settled = settled
+            return shot
+        return None if settled else {"settled": False}
 
     def position(self) -> tuple[int, int]:
         protocol = self.client().protocol
@@ -189,7 +196,7 @@ class Session:
         sx, sy = client.toScaled(*self.position())
         return {"x": sx, "y": sy}
 
-    def click(self, x: int, y: int, button: int, count: int, settle: float, screenshot: bool) -> Shot | None:
+    def click(self, x: int, y: int, button: int, count: int, settle: float, screenshot: bool) -> Acted:
         if count not in (1, 2, 3):
             raise UsageError(f"count takes 1, 2 or 3 clicks, not {count}")
         client = self.client()
@@ -201,7 +208,7 @@ class Session:
             self.recorder.write("dclick", button, *self.position())
         return self.after_action(tokens, settle, screenshot)
 
-    def drag(self, x1: int, y1: int, x2: int, y2: int, button: int, settle: float, screenshot: bool) -> Shot | None:
+    def drag(self, x1: int, y1: int, x2: int, y2: int, button: int, settle: float, screenshot: bool) -> Acted:
         client = self.client()
         (nx1, ny1), (nx2, ny2) = client.toNative(x1, y1), client.toNative(x2, y2)
         client.mouseMove(nx1, ny1)
@@ -214,7 +221,7 @@ class Session:
         self.recorder.write("drag", nx2, ny2)
         return self.after_action(["mouseup", button, nx2, ny2], settle, screenshot)
 
-    def scroll(self, x: int, y: int, direction: str, amount: int, settle: float, screenshot: bool) -> Shot | None:
+    def scroll(self, x: int, y: int, direction: str, amount: int, settle: float, screenshot: bool) -> Acted:
         if direction not in SCROLL_BUTTONS:
             raise UsageError(f"direction takes {', '.join(SCROLL_BUTTONS)}, not {direction!r}")
         if amount < 1:
@@ -224,14 +231,14 @@ class Session:
         client.mouseScroll(direction, amount)
         return self.after_action(["scroll", direction, amount, *self.position()], settle, screenshot)
 
-    def type_text(self, text: str, settle: float, screenshot: bool) -> Shot | None:
+    def type_text(self, text: str, settle: float, screenshot: bool) -> Acted:
         client = self.client()
         for char in text:
             if char != "\r":
                 client.keyPress(TYPED_KEY_NAMES.get(char, char))
         return self.after_action(["type", text], settle, screenshot)
 
-    def key(self, combo: str, settle: float, screenshot: bool) -> Shot | None:
+    def key(self, combo: str, settle: float, screenshot: bool) -> Acted:
         self.client().keyPress(combo)
         return self.after_action(["key", combo], settle, screenshot)
 
@@ -295,7 +302,10 @@ def build_server(session: Session) -> Any:
             content.append(ImageContent(
                 type="image", data=base64.b64encode(value.png).decode(), mime_type="image/png"
             ))
-            value = {"width": value.width, "height": value.height, "scale": value.scale}
+            summary: dict[str, Any] = {"width": value.width, "height": value.height, "scale": value.scale}
+            if value.settled is not None:
+                summary["settled"] = value.settled
+            value = summary
         if isinstance(value, str):
             content.append(TextContent(type="text", text=value))
         elif value is not None:

@@ -56,7 +56,10 @@ A second machine is a second configured server.
 A region is `[x, y, width, height]`. Every acting tool takes
 `screenshot=true` and `settle=0.5`: after acting it waits until the screen
 has gone `settle` seconds without changing, then returns a screenshot. To
-batch, pass `screenshot=false` and call `screenshot` at the end.
+batch, pass `screenshot=false` and call `screenshot` at the end. A screen
+that never goes quiet (video, a spinner) is not an error: once the timeout
+passes the tool returns the screenshot with `"settled": false`, since the
+action was already sent; do not repeat it.
 
 Screenshots are shrunk to fit 1920x1080 and coordinates are read in the
 screenshot's pixels, as `vncdo --max-size` does (see

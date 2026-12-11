@@ -472,6 +472,11 @@ leaving the process dead.
   A connection is dropped and reopened on the next call after any of
   `CONNECTION_FAILED`, `CONNECTION_LOST`, `AUTHENTICATION_FAILED`,
   `PROTOCOL_ERROR` or `ERROR`, not only a lost one.
+- A settle that times out is not a tool error: the action was sent, so it
+  is recorded (without its `stable`, since none happened) and the result
+  says `"settled": false`. The wait is bounded on the reactor
+  (`stableScreen(timeout=)`), because the proxy queues each call behind the
+  last and an unbounded watch on a busy screen would block every later one.
 - The functional scenario (`tests/functional/test_mcp.py`) drives
   `vncdo-mcp` over stdio against every scene server, compares each
   checkpoint with the scene's oracle image, and replays the recorded

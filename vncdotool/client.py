@@ -101,17 +101,22 @@ class _StableWatch:
         fuzz: int,
         blur: int,
         render: Callable[[], Image.Image],
+        timeout: float | None = None,
     ) -> None:
         self.client = client
         self.seconds = seconds
         self.fuzz = fuzz
         self.blur = blur
         self.render = render
+        self.timeout = timeout
         self.baseline: Image.Image | None = None
         self.settled: Deferred = Deferred()
         self.timer: Any = None
+        self.deadline: Any = None
 
     def start(self) -> Deferred:
+        if self.timeout is not None:
+            self.deadline = reactor.callLater(self.timeout, self._expire)
         if self.client.screen is not None:
             self.baseline = self.render()
             self._restart()
@@ -128,9 +133,21 @@ class _StableWatch:
     def _disconnected(self, failure: Failure) -> None:
         if self.settled.called:
             return
-        if self.timer is not None and self.timer.active():
-            self.timer.cancel()
+        self._stop()
         self.settled.errback(failure)
+
+    def _expire(self) -> None:
+        if self.settled.called:
+            return
+        self._stop()
+        self.settled.errback(TimeoutError(
+            f"screen did not go {self.seconds:g}s without changing within {self.timeout:g}s"
+        ))
+
+    def _stop(self) -> None:
+        for timer in (self.timer, self.deadline):
+            if timer is not None and timer.active():
+                timer.cancel()
 
     def _update(self, _: object) -> None:
         if self.settled.called:
@@ -152,6 +169,7 @@ class _StableWatch:
             self.timer = reactor.callLater(self.seconds, self._settle)
 
     def _settle(self) -> None:
+        self._stop()
         self.settled.callback(self.client)
 
 
@@ -507,7 +525,11 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._expectFramebuffer(filename, x, y, fuzz, blur)
 
     def stableScreen(
-        self, seconds: float, fuzz: int | None = None, blur: int | None = None
+        self,
+        seconds: float,
+        fuzz: int | None = None,
+        blur: int | None = None,
+        timeout: float | None = None,
     ) -> Deferred:
         """Wait until the display stops changing
 
@@ -518,10 +540,11 @@ class VNCDoToolClient(rfb.RFBClient):
             previous frame and still count as unchanged, on the scale
             :meth:`expectScreen` takes, and with the same default.
         :param blur: blur both frames by this radius before comparing.
+        :param timeout: fail with :class:`TimeoutError` after this many seconds.
         """
         log.debug("stableScreen %f", seconds)
         return _StableWatch(
-            self, seconds, self._fuzz(fuzz), self._blur(blur), self.renderScreen
+            self, seconds, self._fuzz(fuzz), self._blur(blur), self.renderScreen, timeout
         ).start()
 
     def stableRegion(
@@ -533,6 +556,7 @@ class VNCDoToolClient(rfb.RFBClient):
         h: int,
         fuzz: int | None = None,
         blur: int | None = None,
+        timeout: float | None = None,
     ) -> Deferred:
         """Wait until a region of the display stops changing"""
         log.debug("stableRegion %f (%s, %s)", seconds, x, y)
@@ -543,6 +567,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self._fuzz(fuzz),
             self._blur(blur),
             partial(self.renderRegion, x, y, w, h),
+            timeout,
         ).start()
 
     def _expectFramebuffer(

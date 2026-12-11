@@ -14,6 +14,7 @@ from vncdotool.client import AuthenticationError, ConnectionLostError
 from vncdotool.command import ExitStatus
 from vncdotool.mcp import (
     DEFAULT_MAX_SIZE,
+    PROXY_MARGIN,
     Config,
     Session,
     UsageError,
@@ -56,9 +57,16 @@ class FakeClient:
         self.protocol.x, self.protocol.y = x, y
         self.calls.append(("mouseMove", x, y))
 
-    def stableScreen(self, seconds: float) -> None:
+    never_settles = False
+
+    def stableScreen(self, seconds: float, timeout: float | None = None) -> None:
         self.timeouts_seen.append(self.timeout)
-        self.calls.append(("stableScreen", seconds))
+        self.calls.append(("stableScreen", seconds, timeout))
+        if self.never_settles:
+            raise TimeoutError("never settled")
+
+    def stableRegion(self, seconds: float, x: int, y: int, w: int, h: int, timeout: float | None = None) -> None:
+        self.calls.append(("stableRegion", seconds, x, y, w, h, timeout))
 
     def renderScreen(self) -> Image.Image:
         return Image.new("RGB", (self.protocol.width, self.protocol.height))
@@ -86,7 +94,7 @@ class TestSession(unittest.TestCase):
         shot = self.session.click(10, 20, 1, 1, 0.5, True)
         self.assertIn(("mouseMove", 20, 40), self.fake.calls)
         self.assertIn(("mousePress", 1), self.fake.calls)
-        self.assertIn(("stableScreen", 0.5), self.fake.calls)
+        self.assertIn(("stableScreen", 0.5, 60.5), self.fake.calls)
         self.assertEqual(self.session.export_script(), "click 1 20 40\nstable 0.5\n")
         assert shot is not None
         self.assertEqual((shot.width, shot.height, shot.scale), (128, 96, 0.5))
@@ -103,8 +111,16 @@ class TestSession(unittest.TestCase):
 
     def test_a_settle_wait_extends_the_timeout_only_while_it_runs(self) -> None:
         self.session.key("a", 2.0, False)
-        self.assertEqual(self.fake.timeouts_seen, [62.0])
+        self.assertEqual(self.fake.timeouts_seen, [62.0 + PROXY_MARGIN])
         self.assertEqual(self.fake.timeout, 60.0)
+
+    def test_a_settle_that_times_out_keeps_the_action_and_says_so(self) -> None:
+        self.fake.never_settles = True
+        shot = self.session.click(1, 1, 1, 1, 0.5, True)
+        assert shot is not None and not isinstance(shot, dict)
+        self.assertIs(shot.settled, False)
+        self.assertEqual(self.session.export_script(), "click 1 2 2\n")
+        self.assertEqual(self.session.key("a", 0.5, False), {"settled": False})
 
     def test_a_drag_records_press_move_and_release(self) -> None:
         self.session.drag(1, 2, 11, 12, 1, 0, False)
@@ -210,6 +226,13 @@ class TestServer(unittest.TestCase):
         self.assertFalse(shot.is_error)
         self.assertEqual([content.type for content in shot.content], ["image", "text"])
         self.assertEqual(json.loads(shot.content[1].text), {"width": 128, "height": 96, "scale": 0.5})
+
+    def test_an_unsettled_action_is_not_a_tool_error(self) -> None:
+        fake = FakeClient()
+        fake.never_settles = True
+        _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1}))
+        self.assertFalse(clicked.is_error)
+        self.assertIs(json.loads(clicked.content[1].text)["settled"], False)
 
     def test_a_usage_error_is_a_tool_error_naming_the_call(self) -> None:
         _, result = call_tools(session_for(FakeClient()), ("scroll", {"x": 1, "y": 1, "direction": "sideways"}))
