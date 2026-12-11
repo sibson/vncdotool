@@ -141,9 +141,9 @@ describes what it produces, and overrides that base class' one method:
 | `ClientDecoder` | calls `copyRectangle` or `updateCursor` | `decodeForClient` | CopyRect, Cursor |
 | `ControlDecoder` | a side effect, and no screen change | `decodeForControl` | DesktopSize, QEMU extended key |
 
-They are nominal base classes under one `Decoder`, which defines every method and
-raises `NotImplementedError` for the ones a given subclass does not use.
-Structural typing cannot express this: they take different arguments but
+They are nominal base classes under one `Decoder`, which defines only `decode`
+and `encodingsOffered`; each base declares its own hook, since nothing but that
+base's `decode` calls it. Structural typing cannot express this: they take different arguments but
 `Protocol` matching compares method names, so every `PixelDecoder` satisfies
 `ClientDecoder` and the pump would have to guess from the methods an object
 carries.
@@ -679,6 +679,21 @@ Raw pays because it has the least work per rectangle to hide the generator
 behind: creating one, two `send`s and a `StopIteration` per rectangle, against
 `expect` called directly. Its recorded call count rises from 1188 to 1703 for
 the same 87 rectangles, and that is the whole of the difference.
+
+The pump then drains the receive buffer itself: while the bytes a generator
+asks for are already buffered it slices and sends them in a loop, and parks
+with `expect` only when it runs short. A yield used to cost an `expect`, a
+trip round `_handleExpected` and an `*args` re-entry into `_pump`, which is
+the decoder's own work for a Hextile tile's one-byte reads. Hextile, about 30
+yields a rectangle, went from 5,602 to 5,034 us best (-10%); fixtures with a
+handful of yields a rectangle moved within noise.
+
+That left `RectBuffer.fill` the largest single cost in Hextile, at a quarter
+of the run: 165,000 calls a replay set, most of them a background tile or a
+subrectangle a row or a pixel high, each paying three helper calls before a
+row loop. Inlining the in-bounds path and writing a one-row fill as one slice
+took the fixture from about 5,200 to 4,800 us best (-7%), the checks
+unchanged.
 
 `make bench` runs this; `make bench-record` appends the run to `bench.jsonl`.
 

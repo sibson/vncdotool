@@ -20,6 +20,5 @@ class RawDecoder(PixelDecoder):
         self, client: Any, rect: Rect, pixel_format: PixelFormat
     ) -> Generator[int, bytes, Outcome]:
         client.requireFits(rect[2], rect[3])
-        output_format = self.output_format(pixel_format)
-        data = yield rect[2] * rect[3] * output_format.bypp
-        return Outcome(True, Paste(data, output_format))
+        data = yield rect[2] * rect[3] * pixel_format.bypp
+        return Outcome(True, Paste(data, pixel_format))
