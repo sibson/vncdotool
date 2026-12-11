@@ -75,6 +75,11 @@ class TestBuildCommandList(unittest.TestCase):
         for key in 'foobar':
             call.assert_any_call(self.client.keyPress, key)
 
+    def test_type_sends_newline_and_tab_as_their_keys(self) -> None:
+        command.build_command_list(self.factory, ['type', 'a\tb\r\n-'])
+        keys = [c.args[1] for c in self.deferred.addCallback.call_args_list]
+        self.assertEqual(keys, ['a', 'tab', 'b', 'enter', 'minus'])
+
     def test_type_missing(self) -> None:
         pass
 
