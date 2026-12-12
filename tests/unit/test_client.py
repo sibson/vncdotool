@@ -127,7 +127,7 @@ class TestVNCDoToolClient(TestCase):
 
         self.client.connectionLost(mock.Mock())
 
-        assert self.client.deferred is None
+        assert self.client.pending_refresh is None
 
     def test_vncConnectionMade(self):
         client = self.client
@@ -345,7 +345,7 @@ class TestVNCDoToolClient(TestCase):
 
     def _comparing(self, target, screen):
         client = self.client
-        client.deferred = mock.Mock()
+        client.pending_refresh = mock.Mock()
         client.framebufferUpdateRequest = mock.Mock()
         client.expected_image = target
         client.screen = screen
@@ -371,11 +371,11 @@ class TestVNCDoToolClient(TestCase):
         result = client._expectCompare(client, (0, 0, 1, 1), 0, 0)
 
         assert result != client
-        assert result == client.deferred
-        assert not client.deferred.callback.called
+        assert result == client.pending_refresh
+        assert not client.pending_refresh.callback.called
 
         client.framebufferUpdateRequest.assert_called_once_with(incremental=1)
-        client.deferred.addCallback.assert_called_once_with(client._expectCompare, (0, 0, 1, 1), 0, 0, 1)
+        client.pending_refresh.addCallback.assert_called_once_with(client._expectCompare, (0, 0, 1, 1), 0, 0, 1)
 
     @mock.patch('vncdotool.client.Deferred')
     def test_expectCompareMismatch(self, Deferred):
@@ -387,8 +387,8 @@ class TestVNCDoToolClient(TestCase):
         result = client._expectCompare(client, (0, 0, 1, 1), 255, 0)
 
         assert result != client
-        assert result == client.deferred
-        assert not client.deferred.callback.called
+        assert result == client.pending_refresh
+        assert not client.pending_refresh.callback.called
 
         client.framebufferUpdateRequest.assert_called_once_with(incremental=1)
 
@@ -396,8 +396,8 @@ class TestVNCDoToolClient(TestCase):
         target = self._swatch((0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A))
         screen = self._swatch((0x2A, 0x2A, 0x2A), (0x6A, 0x6A, 0x6A), (0x2A, 0x2A, 0x2A))
         client = self._comparing(target, screen)
-        assert client._expectCompare(client, (0, 0, 3, 1), 20, 0) == client.deferred
-        client.deferred = mock.Mock()
+        assert client._expectCompare(client, (0, 0, 3, 1), 20, 0) == client.pending_refresh
+        client.pending_refresh = mock.Mock()
         assert client._expectCompare(client, (0, 0, 3, 1), 20, 2) == client
 
     def _expectAgainst(self, pixel_format, target, screen):
@@ -424,13 +424,13 @@ class TestVNCDoToolClient(TestCase):
         target = self._swatch((0xB4, 0x28, 0x28))
         screen = self._swatch((0x28, 0x28, 0xB4))
         result = self._expectAgainst(PIXEL_FORMATS["rgb565"], target, screen)
-        assert result == self.client.deferred
+        assert result == self.client.pending_refresh
 
     def test_expectCompareTolerates_nothing_at_8_bits_per_channel(self):
         target = self._swatch((0x2A, 0x2A, 0x2A))
         screen = self._swatch((0x2B, 0x2A, 0x2A))
         result = self._expectAgainst(PIXEL_FORMATS["bgrx8888"], target, screen)
-        assert result == self.client.deferred
+        assert result == self.client.pending_refresh
 
     def _screenOf(self, size):
         client = self.client
@@ -551,7 +551,7 @@ class TestVNCDoToolClient(TestCase):
     def test_commitUpdate(self) -> None:
         rects = mock.Mock()
         self.deferred = mock.Mock()
-        self.client.deferred = self.deferred
+        self.client.pending_refresh = self.deferred
         self.client.screen = Image.new("RGB", (100, 100))
         self.client.commitUpdate(rects)
 
@@ -839,21 +839,26 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         out.seek(0)
         return out
 
+    def assertMatched(self, d, client) -> None:
+        fired: list = []
+        d.addBoth(fired.append)
+        self.assertEqual(fired, [client])
+
     def test_an_unstamped_reference_compares_natively(self) -> None:
         client = self.client()
-        self.assertIs(client.expectScreen(self.reference((40, 20)), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((40, 20)), 0), client)
 
     def test_a_stamped_reference_compares_shrunk_in_a_native_session(self) -> None:
         client = self.client()
-        self.assertIs(client.expectScreen(self.reference((20, 10), 2), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((20, 10), 2), 0), client)
 
     def test_a_stamped_reference_compares_in_its_own_scaled_session(self) -> None:
         client = self.client(2)
-        self.assertIs(client.expectScreen(self.reference((20, 10), 2), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((20, 10), 2), 0), client)
 
     def test_an_unstamped_reference_still_compares_natively_in_a_scaled_session(self) -> None:
         client = self.client(2)
-        self.assertIs(client.expectScreen(self.reference((40, 20)), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((40, 20)), 0), client)
 
     def test_a_reference_at_another_scale_factor_is_refused_naming_both(self) -> None:
         client = self.client(2)
@@ -868,7 +873,7 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         info.add_text("vncdotool-scale-factor", "2")
         reference.save(out, format="PNG", pnginfo=info)
         out.seek(0)
-        self.assertIs(client.expectRegion(out, 10, 0, 0), client)
+        self.assertMatched(client.expectRegion(out, 10, 0, 0), client)
 
 
 def client_box(client: VNCDoToolScaledClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
@@ -1430,7 +1435,7 @@ class TestWaitTimeout(TestCase):
     def assertTimedOut(self, fired, message) -> None:
         assert len(fired) == 1 and fired[0].check(TimeoutError), fired
         self.assertEqual(fired[0].getErrorMessage(), message)
-        assert self.client.deferred is None
+        assert self.client.pending_refresh is None
         self.assertEqual(self.clock.getDelayedCalls(), [])
 
     @mock.patch("vncdotool.client.Image.open")

@@ -124,7 +124,7 @@ valid while an incremental `FramebufferUpdateRequest` is pending throughout
 it.** Re-arm on every commit, exactly as `_expectCompare` does at
 `client.py:300`.
 
-The client holds a single `self.deferred` slot, fired by `commitUpdate`, so
+The client holds a single `self.pending_refresh` slot, fired by `commitUpdate`, so
 `stable` re-arms the same way `_expectCompare` does rather than holding a
 deferred of its own across rounds.
 
@@ -184,7 +184,7 @@ library. `waitStableScreen` reads better in isolation and breaks that mapping.
 
 State for one call lives in a `_StableWatch`, not on the client: a baseline
 frame, a timer and the caller's `settled` Deferred outgrow the single
-`self.deferred` slot `_expectCompare` threads its state through.
+`self.pending_refresh` slot `_expectCompare` threads its state through.
 
 `_update` returns early once `settled.called` is true. A commit can still
 arrive against the last armed deferred after the window fires, and without that
