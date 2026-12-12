@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.sibson/vncdotool",
+  "title": "vncdotool",
+  "description": "See and drive any machine with a VNC server: screenshots, mouse, keyboard, replayable scripts.",
+  "repository": {
+    "url": "https://github.com/sibson/vncdotool",
+    "source": "github"
+  },
+  "websiteUrl": "https://vncdotool.readthedocs.io/en/latest/mcp/",
+  "version": "2.0.1.dev0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "vncdotool",
+      "version": "2.0.1.dev0",
+      "runtimeHint": "uvx",
+      "runtimeArguments": [
+        {"type": "named", "name": "--from", "value": "vncdotool[mcp]"}
+      ],
+      "packageArguments": [
+        {"type": "named", "name": "--server", "description": "VNC server address, in any form vncdo -s takes", "isRequired": true}
+      ],
+      "transport": {"type": "stdio"},
+      "environmentVariables": [
+        {"name": "VNCDOTOOL_PASSWORD", "description": "VNC password", "isRequired": false, "format": "string", "isSecret": true},
+        {"name": "VNCDOTOOL_USERNAME", "description": "Username, for servers that ask for one", "isRequired": false, "format": "string", "isSecret": false}
+      ]
+    }
+  ]
+}

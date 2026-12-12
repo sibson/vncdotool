@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 7, and 5 as `--max-size`, which 5 and 6 as revised replace (`--auth` left out: #568 closed without a report). Exploration of
+Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 4, 5, 6, 7 (`--auth` left out: #568 closed without a report). Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -312,7 +312,7 @@ reconnect, scale, settle, and render to memory rather than a temp file
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `screenshot` | `region?` | PNG image + `{width, height, scale}` |
+| `screenshot` | `region?` | PNG image + `{width, height, scale_factor}` |
 | `click` | `x, y, button=1, count=1` | screenshot after settle |
 | `move` | `x, y` | `{x, y}` |
 | `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
@@ -350,6 +350,41 @@ name (`AUTHENTICATION_FAILED`, `CONNECTION_LOST`, `TIMEOUT`, ...) and
 `command` the tool call, so the MCP surface and the CLI share one
 vocabulary. A lost connection reconnects on the next call rather than
 leaving the process dead.
+
+- As built (`vncdotool/mcp.py`, `docs/mcp.md`): the SDK is pinned
+  `mcp>=2.3,<3`, whose server class is `MCPServer` (1.x called it
+  `FastMCP`). The connection is opened on the first tool call, not at
+  startup, so a client that only lists tools never touches the server.
+  Screenshots ask for a full refresh: an incremental one is answered only
+  once something changes, so on a still screen it never returns.
+  `click` takes `count` 1-3. `--scale-down` takes what `vncdo
+  --scale-down` does and defaults to `auto`; `1` is native. Screenshots,
+  `resize` and `info` report the `scale_factor`. A connection is dropped
+  and reopened on the next call after any of `CONNECTION_FAILED`,
+  `CONNECTION_LOST`, `AUTHENTICATION_FAILED`, `PROTOCOL_ERROR` or `ERROR`,
+  not only a lost one.
+- A settle that times out is not a tool error: the action was sent, so
+  the result says `"settled": false` rather than inviting a retry. The
+  wait is bounded on the reactor (`stableScreen(timeout=)`), because the
+  proxy queues each call behind the last and an unbounded watch on a busy
+  screen would block every later one.
+- No recording, per item 6: no `checkpoint` or `export_script` tool. An
+  agent's coordinates are `vncdo`'s under the same `--scale-down`, so it
+  writes the script's lines itself.
+- The functional scenario (`tests/functional/test_mcp.py`) drives
+  `vncdo-mcp` over stdio against every scene server at scale factor 2 and
+  compares each screenshot with the scene's oracle shrunk by 2. It opens
+  no second connection while the session is up: the fleet's KasmVNC
+  refuses one, exiting 20, and drops the first.
+- `server.json` is at the repository root, and `publish.yml`'s
+  `publish-to-mcp-registry` job publishes it, with only `contents: read`
+  and `id-token: write`, not `make release` as approved: the registry
+  checks that the PyPI release it names exists, so a `make release` step
+  would race the upload the tag starts. The job runs after that upload,
+  stamps the tag's version into `server.json`, and publishes with a
+  pinned `mcp-publisher` whose sigstore bundle is verified against the
+  registry's release workflow, logging in with GitHub OIDC so no token is
+  stored.
 
 ### 5. Screenshot scaling with coordinate mapping (impact high, effort M)
 
