@@ -1245,6 +1245,125 @@ class TestFullScreenRefresh(TestCase):
         warned.assert_not_called()
 
 
+class TestScreenSharingInputHold(TestCase):
+    SCREEN_SHARING = b"RFB 003.889\n"
+    KEY_DOWN_A = struct.pack("!BBxxI", rfb.MsgC2S.KEY_EVENT, 1, 0x61)
+
+    def setUp(self) -> None:
+        self.clock = Clock()
+        patcher = mock.patch("vncdotool.client.reactor", self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        self.client = VNCDoToolClient()
+        self.setClient()
+
+    def setClient(self) -> None:
+        self.wire = mock.Mock()
+        self.client.transport = self.wire
+        self.client.factory = VNCDoToolFactory()
+        self.client.factory.clientConnectionMade = mock.Mock()  # type: ignore[method-assign]
+        self.client.setEncodings = mock.Mock()  # type: ignore[method-assign]
+        self.wait = self.client.factory.apple_screen_sharing_wait
+
+    def connect(self, handshake: bytes) -> None:
+        self.client._packet = bytearray(handshake)
+        self.client._handleInitial()
+        self.client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
+        self.wire.reset_mock()
+
+    def sent(self) -> bytes:
+        return b"".join(c.args[0] for c in self.wire.write.call_args_list)
+
+    def test_screen_sharing_is_asked_for_the_screen_and_connects_at_once(self) -> None:
+        self.client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
+        self.connect(self.SCREEN_SHARING)
+
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+        self.client.factory.clientConnectionMade.assert_called_once_with(self.client)
+
+    def test_the_first_input_waits_out_the_hold_from_connect(self) -> None:
+        self.connect(self.SCREEN_SHARING)
+        self.clock.advance(1)
+
+        fired: list = []
+        self.client.keyDown("a").addCallback(fired.append)
+        self.clock.advance(self.wait - 1 - 0.01)
+        self.assertEqual((self.sent(), fired), (b"", []))
+
+        self.clock.advance(0.01)
+        self.assertEqual(self.sent(), self.KEY_DOWN_A)
+        self.assertEqual(fired, [self.client])
+
+    def test_only_the_first_input_is_held_so_later_ones_keep_their_spacing(self) -> None:
+        self.connect(self.SCREEN_SHARING)
+        self.client.keyDown("a")
+        self.clock.advance(self.wait)
+        self.wire.reset_mock()
+
+        self.assertIs(self.client.keyUp("a"), self.client)
+
+        self.assertNotEqual(self.sent(), b"")
+        self.assertEqual(self.clock.getDelayedCalls(), [])
+
+    def test_output_before_any_input_is_never_held(self) -> None:
+        self.connect(self.SCREEN_SHARING)
+
+        self.client.refreshScreen()
+
+        self.assertNotEqual(self.sent(), b"")
+
+    def test_input_after_the_hold_has_passed_goes_at_once(self) -> None:
+        self.connect(self.SCREEN_SHARING)
+        self.clock.advance(self.wait)
+
+        self.assertIs(self.client.keyDown("a"), self.client)
+
+        self.assertEqual(self.sent(), self.KEY_DOWN_A)
+
+    def test_a_dialect_pointer_event_is_held_too(self) -> None:
+        self.client = KasmVNCClient()
+        self.setClient()
+        self.connect(self.SCREEN_SHARING)
+
+        self.client.mouseMove(1, 2)
+
+        self.assertEqual(self.sent(), b"")
+
+    def test_zrle_is_still_offered_to_screen_sharing(self) -> None:
+        self.connect(self.SCREEN_SHARING)
+
+        (offered,) = self.client.setEncodings.call_args[0]
+        self.assertIn(rfb.Encoding.ZRLE, offered)
+
+    def test_a_zero_wait_never_holds(self) -> None:
+        self.client.factory.apple_screen_sharing_wait = 0
+        self.connect(self.SCREEN_SHARING)
+
+        self.client.keyDown("a")
+
+        self.assertEqual(self.sent(), self.KEY_DOWN_A)
+
+    def test_other_servers_never_hold(self) -> None:
+        self.connect(b"RFB 003.008\n")
+
+        self.client.keyDown("a")
+
+        self.assertEqual(self.sent(), self.KEY_DOWN_A)
+
+    def test_a_connection_lost_during_the_hold_fails_the_input_unsent(self) -> None:
+        self.connect(self.SCREEN_SHARING)
+        failed: list = []
+        self.client.keyDown("a").addErrback(failed.append)
+
+        self.client.connectionLost(mock.Mock())
+        self.clock.advance(self.wait)
+
+        self.assertEqual(self.sent(), b"")
+        (failure,) = failed
+        self.assertIsInstance(failure.value, ConnectionLostError)
+
+
 class TestStableScreen(TestCase):
     """`stable` waits out a window in which nothing changed.
 
