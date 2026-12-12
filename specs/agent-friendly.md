@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred). Built: 1, 3 (`--auth` left out: #568 closed without a report). Exploration of
+Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 7 (`--auth` left out: #568 closed without a report). Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -474,6 +474,14 @@ unchanged; a separate `status` string was dropped as a restatement of it.
   object is the whole of stdout and needs no framing.
 - It is opt-in, not switched on when stdout is not a terminal: a script
   piping `vncdo` today must not start receiving JSON.
+- As built: a usage error found once options are parsed (a bad command, an
+  out-of-range `--timeout`) still prints the object, `kind` `USAGE`; one
+  argparse raises while parsing them (an unknown option, a non-number
+  `--delay`) cannot, since `--json` is not known yet, and exits 2 with
+  stdout empty. `command` is the command as `shlex.join` writes it back,
+  except that `type` shows the length of its text (`type '<7 characters>'`)
+  rather than the text: what an agent types is often a password, and the
+  object lands in its transcript.
 
 This is what lets a shell-only agent (no MCP) parse an outcome instead of
 reading prose, and gives it the screen size without a capture.

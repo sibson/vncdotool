@@ -322,6 +322,35 @@ needs. `VNCDOTOOL_TIMEOUT` sets a different default, and `0` waits forever:
 Before 2.0 `--timeout` had no default and bounded the whole run. To cap a
 whole job, use your CI job's timeout or `timeout(1)`.
 
+## Machine-Readable Output
+
+`--json` prints one JSON object on stdout when the run ends, whether it
+succeeded or not, for a script or an agent to parse instead of reading
+stderr:
+
+```
+> vncdo --json move 640 400 capture s.png
+{"exit_status": 0,
+ "desktop": {"name": "x11", "width": 1280, "height": 800, "scale": 1.0},
+ "pointer": {"x": 640, "y": 400},
+ "captures": [{"path": "s.png", "width": 1280, "height": 800}],
+ "error": null}
+```
+
+(printed on one line; wrapped here). `exit_status` is the process's own exit
+status. `desktop` is null when the connection never completed, and
+`pointer` with it. `captures` lists every file written, with the size
+written. On failure `error` is `{"kind", "message", "command"}`: `kind` is
+the name of the exit status (`TIMEOUT`, `CONNECTION_FAILED`,
+`AUTHENTICATION_FAILED`, ...), `message` what stderr says, and `command` the
+command that failed as typed (`expect done.png 5`), or null when none had
+started. A failing `type` gives the length of its text rather than the
+text, which may be a password. With `--json` the `pointer` command prints nothing of its own; its
+answer is in the object.
+
+Without `--json`, vncdo prints nothing on stdout but what `pointer` asks
+for, so a script that pipes it today sees no change.
+
 ## Running Scripts
 
 For more complex automation you can read commands from stdin or a file.

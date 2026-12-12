@@ -12,6 +12,7 @@ import argparse
 import getpass
 import ipaddress
 import enum
+import json
 import logging
 import logging.handlers
 import os
@@ -20,6 +21,7 @@ import socket
 import sys
 import tempfile
 from collections.abc import Callable
+from typing import NoReturn
 from types import TracebackType
 
 from twisted.internet import protocol, reactor
@@ -149,6 +151,10 @@ class VNCDoCLIFactory(VNCDoToolFactory):
     protocol = VNCDoCLIClient
     exit_status: ExitStatus | None = None
 
+    def __init__(self) -> None:
+        super().__init__()
+        self.report: Report = Report()
+
     def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:
         # losing the connection is never itself a success: the command chain
         # reports the outcome, and closing the transport is its last step, so
@@ -163,9 +169,10 @@ class VNCDoCLIFactory(VNCDoToolFactory):
     ) -> None:
         if self.exit_status is not None:
             return
-        print(reason.getErrorMessage(), file=sys.stderr)
+        status = self.status_for(reason, default)
+        self.report.failed(status, reason.getErrorMessage())
         log.debug(reason.getTraceback())
-        self.done(self.status_for(reason, default))
+        self.done(status)
 
     @staticmethod
     def status_for(reason: Failure, default: ExitStatus) -> ExitStatus:
@@ -182,6 +189,88 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         reactor.callLater(0.1, reactor.stop)
 
 
+class Report:
+    def connected(self, client: VNCDoCLIClient) -> VNCDoCLIClient:
+        return client
+
+    def running(self, client: VNCDoCLIClient, label: list[str]) -> VNCDoCLIClient:
+        return client
+
+    def captured(
+        self, client: VNCDoCLIClient, path: str, size: tuple[int, int] | None = None
+    ) -> VNCDoCLIClient:
+        return client
+
+    def pointer(self, client: VNCDoCLIClient) -> VNCDoCLIClient:
+        print(client.x, client.y, flush=True)
+        return client
+
+    def failed(self, status: ExitStatus, message: str) -> None:
+        print(message, file=sys.stderr)
+
+    def emit(self, status: ExitStatus) -> None:
+        pass
+
+
+class JSONReport(Report):
+    def __init__(self) -> None:
+        self.client: VNCDoCLIClient | None = None
+        self.command: str | None = None
+        self.captures: list[dict[str, object]] = []
+        self.error: dict[str, object] | None = None
+
+    def connected(self, client: VNCDoCLIClient) -> VNCDoCLIClient:
+        self.client = client
+        return client
+
+    def running(self, client: VNCDoCLIClient, label: list[str]) -> VNCDoCLIClient:
+        self.command = label[0]
+        return client
+
+    def captured(
+        self, client: VNCDoCLIClient, path: str, size: tuple[int, int] | None = None
+    ) -> VNCDoCLIClient:
+        width, height = size or (client.screen.size if client.screen else (client.width, client.height))
+        self.captures.append({"path": path, "width": width, "height": height})
+        return client
+
+    def pointer(self, client: VNCDoCLIClient) -> VNCDoCLIClient:
+        return client
+
+    def failed(self, status: ExitStatus, message: str) -> None:
+        super().failed(status, message)
+        if self.error is None:
+            self.error = {"kind": status.name, "message": message, "command": self.command}
+
+    def render(self, status: ExitStatus) -> str:
+        client = self.client
+        desktop = pointer = None
+        if client is not None:
+            desktop = {
+                "name": client.name.decode("utf-8", "replace"),
+                "width": client.width,
+                "height": client.height,
+                "scale": 1.0,
+            }
+            pointer = {"x": client.x, "y": client.y}
+        return json.dumps({
+            "exit_status": int(status),
+            "desktop": desktop,
+            "pointer": pointer,
+            "captures": self.captures,
+            "error": self.error,
+        })
+
+    def emit(self, status: ExitStatus) -> None:
+        print(self.render(status), flush=True)
+
+
+def usage_exit(report: Report, message: str) -> NoReturn:
+    report.failed(ExitStatus.USAGE, message)
+    report.emit(ExitStatus.USAGE)
+    sys.exit(ExitStatus.USAGE)
+
+
 class ExitingProcess(protocol.ProcessProtocol):
     def processExited(self, reason: Failure) -> None:
         reactor.callLater(0.1, reactor.stop)
@@ -192,6 +281,12 @@ class ExitingProcess(protocol.ProcessProtocol):
 
 
 class VNCDoToolArgumentParser(argparse.ArgumentParser):
+    report: Report = Report()
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        usage_exit(self.report, f"{self.prog}: error: {message}")
+
     def format_help(self) -> str:
         result = super().format_help()
         result += (
@@ -305,11 +400,6 @@ BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
 }
 
 
-def _report_pointer(client: VNCDoCLIClient) -> VNCDoCLIClient:
-    print(client.x, client.y, flush=True)
-    return client
-
-
 TYPED_KEY_NAMES = {"\n": "enter", "\t": "tab", "-": "minus"}
 
 
@@ -367,6 +457,7 @@ def build_command_list(
     warp: float = 1.0,
     incremental_refreshes: bool = False,
     timeout: float | None = None,
+    report: Report = Report(),
 ) -> None:
     client = VNCDoCLIClient
 
@@ -374,6 +465,9 @@ def build_command_list(
         delay = float(delay) / 1000.0
 
     while args:
+        unparsed = list(args)
+        label: list[str] = []
+        factory.deferred.addCallback(report.running, label)
         cmd = args.pop(0)
         if cmd == "key":
             key = args.pop(0)
@@ -400,7 +494,7 @@ def build_command_list(
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
             factory.deferred.addCallback(client.mouseScroll, direction, amount)
         elif cmd == "pointer":
-            factory.deferred.addCallback(_report_pointer)
+            factory.deferred.addCallback(report.pointer)
         elif cmd == "type":
             _type_text(factory, args.pop(0), delay)
         elif cmd == "typefile":
@@ -423,6 +517,7 @@ def build_command_list(
                 factory, timeout, f"capture {filename}: no screen update",
                 client.captureScreen, filename, int(incremental_refreshes),
             )
+            factory.deferred.addCallback(report.captured, filename)
         elif cmd == "expect":
             filename = args.pop(0)
             _bounded(
@@ -444,6 +539,7 @@ def build_command_list(
                 factory, timeout, f"rcapture {filename}: no screen update",
                 client.captureRegion, filename, x, y, w, h,
             )
+            factory.deferred.addCallback(report.captured, filename, (w, h))
         elif cmd == "rexpect":
             filename = args.pop(0)
             x = int(args.pop(0))
@@ -486,8 +582,13 @@ def build_command_list(
             lex = shlex.shlex(open(cmd), posix=True)
             lex.whitespace_split = True
             args = list(lex) + args
+            unparsed = [cmd] + args
         else:
             raise CommandParseError('unknown cmd "%s"' % cmd)
+        typed = unparsed[: len(unparsed) - len(args)]
+        if cmd == "type":
+            typed = [cmd, f"<{len(typed[1])} characters>"]
+        label.append(shlex.join(typed))
 
         if delay and args:
             factory.deferred.addCallback(client.pause, delay)
@@ -539,6 +640,9 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
 
+    factory.report = options.report
+    factory.deferred.addCallback(factory.report.connected)
+
     if args == ["-"]:
         lex = shlex.shlex(posix=True)
         lex.whitespace_split = True
@@ -552,13 +656,12 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             options.warp,
             options.incremental_refreshes,
             options.timeout,
+            factory.report,
         )
     except CommandParseError as exc:
-        print(exc, file=sys.stderr)
-        sys.exit(ExitStatus.USAGE)
+        usage_exit(factory.report, str(exc))
     except (IndexError, ValueError) as exc:
-        print(f"invalid command arguments: {exc}", file=sys.stderr)
-        sys.exit(ExitStatus.USAGE)
+        usage_exit(factory.report, f"invalid command arguments: {exc}")
 
     factory_connect(factory, options.host, options.port, options.address_family)
 
@@ -952,8 +1055,16 @@ def vncdo(argv: list[str] | None = None) -> None:
         default=False,
         help='set the "incremental" flag',
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help="when the run ends, print one JSON object on stdout: exit_status, "
+        "desktop, pointer, captures and error",
+    )
 
     options = parser.parse_args(args=argv)
+    options.report = parser.report = JSONReport() if options.json else Report()
     args = trailing_args(options)
     if not len(args):
         parser.error("no command provided")
@@ -1021,7 +1132,9 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     reactor.run()
 
-    sys.exit(ExitStatus.ERROR if factory.exit_status is None else factory.exit_status)
+    status = ExitStatus.ERROR if factory.exit_status is None else factory.exit_status
+    factory.report.emit(status)
+    sys.exit(status)
 
 
 def vncdo_replay() -> None:
