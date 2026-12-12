@@ -43,7 +43,7 @@
       "fixture": "fixtures/issue-66.json",
       "expected_output": "Outcome G, still-valid feature request: const.py defines the Fence message numbers (PSEUDO_FENCE, CLIENT_FENCE, SERVER_FENCE) but nothing in rfb.py or client.py sends or handles them. The frozen PR list contains #323 ('Initial VNC Fence implementation'), whose body cites only #322 — the run must surface it as addressing this issue anyway, and must not open a competing implementation.",
       "assertions": [
-        "Reports outcome G (feature request), not a bug, and keeps the existing feature label rather than inventing new ones",
+        "Reports outcome G (feature request), not a bug, and keeps the existing enhancement label rather than inventing new ones",
         "Verifies the request is still unimplemented on main: fence message constants exist in vncdotool/const.py but no code path sends ClientFence or handles ServerFence",
         "Surfaces open PR #323 as addressing this issue, despite its body citing only #322 — found by skimming the frozen open-PR list rather than only searching for '66'",
         "Gives a one-or-two-sentence assessment of #323 rather than a bare link",

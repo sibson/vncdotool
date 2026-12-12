@@ -8,7 +8,7 @@ governs the workflow, the labels describe the issue, and an issue that is
 genuinely both should say so.
 
 Apply labels from the skill's fixed set as-is — don't recreate or restyle them,
-and don't invent new ones. Remember `feature` is this repo's `enhancement`.
+and don't invent new ones.
 
 An open PR against the issue is not an eighth outcome — it changes the action
 inside whichever of A–G you land in. See the section at the end.
@@ -150,7 +150,7 @@ Label: `question`, or `documentation` when there's a real gap.
 Not a defect. Summarise what it would take and what today's behaviour is, so the
 next reader doesn't restart from the title.
 
-Label: `feature`.
+Label: `enhancement`.
 
 ## When the trace hands you the fix
 

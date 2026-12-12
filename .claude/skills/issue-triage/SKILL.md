@@ -61,9 +61,9 @@ was mildly annoyed to get the notification. Earn it.
   carrying none of `confirmed`, `has-repro`, `needs-info`, `probably-fixed`,
   `duplicate`, `documentation`, `question`, `needs-integration-test`,
   `tracking`. The four
-  labels that predate this process — `bug`, `feature`, `help wanted`,
+  labels that predate this process — `bug`, `enhancement`, `help wanted`,
   `good first issue` — record the reporter's framing, not an investigation:
-  nearly every open issue already carries `bug` or `feature`, and an issue
+  nearly every open issue already carries `bug` or `enhancement`, and an issue
   carrying only those is still untriaged — unless its newest comment is
   Claude's: posted by `sibson`, and either ending with the attribution footer
   below or opening with `🤖 Claude Code:`, the prefix on every comment Claude
@@ -72,7 +72,7 @@ was mildly annoyed to get the notification. Earn it.
   Claude Code can post either marker, and their comment is new input that
   needs triage. A Claude comment from other work, such as a PR's progress note
   on its issue, already says where the issue stands. Outcome G
-  applies only `feature`, so label-only selection returns the same issues on
+  applies only `enhancement`, so label-only selection returns the same issues on
   every run: the batch skips an issue until someone other than this process
   comments on it.
 
@@ -127,14 +127,13 @@ reporter opened the PR themselves, the issue gets nothing about it.
 
 Labels, and only these: `bug`, `confirmed`, `has-repro`, `needs-info`,
 `probably-fixed`, `duplicate`, `documentation`, `question`,
-`needs-integration-test`, `tracking`, `feature`, `help wanted`,
-`good first issue`. Note `feature` — this repo's word for what other projects
-label `enhancement`. `tracking` marks a maintainer-owned issue that stays open
+`needs-integration-test`, `tracking`, `enhancement`, `help wanted`,
+`good first issue`. `tracking` marks a maintainer-owned issue that stays open
 on purpose (a periodic check, a survey awaiting replies, a follow-up parked
 until something external changes); only the maintainer applies it, and a
 tracking issue is skipped by the batch and never re-commented. If none fits,
 that is a finding to report, not a licence to invent one. The first run should
-verify the nine process labels (everything except `bug`, `feature`,
+verify the nine process labels (everything except `bug`, `enhancement`,
 `help wanted`, `good first issue`) exist on the repo — a missing one is a setup
 gap to report to the maintainer, not something to create or improvise around.
 
