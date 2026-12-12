@@ -42,6 +42,14 @@ uv run python -m unittest discover -v -s tests/functional -t . -p 'test_server_c
   milliseconds. `utils.py` therefore gives OS-hosted servers a much
   longer per-request timeout (`VNCDOTOOL_OS_SERVER_TIMEOUT`, 60s).
 
+* **Grant Screen Sharing its privacy permissions.** `kickstart` leaves
+  `com.apple.screensharing.agent` without ScreenCapture and PostEvent. Without
+  ScreenCapture every capture is a single black colour; without PostEvent
+  pointer and key events are acknowledged on the wire and never applied, so
+  a test that only checks vncdo's exit status passes regardless. The setup
+  writes both into the system TCC database, which hosted images allow
+  because they run with SIP disabled.
+
 * **Screen Sharing is socket-activated on 5900.** Nothing has to be started
   beyond `kickstart -activate`; waiting for the port is enough.
 
@@ -72,8 +80,8 @@ timeout inside a test means something real.
 
 ## What it proves, and what it doesn't
 
-Connect, RFB handshake, ARD authentication and key events all work. The
-framebuffer comes back fully black: the runner has no display, and
-attaching to the console owner's live session captures `1 colours` too. So
-`utils.py` marks this server `renders_desktop=False` and the test
-asserts the protocol round trip without asserting pixels.
+Connect, RFB handshake, ARD authentication and capture are checked against
+the console owner's live session, on the runner's 1024x768 virtual display;
+the capture must have real content, as for the Docker servers. Input is
+applied to that session too, but these tests only check that the
+connection survives it.

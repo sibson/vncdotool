@@ -53,8 +53,8 @@ plain `unittest` test methods on the server-test mixin, one method per
 scenario and one subclass per server. No scenario registry / NamedTuple
 machinery: the method grid *is* the matrix. A reduced capability model
 survives on the server descriptors (`renders_desktop`, `size`, auth
-fields) to drive honest skips, for example, macOS Screen Sharing's black
-framebuffer.
+fields) to drive honest skips, for example, the `vncev` event sink, which
+renders no desktop.
 
 The Docker fleet runs this grid against two servers
 (`test_server_compat_docker.py`). TigerVNC is the fast path: `vncdo` broken

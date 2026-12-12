@@ -380,10 +380,6 @@ SCREEN_SHARING = os_server(
     # legacy VNC-password path is silently accepted but non-functional on
     # current macOS.
     username=OS_SERVER_USERNAME,
-    # A hosted macOS runner has no rendered desktop session behind the
-    # framebuffer, so captures come back black even though the protocol,
-    # auth and input round trip all succeeded.
-    renders_desktop=False,
 )
 
 QEMU_KVM = os_server(
