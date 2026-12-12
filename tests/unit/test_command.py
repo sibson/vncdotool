@@ -1,6 +1,7 @@
 import argparse
 import contextlib
 import io
+import json
 import logging
 import os
 import socket
@@ -75,7 +76,10 @@ class TestBuildCommandList(unittest.TestCase):
         pass
 
     def added(self) -> list[tuple]:
-        return [c.args for c in self.deferred.addCallback.call_args_list]
+        return [
+            c.args for c in self.deferred.addCallback.call_args_list
+            if not isinstance(getattr(c.args[0], '__self__', None), command.Report)
+        ]
 
     def test_click_at_a_position_moves_first(self) -> None:
         self.call_build_commands_list('click 1 640 400 key a')
@@ -140,11 +144,12 @@ class TestBuildCommandList(unittest.TestCase):
             self.call_build_commands_list('scroll up 0')
 
     def test_pointer_prints_the_clients_position(self) -> None:
-        self.call_build_commands_list('pointer')
-        [(report,)] = self.added()
+        report = command.Report()
+        self.call_build_commands_list('pointer', report=report)
+        self.assertCalled(report.pointer)
         client = mock.Mock(x=12, y=34)
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertIs(report(client), client)
+            self.assertIs(report.pointer(client), client)
         self.assertEqual(out.getvalue(), '12 34\n')
 
     def test_type(self) -> None:
@@ -155,7 +160,7 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_type_sends_newline_and_tab_as_their_keys(self) -> None:
         command.build_command_list(self.factory, ['type', 'a\tb\r\n-'])
-        keys = [c.args[1] for c in self.deferred.addCallback.call_args_list]
+        keys = [args[1] for args in self.added()]
         self.assertEqual(keys, ['a', 'tab', 'b', 'enter', 'minus'])
 
     def test_type_missing(self) -> None:
@@ -165,14 +170,14 @@ class TestBuildCommandList(unittest.TestCase):
         command.SUPPORTED_FORMATS = ('png',)
         command.os.path.splitext.return_value = 'capture', '.png'
         self.call_build_commands_list('capture foo.png')
-        self.assertCalled(self.client.captureScreen, 'foo.png', 0)
+        self.assertEqual(self.added(), [(self.client.captureScreen, 'foo.png', 0)])
 
     def test_capture_not_supported(self):
         command.SUPPORTED_FORMATS = ('png',)
         command.os.path.splitext.return_value = 'capture', '.mpeg'
         with self.assertRaises(command.CommandParseError):
             self.call_build_commands_list('capture foo.mpeg')
-        self.assertFalse(self.deferred.addCallback.called)
+        self.assertEqual(self.added(), [])
 
     def test_capture_missing_filename(self) -> None:
         pass
@@ -300,13 +305,11 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_insert_delay(self) -> None:
         self.call_build_commands_list('click 1 key a', delay=100)
-        expected = [
-            mock.call(self.client.mousePress, 1),
-            mock.call(self.client.pause, 0.1),
-            mock.call(self.client.keyPress, 'a'),
-        ]
-
-        self.assertEqual(self.deferred.addCallback.call_args_list, expected)
+        self.assertEqual(self.added(), [
+            (self.client.mousePress, 1),
+            (self.client.pause, 0.1),
+            (self.client.keyPress, 'a'),
+        ])
 
 
 class TestSessionVdoRoundTrip(unittest.TestCase):
@@ -709,6 +712,7 @@ class TestBuildTool(unittest.TestCase):
             port=5900,
             address_family=socket.AF_INET,
             timeout=0,
+            report=command.Report(),
         )
 
     def test_undecided_exit_status_starts_none(self, reactor, connect) -> None:
@@ -1322,6 +1326,118 @@ class TestResolveCursorMode(unittest.TestCase):
         assert '--cursor none contradicts --localcursor' in error
 
 
+class TestJSONReport(unittest.TestCase):
+
+    def rendered(self, report, status=command.ExitStatus.SUCCESS) -> dict:
+        return json.loads(report.render(status))
+
+    def connected_client(self):
+        client = mock.Mock(screen=None, width=1280, height=800, x=640, y=400)
+        client.name = b'desk'
+        return client
+
+    def test_a_run_that_never_connected_has_no_desktop(self) -> None:
+        self.assertEqual(self.rendered(command.JSONReport(), command.ExitStatus.CONNECTION_FAILED), {
+            'exit_status': 10, 'desktop': None, 'pointer': None, 'captures': [], 'error': None,
+        })
+
+    def test_a_connected_run_reports_desktop_and_pointer(self) -> None:
+        report = command.JSONReport()
+        report.connected(self.connected_client())
+        rendered = self.rendered(report)
+        self.assertEqual(rendered['desktop'], {'name': 'desk', 'width': 1280, 'height': 800, 'scale': 1.0})
+        self.assertEqual(rendered['pointer'], {'x': 640, 'y': 400})
+
+    def test_a_capture_reports_the_size_written(self) -> None:
+        report = command.JSONReport()
+        client = self.connected_client()
+        client.screen = mock.Mock(size=(1024, 768))
+        report.captured(client, 'whole.png')
+        report.captured(client, 'part.png', (10, 20))
+        self.assertEqual(self.rendered(report)['captures'], [
+            {'path': 'whole.png', 'width': 1024, 'height': 768},
+            {'path': 'part.png', 'width': 10, 'height': 20},
+        ])
+
+    def test_the_first_failure_is_the_one_reported(self) -> None:
+        report = command.JSONReport()
+        report.running(None, ['expect done.png 5'])
+        report.failed(command.ExitStatus.TIMEOUT, 'expect done.png: no match within 60s')
+        report.failed(command.ExitStatus.CONNECTION_LOST, 'gone')
+        self.assertEqual(self.rendered(report, command.ExitStatus.TIMEOUT)['error'], {
+            'kind': 'TIMEOUT', 'message': 'expect done.png: no match within 60s', 'command': 'expect done.png 5',
+        })
+
+
+@mock.patch('vncdotool.command.factory_connect')
+@mock.patch('vncdotool.command.reactor', new_callable=mock.Mock)
+class TestJSONReportThroughBuildTool(unittest.TestCase):
+
+    def options(self, report) -> mock.Mock:
+        return mock.Mock(
+            verbose=False, delay=None, warp=1.0, incremental_refreshes=0, host='127.0.0.1',
+            port=5900, address_family=socket.AF_INET, timeout=0, report=report,
+        )
+
+    def test_a_failing_command_is_named_as_typed(self, reactor, connect) -> None:
+        report = command.JSONReport()
+        factory = command.build_tool(self.options(report), ['move', '1', '2', 'type', 'a b', 'key', 'a'])
+        client = mock.Mock()
+        client.name = b'desk'
+        client._decodeKey.side_effect = [[0x61], [0x20], [0x62], ValueError('no such key')]
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            factory.deferred.callback(client)
+
+        self.assertEqual(report.error, {'kind': 'COMMAND_FAILED', 'message': 'no such key', 'command': 'key a'})
+        self.assertIs(report.client, client)
+
+    def test_a_failing_type_does_not_repeat_its_text(self, reactor, connect) -> None:
+        report = command.JSONReport()
+        factory = command.build_tool(self.options(report), ['type', 'hunter2'])
+        client = mock.Mock()
+        client._decodeKey.side_effect = ValueError('no such key')
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            factory.deferred.callback(client)
+
+        self.assertEqual(report.error['command'], "type '<7 characters>'")
+
+    def test_pointer_prints_nothing_of_its_own(self, reactor, connect) -> None:
+        factory = command.build_tool(self.options(command.JSONReport()), ['pointer'])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            factory.deferred.callback(mock.Mock(name='client'))
+        self.assertEqual(out.getvalue(), '')
+
+    def test_an_unparsable_command_still_prints_the_object(self, reactor, connect) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                command.build_tool(self.options(command.JSONReport()), ['nosuchcommand'])
+        rendered = json.loads(out.getvalue())
+        self.assertEqual(rendered['exit_status'], 2)
+        self.assertEqual(rendered['error'], {'kind': 'USAGE', 'message': 'unknown cmd "nosuchcommand"', 'command': None})
+
+
+class TestVncdoJsonOption(CLIParsingTestCase):
+
+    def test_a_bad_option_value_still_prints_the_object(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertUsageError(lambda: command.vncdo(['--json', '--timeout', '-1', 'key', 'a']))
+        self.assertEqual(json.loads(out.getvalue())['error']['kind'], 'USAGE')
+
+    def test_without_json_stdout_stays_empty(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertUsageError(lambda: command.vncdo(['--timeout', '-1', 'key', 'a']))
+        self.assertEqual(out.getvalue(), '')
+
+    def test_a_finished_run_prints_the_object(self) -> None:
+        self.patch('vncdotool.command.factory_connect')
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit):
+                command.vncdo(['--json', 'key', 'a'])
+        self.assertEqual(json.loads(out.getvalue())['exit_status'], int(command.ExitStatus.ERROR))
+
+
 class ClockReactor(Clock):
     def stop(self) -> None:
         pass
@@ -1430,6 +1546,7 @@ class TestHandshakeTimeout(unittest.TestCase):
             port=5900,
             address_family=socket.AF_INET,
             timeout=60,
+            report=command.Report(),
         )
 
     def test_a_server_that_never_finishes_the_handshake_exits_timeout(self, connect) -> None:

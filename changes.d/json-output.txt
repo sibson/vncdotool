@@ -1,0 +1,1 @@
+Add `vncdo --json`: when the run ends, one JSON object on stdout with the exit status, the desktop's name and size, the pointer, every capture written with its size, and on failure the error's kind, message and the command that failed (@sibson)
