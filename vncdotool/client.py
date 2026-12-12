@@ -82,7 +82,7 @@ class RegionError(VNCDoException):
 
 
 class ScaleError(VNCDoException):
-    """A reference image was captured at a different scale from this session's"""
+    pass
 
 
 class DesktopResizeError(VNCDoException):
