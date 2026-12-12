@@ -702,6 +702,7 @@ def run_vncdo(
     timeout: Optional[float] = None,
     env: Optional[Mapping[str, str]] = None,
     options: Sequence[str] = (),
+    cwd: Optional[str] = None,
 ) -> subprocess.CompletedProcess:
     """Run the real `vncdo` CLI against `server` and return the completed process.
 
@@ -716,7 +717,7 @@ def run_vncdo(
         # stdin closed so an unexpected getpass() prompt fails instead of blocking.
         return subprocess.run(
             argv, capture_output=True, text=True, timeout=budget,
-            stdin=subprocess.DEVNULL, env=child_env,
+            stdin=subprocess.DEVNULL, env=child_env, cwd=cwd,
         )
     except subprocess.TimeoutExpired as exc:
         raise AssertionError(

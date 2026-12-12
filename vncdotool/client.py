@@ -31,6 +31,7 @@ from .security import SecurityError
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
 TScaledClient = TypeVar("TScaledClient", bound="VNCDoToolScaledClient")
 TFile = Union[str, Path, IO[bytes]]
+DIVISOR_STAMP = "vncdotool-divisor"
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ log = logging.getLogger(__name__)
 # won't work but at least we can still offer key, type, press and
 # move.
 try:
-    from PIL import Image
+    from PIL import Image, PngImagePlugin
 
     from . import imagematch
 except ImportError:
@@ -48,6 +49,7 @@ except ImportError:
 
     Image = _RuntimeImportError()  # type: ignore[assignment]
     imagematch = _RuntimeImportError()  # type: ignore[assignment]
+    PngImagePlugin = _RuntimeImportError()  # type: ignore[assignment]
     PIL = _RuntimeImportError()
 
 UNICODE_KEYSYM_OFFSET = 0x01000000
@@ -76,6 +78,10 @@ class ProtocolError(VNCDoException):
 
 class RegionError(VNCDoException):
     """A region to compare or capture is not on the screen"""
+
+
+class ScaleError(VNCDoException):
+    """A reference image was captured at a different scale from this session's"""
 
 
 class DesktopResizeError(VNCDoException):
@@ -465,13 +471,26 @@ class VNCDoToolClient(rfb.RFBClient):
         if box:
             self._requireOnScreen(box)
         image = self._captureImage(box)
-        image.save(fp, format=format)
+        self._saveImage(image, fp, format)
         self.captured_size = image.size
 
         return self
 
     def _captureImage(self, box: tuple[int, int, int, int] | None) -> Image.Image:
         return self._render(box)
+
+    def _saveImage(self, image: Image.Image, fp: TFile, format: str | None) -> None:
+        image.save(fp, format=format)
+
+    def _referenceDivisor(self, image: Image.Image) -> int:
+        stamp = image.info.get(DIVISOR_STAMP, "1")
+        try:
+            divisor = int(stamp)
+        except ValueError:
+            divisor = 0
+        if divisor < 1:
+            raise ScaleError(f"reference carries an unreadable scale stamp {stamp!r}")
+        return divisor
 
     def expectScreen(
         self, filename: str, fuzz: int | None = None, blur: int | None = None
@@ -550,11 +569,12 @@ class VNCDoToolClient(rfb.RFBClient):
         self, filename: str, x: int, y: int, fuzz: int | None, blur: int | None
     ) -> Deferred | VNCDoToolClient:
         image = Image.open(filename)
+        n = self._referenceDivisor(image)
         w, h = image.size
         self.expected_image = image.convert("RGB")
 
         return self._expectCompare(
-            None, (x, y, x + w, y + h), self._fuzz(fuzz), self._blur(blur)
+            None, (x * n, y * n, (x + w) * n, (y + h) * n), self._fuzz(fuzz), self._blur(blur), n
         )
 
     def _fuzz(self, fuzz: int | None) -> int:
@@ -574,17 +594,17 @@ class VNCDoToolClient(rfb.RFBClient):
         return self.blur if blur is None else blur
 
     def _expectCompare(
-        self, data: object, box: tuple[int, int, int, int], fuzz: int, blur: int
+        self, data: object, box: tuple[int, int, int, int], fuzz: int, blur: int, divisor: int = 1
     ) -> Deferred | VNCDoToolClient:
         self._requireOnScreen(box)
         incremental = False
         if self.screen:
             incremental = True
-            if imagematch.matches(self._render(box), self.expected_image, fuzz, blur):
+            if imagematch.matches(shrink(self._render(box), divisor), self.expected_image, fuzz, blur):
                 return self
 
         self.deferred = Deferred()
-        self.deferred.addCallback(self._expectCompare, box, fuzz, blur)
+        self.deferred.addCallback(self._expectCompare, box, fuzz, blur, divisor)
         self._requestRefresh(incremental)
 
         return self.deferred
@@ -884,48 +904,42 @@ class VNCDoToolClient(rfb.RFBClient):
 
 
 class VNCDoToolScaledClient(VNCDoToolClient):
-    max_size: tuple[int, int] | None = None
-    scale: float = 1.0
+    scale_spec: int | tuple[int, int] | None = None
+    divisor: int = 1
 
     def vncConnectionMade(self) -> None:
-        self._fitToMaxSize()
+        self._fitDivisor()
         super().vncConnectionMade()
 
     def updateDesktopSize(self, width: int, height: int) -> None:
         super().updateDesktopSize(width, height)
-        self._fitToMaxSize()
+        self._fitDivisor()
 
-    def _fitToMaxSize(self) -> None:
-        if self.max_size is None or not self.width or not self.height:
-            self.scale = 1.0
-        else:
-            self.scale = min(1.0, self.max_size[0] / self.width, self.max_size[1] / self.height)
+    def setScale(self: TScaledClient, spec: int | tuple[int, int] | None) -> TScaledClient:
+        self.scale_spec = spec
+        self._fitDivisor()
+        return self
+
+    def _fitDivisor(self) -> None:
+        self.divisor = fit_divisor(self.scale_spec, self.width, self.height)
+
+    @property
+    def scale(self) -> float:
+        return 1 / self.divisor
 
     def toNative(self, x: int, y: int) -> tuple[int, int]:
-        scale = self.scale
-        return (
-            min(round(x / scale), max(self.width - 1, 0)),
-            min(round(y / scale), max(self.height - 1, 0)),
-        )
+        n = self.divisor
+        return x * n + n // 2, y * n + n // 2
 
     def toScaled(self, x: int, y: int) -> tuple[int, int]:
-        scale = self.scale
-        return round(x * scale), round(y * scale)
+        return x // self.divisor, y // self.divisor
 
     def regionToNative(self, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
-        scale = self.scale
-        left, top = round(x / scale), round(y / scale)
-        right = min(round((x + w) / scale), self.width)
-        bottom = min(round((y + h) / scale), self.height)
-        return left, top, right - left, bottom - top
+        n = self.divisor
+        return x * n, y * n, w * n, h * n
 
     def scaleImage(self, image: Image.Image) -> Image.Image:
-        scale = self.scale
-        if scale == 1.0:
-            return image
-        width, height = image.size
-        size = (max(1, round(width * scale)), max(1, round(height * scale)))
-        return image.resize(size, Image.Resampling.LANCZOS)
+        return shrink(image, self.divisor)
 
     @property
     def pointer(self) -> tuple[int, int]:
@@ -955,11 +969,49 @@ class VNCDoToolScaledClient(VNCDoToolClient):
         return super().stableRegion(seconds, *self.regionToNative(x, y, w, h), fuzz, blur)
 
     def _captureImage(self, box: tuple[int, int, int, int] | None) -> Image.Image:
+        if box is None and self.divisor > 1:
+            assert self.screen is not None
+            n = self.divisor
+            box = (0, 0, self.screen.width // n * n, self.screen.height // n * n)
         return self.scaleImage(super()._captureImage(box))
 
+    def _saveImage(self, image: Image.Image, fp: TFile, format: str | None) -> None:
+        if self.divisor == 1:
+            return super()._saveImage(image, fp, format)
+        stamp = PngImagePlugin.PngInfo()
+        stamp.add_text(DIVISOR_STAMP, str(self.divisor))
+        image.save(fp, format=format, pnginfo=stamp)
 
-def apply_max_size(factory: VNCDoToolFactory, max_size: tuple[int, int] | None) -> None:
-    _mixInto(factory, VNCDoToolScaledClient, max_size=max_size)
+    def _referenceDivisor(self, image: Image.Image) -> int:
+        stamped = super()._referenceDivisor(image)
+        if self.divisor > 1 and stamped not in (1, self.divisor):
+            raise ScaleError(
+                f"reference was captured at scale 1/{stamped}, but this session is at 1/{self.divisor}"
+            )
+        return stamped
+
+
+def fit_divisor(spec: int | tuple[int, int] | None, width: int, height: int) -> int:
+    if spec is None:
+        return 1
+    if isinstance(spec, int):
+        return spec
+    box_width, box_height = spec
+    n = 1
+    while width // n > box_width or height // n > box_height:
+        n += 1
+    return n
+
+
+def shrink(image: Image.Image, divisor: int) -> Image.Image:
+    if divisor == 1:
+        return image
+    width, height = image.width // divisor * divisor, image.height // divisor * divisor
+    return image.crop((0, 0, width, height)).reduce(divisor)
+
+
+def apply_scale(factory: VNCDoToolFactory, spec: int | tuple[int, int] | None) -> None:
+    _mixInto(factory, VNCDoToolScaledClient, scale_spec=spec)
 
 
 class KasmVNCDialect(rfb.RFBClient):

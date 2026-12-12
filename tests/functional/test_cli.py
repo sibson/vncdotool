@@ -131,12 +131,12 @@ class TestJSON(TestCase):
             {"path": str(part), "width": 16, "height": 8},
         ])
 
-    def test_max_size_shrinks_captures_and_reports_the_scale(self) -> None:
+    def test_scale_shrinks_captures_and_reports_the_scale(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             whole, part = Path(tmp) / "whole.png", Path(tmp) / "part.png"
             result = run_vncdo(
                 TIGERVNC, "capture", str(whole), "rcapture", str(part), "8", "8", "32", "16",
-                options=("--json", "--max-size", "128x128"),
+                options=("--json", "--scale", "128x128"),
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             with Image.open(whole) as image:
@@ -151,6 +151,15 @@ class TestJSON(TestCase):
         self.assertEqual(
             [(c["width"], c["height"]) for c in report["captures"]], [whole_size, part_size]
         )
+
+    def test_a_scaled_script_replays_with_no_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            capture = run_vncdo(TIGERVNC, "capture", "ref.png", options=("--scale", "1/2", "--output-dir", tmp))
+            self.assertEqual(capture.returncode, 0, capture.stderr)
+            script = Path(tmp) / "test.vdo"
+            script.write_text("scale 1/2\nexpect ref.png 10\n")
+            replay = run_vncdo(TIGERVNC, str(script), cwd=tmp)
+            self.assertEqual(replay.returncode, 0, replay.stderr)
 
     def test_an_unreachable_server_has_no_desktop(self) -> None:
         closed = TIGERVNC._replace(port=1)

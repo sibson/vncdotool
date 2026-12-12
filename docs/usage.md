@@ -325,23 +325,63 @@ whole job, use your CI job's timeout or `timeout(1)`.
 ## Screenshots for a Model
 
 A computer-use model is given screenshots within a pixel budget and answers
-in that screenshot's coordinates. `--max-size WxH` shrinks every `capture`
-and `rcapture`, keeping the aspect ratio, to fit inside W by H, and reads
-every coordinate you give `move`, `click`, `dclick`, `mousedown`,
-`mouseup`, `drag`, `scroll`, `rcapture` and `rstable` in that shrunk
-image's pixels, mapping it back to the server's:
+in that screenshot's coordinates. `--scale` runs the whole session on a
+copy of the screen shrunk by a whole divisor N:
+
+- `--scale WxH` picks the largest N that fits the screen inside W by H;
+  `--scale auto` is `--scale 1920x1080`. A desktop already inside the box
+  is left alone.
+- `--scale 1/N` uses N as given. Other factors, such as `0.75`, are
+  refused.
+
+Every `capture` and `rcapture` is shrunk by N, and every coordinate you give
+`move`, `click`, `dclick`, `mousedown`, `mouseup`, `drag`, `scroll`,
+`rcapture`, `rstable` and `rexpect` is in that shrunk image's pixels. A
+point maps to the centre of its N by N block on the server, so a click lands
+where the model saw it, and `pointer` and `--json` report it back as the
+same point:
 
 ```
-> vncdo --max-size 1280x800 capture s.png
-> vncdo --max-size 1280x800 click 1 640 400
+> vncdo --scale auto capture s.png
+> vncdo --scale auto click 1 640 400
 ```
 
-A desktop already inside the box is left alone. `pointer` and `--json`
-report the pointer in the same shrunk pixels, and `--json` gives the scale.
-`expect` and `rexpect` stay in the server's pixels, region included: a
-reference image captured at one scale must not quietly compare at another.
-The limits differ by vendor and model, so vncdotool has no default; check
-your model's documentation.
+A scaled capture records N in the PNG. `expect` and `rexpect` compare at
+their reference's N, whatever the session's: an unstamped (native) reference
+compares natively, a stamped one shrinks the screen to match. A reference
+stamped with a different N from a scaled session's is refused, naming both.
+
+### Scripts written by an agent
+
+Every command an agent runs is already a line of a script, so an agent
+builds a test by appending each step once it has worked, and a reference by
+capturing the screen it expects:
+
+```
+> vncdo --scale auto --output-dir flow click 1 640 400
+> vncdo --scale auto --output-dir flow capture dialog.png
+```
+
+`flow/test.vdo`:
+
+```
+scale auto
+click 1 640 400
+stable 0.5
+expect dialog.png
+```
+
+A `scale` line puts the rest of the script in scaled mode, so it replays
+with no flag, from the directory its references are in:
+
+```
+> cd flow && vncdo test.vdo
+```
+
+`--output-dir DIR` writes `capture` and `rcapture` files given as relative
+paths into DIR, so a script can name them bare. A `--scale` that
+contradicts the script's `scale` line is refused. To check against a native
+reference, capture it without `--scale`; `expect` then compares natively.
 
 ## Machine-Readable Output
 

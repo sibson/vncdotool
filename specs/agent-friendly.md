@@ -415,6 +415,11 @@ agent does this itself.
   screen by it, whatever mode the session is in: an unstamped reference
   compares natively, a stamped one at its own scale. A reference taken
   under one divisor is never silently compared at another.
+- As built: a screen that N does not divide loses its last partial row
+  and column of blocks (under N pixels) from a full capture, so every
+  scaled pixel is a whole block and every scaled point lands on the
+  screen. A `scale` line with no `--scale` mixes the scaled client in at
+  that line, so the commands before it stay native.
 - The divisor is recomputed on a desktop resize. Client-side only: RFB has
   no portable server-side scaling (UltraVNC's SetScale is one server's).
 
