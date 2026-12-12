@@ -43,7 +43,9 @@ from .client import (
     TClient,
     VNCDoToolClient,
     VNCDoToolFactory,
+    VNCDoToolScaledClient,
     apply_dialect,
+    apply_max_size,
     factory_connect,
 )
 from .loggingproxy import VNCLoggingServerFactory
@@ -179,13 +181,11 @@ class Report:
     def running(self, client: VNCDoToolClient, label: list[str]) -> VNCDoToolClient:
         return client
 
-    def captured(
-        self, client: VNCDoToolClient, path: str, size: tuple[int, int] | None = None
-    ) -> VNCDoToolClient:
+    def captured(self, client: VNCDoToolClient, path: str) -> VNCDoToolClient:
         return client
 
     def pointer(self, client: VNCDoToolClient) -> VNCDoToolClient:
-        print(client.x, client.y, flush=True)
+        print(*client.pointer, flush=True)
         return client
 
     def failed(self, status: ExitStatus, message: str) -> None:
@@ -210,10 +210,9 @@ class JSONReport(Report):
         self.command = label[0]
         return client
 
-    def captured(
-        self, client: VNCDoToolClient, path: str, size: tuple[int, int] | None = None
-    ) -> VNCDoToolClient:
-        width, height = size or (client.screen.size if client.screen else (client.width, client.height))
+    def captured(self, client: VNCDoToolClient, path: str) -> VNCDoToolClient:
+        assert client.captured_size is not None
+        width, height = client.captured_size
         self.captures.append({"path": path, "width": width, "height": height})
         return client
 
@@ -233,9 +232,10 @@ class JSONReport(Report):
                 "name": client.name.decode("utf-8", "replace"),
                 "width": client.width,
                 "height": client.height,
-                "scale": 1.0,
+                "scale": client.scale if isinstance(client, VNCDoToolScaledClient) else 1.0,
             }
-            pointer = {"x": client.x, "y": client.y}
+            x, y = client.pointer
+            pointer = {"x": x, "y": y}
         return json.dumps({
             "exit_status": int(status),
             "desktop": desktop,
@@ -442,7 +442,7 @@ def build_command_list(
     timeout: float | None = None,
     report: Report = Report(),
 ) -> None:
-    client = VNCDoToolClient
+    client = factory.protocol
 
     if delay:
         delay = float(delay) / 1000.0
@@ -522,7 +522,7 @@ def build_command_list(
                 factory, timeout, f"rcapture {filename}: no screen update",
                 client.captureRegion, filename, x, y, w, h,
             )
-            factory.deferred.addCallback(report.captured, filename, (w, h))
+            factory.deferred.addCallback(report.captured, filename)
         elif cmd == "rexpect":
             filename = args.pop(0)
             x = int(args.pop(0))
@@ -623,6 +623,8 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
 
+    if options.max_size is not None:
+        apply_max_size(factory, options.max_size)
     factory.report = options.report
     factory.deferred.addCallback(factory.report.connected)
 
@@ -732,6 +734,17 @@ def setup_logging(options: argparse.Namespace) -> None:
         logging.getLogger().setLevel(logging.INFO)
 
     PythonLoggingObserver().start()
+
+
+def parse_size(text: str) -> tuple[int, int]:
+    width, sep, height = text.lower().partition("x")
+    try:
+        size = int(width), int(height)
+    except ValueError:
+        size = (0, 0)
+    if not sep or min(size) < 1:
+        raise argparse.ArgumentTypeError(f"takes WIDTHxHEIGHT in pixels, such as 1280x800, not {text!r}")
+    return size
 
 
 def format_address(host: str, port: int) -> str:
@@ -1037,6 +1050,15 @@ def vncdo(argv: list[str] | None = None) -> None:
         action="store_true",
         default=False,
         help='set the "incremental" flag',
+    )
+    parser.add_argument(
+        "--max-size",
+        type=parse_size,
+        metavar="WxH",
+        help="shrink every capture, keeping its aspect ratio, to fit inside W x H; "
+        "coordinates given to move, click, drag, scroll, rcapture and rstable are "
+        "then in that shrunk image's pixels, and expect and rexpect stay in the "
+        "server's [off]",
     )
     parser.add_argument(
         "--json",

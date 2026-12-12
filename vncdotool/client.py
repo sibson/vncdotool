@@ -29,6 +29,7 @@ from .keys import KEYMAP
 from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
+TScaledClient = TypeVar("TScaledClient", bound="VNCDoToolScaledClient")
 TFile = Union[str, Path, IO[bytes]]
 
 log = logging.getLogger(__name__)
@@ -242,6 +243,8 @@ class VNCDoToolClient(rfb.RFBClient):
 
     cursor: Image.Image | None = None
     cmask: Image.Image | None = None
+
+    captured_size: tuple[int, int] | None = None
 
     screens: tuple[rfb.Screen, ...] = ()
     _resize: _PendingResize | None = None
@@ -461,9 +464,14 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("captureSave %s", fp)
         if box:
             self._requireOnScreen(box)
-        self._render(box).save(fp, format=format)
+        image = self._captureImage(box)
+        image.save(fp, format=format)
+        self.captured_size = image.size
 
         return self
+
+    def _captureImage(self, box: tuple[int, int, int, int] | None) -> Image.Image:
+        return self._render(box)
 
     def expectScreen(
         self, filename: str, fuzz: int | None = None, blur: int | None = None
@@ -581,13 +589,20 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return self.deferred
 
+    @property
+    def pointer(self) -> tuple[int, int]:
+        return self.x, self.y
+
     def mouseMove(self: TClient, x: int, y: int) -> TClient:
         """Move the mouse pointer to position (x, y)"""
         log.debug("mouseMove %d,%d", x, y)
+        self._movePointer(x, y)
+        return self
+
+    def _movePointer(self, x: int, y: int) -> None:
         self.x, self.y = x, y
         self._moved_at = time.monotonic()
         self.pointerEvent(x, y, self.buttons)
-        return self
 
     @inlineCallbacks
     def mouseDrag(self, x: int, y: int, step: int = 1) -> Generator[Deferred, Any, None]:
@@ -597,10 +612,10 @@ class VNCDoToolClient(rfb.RFBClient):
         dx, dy = x - ox, y - oy
         dmax = max(abs(dx), abs(dy))
         for s in range(0, dmax, step):
-            self.mouseMove(ox + dx * s // dmax, oy + dy * s // dmax)
+            self._movePointer(ox + dx * s // dmax, oy + dy * s // dmax)
             yield self.pause(0.2)
 
-        self.mouseMove(x, y)
+        self._movePointer(x, y)
 
         returnValue(self)
 
@@ -868,6 +883,85 @@ class VNCDoToolClient(rfb.RFBClient):
             self._fullscreen = _FullScreenReceived.awaiting(width, height)
 
 
+class VNCDoToolScaledClient(VNCDoToolClient):
+    max_size: tuple[int, int] | None = None
+    scale: float = 1.0
+
+    def vncConnectionMade(self) -> None:
+        self._fitToMaxSize()
+        super().vncConnectionMade()
+
+    def updateDesktopSize(self, width: int, height: int) -> None:
+        super().updateDesktopSize(width, height)
+        self._fitToMaxSize()
+
+    def _fitToMaxSize(self) -> None:
+        if self.max_size is None or not self.width or not self.height:
+            self.scale = 1.0
+        else:
+            self.scale = min(1.0, self.max_size[0] / self.width, self.max_size[1] / self.height)
+
+    def toNative(self, x: int, y: int) -> tuple[int, int]:
+        scale = self.scale
+        return (
+            min(round(x / scale), max(self.width - 1, 0)),
+            min(round(y / scale), max(self.height - 1, 0)),
+        )
+
+    def toScaled(self, x: int, y: int) -> tuple[int, int]:
+        scale = self.scale
+        return round(x * scale), round(y * scale)
+
+    def regionToNative(self, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
+        scale = self.scale
+        left, top = round(x / scale), round(y / scale)
+        right = min(round((x + w) / scale), self.width)
+        bottom = min(round((y + h) / scale), self.height)
+        return left, top, right - left, bottom - top
+
+    def scaleImage(self, image: Image.Image) -> Image.Image:
+        scale = self.scale
+        if scale == 1.0:
+            return image
+        width, height = image.size
+        size = (max(1, round(width * scale)), max(1, round(height * scale)))
+        return image.resize(size, Image.Resampling.LANCZOS)
+
+    @property
+    def pointer(self) -> tuple[int, int]:
+        return self.toScaled(self.x, self.y)
+
+    def mouseMove(self: TScaledClient, x: int, y: int) -> TScaledClient:
+        return super().mouseMove(*self.toNative(x, y))
+
+    def mouseDrag(self, x: int, y: int, step: int = 1) -> Deferred:
+        return super().mouseDrag(*self.toNative(x, y), step)
+
+    def captureRegion(
+        self, fp: TFile, x: int, y: int, w: int, h: int, incremental: bool = False
+    ) -> Deferred:
+        return super().captureRegion(fp, *self.regionToNative(x, y, w, h), incremental)
+
+    def stableRegion(
+        self,
+        seconds: float,
+        x: int,
+        y: int,
+        w: int,
+        h: int,
+        fuzz: int | None = None,
+        blur: int | None = None,
+    ) -> Deferred:
+        return super().stableRegion(seconds, *self.regionToNative(x, y, w, h), fuzz, blur)
+
+    def _captureImage(self, box: tuple[int, int, int, int] | None) -> Image.Image:
+        return self.scaleImage(super()._captureImage(box))
+
+
+def apply_max_size(factory: VNCDoToolFactory, max_size: tuple[int, int] | None) -> None:
+    _mixInto(factory, VNCDoToolScaledClient, max_size=max_size)
+
+
 class KasmVNCDialect(rfb.RFBClient):
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
         # KasmVNC reads a U16 button mask and a trailing pair of scroll deltas:
@@ -922,15 +1016,19 @@ DIALECTS: dict[str, type | None] = {
 
 
 def apply_dialect(factory: VNCDoToolFactory, name: str) -> None:
-    """The CLI and the library each bring their own client subclass, so a
-    dialect mixes into `factory.protocol` rather than replacing it.
-    """
     dialect = DIALECTS[name]
-    if dialect is None:
-        return
+    if dialect is not None:
+        _mixInto(factory, dialect)
+
+
+def _mixInto(factory: VNCDoToolFactory | type[VNCDoToolFactory], mixin: type, **attrs: Any) -> None:
+    """The CLI and the library each bring their own client subclass, so a
+    dialect or `VNCDoToolScaledClient` mixes into `factory.protocol` rather than
+    replacing it.
+    """
     factory.protocol = cast(
         "type[VNCDoToolClient]",
-        type(dialect.__name__ + factory.protocol.__name__, (dialect, factory.protocol), {}),
+        type(mixin.__name__ + factory.protocol.__name__, (mixin, factory.protocol), attrs),
     )
 
 
