@@ -460,45 +460,24 @@ description, round trip and screenshot gallery as Tier 1 via
 - `vncdo type` + `capture` succeed with genuine, non-black desktop
   content: Windows gives real visual assertions.
 
-*macOS / Screen Sharing: works, pixels included, once Screen Sharing has its
-privacy grants:*
-- `sysadminctl -addUser` a dedicated user, then `kickstart -activate
-  -configure -access -on -users … -privs -all -restart -agent`; Screen
-  Sharing is socket-activated on port 5900 out of the box.
-- Auth is **ARD/Diffie-Hellman (type 30)** with username+password:
-  vncdotool's existing ARD support handles it. The legacy VNC-password
-  path is confirmed dead on modern macOS: kickstart accepts the flags
-  silently but the server still demands ARD auth. (Bonus finding: when
-  no username is supplied, `rfb.py` falls into an interactive
-  `input("username:")` prompt and crashes with `EOFError` on a TTY-less
-  runner: another Phase 1 fail-loudly item.)
-- The captured framebuffer is fully black: the runner has no rendered
-  desktop to serve. So macOS jobs validate protocol, auth, and input
-  events, but not pixels: visual assertions need a follow-up spike into
-  whether a display can be attached, or must be scoped out for macOS.
-  (Later finding, from the job's own `log show` artifacts: the black
-  screen was the *dedicated user* rather than the runner. Connecting as
-  someone other than the console owner fast-user-switches into that
-  account's first login, which sat at Setup Assistant for the rest of
-  the job. The setup now authenticates as the console owner instead,
-  recovering its auto-login password from /etc/kcpassword (that account
-  holds a secure token, so the password cannot be set, only read), which
-  took the job from 2m37 to 33 s. The black framebuffer survived that
-  change, so it really is a runner with no display: attaching to a live,
-  logged-in session still captures one color. See
-  tests/servers/screen-sharing/README.md.)
-  (Later still: the runner does have a display. The black capture, and
-  input that was acknowledged but never reached the desktop, came from
-  `com.apple.screensharing.agent` lacking the ScreenCapture and PostEvent
-  privacy grants, which kickstart does not give. The setup now writes both
-  into TCC.db, and the macOS job asserts pixels like the others.)
+*macOS / Screen Sharing: works, full recipe:*
+- Authenticate as the console owner, whose password is recovered from
+  `/etc/kcpassword`. Connecting as any other account fast-user-switches into
+  that account's first login, which sits at Setup Assistant.
+- Grant `com.apple.screensharing.agent` ScreenCapture and PostEvent in the
+  system TCC database; `kickstart` grants neither. Without them captures are
+  one black colour and input never reaches the desktop.
+- `kickstart -activate -configure -access -on -users … -privs -all -restart
+  -agent`; Screen Sharing is socket-activated on port 5900.
+- Auth is **ARD/Diffie-Hellman (type 30)** with username+password. The
+  legacy VNC-password path does not work: kickstart accepts the flags but
+  the server still demands ARD auth.
+- Captures show the console owner's desktop on the runner's 1024x768
+  display, and are asserted for content like the other servers'.
 
-*Graduation into Phase 0 proper:* both jobs graduate under the
-preceding change-triggered policy: Windows as a full type+capture check with
-real screen content, macOS first as a protocol/auth/input check with pixel
-assertions excluded, then, once the privacy grants answered the
-black-framebuffer question (#600), with pixel assertions too. Productionizing should keep the dedicated-user and
-service-mode setup steps and move passwords into repository secrets.
+*Graduation into Phase 0 proper:* both jobs run under the preceding
+change-triggered policy as full type+capture checks with real screen
+content.
 
 **Graduated:** this spike's workflow now lives at
 `.github/workflows/os-servers.yml` (renamed from `spike-os-servers.yml`),

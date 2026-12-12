@@ -334,15 +334,8 @@ and can proceed while 3–5 follow.
 - **Fleet expansion** (TightVNC, more): follows the plan's tier process;
   this framework adds a server as one descriptor, plus its membership of
   whichever server lists it belongs in.
-- **macOS Screen Sharing pixel rendering is tested in CI** (resolved, #600):
-  the black frame a hosted runner used to capture was put down to the runner
-  having no display (2026-09-06), and pixels were scoped out as untestable.
-  The runner does have one, a 1024x768 virtual display; the cause was
-  `com.apple.screensharing.agent` lacking the ScreenCapture and PostEvent
-  privacy grants, which `kickstart` does not give. `macos.sh` now writes
-  both, and Screen Sharing's captures are asserted for content like every
-  other server's. Whether input lands is still not asserted: the session
-  only has to survive it.
+- **macOS Screen Sharing input is not asserted to land**: its key and
+  pointer tests check only that the session survives the event (#593).
 - **Input-reactive test surface**: nothing in the fleet reacts to input at
   a known screen position (`tests/servers/draw-content.sh` paints static
   content once at start-up), so a keyboard/mouse test can only assert "some
