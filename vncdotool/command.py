@@ -48,7 +48,6 @@ from .client import (
 )
 from .loggingproxy import VNCLoggingServerFactory
 from .replay import Capture
-from .security import SecurityError
 
 log = logging.getLogger()
 
@@ -115,45 +114,29 @@ def has_terminal() -> bool:
         return False
 
 
-class VNCDoCLIClient(VNCDoToolClient):
-    factory: VNCDoCLIFactory
-
-    def vncRequestPassword(self) -> None:
-        if self.factory.password is None:
-            if not has_terminal():
-                self.refuseCredentials(
-                    "the server wants a password and there is no terminal to ask "
-                    "for one on: pass -p/--password or set VNCDOTOOL_PASSWORD"
-                )
-                return
-            self.factory.password = getpass.getpass("VNC password:")
-
-        self.sendPassword(self.factory.password)
-
-    def ardRequestCredentials(self) -> None:
-        missing = self.factory.username is None or self.factory.password is None
-        if missing and not has_terminal():
-            reason = (
-                "the server wants a username and password and there is no terminal "
-                "to ask for them on: pass -u/--username and -p/--password, or set "
-                "VNCDOTOOL_USERNAME and VNCDOTOOL_PASSWORD"
-            )
-            self.refuseCredentials(reason)
-            raise SecurityError(reason)
-        super().ardRequestCredentials()
-
-    def refuseCredentials(self, reason: str) -> None:
-        self.transport.loseConnection()
-        self.factory.clientConnectionFailed(None, Failure(AuthenticationError(reason)))
-
-
 class VNCDoCLIFactory(VNCDoToolFactory):
-    protocol = VNCDoCLIClient
     exit_status: ExitStatus | None = None
 
     def __init__(self) -> None:
         super().__init__()
         self.report: Report = Report()
+
+    def requirePassword(self) -> None:
+        if self.password is None:
+            if not has_terminal():
+                raise AuthenticationError(
+                    "the server wants a password and there is no terminal to ask "
+                    "for one on: pass -p/--password or set VNCDOTOOL_PASSWORD"
+                )
+            self.password = getpass.getpass("VNC password:")
+
+    def requireCredentials(self) -> None:
+        if (self.username is None or self.password is None) and not has_terminal():
+            raise AuthenticationError(
+                "the server wants a username and password and there is no terminal "
+                "to ask for them on: pass -u/--username and -p/--password, or set "
+                "VNCDOTOOL_USERNAME and VNCDOTOOL_PASSWORD"
+            )
 
     def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:
         # losing the connection is never itself a success: the command chain
@@ -190,18 +173,18 @@ class VNCDoCLIFactory(VNCDoToolFactory):
 
 
 class Report:
-    def connected(self, client: VNCDoCLIClient) -> VNCDoCLIClient:
+    def connected(self, client: VNCDoToolClient) -> VNCDoToolClient:
         return client
 
-    def running(self, client: VNCDoCLIClient, label: list[str]) -> VNCDoCLIClient:
+    def running(self, client: VNCDoToolClient, label: list[str]) -> VNCDoToolClient:
         return client
 
     def captured(
-        self, client: VNCDoCLIClient, path: str, size: tuple[int, int] | None = None
-    ) -> VNCDoCLIClient:
+        self, client: VNCDoToolClient, path: str, size: tuple[int, int] | None = None
+    ) -> VNCDoToolClient:
         return client
 
-    def pointer(self, client: VNCDoCLIClient) -> VNCDoCLIClient:
+    def pointer(self, client: VNCDoToolClient) -> VNCDoToolClient:
         print(client.x, client.y, flush=True)
         return client
 
@@ -214,27 +197,27 @@ class Report:
 
 class JSONReport(Report):
     def __init__(self) -> None:
-        self.client: VNCDoCLIClient | None = None
+        self.client: VNCDoToolClient | None = None
         self.command: str | None = None
         self.captures: list[dict[str, object]] = []
         self.error: dict[str, object] | None = None
 
-    def connected(self, client: VNCDoCLIClient) -> VNCDoCLIClient:
+    def connected(self, client: VNCDoToolClient) -> VNCDoToolClient:
         self.client = client
         return client
 
-    def running(self, client: VNCDoCLIClient, label: list[str]) -> VNCDoCLIClient:
+    def running(self, client: VNCDoToolClient, label: list[str]) -> VNCDoToolClient:
         self.command = label[0]
         return client
 
     def captured(
-        self, client: VNCDoCLIClient, path: str, size: tuple[int, int] | None = None
-    ) -> VNCDoCLIClient:
+        self, client: VNCDoToolClient, path: str, size: tuple[int, int] | None = None
+    ) -> VNCDoToolClient:
         width, height = size or (client.screen.size if client.screen else (client.width, client.height))
         self.captures.append({"path": path, "width": width, "height": height})
         return client
 
-    def pointer(self, client: VNCDoCLIClient) -> VNCDoCLIClient:
+    def pointer(self, client: VNCDoToolClient) -> VNCDoToolClient:
         return client
 
     def failed(self, status: ExitStatus, message: str) -> None:
@@ -391,12 +374,12 @@ def _parse_scroll(args: list[str]) -> tuple[str, int, tuple[int, int] | None]:
 
 
 BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
-    "click": (VNCDoCLIClient.mousePress,),
-    "dclick": (VNCDoCLIClient.mousePress, VNCDoCLIClient.mousePress),
-    "mdown": (VNCDoCLIClient.mouseDown,),
-    "mousedown": (VNCDoCLIClient.mouseDown,),
-    "mup": (VNCDoCLIClient.mouseUp,),
-    "mouseup": (VNCDoCLIClient.mouseUp,),
+    "click": (VNCDoToolClient.mousePress,),
+    "dclick": (VNCDoToolClient.mousePress, VNCDoToolClient.mousePress),
+    "mdown": (VNCDoToolClient.mouseDown,),
+    "mousedown": (VNCDoToolClient.mouseDown,),
+    "mup": (VNCDoToolClient.mouseUp,),
+    "mouseup": (VNCDoToolClient.mouseUp,),
 }
 
 
@@ -408,9 +391,9 @@ def _type_text(factory: VNCDoCLIFactory, text: str, delay: float | None) -> None
         if char == "\r":
             continue
         key = TYPED_KEY_NAMES.get(char, char)
-        factory.deferred.addCallback(VNCDoCLIClient.keyPress, key)
+        factory.deferred.addCallback(VNCDoToolClient.keyPress, key)
         if delay:
-            factory.deferred.addCallback(VNCDoCLIClient.pause, delay)
+            factory.deferred.addCallback(VNCDoToolClient.pause, delay)
 
 
 def _arm_timeout(
@@ -459,7 +442,7 @@ def build_command_list(
     timeout: float | None = None,
     report: Report = Report(),
 ) -> None:
-    client = VNCDoCLIClient
+    client = VNCDoToolClient
 
     if delay:
         delay = float(delay) / 1000.0

@@ -29,7 +29,7 @@ class TestBuildCommandList(unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         self.factory = mock.Mock()
-        self.client = command.VNCDoCLIClient
+        self.client = command.VNCDoToolClient
         self.deferred = self.factory.deferred
 
     def assertCalled(self, fn, *args) -> None:
@@ -340,7 +340,7 @@ class TestSessionVdoRoundTrip(unittest.TestCase):
         factory = self.build_from_script(self.record_keys("'#"))
 
         call = factory.deferred.addCallback
-        client = command.VNCDoCLIClient
+        client = command.VNCDoToolClient
         call.assert_any_call(client.keyDown, "'")
         call.assert_any_call(client.keyUp, "'")
         call.assert_any_call(client.keyDown, "#")
@@ -466,11 +466,12 @@ class TestFormatAddress(unittest.TestCase):
         assert formatted == "ws://h:4444/vnc/s?<redacted>"
 
 
-class TestVNCDoCLIClient(unittest.TestCase):
+class TestCLICredentials(unittest.TestCase):
 
     def setUp(self) -> None:
-        self.client = command.VNCDoCLIClient()
-        self.client.factory = mock.Mock()
+        self.client = command.VNCDoToolClient()
+        self.client.factory = command.VNCDoCLIFactory()
+        self.client.factory.clientConnectionFailed = mock.Mock()  # type: ignore[method-assign]
 
     @mock.patch('sys.stdin', new_callable=io.StringIO)
     @mock.patch('vncdotool.command.has_terminal', return_value=True)
@@ -672,7 +673,7 @@ class TestVNCDoCLIFactory(unittest.TestCase):
 class TestNoTerminalExitStatus(unittest.TestCase):
 
     def setUp(self) -> None:
-        self.client = command.VNCDoCLIClient()
+        self.client = command.VNCDoToolClient()
         self.client.transport = mock.Mock()
         self.factory = self.client.factory = command.VNCDoCLIFactory()
         self.stderr = io.StringIO()
@@ -1464,11 +1465,11 @@ class TestPerWaitTimeout(unittest.TestCase):
         return d
 
     def build(self, args, timeout=60) -> None:
-        with mock.patch.object(command.VNCDoCLIClient, 'expectScreen', self.pending), \
-                mock.patch.object(command.VNCDoCLIClient, 'stableScreen', self.pending), \
-                mock.patch.object(command.VNCDoCLIClient, 'resizeScreen', self.pending), \
-                mock.patch.object(command.VNCDoCLIClient, 'captureScreen', self.pending), \
-                mock.patch.object(command.VNCDoCLIClient, 'pause', self.pending):
+        with mock.patch.object(command.VNCDoToolClient, 'expectScreen', self.pending), \
+                mock.patch.object(command.VNCDoToolClient, 'stableScreen', self.pending), \
+                mock.patch.object(command.VNCDoToolClient, 'resizeScreen', self.pending), \
+                mock.patch.object(command.VNCDoToolClient, 'captureScreen', self.pending), \
+                mock.patch.object(command.VNCDoToolClient, 'pause', self.pending):
             command.build_command_list(self.factory, args, timeout=timeout)
         self.factory.deferred.callback(self.client)
 
