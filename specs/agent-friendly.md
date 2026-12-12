@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 7 (`--auth` left out: #568 closed without a report). Exploration of
+Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 5, 7 (`--auth` left out: #568 closed without a report). Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -404,6 +404,17 @@ agent does this itself.
   `expect` and replay to stay exact.
 - `expect` against a reference image stays in native pixels: a reference
   captured at one scale must not silently compare at another.
+- As built: the pointer goes out the way coordinates come in, so `pointer`
+  and `--json`'s `pointer` are in scaled pixels too, while `--json`'s
+  `desktop` keeps the native size beside the scale. `dclick`, `mousedown`
+  and `mouseup` take scaled positions like `click`. The scale lives in
+  `ScaledMixin`, which `apply_max_size(factory, size)` mixes into the
+  factory's protocol class, the way `apply_dialect` does: its `mouseMove`,
+  `mouseDrag`, `captureRegion` and `stableRegion` take scaled values, its
+  `pointer` reads back scaled, and a capture is shrunk where it is
+  written. `VNCDoToolClient` stays native-only, so a caller without
+  `--max-size` runs the same code as before; the MCP server mixes it in
+  too. Nothing else reads the shrunk image.
 
 ### 6. Record then replay (impact high, effort M)
 

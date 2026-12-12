@@ -1,0 +1,1 @@
+Add `vncdo --max-size WxH`, which shrinks captures to fit a model's screenshot budget and maps the coordinates given to pointer and region commands from the shrunk image back to the server's; `expect` and `rexpect` stay native. A library caller gets the same with `apply_max_size(factory, (w, h))`, which mixes `ScaledMixin` into the factory's client (@sibson)

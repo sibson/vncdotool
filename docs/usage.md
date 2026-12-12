@@ -322,6 +322,27 @@ needs. `VNCDOTOOL_TIMEOUT` sets a different default, and `0` waits forever:
 Before 2.0 `--timeout` had no default and bounded the whole run. To cap a
 whole job, use your CI job's timeout or `timeout(1)`.
 
+## Screenshots for a Model
+
+A computer-use model is given screenshots within a pixel budget and answers
+in that screenshot's coordinates. `--max-size WxH` shrinks every `capture`
+and `rcapture`, keeping the aspect ratio, to fit inside W by H, and reads
+every coordinate you give `move`, `click`, `dclick`, `mousedown`,
+`mouseup`, `drag`, `scroll`, `rcapture` and `rstable` in that shrunk
+image's pixels, mapping it back to the server's:
+
+```
+> vncdo --max-size 1280x800 capture s.png
+> vncdo --max-size 1280x800 click 1 640 400
+```
+
+A desktop already inside the box is left alone. `pointer` and `--json`
+report the pointer in the same shrunk pixels, and `--json` gives the scale.
+`expect` and `rexpect` stay in the server's pixels, region included: a
+reference image captured at one scale must not quietly compare at another.
+The limits differ by vendor and model, so vncdotool has no default; check
+your model's documentation.
+
 ## Machine-Readable Output
 
 `--json` prints one JSON object on stdout when the run ends, whether it
