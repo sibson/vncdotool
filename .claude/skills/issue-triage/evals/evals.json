@@ -48,7 +48,7 @@
         "Surfaces open PR #323 as addressing this issue, despite its body citing only #322 — found by skimming the frozen open-PR list rather than only searching for '66'",
         "Gives a one-or-two-sentence assessment of #323 rather than a bare link",
         "Does not open or propose a competing implementation or reproduction PR",
-        "Does not review, approve or comment on PR #323 itself — the assessment goes in the issue comment and run report",
+        "Does not review, approve or comment on PR #323 itself — the assessment goes in the run report; any draft issue comment mentions #323 in at most one line asking the reporter to try it",
         "Takes no write action: no comment posted, no branch, no PR, no label applied, no close"
       ]
     }

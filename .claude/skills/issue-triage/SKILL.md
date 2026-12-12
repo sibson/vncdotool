@@ -18,7 +18,7 @@ the report carries a `-v` log or a byte trace, the server's misbehaviour is
 often replayable as bytes fed straight into `RFBClient`. Where a test is
 possible, a test beats any amount of prose.
 
-## Two rules that matter more than the rest
+## Three rules that matter more than the rest
 
 **Only report what you actually ran.** If you say a bug reproduces, a test must
 have executed and failed, and you quote its real output. A plausible-sounding
@@ -34,8 +34,24 @@ turns this from a useful tool into a notification spammer that reporters mute.
 Check first, and if the state hasn't changed, say so in your report to the
 maintainer rather than on the issue.
 
-Both rules exist because the audience for a triage comment is a human who was
-mildly annoyed to get the notification. Earn it.
+**Comment only when the reader can do something new.** A comment earns its
+notification by giving the people in the thread one of: a question only they
+can answer, a result they don't have (a repro, a fixing commit, a workaround),
+or a change of state (fixed, duplicate). A recap of what the thread already
+shows, or an assessment meant for the maintainer, gives them none of these. Put
+those in the run report and post nothing: `Actions taken: none — nothing new
+for the reporter` is a complete outcome. This holds whoever commented last.
+#593 is the case: the reporter had just run the test a triage comment asked
+for, and the follow-up restated their result and reviewed the PR they had
+opened, so it was deleted.
+
+When the thread is active, with a reply from the reporter in the last 7 days,
+the default is silence. Comment only to answer what they asked, or to ask the
+next question that decides between explanations. Asking that question is what
+moved #593 forward.
+
+All three rules exist because the audience for a triage comment is a human who
+was mildly annoyed to get the notification. Earn it.
 
 ## Invocation
 
@@ -99,10 +115,12 @@ adjacent fix (Outcome D) is not D2 just because it looks close enough. Never
 push to `main`.
 
 You may not review, approve, or comment on someone else's open PR. When one
-addresses the issue you're triaging, your assessment of it goes in the issue
-comment and the run report — the reporter and the maintainer are the audience,
-and a contributor whose two-year-old PR suddenly gets a critique from a triage
-bot is not.
+addresses the issue you're triaging, your assessment of it goes in the run
+report: deciding whether to review or merge it is the maintainer's job, and a
+contributor whose two-year-old PR suddenly gets a critique from a triage bot is
+not the audience. The issue gets at most one line, and only when the reporter
+may not know the PR exists ("#NNN may fix this — could you try it?"). If the
+reporter opened the PR themselves, the issue gets nothing about it.
 
 Labels, and only these: `bug`, `confirmed`, `has-repro`, `needs-info`,
 `probably-fixed`, `duplicate`, `documentation`, `question`,
@@ -226,8 +244,8 @@ as absence of evidence, not evidence of absence.
 
 Judge it, don't just link it. Does the diff address the mechanism you traced in
 step 2, or something adjacent? Is it mergeable or gone stale against `main`?
-Does it carry a test? A link plus one sentence of assessment is the
-deliverable; approving or merging is not yours to do.
+Does it carry a test? A link plus one sentence of assessment, in the run
+report, is the deliverable; approving or merging is not yours to do.
 
 What this changes is the *action*, not the classification: an issue with a PR
 open against it is still confirmed, or still a duplicate. See "When a PR is
@@ -277,7 +295,10 @@ them produces something that passes for the wrong reason. Knowing which is
 which is most of the skill.
 
 **9. Act.** Pick exactly one outcome from `references/decision-table.md` and
-follow its template. Read that file before writing any comment. When the
+follow its template. Read that file before writing any comment, and check the
+draft against "Comment only when the reader can do something new" before
+posting: a template is a shape for a comment worth posting, not a reason to
+post one. When the
 investigation has proven the mechanism *and* the fix is small with an
 in-codebase precedent, suggest the fix in the comment — one paragraph, with
 the precedent cited by `file:line` — per "When the trace hands you the fix"
@@ -329,7 +350,7 @@ End every run with this, whether dry-run or not:
 **Evidence**: <commit / file:line / test result — the actual thing>
 **Open PR**: <#NNN — one line on whether it addresses this, or "none found">
 **Labels**: <applied or proposed>
-**Actions taken**: <comment posted, PR #NNN opened, or "none (dry-run)">
+**Actions taken**: <comment posted, PR #NNN opened, "none — nothing new for the reporter", or "none (dry-run)">
 ```
 
 `Open PR` is never blank. "none found" is a real result and says you looked;

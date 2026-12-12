@@ -228,7 +228,7 @@ duplicate — but two things about the action do.
 **Don't open a competing PR.** This overrides step 1 of outcome A. Someone is
 waiting on review for work you'd be duplicating, and a second PR against the
 same issue makes the maintainer arbitrate rather than merge. If your repro test
-is genuinely worth having and the open PR lacks one, say so in the issue comment
+is genuinely worth having and the open PR lacks one, say so in the run report
 and let the maintainer ask for it — the existing PR's author is better placed to
 add it than a parallel branch is.
 
@@ -236,18 +236,18 @@ The one case where you still open yours: the PR predates a rewrite of the code
 it touches and no longer applies, and you say that plainly. "It's stale" is not
 enough; "it patches the pycryptodomex DES path, which `<sha>` removed" is.
 
-**Say what you think of it.** A bare link is barely worth the notification. One
-or two sentences: does it address the mechanism, does it carry a test, is it
-mergeable against today's `main`. Getting this wrong in the reporter's favour is
-the failure mode to avoid — "#323 fixes this" reads as a promise, and if it's
-actually conflicted against `main` and cut from a fork's own `main` branch, the
-reporter waits on something that isn't coming without more work.
+**Assess it in the run report, not on the issue.** One or two sentences: does
+it address the mechanism, does it carry a test, is it mergeable against today's
+`main`. That assessment is for the maintainer deciding whether to review it; on
+the issue it is a review of someone's PR posted where they didn't ask for one.
 
-Append to whichever outcome's template you're using:
+The issue hears about the PR only when the reporter may not know it exists, and
+then as something they can act on — one line, appended to whichever outcome's
+template you're using:
 
-> There's an open PR that touches this: #NNN (`<title>`, opened `<date>`,
-> unreviewed). `<one or two sentences: what it changes, and whether it addresses
-> the mechanism above.>`
->
-> I haven't opened a competing PR. `<If a repro test is still worth having, one
-> line saying so.>`
+> #NNN (`<title>`) may fix this — could you try it?
+
+Don't oversell it. "#323 fixes this" reads as a promise, and if it's actually
+conflicted against `main` and cut from a fork's own `main` branch, the reporter
+waits on something that isn't coming without more work. If the reporter opened
+the PR, say nothing about it on the issue.
