@@ -68,9 +68,8 @@ this covers a distinct server: its version string, its security-type
 negotiation, the encodings and pixel formats it offers, and its
 QEMU-specific pseudo-encodings.
 
-Captures come back with real content rather than the flat black a hosted
-macOS runner gives: the firmware's own screen, drawn in a handful of
-colours.
+Captures come back with real content: the firmware's own screen, drawn in a
+handful of colours.
 
 It does not cover a guest. Key and pointer events are accepted by the server
 and delivered to a machine with nothing running on it, so nothing types

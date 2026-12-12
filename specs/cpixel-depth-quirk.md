@@ -43,7 +43,5 @@ or `--native`, report clean decode or not) -- built for this investigation,
 kept for future ad hoc use. Ran once against every reachable server: the
 docker fleet (TigerVNC, TigerVNC-auth, x11vnc, libvncserver-example) plus,
 via a one-off CI run in PR #488, UltraVNC/Screen Sharing/QEMU-KVM. All
-seven decode clean at a requested `depth=32` (Screen Sharing's screenshot
-is flat black, matching `VNCServer(..., renders_desktop=False)`'s
-documented reason -- the decode itself still succeeded). `vncev` is
+seven decode clean at a requested `depth=32`. `vncev` is
 colour-mapped and wasn't probed.
