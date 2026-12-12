@@ -182,7 +182,7 @@ class _FullScreenReceived:
 
     @classmethod
     def satisfied(cls) -> "_FullScreenReceived":
-        """For a refresh promised no area: an incremental one, or none at all."""
+        """For an incremental refresh, which is promised no area."""
         return cls(0, 0)
 
     def _unpainted(self) -> int:
@@ -221,6 +221,12 @@ class _FullScreenReceived:
         )
 
 
+class _PendingRefresh:
+    def __init__(self, received: _FullScreenReceived, canceller: Callable[[Deferred], None]) -> None:
+        self.deferred: Deferred = Deferred(canceller)
+        self.received = received
+
+
 class _PendingResize:
     """Bookkeeping for one in-flight `resizeScreen` call.
 
@@ -250,7 +256,7 @@ class VNCDoToolClient(rfb.RFBClient):
     _image_mode = pixelformat.raw_mode(rfb.PixelFormat())
     _raw_mode_format: rfb.PixelFormat | None = None
     _raw_mode = ""
-    _pending_refresh: Deferred | None = None
+    _refresh: _PendingRefresh | None = None
 
     cursor: Image.Image | None = None
     cmask: Image.Image | None = None
@@ -270,10 +276,6 @@ class VNCDoToolClient(rfb.RFBClient):
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
 
-    def __init__(self) -> None:
-        super().__init__()
-        self._fullscreen = _FullScreenReceived.satisfied()
-
     def connectionMade(self) -> None:
         super().connectionMade()
 
@@ -284,9 +286,9 @@ class VNCDoToolClient(rfb.RFBClient):
         super().connectionLost(reason)
         if self._resize is not None:
             self._resizeFailed("connection lost before the server answered")
-        if self._pending_refresh is not None:
-            d, self._pending_refresh = self._pending_refresh, None
-            d.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
+        if self._refresh is not None:
+            refresh, self._refresh = self._refresh, None
+            refresh.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
         self.factory.clientConnectionLost(self, reason)
 
     def _decodeKey(self, key: str) -> list[int]:
@@ -404,13 +406,17 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._withTimeout(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred:
-        d = self._pending_refresh = Deferred(self._abandonRefresh)
-        self._requestRefresh(incremental)
-        return d
+        if incremental:
+            received = _FullScreenReceived.satisfied()
+        else:
+            received = _FullScreenReceived.awaiting(self.width, self.height)
+        refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
+        self.framebufferUpdateRequest(incremental=incremental)
+        return refresh.deferred
 
     def _abandonRefresh(self, d: Deferred) -> None:
-        if self._pending_refresh is d:
-            self._pending_refresh = None
+        if self._refresh is not None and self._refresh.deferred is d:
+            self._refresh = None
 
     def _withTimeout(self, d: Deferred, timeout: float | None, step: str) -> Deferred:
         if timeout is None:
@@ -420,13 +426,6 @@ class VNCDoToolClient(rfb.RFBClient):
             raise TimeoutError(f"{step} within {after:g}s")
 
         return d.addTimeout(timeout, reactor, onTimeoutCancel=expired)
-
-    def _requestRefresh(self, incremental: bool) -> None:
-        if incremental:
-            self._fullscreen = _FullScreenReceived.satisfied()
-        else:
-            self._fullscreen = _FullScreenReceived.awaiting(self.width, self.height)
-        self.framebufferUpdateRequest(incremental=incremental)
 
     def _capture(
         self,
@@ -620,8 +619,8 @@ class VNCDoToolClient(rfb.RFBClient):
         return matched
 
     def _cancelRefresh(self, _: Deferred) -> None:
-        if self._pending_refresh is not None:
-            self._pending_refresh.cancel()
+        if self._refresh is not None:
+            self._refresh.deferred.cancel()
 
     def _fuzz(self, fuzz: int | None) -> int:
         """A server sending 5-bit red cannot reproduce most 8-bit values, so an
@@ -649,11 +648,9 @@ class VNCDoToolClient(rfb.RFBClient):
             if imagematch.matches(self._shrink(self._render(box), scale_factor), self.expected_image, fuzz, blur):
                 return self
 
-        self._pending_refresh = Deferred(self._abandonRefresh)
-        self._pending_refresh.addCallback(self._expectCompare, box, fuzz, blur, scale_factor)
-        self._requestRefresh(incremental)
-
-        return self._pending_refresh
+        d = self.refreshScreen(incremental)
+        d.addCallback(self._expectCompare, box, fuzz, blur, scale_factor)
+        return d
 
     @property
     def pointer(self) -> tuple[int, int]:
@@ -882,7 +879,11 @@ class VNCDoToolClient(rfb.RFBClient):
         else:
             self.screen.paste(update, (x, y))
 
-        self._fullscreen.paintRect(x, y, width, height)
+        self._paintRect(x, y, width, height)
+
+    def _paintRect(self, x: int, y: int, width: int, height: int) -> None:
+        if self._refresh is not None:
+            self._refresh.received.paintRect(x, y, width, height)
 
     def copyRectangle(
         self, srcx: int, srcy: int, x: int, y: int, width: int, height: int
@@ -891,13 +892,14 @@ class VNCDoToolClient(rfb.RFBClient):
             return
         region = self.screen.crop((srcx, srcy, srcx + width, srcy + height))
         self.screen.paste(region, (x, y))
-        self._fullscreen.paintRect(x, y, width, height)
+        self._paintRect(x, y, width, height)
 
     def beginUpdate(self) -> None:
         self._saw_extended_desktop_size = False
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
-        if self._pending_refresh:
+        refresh = self._refresh
+        if refresh is not None:
             if not rectangles or self.screen is None:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
@@ -905,15 +907,13 @@ class VNCDoToolClient(rfb.RFBClient):
                     incremental=self._saw_extended_desktop_size
                 )
                 return
-            if not self._fullscreen.complete:
-                if self._fullscreen.retry():
+            if not refresh.received.complete:
+                if refresh.received.retry():
                     self.framebufferUpdateRequest()
                     return
-                log.warning("%s", self._fullscreen)
-            self._fullscreen = _FullScreenReceived.satisfied()
-            d = self._pending_refresh
-            self._pending_refresh = None
-            d.callback(self)
+                log.warning("%s", refresh.received)
+            self._refresh = None
+            refresh.deferred.callback(self)
 
     def updateCursor(
         self, x: int, y: int, width: int, height: int, image: bytes, mask: bytes
@@ -949,8 +949,8 @@ class VNCDoToolClient(rfb.RFBClient):
             new_screen.paste(self.screen, (0, 0))
         self.screen = new_screen
         self.width, self.height = width, height
-        if self._fullscreen.pending:
-            self._fullscreen = _FullScreenReceived.awaiting(width, height)
+        if self._refresh is not None and self._refresh.received.pending:
+            self._refresh.received = _FullScreenReceived.awaiting(width, height)
 
 
 class VNCDoToolScaledClient(VNCDoToolClient):

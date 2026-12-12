@@ -128,7 +128,7 @@ class TestVNCDoToolClient(TestCase):
 
         self.client.connectionLost(mock.Mock())
 
-        assert self.client._pending_refresh is None
+        assert self.client._refresh is None
 
     def test_vncConnectionMade(self):
         client = self.client
@@ -346,7 +346,7 @@ class TestVNCDoToolClient(TestCase):
 
     def _comparing(self, target, screen):
         client = self.client
-        client._pending_refresh = mock.Mock()
+        client._refresh = mock.Mock()
         client.framebufferUpdateRequest = mock.Mock()
         client.expected_image = target
         client.screen = screen
@@ -372,11 +372,11 @@ class TestVNCDoToolClient(TestCase):
         result = client._expectCompare(client, (0, 0, 1, 1), 0, 0)
 
         assert result != client
-        assert result == client._pending_refresh
-        assert not client._pending_refresh.callback.called
+        assert result == client._refresh.deferred
+        assert not client._refresh.deferred.callback.called
 
         client.framebufferUpdateRequest.assert_called_once_with(incremental=1)
-        client._pending_refresh.addCallback.assert_called_once_with(client._expectCompare, (0, 0, 1, 1), 0, 0, 1)
+        client._refresh.deferred.addCallback.assert_called_once_with(client._expectCompare, (0, 0, 1, 1), 0, 0, 1)
 
     @mock.patch('vncdotool.client.Deferred')
     def test_expectCompareMismatch(self, Deferred):
@@ -388,8 +388,8 @@ class TestVNCDoToolClient(TestCase):
         result = client._expectCompare(client, (0, 0, 1, 1), 255, 0)
 
         assert result != client
-        assert result == client._pending_refresh
-        assert not client._pending_refresh.callback.called
+        assert result == client._refresh.deferred
+        assert not client._refresh.deferred.callback.called
 
         client.framebufferUpdateRequest.assert_called_once_with(incremental=1)
 
@@ -397,8 +397,8 @@ class TestVNCDoToolClient(TestCase):
         target = self._swatch((0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A))
         screen = self._swatch((0x2A, 0x2A, 0x2A), (0x6A, 0x6A, 0x6A), (0x2A, 0x2A, 0x2A))
         client = self._comparing(target, screen)
-        assert client._expectCompare(client, (0, 0, 3, 1), 20, 0) == client._pending_refresh
-        client._pending_refresh = mock.Mock()
+        assert client._expectCompare(client, (0, 0, 3, 1), 20, 0) == client._refresh.deferred
+        client._refresh = mock.Mock()
         assert client._expectCompare(client, (0, 0, 3, 1), 20, 2) == client
 
     def _expectAgainst(self, pixel_format, target, screen):
@@ -425,13 +425,13 @@ class TestVNCDoToolClient(TestCase):
         target = self._swatch((0xB4, 0x28, 0x28))
         screen = self._swatch((0x28, 0x28, 0xB4))
         result = self._expectAgainst(PIXEL_FORMATS["rgb565"], target, screen)
-        assert result == self.client._pending_refresh
+        assert result == self.client._refresh.deferred
 
     def test_expectCompareTolerates_nothing_at_8_bits_per_channel(self):
         target = self._swatch((0x2A, 0x2A, 0x2A))
         screen = self._swatch((0x2B, 0x2A, 0x2A))
         result = self._expectAgainst(PIXEL_FORMATS["bgrx8888"], target, screen)
-        assert result == self.client._pending_refresh
+        assert result == self.client._refresh.deferred
 
     def _screenOf(self, size):
         client = self.client
@@ -552,7 +552,7 @@ class TestVNCDoToolClient(TestCase):
     def test_commitUpdate(self) -> None:
         rects = mock.Mock()
         self.deferred = mock.Mock()
-        self.client._pending_refresh = self.deferred
+        self.client._refresh = mock.Mock(deferred=self.deferred)
         self.client.screen = Image.new("RGB", (100, 100))
         self.client.commitUpdate(rects)
 
@@ -1436,7 +1436,7 @@ class TestWaitTimeout(TestCase):
     def assertTimedOut(self, fired, message) -> None:
         assert len(fired) == 1 and fired[0].check(TimeoutError), fired
         self.assertEqual(fired[0].getErrorMessage(), message)
-        assert self.client._pending_refresh is None
+        assert self.client._refresh is None
         self.assertEqual(self.clock.getDelayedCalls(), [])
 
     @mock.patch("vncdotool.client.Image.open")

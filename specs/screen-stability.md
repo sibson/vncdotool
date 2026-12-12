@@ -123,8 +123,8 @@ silence as stability, returning early for the wrong reason. **The window is only
 valid while an incremental `FramebufferUpdateRequest` is pending throughout
 it.** Re-arm on every commit, exactly as `_expectCompare` does.
 
-The client holds a single `self._pending_refresh` slot, fired by `commitUpdate`, so
-`stable` re-arms the same way `_expectCompare` does rather than holding a
+The client holds a single `self._refresh` slot, a `_PendingRefresh` fired by
+`commitUpdate`, so `stable` re-arms the same way `_expectCompare` does rather than holding a
 deferred of its own across rounds.
 
 With no baseline (`self.screen` is `None` on a fresh connection), the first
@@ -180,7 +180,7 @@ library. `waitStableScreen` reads better in isolation and breaks that mapping.
 
 State for one call lives in a `_StableWatch`, not on the client: a baseline
 frame, a timer and the caller's `settled` Deferred outgrow the single
-`self._pending_refresh` slot `_expectCompare` threads its state through.
+`self._refresh` slot `_expectCompare` threads its state through.
 
 `_update` returns early once `settled.called` is true. A commit can still
 arrive against the last armed deferred after the window fires, and without that
