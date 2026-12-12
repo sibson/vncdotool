@@ -16,7 +16,7 @@ from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
 from vncdotool import command, pixelformat, websocket
-from vncdotool.client import AuthenticationError, ProtocolError, RegionError
+from vncdotool.client import AuthenticationError, ProtocolError, RegionError, ScaledMixin, apply_max_size
 from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
 from vncdotool.loggingproxy import VNCLoggingServerProxy
@@ -28,7 +28,7 @@ class TestBuildCommandList(unittest.TestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.factory = mock.Mock()
+        self.factory = mock.Mock(protocol=command.VNCDoCLIClient)
         self.client = command.VNCDoCLIClient
         self.deferred = self.factory.deferred
 
@@ -152,18 +152,19 @@ class TestBuildCommandList(unittest.TestCase):
     def test_pointer_under_max_size_prints_the_scaled_position(self) -> None:
         self.call_build_commands_list('pointer')
         [(report,)] = self.added()
-        client = command.VNCDoCLIClient()
-        client.width, client.height, client.max_size = 2000, 1000, (1000, 1000)
+        client = scaled_cli_client((1000, 1000))
+        client.width, client.height = 2000, 1000
         client.x, client.y = 600, 401
         with contextlib.redirect_stdout(io.StringIO()) as out:
             report(client)
         self.assertEqual(out.getvalue(), '300 200\n')
 
-    def test_max_size_maps_coordinates_when_the_command_runs(self) -> None:
-        self.call_build_commands_list('move 1 2 click 1 3 4 drag 5 6 rcapture r.png 1 2 3 4 rstable 1 1 2 3 4', scaled=True)
+    def test_commands_run_on_the_factorys_protocol_class(self) -> None:
+        self.factory.protocol = type(scaled_cli_client((1000, 1000)))
+        self.call_build_commands_list('move 1 2 click 1 3 4 drag 5 6 rcapture r.png 1 2 3 4 rstable 1 1 2 3 4')
         called = [c.args[0] for c in self.deferred.addCallback.call_args_list]
-        for scaled in (command._scaled_move, command._scaled_drag, command._scaled_capture_region,
-                       command._scaled_stable_region):
+        for scaled in (ScaledMixin.mouseMove, ScaledMixin.mouseDrag, ScaledMixin.captureRegion,
+                       ScaledMixin.stableRegion):
             self.assertIn(scaled, called)
         self.assertNotIn(self.client.mouseMove, called)
 
@@ -345,7 +346,7 @@ class TestSessionVdoRoundTrip(unittest.TestCase):
         return "".join(recorded)
 
     def build_from_script(self, script_text: str) -> mock.Mock:
-        factory = mock.Mock()
+        factory = mock.Mock(protocol=command.VNCDoCLIClient)
         with tempfile.NamedTemporaryFile("w", suffix=".vdo", delete=False) as fh:
             fh.write(script_text)
             path = fh.name
@@ -1352,15 +1353,20 @@ class TestResolveCursorMode(unittest.TestCase):
         assert '--cursor none contradicts --localcursor' in error
 
 
+def scaled_cli_client(max_size: tuple[int, int]) -> command.VNCDoCLIClient:
+    factory = command.VNCDoCLIFactory()
+    apply_max_size(factory, max_size)
+    return factory.protocol()
+
+
 class TestJSONReport(unittest.TestCase):
 
     def rendered(self, report, status=command.ExitStatus.SUCCESS) -> dict:
         return json.loads(report.render(status))
 
     def connected_client(self, max_size=None):
-        client = command.VNCDoCLIClient()
+        client = command.VNCDoCLIClient() if max_size is None else scaled_cli_client(max_size)
         client.name, client.width, client.height, client.x, client.y = b'desk', 1280, 800, 640, 400
-        client.max_size = max_size
         return client
 
     def test_a_scaled_run_reports_the_scale_and_a_scaled_pointer(self) -> None:

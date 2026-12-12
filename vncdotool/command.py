@@ -25,7 +25,6 @@ from typing import NoReturn
 from types import TracebackType
 
 from twisted.internet import protocol, reactor
-from twisted.internet.defer import Deferred
 from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.error import ConnectError, ConnectionClosed, DNSLookupError
 from twisted.internet.interfaces import IConnector, IDelayedCall
@@ -44,7 +43,9 @@ from .client import (
     TClient,
     VNCDoToolClient,
     VNCDoToolFactory,
+    ScaledMixin,
     apply_dialect,
+    apply_max_size,
     factory_connect,
 )
 from .loggingproxy import VNCLoggingServerFactory
@@ -223,9 +224,9 @@ class JSONReport:
                 "name": client.name.decode("utf-8", "replace"),
                 "width": client.width,
                 "height": client.height,
-                "scale": client.scale,
+                "scale": client.scale if isinstance(client, ScaledMixin) else 1.0,
             }
-            x, y = client.toScaled(client.x, client.y)
+            x, y = _pointer(client)
             pointer = {"x": x, "y": y}
         return json.dumps({
             "exit_status": int(status),
@@ -379,28 +380,12 @@ BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
 
 
 def _report_pointer(client: VNCDoCLIClient) -> VNCDoCLIClient:
-    print(*client.toScaled(client.x, client.y), flush=True)
+    print(*_pointer(client), flush=True)
     return client
 
 
-def _scaled_move(client: VNCDoCLIClient, x: int, y: int) -> VNCDoCLIClient:
-    return client.mouseMove(*client.toNative(x, y))
-
-
-def _scaled_drag(client: VNCDoCLIClient, x: int, y: int) -> Deferred:
-    return client.mouseDrag(*client.toNative(x, y))
-
-
-def _scaled_capture_region(
-    client: VNCDoCLIClient, fp: str, x: int, y: int, w: int, h: int
-) -> Deferred:
-    return client.captureRegion(fp, *client.regionToNative(x, y, w, h))
-
-
-def _scaled_stable_region(
-    client: VNCDoCLIClient, seconds: float, x: int, y: int, w: int, h: int, fuzz: int | None
-) -> Deferred:
-    return client.stableRegion(seconds, *client.regionToNative(x, y, w, h), fuzz)
+def _pointer(client: VNCDoCLIClient) -> tuple[int, int]:
+    return client.pointer if isinstance(client, ScaledMixin) else (client.x, client.y)
 
 
 TYPED_KEY_NAMES = {"\n": "enter", "\t": "tab", "-": "minus"}
@@ -461,13 +446,8 @@ def build_command_list(
     incremental_refreshes: bool = False,
     timeout: float | None = None,
     report: JSONReport | None = None,
-    scaled: bool = False,
 ) -> None:
-    client = VNCDoCLIClient
-    move: Callable[..., object] = _scaled_move if scaled else client.mouseMove
-    drag: Callable[..., object] = _scaled_drag if scaled else client.mouseDrag
-    capture_region: Callable[..., object] = _scaled_capture_region if scaled else client.captureRegion
-    stable_region: Callable[..., object] = _scaled_stable_region if scaled else client.stableRegion
+    client = factory.protocol
 
     if delay:
         delay = float(delay) / 1000.0
@@ -489,18 +469,18 @@ def build_command_list(
             factory.deferred.addCallback(client.keyUp, key)
         elif cmd in ("move", "mousemove"):
             x, y = int(args.pop(0)), int(args.pop(0))
-            factory.deferred.addCallback(move, x, y)
+            factory.deferred.addCallback(client.mouseMove, x, y)
         elif cmd in BUTTON_ACTIONS:
             button = int(args.pop(0))
             position = _trailing_position(args, cmd)
             if position is not None:
-                factory.deferred.addCallback(move, position[0], position[1])
+                factory.deferred.addCallback(client.mouseMove, position[0], position[1])
             for action in BUTTON_ACTIONS[cmd]:
                 factory.deferred.addCallback(action, button)
         elif cmd == "scroll":
             direction, amount, position = _parse_scroll(args)
             if position is not None:
-                factory.deferred.addCallback(move, position[0], position[1])
+                factory.deferred.addCallback(client.mouseMove, position[0], position[1])
             factory.deferred.addCallback(client.mouseScroll, direction, amount)
         elif cmd == "pointer":
             if report is None:
@@ -548,7 +528,7 @@ def build_command_list(
                 )
             _bounded(
                 factory, timeout, f"rcapture {filename}: no screen update",
-                capture_region, filename, x, y, w, h,
+                client.captureRegion, filename, x, y, w, h,
             )
             if report is not None:
                 factory.deferred.addCallback(report.captured, filename)
@@ -576,7 +556,7 @@ def build_command_list(
             _bounded(
                 factory, timeout and seconds + timeout,
                 f"rstable {seconds:g}: region never settled",
-                stable_region, seconds, x, y, w, h, _trailing_fuzz(args, cmd),
+                client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd),
             )
         elif cmd in ("pause", "sleep"):
             duration = float(args.pop(0)) / warp
@@ -589,7 +569,7 @@ def build_command_list(
             )
         elif cmd == "drag":
             x, y = int(args.pop(0)), int(args.pop(0))
-            factory.deferred.addCallback(drag, x, y)
+            factory.deferred.addCallback(client.mouseDrag, x, y)
         elif os.path.isfile(cmd):
             lex = shlex.shlex(open(cmd), posix=True)
             lex.whitespace_split = True
@@ -652,7 +632,8 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
 
-    factory.max_size = options.max_size
+    if options.max_size is not None:
+        apply_max_size(factory, options.max_size)
     factory.report = options.report
     if factory.report is not None:
         factory.deferred.addCallback(factory.report.connected)
@@ -671,7 +652,6 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             options.incremental_refreshes,
             options.timeout,
             factory.report,
-            options.max_size is not None,
         )
     except CommandParseError as exc:
         usage_exit(factory.report, str(exc))

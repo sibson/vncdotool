@@ -407,10 +407,14 @@ agent does this itself.
 - As built: the pointer goes out the way coordinates come in, so `pointer`
   and `--json`'s `pointer` are in scaled pixels too, while `--json`'s
   `desktop` keeps the native size beside the scale. `dclick`, `mousedown`
-  and `mouseup` take scaled positions like `click`. The scale lives on the
-  client (`max_size` from the factory, `scale`, `toNative`, `toScaled`,
-  `regionToNative`), so the MCP server reuses it; a capture is shrunk where
-  it is written, and nothing else reads the shrunk image.
+  and `mouseup` take scaled positions like `click`. The scale lives in
+  `ScaledMixin`, which `apply_max_size(factory, size)` mixes into the
+  factory's protocol class, the way `apply_dialect` does: its `mouseMove`,
+  `mouseDrag`, `captureRegion` and `stableRegion` take scaled values, its
+  `pointer` reads back scaled, and a capture is shrunk where it is
+  written. `VNCDoToolClient` stays native-only, so a caller without
+  `--max-size` runs the same code as before; the MCP server mixes it in
+  too. Nothing else reads the shrunk image.
 
 ### 6. Record then replay (impact high, effort M)
 

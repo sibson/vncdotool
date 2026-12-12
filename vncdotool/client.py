@@ -28,6 +28,7 @@ from .cursor import CursorMode
 from .keys import KEYMAP
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
+TScaled = TypeVar("TScaled", bound="ScaledMixin")
 TFile = Union[str, Path, IO[bytes]]
 
 log = logging.getLogger(__name__)
@@ -242,7 +243,6 @@ class VNCDoToolClient(rfb.RFBClient):
     cursor: Image.Image | None = None
     cmask: Image.Image | None = None
 
-    max_size: tuple[int, int] | None = None
     captured_size: tuple[int, int] | None = None
 
     screens: tuple[rfb.Screen, ...] = ()
@@ -421,38 +421,6 @@ class VNCDoToolClient(rfb.RFBClient):
         if box[0] < 0 or box[1] < 0 or box[2] > width or box[3] > height:
             raise RegionError(f"region {box} is not inside the {width}x{height} screen")
 
-    @property
-    def scale(self) -> float:
-        if self.max_size is None or not self.width or not self.height:
-            return 1.0
-        return min(1.0, self.max_size[0] / self.width, self.max_size[1] / self.height)
-
-    def toNative(self, x: int, y: int) -> tuple[int, int]:
-        scale = self.scale
-        return (
-            min(round(x / scale), max(self.width - 1, 0)),
-            min(round(y / scale), max(self.height - 1, 0)),
-        )
-
-    def toScaled(self, x: int, y: int) -> tuple[int, int]:
-        scale = self.scale
-        return round(x * scale), round(y * scale)
-
-    def regionToNative(self, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
-        scale = self.scale
-        left, top = round(x / scale), round(y / scale)
-        right = min(round((x + w) / scale), self.width)
-        bottom = min(round((y + h) / scale), self.height)
-        return left, top, right - left, bottom - top
-
-    def scaleImage(self, image: Image.Image) -> Image.Image:
-        scale = self.scale
-        if scale == 1.0:
-            return image
-        width, height = image.size
-        size = (max(1, round(width * scale)), max(1, round(height * scale)))
-        return image.resize(size, Image.Resampling.LANCZOS)
-
     def renderScreen(self) -> Image.Image:
         """The display as a capture or a comparison sees it.
 
@@ -495,11 +463,14 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("captureSave %s", fp)
         if box:
             self._requireOnScreen(box)
-        image = self.scaleImage(self._render(box))
+        image = self._captureImage(box)
         image.save(fp, format=format)
         self.captured_size = image.size
 
         return self
+
+    def _captureImage(self, box: tuple[int, int, int, int] | None) -> Image.Image:
+        return self._render(box)
 
     def expectScreen(
         self, filename: str, fuzz: int | None = None, blur: int | None = None
@@ -620,10 +591,13 @@ class VNCDoToolClient(rfb.RFBClient):
     def mouseMove(self: TClient, x: int, y: int) -> TClient:
         """Move the mouse pointer to position (x, y)"""
         log.debug("mouseMove %d,%d", x, y)
+        self._movePointer(x, y)
+        return self
+
+    def _movePointer(self, x: int, y: int) -> None:
         self.x, self.y = x, y
         self._moved_at = time.monotonic()
         self.pointerEvent(x, y, self.buttons)
-        return self
 
     @inlineCallbacks
     def mouseDrag(self, x: int, y: int, step: int = 1) -> Generator[Deferred, Any, None]:
@@ -633,10 +607,10 @@ class VNCDoToolClient(rfb.RFBClient):
         dx, dy = x - ox, y - oy
         dmax = max(abs(dx), abs(dy))
         for s in range(0, dmax, step):
-            self.mouseMove(ox + dx * s // dmax, oy + dy * s // dmax)
+            self._movePointer(ox + dx * s // dmax, oy + dy * s // dmax)
             yield self.pause(0.2)
 
-        self.mouseMove(x, y)
+        self._movePointer(x, y)
 
         returnValue(self)
 
@@ -892,6 +866,79 @@ class VNCDoToolClient(rfb.RFBClient):
             self._fullscreen = _FullScreenReceived.awaiting(width, height)
 
 
+class ScaledMixin(VNCDoToolClient):
+    max_size: tuple[int, int] | None = None
+
+    @property
+    def scale(self) -> float:
+        if self.max_size is None or not self.width or not self.height:
+            return 1.0
+        return min(1.0, self.max_size[0] / self.width, self.max_size[1] / self.height)
+
+    def toNative(self, x: int, y: int) -> tuple[int, int]:
+        scale = self.scale
+        return (
+            min(round(x / scale), max(self.width - 1, 0)),
+            min(round(y / scale), max(self.height - 1, 0)),
+        )
+
+    def toScaled(self, x: int, y: int) -> tuple[int, int]:
+        scale = self.scale
+        return round(x * scale), round(y * scale)
+
+    def regionToNative(self, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
+        scale = self.scale
+        left, top = round(x / scale), round(y / scale)
+        right = min(round((x + w) / scale), self.width)
+        bottom = min(round((y + h) / scale), self.height)
+        return left, top, right - left, bottom - top
+
+    def scaleImage(self, image: Image.Image) -> Image.Image:
+        scale = self.scale
+        if scale == 1.0:
+            return image
+        width, height = image.size
+        size = (max(1, round(width * scale)), max(1, round(height * scale)))
+        return image.resize(size, Image.Resampling.LANCZOS)
+
+    @property
+    def pointer(self) -> tuple[int, int]:
+        return self.toScaled(self.x, self.y)
+
+    def mouseMove(self: TScaled, x: int, y: int) -> TScaled:
+        return super().mouseMove(*self.toNative(x, y))
+
+    def mouseDrag(self, x: int, y: int, step: int = 1) -> Deferred:
+        return super().mouseDrag(*self.toNative(x, y), step)
+
+    def captureRegion(
+        self, fp: TFile, x: int, y: int, w: int, h: int, incremental: bool = False
+    ) -> Deferred:
+        return super().captureRegion(fp, *self.regionToNative(x, y, w, h), incremental)
+
+    def stableRegion(
+        self,
+        seconds: float,
+        x: int,
+        y: int,
+        w: int,
+        h: int,
+        fuzz: int | None = None,
+        blur: int | None = None,
+    ) -> Deferred:
+        return super().stableRegion(seconds, *self.regionToNative(x, y, w, h), fuzz, blur)
+
+    def _captureImage(self, box: tuple[int, int, int, int] | None) -> Image.Image:
+        return self.scaleImage(super()._captureImage(box))
+
+
+def apply_max_size(factory: VNCDoToolFactory, max_size: tuple[int, int] | None) -> None:
+    factory.protocol = cast(
+        "type[VNCDoToolClient]",
+        type("Scaled" + factory.protocol.__name__, (ScaledMixin, factory.protocol), {"max_size": max_size}),
+    )
+
+
 class KasmVNCDialect(rfb.RFBClient):
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
         # KasmVNC reads a U16 button mask and a trailing pair of scroll deltas:
@@ -978,7 +1025,6 @@ class VNCDoToolFactory(rfb.RFBFactory):
     jpeg_quality: int | None = None
     fuzz: int | None = None
     blur: int = 0
-    max_size: tuple[int, int] | None = None
 
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()
@@ -991,7 +1037,6 @@ class VNCDoToolFactory(rfb.RFBFactory):
         protocol.requested_jpeg_quality = self.jpeg_quality
         protocol.fuzz = self.fuzz
         protocol.blur = self.blur
-        protocol.max_size = self.max_size
         return protocol
 
     def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:

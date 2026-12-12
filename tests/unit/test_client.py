@@ -4,6 +4,7 @@ import struct
 import unittest
 
 from PIL import Image
+from twisted.internet.defer import succeed
 from twisted.internet.task import Clock
 
 from vncdotool import decoders, pixelformat, rfb
@@ -17,10 +18,12 @@ from vncdotool.client import (
     KasmVNCFactory,
     ProtocolError,
     RegionError,
+    ScaledMixin,
     VMWareClient,
     VNCDoToolClient,
     VNCDoToolFactory,
     apply_dialect,
+    apply_max_size,
     log,
 )
 from vncdotool.cursor import CursorMode
@@ -696,11 +699,13 @@ class TestVNCDoToolClient(TestCase):
 
 class TestMaxSize(TestCase):
 
-    def client(self, width: int, height: int, max_size=None) -> VNCDoToolClient:
-        client = VNCDoToolClient()
+    def client(self, width: int, height: int, max_size=None) -> ScaledMixin:
+        client = ScaledMixin()
         client.factory = mock.Mock(cursor=CursorMode.OMIT)
+        client.transport = mock.Mock()
         client.width, client.height, client.max_size = width, height, max_size
         client.screen = Image.new("RGB", (width, height), "white")
+        client.pointerEvent = mock.Mock()  # type: ignore[method-assign]
         return client
 
     def test_no_max_size_is_unscaled(self) -> None:
@@ -750,13 +755,40 @@ class TestMaxSize(TestCase):
         client = self.client(2560, 1440, (1920, 1080))
         self.assertEqual(client.renderScreen().size, (2560, 1440))
 
-    def test_the_factory_hands_its_max_size_to_the_protocol(self) -> None:
-        factory = VNCDoToolFactory()
-        factory.max_size = (800, 600)
-        self.assertEqual(factory.buildProtocol(None).max_size, (800, 600))
+    def test_a_move_is_given_in_scaled_space(self) -> None:
+        client = self.client(2000, 1000, (1000, 1000))
+        client.mouseMove(300, 200)
+        self.assertEqual((client.x, client.y), (600, 400))
+        self.assertEqual(client.pointer, (300, 200))
+
+    def test_a_drag_maps_its_target_once(self) -> None:
+        client = self.client(2000, 1000, (1000, 1000))
+        client.pause = lambda duration: succeed(client)  # type: ignore[method-assign]
+        client.mouseMove(0, 0)
+        client.mouseDrag(10, 5)
+        self.assertEqual((client.x, client.y), (20, 10))
+        self.assertEqual(client.pointerEvent.call_args.args[:2], (20, 10))
+
+    def test_a_region_is_given_in_scaled_space(self) -> None:
+        client = self.client(2000, 1000, (1000, 1000))
+        with mock.patch.object(VNCDoToolClient, "stableRegion") as stable:
+            client.stableRegion(1.0, 10, 20, 30, 40)
+        stable.assert_called_once_with(1.0, 20, 40, 60, 80, None, None)
+
+    def test_max_size_mixes_into_the_factorys_protocol(self) -> None:
+        factory = KasmVNCFactory()
+        apply_max_size(factory, (800, 600))
+        protocol = factory.buildProtocol(None)
+        self.assertIsInstance(protocol, ScaledMixin)
+        self.assertIsInstance(protocol, KasmVNCClient)
+        self.assertEqual(protocol.max_size, (800, 600))
+
+    def test_the_base_client_does_not_scale(self) -> None:
+        for name in ("max_size", "scale", "toNative", "toScaled", "regionToNative", "scaleImage"):
+            self.assertFalse(hasattr(VNCDoToolClient, name), name)
 
 
-def client_box(client: VNCDoToolClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
+def client_box(client: ScaledMixin, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
     nx, ny, nw, nh = client.regionToNative(x, y, w, h)
     return nx, ny, nx + nw, ny + nh
 
