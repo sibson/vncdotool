@@ -76,7 +76,10 @@ class TestBuildCommandList(unittest.TestCase):
         pass
 
     def added(self) -> list[tuple]:
-        return [c.args for c in self.deferred.addCallback.call_args_list]
+        return [
+            c.args for c in self.deferred.addCallback.call_args_list
+            if not isinstance(getattr(c.args[0], '__self__', None), command.Report)
+        ]
 
     def test_click_at_a_position_moves_first(self) -> None:
         self.call_build_commands_list('click 1 640 400 key a')
@@ -141,11 +144,12 @@ class TestBuildCommandList(unittest.TestCase):
             self.call_build_commands_list('scroll up 0')
 
     def test_pointer_prints_the_clients_position(self) -> None:
-        self.call_build_commands_list('pointer')
-        [(report,)] = self.added()
+        report = command.Report()
+        self.call_build_commands_list('pointer', report=report)
+        self.assertCalled(report.pointer)
         client = mock.Mock(x=12, y=34)
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertIs(report(client), client)
+            self.assertIs(report.pointer(client), client)
         self.assertEqual(out.getvalue(), '12 34\n')
 
     def test_type(self) -> None:
@@ -156,7 +160,7 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_type_sends_newline_and_tab_as_their_keys(self) -> None:
         command.build_command_list(self.factory, ['type', 'a\tb\r\n-'])
-        keys = [c.args[1] for c in self.deferred.addCallback.call_args_list]
+        keys = [args[1] for args in self.added()]
         self.assertEqual(keys, ['a', 'tab', 'b', 'enter', 'minus'])
 
     def test_type_missing(self) -> None:
@@ -166,14 +170,14 @@ class TestBuildCommandList(unittest.TestCase):
         command.SUPPORTED_FORMATS = ('png',)
         command.os.path.splitext.return_value = 'capture', '.png'
         self.call_build_commands_list('capture foo.png')
-        self.assertCalled(self.client.captureScreen, 'foo.png', 0)
+        self.assertEqual(self.added(), [(self.client.captureScreen, 'foo.png', 0)])
 
     def test_capture_not_supported(self):
         command.SUPPORTED_FORMATS = ('png',)
         command.os.path.splitext.return_value = 'capture', '.mpeg'
         with self.assertRaises(command.CommandParseError):
             self.call_build_commands_list('capture foo.mpeg')
-        self.assertFalse(self.deferred.addCallback.called)
+        self.assertEqual(self.added(), [])
 
     def test_capture_missing_filename(self) -> None:
         pass
@@ -301,13 +305,11 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_insert_delay(self) -> None:
         self.call_build_commands_list('click 1 key a', delay=100)
-        expected = [
-            mock.call(self.client.mousePress, 1),
-            mock.call(self.client.pause, 0.1),
-            mock.call(self.client.keyPress, 'a'),
-        ]
-
-        self.assertEqual(self.deferred.addCallback.call_args_list, expected)
+        self.assertEqual(self.added(), [
+            (self.client.mousePress, 1),
+            (self.client.pause, 0.1),
+            (self.client.keyPress, 'a'),
+        ])
 
 
 class TestSessionVdoRoundTrip(unittest.TestCase):
@@ -710,7 +712,7 @@ class TestBuildTool(unittest.TestCase):
             port=5900,
             address_family=socket.AF_INET,
             timeout=0,
-            report=None,
+            report=command.Report(),
         )
 
     def test_undecided_exit_status_starts_none(self, reactor, connect) -> None:
