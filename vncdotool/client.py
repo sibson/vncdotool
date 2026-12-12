@@ -737,6 +737,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def _abandonResize(self, d: Deferred) -> None:
         if self._resize is not None and self._resize.deferred is d:
             self._resize = None
+            self.transport.loseConnection()
 
     def _sendResize(self) -> None:
         assert self._resize is not None and self._resize.target is not None

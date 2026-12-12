@@ -1535,7 +1535,7 @@ class TestResize(TestCase):
         d.addBoth(fired.append)
         return fired
 
-    def test_an_unanswered_resize_times_out_and_frees_the_next(self) -> None:
+    def test_an_unanswered_resize_times_out_and_drops_the_connection(self) -> None:
         self.advertise()
         fired = self.outcome(self.client.resizeScreen(320, 240, timeout=5))
 
@@ -1544,7 +1544,16 @@ class TestResize(TestCase):
         assert len(fired) == 1 and fired[0].check(TimeoutError)
         self.assertEqual(fired[0].getErrorMessage(), "resize 320 240: no answer within 5s")
         self.assertEqual(self.clock.getDelayedCalls(), [])
-        self.client.resizeScreen(320, 240)
+        self.client.transport.loseConnection.assert_called_once_with()
+
+    def test_an_answered_resize_keeps_the_connection(self) -> None:
+        self.advertise()
+        self.outcome(self.client.resizeScreen(320, 240, timeout=5))
+
+        self.answer(rfb.DesktopSizeResult.SUCCESS)
+        self.clock.advance(5)
+
+        self.client.transport.loseConnection.assert_not_called()
 
     def test_a_granted_resize_fires_the_result(self) -> None:
         self.advertise()
