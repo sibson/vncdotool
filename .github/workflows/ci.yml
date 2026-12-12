@@ -30,7 +30,7 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.0.1
@@ -45,7 +45,7 @@ jobs:
 
       - name: Upload coverage data
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-unit-${{ matrix.python-version }}
           path: .coverage.*
@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.0.1
@@ -80,7 +80,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.0.1
@@ -134,7 +134,7 @@ jobs:
       FUNCTIONAL_SHARD: ${{ matrix.shard }}/3
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.0.1
@@ -178,14 +178,14 @@ jobs:
 
       - name: Upload the failed image comparisons
         if: always() && steps.diffs.outputs.found == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: image-diffs-${{ matrix.shard }}
           path: screenshots/failures/
 
       - name: Upload coverage data
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-fleet-${{ matrix.shard }}
           path: .coverage.*
@@ -204,7 +204,7 @@ jobs:
 
       - name: Upload screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: screenshots-${{ matrix.shard }}
           path: |
@@ -242,7 +242,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Download the failed image comparisons
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: image-diffs-*
@@ -256,7 +256,7 @@ jobs:
       - name: Upload the failed image comparisons
         if: steps.diffs.outputs.found == 'true'
         id: image-diffs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: image-diffs
           path: screenshots/failures/
@@ -302,7 +302,7 @@ jobs:
       FLEET_IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/vncdotool-test
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve the fleet image tag
         run: echo "FLEET_TAG=$(tests/servers/fleet-tag.sh)" >> "$GITHUB_ENV"
@@ -321,7 +321,7 @@ jobs:
 
       - name: Log in to GHCR
         if: steps.registry.outputs.published != 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -349,7 +349,7 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.0.1
@@ -360,14 +360,14 @@ jobs:
         run: uv sync --locked
 
       - name: Download unit tier coverage data
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: coverage-unit-*
           path: data/unit
           merge-multiple: true
 
       - name: Download fleet tier coverage data
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: coverage-fleet-*
@@ -381,7 +381,7 @@ jobs:
 
       - name: Upload the annotated HTML report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-html
           path: htmlcov/

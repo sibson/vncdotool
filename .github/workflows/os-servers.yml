@@ -82,7 +82,7 @@ jobs:
         shell: ${{ matrix.shell }}
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.0.1
@@ -127,7 +127,7 @@ jobs:
 
       - name: Upload the cursor evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.server }}-cursor-evidence
           path: |
@@ -151,7 +151,7 @@ jobs:
 
       - name: Upload screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.server }}-screenshots
           path: screenshots/
@@ -159,7 +159,7 @@ jobs:
 
       - name: Upload diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.server }}-diagnostics
           path: diagnostics/
