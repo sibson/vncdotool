@@ -165,10 +165,8 @@ motivating case is an agent that believes it. Fail loudly; the recovery is
     VNCDoToolClient.stableScreen(seconds, fuzz=None, blur=None, timeout=None) -> Deferred
     VNCDoToolClient.stableRegion(seconds, x, y, w, h, fuzz=None, blur=None, timeout=None) -> Deferred
 
-They fail with `TimeoutError` at `seconds + timeout`, through the same
-`addTimeout` and cancellation every other client wait uses; cancelling the
-watch stops its timer and abandons its refresh. `vncdo` hands it `--timeout`.
-`None`, the default, waits forever. A caller through `api.connect()` needs the
+They fail with `TimeoutError` at `seconds + timeout`; `None`, the default,
+waits forever. A caller through `api.connect()` needs the
 bound on the watch itself: the proxy giving up on a call does not cancel it,
 and every later call queues behind it.
 

@@ -402,6 +402,8 @@ class VNCDoToolClient(rfb.RFBClient):
         :param format: a Pillow image format; see Pillow's list of `image
             file formats <https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html>`_.
             Defaults to whatever Pillow infers from ``fp``'s file name.
+        :param timeout: fail with :class:`TimeoutError` and stop waiting if no
+            screen update arrives within this many seconds.
         """
         log.debug("captureScreen %s", fp)
         d = self._capture(fp, incremental, format=format)
@@ -557,6 +559,8 @@ class VNCDoToolClient(rfb.RFBClient):
             what the negotiated pixel format cannot express.
         :param blur: blur both screens by this radius before comparing, which
             is what carries a match through a lossy encoding.
+        :param timeout: fail with :class:`TimeoutError` and stop waiting if the
+            display has not matched within this many seconds.
         """
         log.debug("expectScreen %s", filename)
         d = self._expectFramebuffer(filename, 0, 0, fuzz, blur)
@@ -582,6 +586,8 @@ class VNCDoToolClient(rfb.RFBClient):
             what the negotiated pixel format cannot express.
         :param blur: blur both screens by this radius before comparing, which
             is what carries a match through a lossy encoding.
+        :param timeout: fail with :class:`TimeoutError` and stop waiting if the
+            region has not matched within this many seconds.
         """
         log.debug("expectRegion %s (%s, %s)", filename, x, y)
         d = self._expectFramebuffer(filename, x, y, fuzz, blur)
