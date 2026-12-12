@@ -169,11 +169,9 @@ class VNCDoCLIFactory(VNCDoToolFactory):
     ) -> None:
         if self.exit_status is not None:
             return
-        message = reason.getErrorMessage()
-        print(message, file=sys.stderr)
-        log.debug(reason.getTraceback())
         status = self.status_for(reason, default)
-        self.report.failed(status, message)
+        self.report.failed(status, reason.getErrorMessage())
+        log.debug(reason.getTraceback())
         self.done(status)
 
     @staticmethod
@@ -208,7 +206,7 @@ class Report:
         return client
 
     def failed(self, status: ExitStatus, message: str) -> None:
-        pass
+        print(message, file=sys.stderr)
 
     def emit(self, status: ExitStatus) -> None:
         pass
@@ -240,6 +238,7 @@ class JSONReport(Report):
         return client
 
     def failed(self, status: ExitStatus, message: str) -> None:
+        super().failed(status, message)
         if self.error is None:
             self.error = {"kind": status.name, "message": message, "command": self.command}
 
@@ -267,7 +266,6 @@ class JSONReport(Report):
 
 
 def usage_exit(report: Report, message: str) -> NoReturn:
-    print(message, file=sys.stderr)
     report.failed(ExitStatus.USAGE, message)
     report.emit(ExitStatus.USAGE)
     sys.exit(ExitStatus.USAGE)

@@ -1546,6 +1546,7 @@ class TestHandshakeTimeout(unittest.TestCase):
             port=5900,
             address_family=socket.AF_INET,
             timeout=60,
+            report=command.Report(),
         )
 
     def test_a_server_that_never_finishes_the_handshake_exits_timeout(self, connect) -> None:
