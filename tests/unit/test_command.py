@@ -1460,6 +1460,23 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
             port=5900, address_family=socket.AF_INET, timeout=0, report=report, scale=None, output_dir=None,
         )
 
+    def test_output_dir_is_created_when_missing(self, reactor, connect) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            options = self.options(command.Report())
+            options.output_dir = os.path.join(tmp, 'flow', 'shots')
+            command.build_tool(options, ['pause', '0'])
+            self.assertTrue(os.path.isdir(options.output_dir))
+
+    def test_an_output_dir_that_cannot_be_made_is_a_usage_error(self, reactor, connect) -> None:
+        with tempfile.NamedTemporaryFile() as blocker:
+            report = command.JSONReport()
+            options = self.options(report)
+            options.output_dir = os.path.join(blocker.name, 'shots')
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                command.build_tool(options, ['pause', '0'])
+        self.assertEqual(report.error['kind'], 'USAGE')
+        self.assertIn('--output-dir', report.error['message'])
+
     def test_a_failing_command_is_named_as_typed(self, reactor, connect) -> None:
         report = command.JSONReport()
         factory = command.build_tool(self.options(report), ['move', '1', '2', 'type', 'a b', 'key', 'a'])
@@ -1620,6 +1637,7 @@ class TestHandshakeTimeout(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.options = mock.Mock(
             verbose=False,
+            output_dir=None,
             delay=None,
             warp=1.0,
             incremental_refreshes=0,

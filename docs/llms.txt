@@ -4,6 +4,8 @@
 
 Each `vncdo` invocation is a new connection that forgets where the pointer was, so put `move` and `click` in the same invocation: `vncdo -s HOST move 100 100 click 1 stable 1 capture shot.png`. Pass credentials in `VNCDOTOOL_PASSWORD` rather than `-p`; with no terminal, a server that wants a password and gets none exits 3 instead of prompting. Every wait on the server is bounded by `--timeout` (60 s by default) and exits 40 when it expires.
 
+For a model's screenshot budget, `--scale auto` shrinks captures by a whole divisor to fit 1920x1080, and every coordinate and the pointer are then in the shrunk image's pixels. To leave a test behind, append each command to a `.vdo` script once it has worked, starting the script with `scale auto`; capture the screens to check with `--output-dir DIR capture NAME.png` and add `expect NAME.png`. `cd DIR && vncdo test.vdo` replays it with no model.
+
 ## Docs
 
 - [Usage](https://vncdotool.readthedocs.io/en/latest/usage/): commands by example, credentials and environment variables, server addresses, encodings, TLS, the exit-status table, scripts

@@ -631,6 +631,11 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
 
+    if options.output_dir:
+        try:
+            os.makedirs(options.output_dir, exist_ok=True)
+        except OSError as exc:
+            usage_exit(options.report, f"--output-dir {options.output_dir}: {exc.strerror}")
     if options.scale is not None:
         apply_scale(factory, options.scale)
     factory.report = options.report
