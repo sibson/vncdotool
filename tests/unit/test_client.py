@@ -3,7 +3,7 @@ import io
 import struct
 import unittest
 
-from PIL import Image
+from PIL import Image, PngImagePlugin
 from twisted.internet.defer import succeed
 from twisted.internet.task import Clock
 
@@ -18,12 +18,13 @@ from vncdotool.client import (
     KasmVNCFactory,
     ProtocolError,
     RegionError,
+    ScaleError,
     VNCDoToolScaledClient,
     VMWareClient,
     VNCDoToolClient,
     VNCDoToolFactory,
     apply_dialect,
-    apply_max_size,
+    apply_scale_down,
     log,
 )
 from vncdotool.cursor import CursorMode
@@ -340,7 +341,7 @@ class TestVNCDoToolClient(TestCase):
         image_open.assert_called_once_with(fname)
 
         assert client.expected_image == Image.open.return_value.convert.return_value
-        Deferred.return_value.addCallback.assert_called_once_with(client._expectCompare, region, 5, 0)
+        Deferred.return_value.addCallback.assert_called_once_with(client._expectCompare, region, 5, 0, 1)
 
     def _comparing(self, target, screen):
         client = self.client
@@ -374,7 +375,7 @@ class TestVNCDoToolClient(TestCase):
         assert not client.deferred.callback.called
 
         client.framebufferUpdateRequest.assert_called_once_with(incremental=1)
-        client.deferred.addCallback.assert_called_once_with(client._expectCompare, (0, 0, 1, 1), 0, 0)
+        client.deferred.addCallback.assert_called_once_with(client._expectCompare, (0, 0, 1, 1), 0, 0, 1)
 
     @mock.patch('vncdotool.client.Deferred')
     def test_expectCompareMismatch(self, Deferred):
@@ -697,105 +698,177 @@ class TestVNCDoToolClient(TestCase):
         assert 'unknown encoding' in str(reason.value)
 
 
-class TestMaxSize(TestCase):
+class TestScale(TestCase):
 
-    def client(self, width: int, height: int, max_size=None) -> VNCDoToolScaledClient:
+    def client(self, width: int, height: int, scale_down=None) -> VNCDoToolScaledClient:
         client = VNCDoToolScaledClient()
         client.factory = mock.Mock(cursor=CursorMode.OMIT)
         client.transport = mock.Mock()
-        client.max_size = max_size
+        client.scale_down = scale_down
         client.updateDesktopSize(width, height)
         client.screen = Image.new("RGB", (width, height), "white")
         client.pointerEvent = mock.Mock()  # type: ignore[method-assign]
         return client
 
-    def test_the_scale_is_set_from_the_size_the_server_sends_on_connecting(self) -> None:
+    def test_the_scale_factor_is_set_from_the_size_the_server_sends_on_connecting(self) -> None:
         client = VNCDoToolScaledClient()
         client.factory = mock.Mock(cursor=CursorMode.OMIT, pseudodesktop=False)
         client.transport = mock.Mock()
-        client.max_size = (1280, 1280)
+        client.scale_down = (1280, 1280)
         client.width, client.height = 2560, 1440
         client.vncConnectionMade()
-        self.assertEqual(client.scale, 0.5)
+        self.assertEqual(client.scale_factor, 2)
 
-    def test_no_max_size_is_unscaled(self) -> None:
+    def test_no_scale_is_native(self) -> None:
         client = self.client(2560, 1440)
-        self.assertEqual(client.scale, 1.0)
+        self.assertEqual(client.scale_factor, 1)
         self.assertEqual(client.toNative(100, 200), (100, 200))
 
     def test_a_screen_inside_the_box_is_not_enlarged(self) -> None:
-        self.assertEqual(self.client(1280, 800, (1920, 1080)).scale, 1.0)
+        self.assertEqual(self.client(1280, 800, (1920, 1080)).scale_factor, 1)
 
-    def test_the_tighter_edge_sets_the_scale(self) -> None:
-        self.assertEqual(self.client(2560, 1440, (1920, 1920)).scale, 0.75)
-        self.assertEqual(self.client(2560, 1440, (2560, 720)).scale, 0.5)
+    def test_the_box_picks_the_smallest_scale_factor_that_fits(self) -> None:
+        self.assertEqual(self.client(2560, 1440, (1920, 1080)).scale_factor, 2)
+        self.assertEqual(self.client(3440, 1440, (1280, 800)).scale_factor, 3)
+        self.assertEqual(self.client(1920, 1080, (1920, 1080)).scale_factor, 1)
 
-    def test_a_desktop_resize_recomputes_the_scale(self) -> None:
+    def test_a_fixed_scale_factor_is_used_as_given(self) -> None:
+        self.assertEqual(self.client(1280, 800, 4).scale_factor, 4)
+
+    def test_a_desktop_resize_recomputes_the_scale_factor(self) -> None:
         client = self.client(2560, 1440, (1280, 1280))
         client.updateDesktopSize(1280, 720)
-        self.assertEqual(client.scale, 1.0)
+        self.assertEqual(client.scale_factor, 1)
 
-    def test_coordinates_map_back_with_rounding(self) -> None:
-        client = self.client(2560, 1440, (1920, 1080))
-        self.assertEqual(client.toNative(640, 400), (853, 533))
-        self.assertEqual(client.toScaled(853, 533), (640, 400))
+    def test_set_scale_changes_mode_mid_session(self) -> None:
+        client = self.client(2560, 1440)
+        client.setScaleDown(2)
+        self.assertEqual(client.scale_factor, 2)
 
-    def test_the_far_edge_maps_onto_the_screen(self) -> None:
-        client = self.client(2560, 1440, (1920, 1080))
-        self.assertEqual(client.toNative(1920, 1080), (2559, 1439))
+    def test_a_point_maps_to_the_centre_of_its_block(self) -> None:
+        client = self.client(3000, 1500, 3)
+        self.assertEqual(client.toNative(10, 20), (31, 61))
+        self.assertEqual(client.toScaled(31, 61), (10, 20))
 
     def test_a_region_maps_back_whole(self) -> None:
-        client = self.client(2000, 1000, (1000, 1000))
+        client = self.client(2000, 1000, 2)
         self.assertEqual(client.regionToNative(10, 20, 30, 40), (20, 40, 60, 80))
 
     def test_a_capture_is_written_at_the_scaled_size(self) -> None:
         client = self.client(2560, 1440, (1920, 1080))
         out = io.BytesIO()
         client._captureSave(None, out, format="PNG")
-        self.assertEqual(Image.open(out).size, (1920, 1080))
-        self.assertEqual(client.captured_size, (1920, 1080))
+        self.assertEqual(Image.open(out).size, (1280, 720))
+        self.assertEqual(client.captured_size, (1280, 720))
+
+    def test_a_capture_drops_the_partial_blocks_at_the_edge(self) -> None:
+        client = self.client(1001, 1001, 2)
+        out = io.BytesIO()
+        client._captureSave(None, out, format="PNG")
+        self.assertEqual(Image.open(out).size, (500, 500))
+
+    def test_a_scaled_capture_is_stamped_with_its_scale_factor(self) -> None:
+        client = self.client(2000, 1000, 2)
+        out = io.BytesIO()
+        client._captureSave(None, out, format="PNG")
+        self.assertEqual(Image.open(out).info["vncdotool-scale-factor"], "2")
+
+    def test_a_native_capture_is_unstamped(self) -> None:
+        client = self.client(200, 100)
+        out = io.BytesIO()
+        client._captureSave(None, out, format="PNG")
+        self.assertNotIn("vncdotool-scale-factor", Image.open(out).info)
 
     def test_a_region_capture_is_scaled_too(self) -> None:
-        client = self.client(2000, 1000, (1000, 1000))
+        client = self.client(2000, 1000, 2)
         out = io.BytesIO()
         client._captureSave(None, out, client_box(client, 10, 20, 30, 40), format="PNG")
         self.assertEqual(Image.open(out).size, (30, 40))
 
-    def test_comparisons_stay_native(self) -> None:
-        client = self.client(2560, 1440, (1920, 1080))
-        self.assertEqual(client.renderScreen().size, (2560, 1440))
-
     def test_a_move_is_given_in_scaled_space(self) -> None:
-        client = self.client(2000, 1000, (1000, 1000))
+        client = self.client(2000, 1000, 2)
         client.mouseMove(300, 200)
-        self.assertEqual((client.x, client.y), (600, 400))
+        self.assertEqual((client.x, client.y), (601, 401))
         self.assertEqual(client.pointer, (300, 200))
 
     def test_a_drag_maps_its_target_once(self) -> None:
-        client = self.client(2000, 1000, (1000, 1000))
+        client = self.client(2000, 1000, 2)
         client.pause = lambda duration: succeed(client)  # type: ignore[method-assign]
         client.mouseMove(0, 0)
         client.mouseDrag(10, 5)
-        self.assertEqual((client.x, client.y), (20, 10))
-        self.assertEqual(client.pointerEvent.call_args.args[:2], (20, 10))
+        self.assertEqual((client.x, client.y), (21, 11))
+        self.assertEqual(client.pointerEvent.call_args.args[:2], (21, 11))
 
     def test_a_region_is_given_in_scaled_space(self) -> None:
-        client = self.client(2000, 1000, (1000, 1000))
+        client = self.client(2000, 1000, 2)
         with mock.patch.object(VNCDoToolClient, "stableRegion") as stable:
             client.stableRegion(1.0, 10, 20, 30, 40)
         stable.assert_called_once_with(1.0, 20, 40, 60, 80, None, None)
 
-    def test_max_size_mixes_into_the_factorys_protocol(self) -> None:
+    def test_scale_mixes_into_the_factorys_protocol(self) -> None:
         factory = KasmVNCFactory()
-        apply_max_size(factory, (800, 600))
+        apply_scale_down(factory, (800, 600))
         protocol = factory.buildProtocol(None)
         self.assertIsInstance(protocol, VNCDoToolScaledClient)
         self.assertIsInstance(protocol, KasmVNCClient)
-        self.assertEqual(protocol.max_size, (800, 600))
+        self.assertEqual(protocol.scale_down, (800, 600))
 
     def test_the_base_client_does_not_scale(self) -> None:
-        for name in ("max_size", "scale", "toNative", "toScaled", "regionToNative", "scaleImage"):
+        for name in ("scale_down", "scale_factor", "toNative", "toScaled", "regionToNative", "scaleImage"):
             self.assertFalse(hasattr(VNCDoToolClient, name), name)
+
+
+class TestExpectAtTheReferenceScaleFactor(TestCase):
+
+    def client(self, scale_down=None) -> VNCDoToolScaledClient:
+        client = TestScale.client(self, 40, 20, scale_down)  # type: ignore[arg-type]
+        client.screen = Image.new("RGB", (40, 20), "black")
+        client.screen.paste((255, 0, 0), (20, 0, 40, 20))
+        client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
+        return client
+
+    def reference(self, size, scale_factor=None) -> io.BytesIO:
+        image = Image.new("RGB", size, "black")
+        image.paste((255, 0, 0), (size[0] // 2, 0, size[0], size[1]))
+        out = io.BytesIO()
+        info = None
+        if scale_factor is not None:
+            info = PngImagePlugin.PngInfo()
+            info.add_text("vncdotool-scale-factor", str(scale_factor))
+        image.save(out, format="PNG", pnginfo=info)
+        out.seek(0)
+        return out
+
+    def test_an_unstamped_reference_compares_natively(self) -> None:
+        client = self.client()
+        self.assertIs(client.expectScreen(self.reference((40, 20)), 0), client)
+
+    def test_a_stamped_reference_compares_shrunk_in_a_native_session(self) -> None:
+        client = self.client()
+        self.assertIs(client.expectScreen(self.reference((20, 10), 2), 0), client)
+
+    def test_a_stamped_reference_compares_in_its_own_scaled_session(self) -> None:
+        client = self.client(2)
+        self.assertIs(client.expectScreen(self.reference((20, 10), 2), 0), client)
+
+    def test_an_unstamped_reference_still_compares_natively_in_a_scaled_session(self) -> None:
+        client = self.client(2)
+        self.assertIs(client.expectScreen(self.reference((40, 20)), 0), client)
+
+    def test_a_reference_at_another_scale_factor_is_refused_naming_both(self) -> None:
+        client = self.client(2)
+        with self.assertRaisesRegex(ScaleError, r"scale factor 4.*at 2"):
+            client.expectScreen(self.reference((10, 5), 4), 0)
+
+    def test_a_region_reference_is_placed_in_its_own_space(self) -> None:
+        client = self.client()
+        reference = Image.new("RGB", (5, 5), (255, 0, 0))
+        out = io.BytesIO()
+        info = PngImagePlugin.PngInfo()
+        info.add_text("vncdotool-scale-factor", "2")
+        reference.save(out, format="PNG", pnginfo=info)
+        out.seek(0)
+        self.assertIs(client.expectRegion(out, 10, 0, 0), client)
 
 
 def client_box(client: VNCDoToolScaledClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
@@ -1475,22 +1548,34 @@ class JpegQualityLevel:
         assert offered[-1] == -32 + self.level  # type: ignore[attr-defined]
 
 
-ROUNDING_SCREENS = (
+SCALED_SCREENS = (
     ((3440, 1440), (1024, 768)),
     ((1600, 1200), (333, 333)),
     ((1024, 768), (333, 333)),
     ((1005, 1000), (1280, 720)),
+    ((2560, 1440), (1920, 1080)),
 )
 
 
-class WholeScaledScreen:
+class ScaledScreen:
     native: tuple[int, int]
-    max_size: tuple[int, int]
+    box: tuple[int, int]
 
     def test_the_whole_scaled_screen_maps_onto_the_screen(self) -> None:
-        client = TestMaxSize.client(self, *self.native, self.max_size)  # type: ignore[arg-type]
+        client = TestScale.client(self, *self.native, self.box)  # type: ignore[arg-type]
         width, height = client.scaleImage(client.screen).size
-        self.assertEqual(client.regionToNative(0, 0, width, height), (0, 0, *self.native))  # type: ignore[attr-defined]
+        self.assertLessEqual((width, height), self.box)  # type: ignore[attr-defined]
+        nx, ny, nw, nh = client.regionToNative(0, 0, width, height)
+        self.assertLessEqual(nx + nw, self.native[0])  # type: ignore[attr-defined]
+        self.assertLessEqual(ny + nh, self.native[1])  # type: ignore[attr-defined]
+
+    def test_every_scaled_point_maps_back_to_itself(self) -> None:
+        client = TestScale.client(self, *self.native, self.box)  # type: ignore[arg-type]
+        width, height = client.scaleImage(client.screen).size
+        for x, y in ((0, 0), (width - 1, height - 1), (width // 2, height // 3)):
+            native = client.toNative(x, y)
+            self.assertLess(native, self.native)  # type: ignore[attr-defined]
+            self.assertEqual(client.toScaled(*native), (x, y))  # type: ignore[attr-defined]
 
 
 def load_tests(loader, tests, pattern):
@@ -1500,8 +1585,9 @@ def load_tests(loader, tests, pattern):
         name = f"TestJpegQualityLevel_{level}"
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})
         suite.addTest(case("test_offers_the_pseudo_encoding_that_carries_it"))
-    for native, max_size in ROUNDING_SCREENS:
-        name = f"TestWholeScaledScreen_{native[0]}x{native[1]}_in_{max_size[0]}x{max_size[1]}"
-        case = type(name, (WholeScaledScreen, TestCase), {"native": native, "max_size": max_size})
+    for native, box in SCALED_SCREENS:
+        name = f"TestScaledScreen_{native[0]}x{native[1]}_in_{box[0]}x{box[1]}"
+        case = type(name, (ScaledScreen, TestCase), {"native": native, "box": box})
         suite.addTest(case("test_the_whole_scaled_screen_maps_onto_the_screen"))
+        suite.addTest(case("test_every_scaled_point_maps_back_to_itself"))
     return suite

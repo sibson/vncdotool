@@ -325,23 +325,37 @@ whole job, use your CI job's timeout or `timeout(1)`.
 ## Screenshots for a Model
 
 A computer-use model is given screenshots within a pixel budget and answers
-in that screenshot's coordinates. `--max-size WxH` shrinks every `capture`
-and `rcapture`, keeping the aspect ratio, to fit inside W by H, and reads
-every coordinate you give `move`, `click`, `dclick`, `mousedown`,
-`mouseup`, `drag`, `scroll`, `rcapture` and `rstable` in that shrunk
-image's pixels, mapping it back to the server's:
+in that screenshot's coordinates. `--scale-down` runs the whole session on
+a copy of the screen shrunk by a whole scale factor N:
+
+- `--scale-down WxH` picks the smallest N that fits the screen inside W by
+  H; `--scale-down auto` is `--scale-down 1920x1080`. A desktop already
+  inside the box is left alone.
+- `--scale-down N` uses N as given: each side becomes 1/N of the
+  screen's, so `--scale-down 2` halves it. Fractions, such as `1.5`, are
+  refused.
+
+Every `capture` and `rcapture` is shrunk by N, and every coordinate you give
+`move`, `click`, `dclick`, `mousedown`, `mouseup`, `drag`, `scroll`,
+`rcapture`, `rstable` and `rexpect` is in that shrunk image's pixels. A
+point maps to the centre of its N by N block on the server, so a click lands
+where the model saw it, and `pointer` and `--json` report it back as the
+same point:
 
 ```
-> vncdo --max-size 1280x800 capture s.png
-> vncdo --max-size 1280x800 click 1 640 400
+> vncdo --scale-down auto capture s.png
+> vncdo --scale-down auto click 1 640 400
 ```
 
-A desktop already inside the box is left alone. `pointer` and `--json`
-report the pointer in the same shrunk pixels, and `--json` gives the scale.
-`expect` and `rexpect` stay in the server's pixels, region included: a
-reference image captured at one scale must not quietly compare at another.
-The limits differ by vendor and model, so vncdotool has no default; check
-your model's documentation.
+A scaled-down capture records N in the PNG. `expect` and `rexpect` compare at
+their reference's N, whatever the session's: an unstamped (native) reference
+compares natively, a stamped one shrinks the screen to match. A reference
+stamped with a different N from a scaled session's is refused, naming both.
+
+A `scale-down` line in a script does the same from that line on, so a
+script written in scaled mode replays with no flag; a `--scale-down` that
+contradicts it is refused. `--output-dir DIR` writes `capture` and
+`rcapture` files given as relative paths into DIR, creating it if needed.
 
 ## Machine-Readable Output
 
@@ -352,7 +366,7 @@ stderr:
 ```
 > vncdo --json move 640 400 capture s.png
 {"exit_status": 0,
- "desktop": {"name": "x11", "width": 1280, "height": 800, "scale": 1.0},
+ "desktop": {"name": "x11", "width": 1280, "height": 800, "scale_factor": 1},
  "pointer": {"x": 640, "y": 400},
  "captures": [{"path": "s.png", "width": 1280, "height": 800}],
  "error": null}

@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 5, 7 (`--auth` left out: #568 closed without a report). Exploration of
+Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 7, and 5 as `--max-size`, which 5 and 6 as revised replace (`--auth` left out: #568 closed without a report). Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -14,8 +14,8 @@ first, and keep using it once it has.
 | 2 | Non-interactive safety | accepted; split into 2.0 issues #565, #566 |
 | 3 | Pointer and input ergonomics | accepted: additive except `type`, which is #567; `--auth` waits on #568 |
 | 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; settle 0.5 s, no batch call in v1 |
-| 5 | Scaled screenshots with coordinate mapping | accepted; vendor-neutral `--max-size`, MCP default 1920x1080 |
-| 6 | Record then replay | accepted; does not depend on 4 (see 6); checkpoints are agent-chosen; `stable` recorded after every action |
+| 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
+| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `--output-dir` for captures |
 | 7 | `--json` | accepted; shape in 7, `capture -` rejected |
 | 8 | Skill and plugin | deferred until the others land |
 
@@ -322,17 +322,14 @@ reconnect, scale, settle, and render to memory rather than a temp file
 | `wait_stable` | `seconds=1, region?` | screenshot |
 | `resize` | `width, height` | `{width, height}` |
 | `info` | -- | desktop name, size, pointer, negotiated encoding and pixel format |
-| `checkpoint` | `name, region?` | the reference image it saved (see 6) |
-| `export_script` | `path?` | the session as a `.vdo` script (see 6) |
 
 Every acting tool takes `screenshot: bool = true` and `settle: float = 0.5`:
 after acting it runs `stable settle` (bounded by the server's timeout) and
 returns the image -- the "one call that acts and returns a fresh
 screenshot". `stable 0.5` waits for half a second without a change, not
 half a second flat, so a slow repaint only takes longer; one that pauses
-mid-way for more than that needs a larger `settle` or a `checkpoint`. It
-is the same 0.5 s `--record` writes (item 6), so a session and its replay
-wait alike.
+mid-way for more than that needs a larger `settle` or an explicit
+`wait_stable`.
 
 No batch call in v1. An agent batches by passing `screenshot=false` to
 each action and taking one screenshot at the end, which keeps an error
@@ -380,89 +377,99 @@ agent does this itself.
   oversized images itself, except past a 30,000-patch limit, which it
   rejects. Coordinates come back in the screenshot's space and must be
   mapped back if it was scaled.
-- The MCP server defaults to `max_size=1920x1080`, a `WxH` box like the
-  CLI flag, since an MCP server cannot tell which model is calling it.
+- `--scale-down auto` fits a 1920x1080 box, and the MCP server defaults to it,
+  since an MCP server cannot tell which model is calling it.
   Most desktops then go unscaled, as OpenAI prefers; it is the ceiling
   Anthropic's page recommends; and it is inside every Claude 5.x model's
   limit (2691 visual tokens of 4784). It is over the pre-4.7 Claude limit,
-  so a user on an older Claude sets `max_size=1280x800`. Rejected:
+  so a user on an older Claude sets `--scale-down 1280x800`. Rejected:
   1440x900 (OpenAI's best-observed downscale, 1716 tokens), which saves
   about a third of the tokens per screenshot but discards detail on the
   common 1920x1080 desktop with no evidence it clicks better; and
   1280x800, safe for every documented model, at more cost in detail.
-- `--max-size WxH` (CLI, off by default) / `max_size` (MCP launch option):
-  captures are resized with
-  aspect ratio kept, Lanczos, and every coordinate the caller supplies to
-  an acting or capturing command -- `move`, `click`, `drag`, `scroll`,
-  `rcapture`, `rstable` -- is in that scaled space and mapped back with
-  rounding to the server's. `expect` and `rexpect` are the exception
-  below, region included, since their reference image is native.
-- The scale is computed from the framebuffer size after the handshake and
-  recomputed on a desktop resize; `info` and every screenshot report it.
-- Client-side only. RFB has no portable server-side scaling (UltraVNC's
-  SetScale is one server's), and the framebuffer must stay native for
-  `expect` and replay to stay exact.
-- `expect` against a reference image stays in native pixels: a reference
-  captured at one scale must not silently compare at another.
-- As built: the pointer goes out the way coordinates come in, so `pointer`
-  and `--json`'s `pointer` are in scaled pixels too, while `--json`'s
-  `desktop` keeps the native size beside the scale. `dclick`, `mousedown`
-  and `mouseup` take scaled positions like `click`. The scale lives in
-  `VNCDoToolScaledClient`, which `apply_max_size(factory, size)` mixes into the
-  factory's protocol class, the way `apply_dialect` does: its `mouseMove`,
-  `mouseDrag`, `captureRegion` and `stableRegion` take scaled values, its
-  `pointer` reads back scaled, and a capture is shrunk where it is
-  written. `VNCDoToolClient` stays native-only, so a caller without
-  `--max-size` runs the same code as before; the MCP server mixes it in
-  too. Nothing else reads the shrunk image.
+- `--scale-down` (CLI, off by default; the MCP server's launch option of the
+  same name defaults to `auto`) puts a session in one of two modes,
+  **native** or **scaled**, for its whole length. There is no per-command
+  choice: two capture commands, one for the model and one for references,
+  were rejected, since every caller would have to know which to use when.
+  - `--scale-down N`: a fixed whole scale factor; `2` halves each side.
+  - `--scale-down WxH`: the smallest whole scale factor that fits the screen inside
+    that box. `--scale-down auto` is `--scale-down 1920x1080`, below.
+  - No flag: native, as before. Fractions (`1.5`) are refused.
+  - Rejected spellings: `--scale 1/N`, awkward to type and read; and
+    `--scale 2`, which reads as enlarging.
+- Whole scale factors because the mapping is then exact: a scaled pixel is an
+  N x N block of native pixels, a scaled point maps to native
+  `x * N + N // 2`, the block's centre, and the pointer maps back to the
+  same scaled point. An odd factor (3440x1440 fitted exactly into a box)
+  rounds, so a point can map past the screen edge and the pointer drifts
+  by one; the first build (`--max-size`, an exact fit) needed a clamp for
+  it. The cost is a smaller image: 3440x1440 in 1280x800 becomes scale factor 3,
+  1147x480, where an exact fit gives 1280x536.
+- In scaled mode everything is in the scaled space: `capture` and
+  `rcapture` write shrunk images (box-filtered, aspect kept), every
+  coordinate a command takes -- `move`, `click`, `drag`, `scroll`,
+  `rcapture`, `rstable`, `rexpect` -- is scaled, and so are `pointer` and
+  `--json`'s `pointer`. `--json`'s `desktop` keeps the native size beside
+  the scale factor.
+- A capture is stamped with its scale factor in the PNG's metadata. `expect`
+  and `rexpect` compare at the reference's scale factor, shrinking the live
+  screen by it, whatever mode the session is in: an unstamped reference
+  compares natively, a stamped one at its own scale. A reference taken
+  under one scale factor is never silently compared at another.
+- As built: a screen that N does not divide loses its last partial row
+  and column of blocks (under N pixels) from a full capture, so every
+  scaled pixel is a whole block and every scaled point lands on the
+  screen. A `scale-down` line with no `--scale-down` mixes the scaled client in at
+  that line, so the commands before it stay native.
+- The scale factor is recomputed on a desktop resize. Client-side only: RFB has
+  no portable server-side scaling (UltraVNC's SetScale is one server's).
 
-### 6. Record then replay (impact high, effort M)
+### 6. Agent-written scripts (impact high, effort S)
 
-The argument of the blog post, made concrete: the agent explores once; the
-session is exported as a `.vdo` script that `vncdo` replays in CI with no
-model in the loop.
+The argument of the blog post, made concrete: the agent explores once and
+leaves a `.vdo` script that `vncdo` replays in CI with no model in the
+loop.
 
-It does not need the MCP server; the first draft tied it there only because
-that is where a long session lives. Recording is a writer both front ends
-share:
+The agent writes the script itself, as it goes. Every `vncdo` command it
+runs is already a `.vdo` line, so once a step works it appends that line;
+wrong turns, retries and look-only captures are never written, and the
+script needs no pruning.
 
-- `vncdo --record FILE` appends each invocation's commands to FILE, so a
-  shell agent's sequence of calls is the script. The MCP server feeds the
-  same writer per tool call.
-- Rejected: recording through `vnclog`. It works for any client, but
-  records raw key and pointer events with no settle waits and no
-  checkpoints, so its replay is timing-dependent.
-
-Either way:
-
-- One `.vdo` line per action, in native coordinates (scale removed), so the
-  script replays at any screenshot size.
-- Agent think-time is not recorded as `pause`. Every acting command is
-  followed in the script by a `stable` -- the one the MCP server actually
-  waited on, and under `vncdo --record` the same settle default (0.5 s),
-  since a CLI action waits for nothing itself. Recording only what the
-  agent ran was rejected: an agent rarely types `stable` between steps, so
-  its replay would race the screen. A surplus `stable` costs half a second
-  and is one line to delete; a missing one is a flaky replay.
-  `screenshot` calls become nothing.
-- Checkpoints are chosen by the agent, not taken after every step: a
-  clock, a blinking caret or a notification would fail an automatic
-  checkpoint on every replay, while the agent knows which screen states
-  matter ("the dialog is open"). A `checkpoint NAME [X Y W H]` command
-  (an MCP tool of the same name) writes the settled screen, or that
-  region, as `NAME.png` beside the script and appends `expect` (or
-  `rexpect`) with the default fuzz, so a replay fails loudly, with exit
-  30/40, when the target drifts. Without `--record` it is a usage error.
-  A script with no checkpoints only proves the keystrokes were sent.
-- `vnclog` already writes `.vdo` for a human driving a viewer; the line
-  format and its writer should be shared, not duplicated.
+- Rejected: recording (`vncdo --record FILE`, and the MCP server feeding
+  the same writer). This was the first design and was built on #588. An
+  exploration is mostly false steps, so a recording is a draft someone
+  must edit before it is worth replaying, while the agent already knows
+  which steps mattered. Recording also needed its own `checkpoint`
+  command to save native references from a scaled session, which a
+  session that is scaled throughout does not need.
+- A script written in scaled mode starts with a `scale-down` line repeating
+  the agent's `--scale-down` value (`scale-down auto`, `scale-down 2`), so the file is
+  self-describing and `vncdo test.vdo` replays it with no flag. A
+  `--scale-down` on the command line that disagrees with the script's line is
+  refused rather than applied twice. A different desktop size breaks
+  coordinates whichever mode the script was written in; the scale factor stamp
+  on each reference makes that fail loudly, naming both scale factors.
+- A reference image is a `capture`: in scaled mode `vncdo --scale-down auto
+  capture ok.png` then `expect ok.png` in the script. One that should
+  stay native is `vncdo capture native.png`, unstamped, which `expect`
+  compares natively even in a scaled script. No separate checkpoint
+  command.
+- Scaled coordinates convert to native exactly (`x * N + N // 2`), so a
+  scaled script can always be rewritten as a native one; its stamped
+  references stay scaled.
+- `--output-dir DIR` is where `capture` and `rcapture` write, so a script
+  names its references bare (`expect ok.png`) and runs from that
+  directory.
+- Agent think-time is not a `pause`: the agent appends a `stable` after an
+  action whose effect a later line depends on.
 
 ### 7. `--json` for the CLI (impact medium, effort S-M)
 
 One JSON object on stdout when the run ends, success or failure:
 
     {"exit_status": 0,
-     "desktop": {"name": "...", "width": 1280, "height": 800, "scale": 1.0},
+     "desktop": {"name": "...", "width": 1280, "height": 800, "scale_factor": 1},
      "pointer": {"x": 640, "y": 400},
      "captures": [{"path": "s.png", "width": 1280, "height": 800}],
      "error": null}
@@ -475,7 +482,7 @@ agent parses one format whichever front end it uses. The exit status is
 unchanged; a separate `status` string was dropped as a restatement of it.
 
 - `desktop` is null when the connection never completed.
-- `scale` is 1.0 unless `--max-size` (item 5) shrank the captures;
+- `scale_factor` is 1 unless `--scale-down` (item 5) shrank the captures;
   `captures[].width/height` are the sizes written, so an agent can map a
   coordinate back without opening the file.
 - `pointer` is the client's own position (item 3). The `pointer` command
@@ -532,21 +539,20 @@ traps it has today.
 | 3 | `click X Y`, `scroll`, `dclick`, Unicode `type` | high | S-M | -- |
 | 4 | MCP server as `vncdotool[mcp]` | highest | M | approved |
 | 5 | Scaled screenshots with coordinate mapping | high | M | -- |
-| 6 | `--record` / export session as `.vdo` with checkpoints | high | M | -- |
+| 6 | Agent-written `.vdo` with a `scale-down` line; `--output-dir` | high | S | -- |
 | 7 | `--json` | medium | S-M | -- |
 | 8 | Skill and plugin | medium | S | new shipped files, marketplace |
 
 Suggested order: 1 and 2 first (2 is in flight as #565/#566); 3 once its
-compatibility design settles; then 5, which both the CLI and MCP need; 6's
-shared writer before 4, so the MCP server records from its first release;
-then 4; 8 last.
+compatibility design settles; then 5, which both the CLI and MCP need; 6
+with 5's revision; then 4; 8 last.
 
 ## Testing
 
 Per the repo's conventions: unit tests in `tests/unit/` drive the protocol
 class with a mocked transport and never start the reactor -- coordinate
 mapping, `click X Y` parsing, `scroll` button masks, Unicode keysyms and the
-`.vdo` export writer are all testable there. Whole-client behaviour goes in
+scale factor stamp are all testable there. Whole-client behaviour goes in
 the functional suite against the fleet: `--json` output and the no-TTY
 password failure through `vncdo` subprocesses, and the MCP server through a
 stdio client subprocess, one case per fleet server through `load_tests`.

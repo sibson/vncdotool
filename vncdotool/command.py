@@ -40,12 +40,13 @@ from .client import (
     SCROLL_BUTTONS,
     AuthenticationError,
     ProtocolError,
+    ScaleDown,
     TClient,
     VNCDoToolClient,
     VNCDoToolFactory,
     VNCDoToolScaledClient,
     apply_dialect,
-    apply_max_size,
+    apply_scale_down,
     factory_connect,
 )
 from .loggingproxy import VNCLoggingServerFactory
@@ -232,7 +233,7 @@ class JSONReport(Report):
                 "name": client.name.decode("utf-8", "replace"),
                 "width": client.width,
                 "height": client.height,
-                "scale": client.scale if isinstance(client, VNCDoToolScaledClient) else 1.0,
+                "scale_factor": client.scale_factor if isinstance(client, VNCDoToolScaledClient) else 1,
             }
             x, y = client.pointer
             pointer = {"x": x, "y": y}
@@ -296,6 +297,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  pointer\t\tprint where this client last put or saw the pointer, as X Y\n"
             "  drag X Y\t\tmove the mouse to X,Y in small steps\n"
             "  resize W H\t\task the server for a W x H desktop\n"
+            "  scale-down auto|WxH|N\tfrom here on, work as --scale-down does\n"
             "  rcapture FILE X Y W H\tcapture a region of the screen\n"
             "  rexpect FILE X Y [FUZZ]\texpect that matches a region of the screen\n"
             "  rstable SECONDS X Y W H [FUZZ]\tstable for a region of the screen\n"
@@ -441,6 +443,7 @@ def build_command_list(
     incremental_refreshes: bool = False,
     timeout: float | None = None,
     report: Report = Report(),
+    output_dir: str | None = None,
 ) -> None:
     client = factory.protocol
 
@@ -476,6 +479,12 @@ def build_command_list(
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
             factory.deferred.addCallback(client.mouseScroll, direction, amount)
+        elif cmd == "scale-down":
+            scale_down = _parse_scale_down_command(args.pop(0) if args else "", client)
+            if not issubclass(client, VNCDoToolScaledClient):
+                apply_scale_down(factory, None)
+                client = factory.protocol
+            factory.deferred.addCallback(VNCDoToolScaledClient.setScaleDown, scale_down)
         elif cmd == "pointer":
             factory.deferred.addCallback(report.pointer)
         elif cmd == "type":
@@ -490,7 +499,7 @@ def build_command_list(
                 content = f.read().replace("\r\n", "\n")
                 factory.deferred.addCallback(client.paste, content)
         elif cmd == "capture":
-            filename = args.pop(0)
+            filename = _in_output_dir(output_dir, args.pop(0))
             imgformat = os.path.splitext(filename)[1][1:]
             if imgformat not in SUPPORTED_FORMATS:
                 raise CommandParseError(
@@ -508,7 +517,7 @@ def build_command_list(
                 client.expectScreen, filename, _trailing_fuzz(args),
             )
         elif cmd == "rcapture":
-            filename = args.pop(0)
+            filename = _in_output_dir(output_dir, args.pop(0))
             x = int(args.pop(0))
             y = int(args.pop(0))
             w = int(args.pop(0))
@@ -623,8 +632,13 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
 
-    if options.max_size is not None:
-        apply_max_size(factory, options.max_size)
+    if options.output_dir:
+        try:
+            os.makedirs(options.output_dir, exist_ok=True)
+        except OSError as exc:
+            usage_exit(options.report, f"--output-dir {options.output_dir}: {exc.strerror}")
+    if options.scale_down is not None:
+        apply_scale_down(factory, options.scale_down)
     factory.report = options.report
     factory.deferred.addCallback(factory.report.connected)
 
@@ -642,6 +656,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             options.incremental_refreshes,
             options.timeout,
             factory.report,
+            options.output_dir,
         )
     except CommandParseError as exc:
         usage_exit(factory.report, str(exc))
@@ -736,15 +751,35 @@ def setup_logging(options: argparse.Namespace) -> None:
     PythonLoggingObserver().start()
 
 
-def parse_size(text: str) -> tuple[int, int]:
-    width, sep, height = text.lower().partition("x")
+AUTO_SCALE_BOX = (1920, 1080)
+
+
+def _in_output_dir(output_dir: str | None, filename: str) -> str:
+    return os.path.join(output_dir, filename) if output_dir else filename
+
+
+def parse_scale_down(text: str) -> ScaleDown:
+    text = text.lower()
+    if text == "auto":
+        return AUTO_SCALE_BOX
+    if text.isdigit() and int(text) >= 1:
+        return int(text)
+    width, x, height = text.partition("x")
+    if x and width.isdigit() and height.isdigit() and int(width) >= 1 and int(height) >= 1:
+        return int(width), int(height)
+    raise argparse.ArgumentTypeError(
+        f"takes auto, a box WIDTHxHEIGHT such as 1280x800, or a whole scale factor N such as 2, not {text!r}"
+    )
+
+
+def _parse_scale_down_command(text: str, client: type[VNCDoToolClient]) -> ScaleDown:
     try:
-        size = int(width), int(height)
-    except ValueError:
-        size = (0, 0)
-    if not sep or min(size) < 1:
-        raise argparse.ArgumentTypeError(f"takes WIDTHxHEIGHT in pixels, such as 1280x800, not {text!r}")
-    return size
+        scale_down = parse_scale_down(text)
+    except argparse.ArgumentTypeError as exc:
+        raise CommandParseError(f"scale-down {exc}") from exc
+    if issubclass(client, VNCDoToolScaledClient) and client.scale_down not in (None, scale_down):
+        raise CommandParseError(f"the script says scale-down {text}, but --scale-down says otherwise")
+    return scale_down
 
 
 def format_address(host: str, port: int) -> str:
@@ -1052,13 +1087,19 @@ def vncdo(argv: list[str] | None = None) -> None:
         help='set the "incremental" flag',
     )
     parser.add_argument(
-        "--max-size",
-        type=parse_size,
-        metavar="WxH",
-        help="shrink every capture, keeping its aspect ratio, to fit inside W x H; "
-        "coordinates given to move, click, drag, scroll, rcapture and rstable are "
-        "then in that shrunk image's pixels, and expect and rexpect stay in the "
-        "server's [off]",
+        "--scale-down",
+        type=parse_scale_down,
+        metavar="auto|WxH|N",
+        help="work in a shrunk copy of the screen: captures are reduced by a whole "
+        "scale factor N, the smallest that fits W x H (auto is 1920x1080) or the one given, "
+        "and every coordinate, the pointer, and expect are in that image's pixels; "
+        "captures are stamped with N, and expect compares at its reference's N [off]",
+    )
+    parser.add_argument(
+        "--output-dir",
+        metavar="DIR",
+        help="write capture and rcapture files given as relative paths into DIR, "
+        "so a script can name them bare and run from DIR [current directory]",
     )
     parser.add_argument(
         "--json",
