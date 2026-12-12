@@ -32,7 +32,8 @@ wrap(rfb.RFBClient, "pointerEvent", lambda x, y, buttonmask=0: f"send PointerEve
 wrap(rfb.RFBClient, "_handleFramebufferUpdate",
      lambda block: f"recv FramebufferUpdate rects={int.from_bytes(block[1:3], 'big')}")
 wrap(rfb.RFBClient, "_handleRectangle",
-     lambda block: f"recv rect {int.from_bytes(block[4:6], 'big')}x{int.from_bytes(block[6:8], 'big')} "
+     lambda block: f"recv rect {int.from_bytes(block[0:2], 'big')},{int.from_bytes(block[2:4], 'big')} "
+     f"{int.from_bytes(block[4:6], 'big')}x{int.from_bytes(block[6:8], 'big')} "
      f"encoding={int.from_bytes(block[8:12], 'big', signed=True)}")
 
 CASES = {
@@ -42,6 +43,12 @@ CASES = {
     "zrle-req": dict(encodings=None, request_at=[0.0], reoffer_at=None, moves_from=0.2, moves_until=8.0),
     "late-zrle": dict(encodings=[rfb.Encoding.RAW], request_at=None, reoffer_at=5.0, moves_from=0.2, moves_until=12.0),
     "settled": dict(encodings=None, request_at=[0.0, 11.0], reoffer_at=None, moves_from=6.0, moves_until=16.0),
+    "raw-work-zrle": dict(encodings=[rfb.Encoding.RAW], request_at=[0.0, 3.0], reoffer_at=7.0, moves_from=0.2,
+                          moves_until=13.0),
+    "probe-raw": dict(encodings=[rfb.Encoding.RAW], request_at=[0.0], reoffer_at=None, moves_from=0.2, moves_until=8.0,
+                      cursor="server", probe=True),
+    "probe-zrle": dict(encodings=None, request_at=[0.0], reoffer_at=None, moves_from=0.2, moves_until=8.0,
+                       cursor="server", probe=True),
 }
 
 
@@ -59,6 +66,7 @@ def main(case_name: str) -> None:
         username=os.environ.get("VNCDOTOOL_USERNAME"),
         factory_class=Factory,
         timeout=30,
+        cursor=case.get("cursor", "none"),
     )
     vnc.mouseMove(50, 50)
     t0 = time.time()
@@ -87,6 +95,8 @@ def main(case_name: str) -> None:
             vnc.setEncodings([rfb.Encoding.TIGHT, rfb.Encoding.ZRLE, rfb.Encoding.HEXTILE, rfb.Encoding.RAW] + encodings)
         else:
             vnc.mouseMove(int(what.split()[1]), 300)
+            if case.get("probe"):
+                vnc.framebufferUpdateRequest(incremental=True)
 
     time.sleep(2)
     vnc.disconnect()

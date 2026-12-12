@@ -6,7 +6,7 @@ OUT=${OUT:-spike-593}
 SERVER=${SERVER:-127.0.0.1::5900}
 ROUNDS=${ROUNDS:-3}
 IDLE=${IDLE:-10}
-CASES=${CASES:-"zrle-noreq raw-noreq raw-req zrle-req late-zrle settled"}
+CASES=${CASES:-"raw-work-zrle late-zrle probe-raw probe-zrle"}
 mkdir -p "$OUT"
 
 export VNCDOTOOL_USERNAME=$VNCDOTOOL_OS_SERVER_USERNAME
