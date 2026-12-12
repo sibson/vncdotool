@@ -952,14 +952,17 @@ class ScaledMixin(VNCDoToolClient):
         h: int,
         fuzz: int | None = None,
         blur: int | None = None,
+        timeout: float | None = None,
     ) -> Deferred:
-        return super().stableRegion(seconds, *self.regionToNative(x, y, w, h), fuzz, blur)
+        return super().stableRegion(seconds, *self.regionToNative(x, y, w, h), fuzz, blur, timeout)
 
     def _captureImage(self, box: tuple[int, int, int, int] | None) -> Image.Image:
         return self.scaleImage(super()._captureImage(box))
 
 
-def apply_max_size(factory: VNCDoToolFactory, max_size: tuple[int, int] | None) -> None:
+def apply_max_size(
+    factory: VNCDoToolFactory | type[VNCDoToolFactory], max_size: tuple[int, int] | None
+) -> None:
     factory.protocol = cast(
         "type[VNCDoToolClient]",
         type("Scaled" + factory.protocol.__name__, (ScaledMixin, factory.protocol), {"max_size": max_size}),

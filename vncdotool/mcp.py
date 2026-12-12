@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Union
 
 from . import api
-from .client import SCROLL_BUTTONS, ConnectionLostError, VNCDoToolFactory
+from .client import SCROLL_BUTTONS, ConnectionLostError, VNCDoToolFactory, apply_max_size
 from .command import EXIT_STATUS_FOR_ERROR, TYPED_KEY_NAMES, ExitStatus, parse_size
 from .cursor import CursorMode
 from .vdo import SETTLE, Recorder, is_checkpoint_name
@@ -117,11 +117,12 @@ class Session:
 
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
-        return type("MCPFactory", (VNCDoToolFactory,), {
-            "max_size": config.max_size,
+        factory: type[VNCDoToolFactory] = type("MCPFactory", (VNCDoToolFactory,), {
             "tls_ca_certs": config.tls_ca_cert,
             "tls_allow_unverified": config.tls_insecure_skip_verify,
         })
+        apply_max_size(factory, config.max_size)
+        return factory
 
     def client(self) -> Any:
         if self.proxy is None:
@@ -140,13 +141,13 @@ class Session:
     def forget(self) -> None:
         self.proxy = None
 
-    def wait_for_quiet(self, seconds: float, native: tuple[int, int, int, int] | None = None) -> None:
+    def wait_for_quiet(self, seconds: float, region: list[int] | None = None) -> None:
         client = self.client()
         limit = seconds + self.config.timeout if self.config.timeout else None
         client.timeout = limit + PROXY_MARGIN if limit is not None else None
         try:
-            if native:
-                client.stableRegion(seconds, *native, timeout=limit)
+            if region:
+                client.stableRegion(seconds, *region, timeout=limit)
             else:
                 client.stableScreen(seconds, timeout=limit)
         finally:
@@ -191,16 +192,16 @@ class Session:
 
     def move(self, x: int, y: int) -> dict[str, int]:
         client = self.client()
-        client.mouseMove(*client.toNative(x, y))
+        client.mouseMove(x, y)
         self.recorder.acted("move", *self.position(), settle=0)
-        sx, sy = client.toScaled(*self.position())
+        sx, sy = client.pointer
         return {"x": sx, "y": sy}
 
     def click(self, x: int, y: int, button: int, count: int, settle: float, screenshot: bool) -> Acted:
         if count not in (1, 2, 3):
             raise UsageError(f"count takes 1, 2 or 3 clicks, not {count}")
         client = self.client()
-        client.mouseMove(*client.toNative(x, y))
+        client.mouseMove(x, y)
         for _ in range(count):
             client.mousePress(button)
         tokens: list[object] = ["dclick" if count == 2 else "click", button, *self.position()]
@@ -210,16 +211,17 @@ class Session:
 
     def drag(self, x1: int, y1: int, x2: int, y2: int, button: int, settle: float, screenshot: bool) -> Acted:
         client = self.client()
-        (nx1, ny1), (nx2, ny2) = client.toNative(x1, y1), client.toNative(x2, y2)
-        client.mouseMove(nx1, ny1)
+        client.mouseMove(x1, y1)
+        start = self.position()
         client.mouseDown(button)
         for step in range(1, DRAG_STEPS + 1):
             client.pause(DRAG_STEP_PAUSE)
-            client.mouseMove(nx1 + (nx2 - nx1) * step // DRAG_STEPS, ny1 + (ny2 - ny1) * step // DRAG_STEPS)
+            client.mouseMove(x1 + (x2 - x1) * step // DRAG_STEPS, y1 + (y2 - y1) * step // DRAG_STEPS)
         client.mouseUp(button)
-        self.recorder.write("mousedown", button, nx1, ny1)
-        self.recorder.write("drag", nx2, ny2)
-        return self.after_action(["mouseup", button, nx2, ny2], settle, screenshot)
+        end = self.position()
+        self.recorder.write("mousedown", button, *start)
+        self.recorder.write("drag", *end)
+        return self.after_action(["mouseup", button, *end], settle, screenshot)
 
     def scroll(self, x: int, y: int, direction: str, amount: int, settle: float, screenshot: bool) -> Acted:
         if direction not in SCROLL_BUTTONS:
@@ -227,7 +229,7 @@ class Session:
         if amount < 1:
             raise UsageError(f"amount takes 1 or more notches, not {amount}")
         client = self.client()
-        client.mouseMove(*client.toNative(x, y))
+        client.mouseMove(x, y)
         client.mouseScroll(direction, amount)
         return self.after_action(["scroll", direction, amount, *self.position()], settle, screenshot)
 
@@ -244,7 +246,7 @@ class Session:
 
     def wait_stable(self, seconds: float, region: list[int] | None) -> Shot:
         native = self.native_region(region)
-        self.wait_for_quiet(seconds, native)
+        self.wait_for_quiet(seconds, region)
         if native:
             self.recorder.write("rstable", f"{seconds:g}", *native)
         else:
@@ -260,7 +262,7 @@ class Session:
     def info(self) -> dict[str, Any]:
         client = self.client()
         protocol = client.protocol
-        x, y = client.toScaled(protocol.x, protocol.y)
+        x, y = client.pointer
         return {
             "name": protocol.name.decode("utf-8", "replace"),
             "width": protocol.width,
@@ -278,7 +280,7 @@ class Session:
             raise UsageError("checkpoint saves NAME.png beside the script: start vncdo-mcp with --record FILE")
         client = self.client()
         native = self.native_region(region)
-        self.wait_for_quiet(SETTLE, native)
+        self.wait_for_quiet(SETTLE, region)
         image = client.renderRegion(*native) if native else client.renderScreen()
         path = self.recorder.reference_path(name)
         image.save(path)

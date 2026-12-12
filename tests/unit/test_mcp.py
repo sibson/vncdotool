@@ -44,17 +44,15 @@ class FakeClient:
         self.timeout: float | None = 60.0
         self.timeouts_seen: list[float | None] = []
 
-    def toNative(self, x: int, y: int) -> tuple[int, int]:
-        return x * 2, y * 2
-
-    def toScaled(self, x: int, y: int) -> tuple[int, int]:
-        return x // 2, y // 2
+    @property
+    def pointer(self) -> tuple[int, int]:
+        return self.protocol.x // 2, self.protocol.y // 2
 
     def regionToNative(self, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
         return x * 2, y * 2, w * 2, h * 2
 
     def mouseMove(self, x: int, y: int) -> None:
-        self.protocol.x, self.protocol.y = x, y
+        self.protocol.x, self.protocol.y = x * 2, y * 2
         self.calls.append(("mouseMove", x, y))
 
     never_settles = False
@@ -90,9 +88,9 @@ class TestSession(unittest.TestCase):
         self.fake = FakeClient()
         self.session = session_for(self.fake)
 
-    def test_a_click_lands_at_native_coordinates_and_records_a_settle(self) -> None:
+    def test_a_click_is_recorded_where_it_landed_natively(self) -> None:
         shot = self.session.click(10, 20, 1, 1, 0.5, True)
-        self.assertIn(("mouseMove", 20, 40), self.fake.calls)
+        self.assertIn(("mouseMove", 10, 20), self.fake.calls)
         self.assertIn(("mousePress", 1), self.fake.calls)
         self.assertIn(("stableScreen", 0.5, 60.5), self.fake.calls)
         self.assertEqual(self.session.export_script(), "click 1 20 40\nstable 0.5\n")
@@ -157,6 +155,7 @@ class TestSession(unittest.TestCase):
             shot = session.checkpoint("one", None)
             session.checkpoint("part", [1, 1, 4, 4])
             session.recorder.close()
+            self.assertIn(("stableRegion", 0.5, 1, 1, 4, 4, 60.5), self.fake.calls)
             reference = Path(tmp) / "one.png"
             with Image.open(reference) as saved:
                 self.assertEqual(saved.size, (256, 192))

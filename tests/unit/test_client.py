@@ -773,7 +773,7 @@ class TestMaxSize(TestCase):
         client = self.client(2000, 1000, (1000, 1000))
         with mock.patch.object(VNCDoToolClient, "stableRegion") as stable:
             client.stableRegion(1.0, 10, 20, 30, 40)
-        stable.assert_called_once_with(1.0, 20, 40, 60, 80, None, None)
+        stable.assert_called_once_with(1.0, 20, 40, 60, 80, None, None, None)
 
     def test_max_size_mixes_into_the_factorys_protocol(self) -> None:
         factory = KasmVNCFactory()
