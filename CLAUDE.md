@@ -34,7 +34,9 @@ anything in-process. See `specs/testing-framework.md` and
 A comment carries one fact from outside this file -- a server's behaviour, a
 constraint the language does not express, a bound another system imposes --
 not a pointer to where that fact lives. A doc findable from `specs/` needs no
-signpost in the source.
+signpost in the source. The other direction holds too: specs and docs name
+the function or class (`_expectCompare`, `VNCDoCLIFactory.requirePassword`),
+never a `file.py:NNN` line, which goes stale with the next edit above it.
 Why the design is this rather than something else goes in the commit body.
 Sweep the diff before committing, not the branch before opening a PR.
 
