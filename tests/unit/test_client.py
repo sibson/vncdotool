@@ -1405,6 +1405,78 @@ class TestStableScreen(TestCase):
         assert len(fired) == 1
 
 
+class TestWaitTimeout(TestCase):
+
+    def setUp(self) -> None:
+        self.clock = Clock()
+        patcher = mock.patch("vncdotool.client.reactor", self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        self.client = VNCDoToolClient()
+        self.client.transport = mock.Mock()
+        self.client.factory = mock.Mock()
+        self.client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
+        self.client.screen = Image.new("RGB", (4, 4), "black")
+
+    def outcome(self, d):
+        fired: list = []
+        d.addBoth(fired.append)
+        return fired
+
+    def repaint(self) -> None:
+        self.client.commitUpdate([(0, 0, 4, 4)])
+
+    def assertTimedOut(self, fired, message) -> None:
+        assert len(fired) == 1 and fired[0].check(TimeoutError), fired
+        self.assertEqual(fired[0].getErrorMessage(), message)
+        assert self.client.deferred is None
+        self.assertEqual(self.clock.getDelayedCalls(), [])
+
+    @mock.patch("vncdotool.client.Image.open")
+    def test_an_expect_that_never_matches_times_out_and_stops_waiting(self, image_open) -> None:
+        image_open.return_value = Image.new("RGB", (4, 4), "white")
+        fired = self.outcome(self.client.expectScreen("white.png", 0, timeout=2))
+
+        self.clock.advance(1)
+        self.repaint()
+        assert fired == []
+
+        self.clock.advance(1)
+        self.assertTimedOut(fired, "expect white.png: no match within 2s")
+
+    @mock.patch("vncdotool.client.Image.open")
+    def test_an_expect_that_matches_cancels_its_timeout(self, image_open) -> None:
+        image_open.return_value = Image.new("RGB", (4, 4), "white")
+        fired = self.outcome(self.client.expectScreen("white.png", 0, timeout=2))
+
+        assert self.client.screen is not None
+        self.client.screen.paste(Image.new("RGB", (4, 4), "white"))
+        self.repaint()
+
+        self.assertEqual(fired, [self.client])
+        self.assertEqual(self.clock.getDelayedCalls(), [])
+
+    def test_a_capture_that_gets_no_update_times_out(self) -> None:
+        fired = self.outcome(self.client.captureScreen("shot.png", timeout=2))
+
+        self.clock.advance(2)
+
+        self.assertTimedOut(fired, "capture shot.png: no screen update within 2s")
+
+    def test_a_region_that_never_settles_names_rstable(self) -> None:
+        fired = self.outcome(self.client.stableRegion(1.0, 0, 0, 2, 2, 0, timeout=1.0))
+
+        for colour in ("white", "black", "white"):
+            self.clock.advance(0.6)
+            assert self.client.screen is not None
+            self.client.screen.paste(Image.new("RGB", (2, 2), colour))
+            self.repaint()
+
+        self.clock.advance(0.3)
+        self.assertTimedOut(fired, "rstable 1: never settled within 2s")
+
+
 class TestResize(TestCase):
     """`resize` sends SetDesktopSize and reports what the server answered.
 
@@ -1445,6 +1517,17 @@ class TestResize(TestCase):
         fired: list = []
         d.addBoth(fired.append)
         return fired
+
+    def test_an_unanswered_resize_times_out_and_frees_the_next(self) -> None:
+        self.advertise()
+        fired = self.outcome(self.client.resizeScreen(320, 240, timeout=5))
+
+        self.clock.advance(5)
+
+        assert len(fired) == 1 and fired[0].check(TimeoutError)
+        self.assertEqual(fired[0].getErrorMessage(), "resize 320 240: no answer within 5s")
+        self.assertEqual(self.clock.getDelayedCalls(), [])
+        self.client.resizeScreen(320, 240)
 
     def test_a_granted_resize_fires_the_result(self) -> None:
         self.advertise()

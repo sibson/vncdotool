@@ -27,8 +27,8 @@ wait for 3.0:
   handshake, `expect`/`rexpect`, `stable`/`rstable`, `resize`, `capture`'s
   full-screen wait -- not the whole run. Default 60 s, `VNCDOTOOL_TIMEOUT`
   overrides it, 0 is no limit; expiry exits 40 naming the step. The
-  whole-run limit is dropped. Same meaning as `api.py`'s per-call
-  `client.timeout`. A new `--wait` flag was rejected: "wait" already names
+  whole-run limit is dropped. `vncdo` passes it as each client wait's
+  `timeout=`, the bound a library caller uses too. A new `--wait` flag was rejected: "wait" already names
   an action (`stable`, `pause`, the computer tools' `wait`). `stable` and
   `rstable` are bounded at SECONDS plus the timeout, since their minimum
   runtime is SECONDS: under the 60 s default, `stable 90` would otherwise

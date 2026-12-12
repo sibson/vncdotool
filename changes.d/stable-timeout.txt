@@ -1,1 +1,0 @@
-`stableScreen` and `stableRegion` take `timeout=`, failing with `TimeoutError` on a screen that never stops changing; through `api.connect()` an unbounded wait kept running after the proxy gave up and stalled every later call (@sibson)

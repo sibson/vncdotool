@@ -70,7 +70,19 @@ except TimeoutError:
     print('Timeout when capturing screen')
 ```
 
-In case of too many timeout errors, it is recommended to reset the client connection via the `disconnect` and `api.connect` methods.
+`client.timeout` only stops your thread waiting: the call keeps running in the
+reactor, and every later call queues behind it. A wait on the server --
+`expectScreen`, `expectRegion`, `captureScreen`, `captureRegion`,
+`stableScreen`, `stableRegion`, `resizeScreen` -- takes its own `timeout=`,
+which abandons the wait and frees the connection for the next call. For
+`stableScreen` and `stableRegion` it counts from the end of the window.
+
+```python
+try:
+    client.expectScreen('login.png', timeout=30)
+except TimeoutError as e:
+    print(e)  # expect login.png: no match within 30s
+```
 
 The `vncdotool.client.VNCDoToolClient` supports the context manager protocol.
 

@@ -238,25 +238,25 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_expect(self) -> None:
         self.call_build_commands_list('expect foo.png 10')
-        self.assertCalled(self.client.expectScreen, 'foo.png', 10)
+        self.assertCalled(self.client.expectScreen, 'foo.png', 10, timeout=None)
 
     def test_expect_without_a_fuzz(self) -> None:
         self.call_build_commands_list('expect foo.png')
-        self.assertCalled(self.client.expectScreen, 'foo.png', None)
+        self.assertCalled(self.client.expectScreen, 'foo.png', None, timeout=None)
 
     def test_expect_without_a_fuzz_before_another_command(self) -> None:
         self.call_build_commands_list('expect foo.png key enter')
         call = self.factory.deferred.addCallback
-        call.assert_any_call(self.client.expectScreen, 'foo.png', None)
+        call.assert_any_call(self.client.expectScreen, 'foo.png', None, timeout=None)
         call.assert_any_call(self.client.keyPress, 'enter')
 
     def test_rexpect(self) -> None:
         self.call_build_commands_list('rexpect foo.png 10 20 30')
-        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, 30)
+        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, 30, timeout=None)
 
     def test_rexpect_without_a_fuzz(self) -> None:
         self.call_build_commands_list('rexpect foo.png 10 20')
-        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, None)
+        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, None, timeout=None)
 
     def test_expect_rejects_a_fractional_fuzz(self) -> None:
         with self.assertRaises(command.CommandParseError):
@@ -325,7 +325,7 @@ class TestBuildCommandList(unittest.TestCase):
         for key in 'username':
             call.assert_any_call(self.client.keyPress, key)
 
-        call.assert_any_call(self.client.expectScreen, 'password.png', 0)
+        call.assert_any_call(self.client.expectScreen, 'password.png', 0, timeout=None)
 
     def test_pause(self) -> None:
         self.call_build_commands_list('pause 0.3')
@@ -359,7 +359,7 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_resize(self) -> None:
         self.call_build_commands_list('resize 800 600')
-        self.assertCalled(self.client.resizeScreen, 800, 600)
+        self.assertCalled(self.client.resizeScreen, 800, 600, timeout=None)
 
     def test_drag_rejects_a_prefix_of_itself(self) -> None:
         with self.assertRaises(command.CommandParseError):
@@ -1567,75 +1567,57 @@ class TestPerWaitTimeout(unittest.TestCase):
         self.factory = command.VNCDoCLIFactory()
         self.client = mock.Mock()
         self.waits: list[Deferred] = []
+        self.timeouts: dict[str, object] = {}
 
-    def pending(self, *args, **kwargs) -> Deferred:
-        d: Deferred = Deferred()
-        self.waits.append(d)
-        return d
+    def pending(self, name):
+        def wait(*args, **kwargs) -> Deferred:
+            self.timeouts[name] = kwargs.get('timeout', 'unbounded')
+            d: Deferred = Deferred()
+            self.waits.append(d)
+            return d
+        return wait
 
     def build(self, args, timeout=60) -> None:
-        with mock.patch.object(command.VNCDoToolClient, 'expectScreen', self.pending), \
-                mock.patch.object(command.VNCDoToolClient, 'stableScreen', self.pending), \
-                mock.patch.object(command.VNCDoToolClient, 'resizeScreen', self.pending), \
-                mock.patch.object(command.VNCDoToolClient, 'captureScreen', self.pending), \
-                mock.patch.object(command.VNCDoToolClient, 'pause', self.pending):
+        waits = ('expectScreen', 'expectRegion', 'stableScreen', 'stableRegion',
+                 'resizeScreen', 'captureScreen', 'captureRegion', 'pause')
+        self.factory = command.VNCDoCLIFactory()
+        with contextlib.ExitStack() as stack:
+            for name in waits:
+                stack.enter_context(mock.patch.object(command.VNCDoToolClient, name, self.pending(name)))
             command.build_command_list(self.factory, args, timeout=timeout)
+        self.factory.deferred.addErrback(self.factory.error)
         self.factory.deferred.callback(self.client)
 
-    def test_a_wait_that_never_finishes_exits_timeout_naming_the_step(self) -> None:
+    def test_every_wait_on_the_server_is_handed_the_timeout(self) -> None:
+        for args, name in (
+            (['expect', 'a.png'], 'expectScreen'),
+            (['rexpect', 'a.png', '1', '2'], 'expectRegion'),
+            (['stable', '1'], 'stableScreen'),
+            (['rstable', '1', '1', '2', '3', '4'], 'stableRegion'),
+            (['resize', '800', '600'], 'resizeScreen'),
+            (['capture', 'a.png'], 'captureScreen'),
+            (['rcapture', 'a.png', '1', '2', '3', '4'], 'captureRegion'),
+        ):
+            self.build(args)
+            assert self.timeouts[name] == 60, name
+
+    def test_a_wait_that_times_out_exits_timeout_naming_the_step(self) -> None:
         self.build(['expect', 'login.png'])
 
-        self.reactor.advance(60)
+        self.waits[0].errback(TimeoutError('expect login.png: no match within 60s'))
 
         assert self.factory.exit_status == command.ExitStatus.TIMEOUT
         assert 'expect login.png: no match within 60s' in self.stderr.getvalue()
 
-    def assertTimesOut(self, args, step, after=60) -> None:
-        self.build(args)
-        self.reactor.advance(after)
-        assert self.factory.exit_status == command.ExitStatus.TIMEOUT
-        assert f'{step} within {after}s' in self.stderr.getvalue()
-
-    def test_a_stable_that_never_settles_exits_timeout(self) -> None:
-        self.build(['stable', '90'])
-        self.factory.deferred.addErrback(self.factory.error)
-
-        self.waits[0].errback(TimeoutError('stable 90: never settled within 150s'))
-
-        assert self.factory.exit_status == command.ExitStatus.TIMEOUT
-        assert 'stable 90: never settled within 150s' in self.stderr.getvalue()
-
-    def test_a_resize_never_answered_times_out(self) -> None:
-        self.assertTimesOut(['resize', '800', '600'], 'resize 800 600: no answer')
-
-    def test_a_capture_never_updated_times_out(self) -> None:
-        self.assertTimesOut(['capture', 'shot.png'], 'capture shot.png: no screen update')
-
-    def test_waits_that_each_finish_in_time_never_add_up_to_a_timeout(self) -> None:
-        self.build(['expect', 'a.png', 'expect', 'b.png'])
-
-        self.reactor.advance(40)
-        self.waits[0].callback(self.client)
-        self.reactor.advance(40)
-        self.waits[1].callback(self.client)
-        self.reactor.advance(60)
-
-        assert self.factory.exit_status is None
-        assert not self.reactor.getDelayedCalls()
-
     def test_a_pause_is_not_bounded(self) -> None:
         self.build(['pause', '120'])
 
-        self.reactor.advance(121)
-
-        assert self.factory.exit_status is None
+        assert self.timeouts['pause'] == 'unbounded'
 
     def test_a_zero_timeout_bounds_nothing(self) -> None:
         self.build(['expect', 'login.png'], timeout=0)
 
-        self.reactor.advance(3600)
-
-        assert self.factory.exit_status is None
+        assert self.timeouts['expectScreen'] is None
 
 
 @mock.patch('vncdotool.command.factory_connect')

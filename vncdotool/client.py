@@ -13,7 +13,7 @@ import time
 from functools import partial
 from pathlib import Path
 from struct import pack
-from typing import IO, Any, Callable, Generator, Sequence, TypeVar, Union, cast
+from typing import IO, Any, Callable, Generator, NoReturn, Sequence, TypeVar, Union, cast
 
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred, inlineCallbacks, returnValue
@@ -30,6 +30,7 @@ from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
 TScaledClient = TypeVar("TScaledClient", bound="VNCDoToolScaledClient")
+TResult = TypeVar("TResult")
 TFile = Union[str, Path, IO[bytes]]
 ScaleDown = Union[int, tuple[int, int]]
 SCALE_FACTOR_STAMP = "vncdotool-scale-factor"
@@ -109,22 +110,18 @@ class _StableWatch:
         fuzz: int,
         blur: int,
         render: Callable[[], Image.Image],
-        timeout: float | None = None,
     ) -> None:
         self.client = client
         self.seconds = seconds
         self.fuzz = fuzz
         self.blur = blur
         self.render = render
-        self.timeout = timeout
         self.baseline: Image.Image | None = None
-        self.settled: Deferred = Deferred()
+        self.settled: Deferred = Deferred(self._cancel)
         self.timer: Any = None
-        self.deadline: Any = None
+        self.refreshing: Deferred | None = None
 
     def start(self) -> Deferred:
-        if self.timeout is not None:
-            self.deadline = reactor.callLater(self.seconds + self.timeout, self._expire)
         if self.client.screen is not None:
             self.baseline = self.render()
             self._restart()
@@ -136,7 +133,8 @@ class _StableWatch:
         return self.settled
 
     def _request(self, incremental: bool) -> None:
-        self.client.refreshScreen(incremental).addCallbacks(self._update, self._disconnected)
+        self.refreshing = self.client.refreshScreen(incremental)
+        self.refreshing.addCallbacks(self._update, self._disconnected)
 
     def _disconnected(self, failure: Failure) -> None:
         if self.settled.called:
@@ -144,18 +142,14 @@ class _StableWatch:
         self._stop()
         self.settled.errback(failure)
 
-    def _expire(self) -> None:
-        if self.settled.called:
-            return
+    def _cancel(self, _: Deferred) -> None:
         self._stop()
-        self.settled.errback(TimeoutError(
-            f"stable {self.seconds:g}: never settled within {self.seconds + self.timeout:g}s"
-        ))
+        if self.refreshing is not None:
+            self.refreshing.cancel()
 
     def _stop(self) -> None:
-        for timer in (self.timer, self.deadline):
-            if timer is not None and timer.active():
-                timer.cancel()
+        if self.timer is not None and self.timer.active():
+            self.timer.cancel()
 
     def _update(self, _: object) -> None:
         if self.settled.called:
@@ -246,9 +240,23 @@ class _PendingResize:
     marks whether a repeated server-reason advertisement needs a resend.
     """
 
-    def __init__(self, target: tuple[int, int]) -> None:
-        self.deferred: Deferred = Deferred()
+    def __init__(self, target: tuple[int, int], canceller: Callable[[Deferred], None]) -> None:
+        self.deferred: Deferred = Deferred(canceller)
         self.target: tuple[int, int] | None = target
+
+
+def _bounded(d: TResult, timeout: float | None, step: str) -> TResult:
+    if timeout is None or not isinstance(d, Deferred):
+        return d
+
+    def expired(_: object, after: float) -> NoReturn:
+        raise TimeoutError(f"{step} within {after:g}s")
+
+    return d.addTimeout(timeout, reactor, onTimeoutCancel=expired)
+
+
+def _past(window: float, timeout: float | None) -> float | None:
+    return None if timeout is None else window + timeout
 
 
 class VNCDoToolClient(rfb.RFBClient):
@@ -392,7 +400,11 @@ class VNCDoToolClient(rfb.RFBClient):
         return self
 
     def captureScreen(
-        self, fp: TFile, incremental: bool = False, format: str | None = None
+        self,
+        fp: TFile,
+        incremental: bool = False,
+        format: str | None = None,
+        timeout: float | None = None,
     ) -> Deferred:
         """Capture and save the current VNC screen display to a file.
 
@@ -403,20 +415,33 @@ class VNCDoToolClient(rfb.RFBClient):
             Defaults to whatever Pillow infers from ``fp``'s file name.
         """
         log.debug("captureScreen %s", fp)
-        return self._capture(fp, incremental, format=format)
+        d = self._capture(fp, incremental, format=format)
+        return _bounded(d, timeout, f"capture {fp}: no screen update")
 
     def captureRegion(
-        self, fp: TFile, x: int, y: int, w: int, h: int, incremental: bool = False
+        self,
+        fp: TFile,
+        x: int,
+        y: int,
+        w: int,
+        h: int,
+        incremental: bool = False,
+        timeout: float | None = None,
     ) -> Deferred:
         """Save a region of the current display to filename"""
         log.debug("captureRegion %s", fp)
         self._requireOnScreen((x, y, x + w, y + h))
-        return self._capture(fp, incremental, (x, y, x + w, y + h))
+        d = self._capture(fp, incremental, (x, y, x + w, y + h))
+        return _bounded(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred:
-        d = self.deferred = Deferred()
+        d = self.deferred = Deferred(self._abandonRefresh)
         self._requestRefresh(incremental)
         return d
+
+    def _abandonRefresh(self, d: Deferred) -> None:
+        if self.deferred is d:
+            self.deferred = None
 
     def _requestRefresh(self, incremental: bool) -> None:
         if incremental:
@@ -519,7 +544,11 @@ class VNCDoToolClient(rfb.RFBClient):
         return scale_factor
 
     def expectScreen(
-        self, filename: str, fuzz: int | None = None, blur: int | None = None
+        self,
+        filename: str,
+        fuzz: int | None = None,
+        blur: int | None = None,
+        timeout: float | None = None,
     ) -> Deferred | VNCDoToolClient:
         """Wait until the display matches a target image
 
@@ -532,10 +561,17 @@ class VNCDoToolClient(rfb.RFBClient):
             is what carries a match through a lossy encoding.
         """
         log.debug("expectScreen %s", filename)
-        return self._expectFramebuffer(filename, 0, 0, fuzz, blur)
+        d = self._expectFramebuffer(filename, 0, 0, fuzz, blur)
+        return _bounded(d, timeout, f"expect {filename}: no match")
 
     def expectRegion(
-        self, filename: str, x: int, y: int, fuzz: int | None = None, blur: int | None = None
+        self,
+        filename: str,
+        x: int,
+        y: int,
+        fuzz: int | None = None,
+        blur: int | None = None,
+        timeout: float | None = None,
     ) -> Deferred | VNCDoToolClient:
         """Wait until a portion of the screen matches the target image
 
@@ -550,7 +586,8 @@ class VNCDoToolClient(rfb.RFBClient):
             is what carries a match through a lossy encoding.
         """
         log.debug("expectRegion %s (%s, %s)", filename, x, y)
-        return self._expectFramebuffer(filename, x, y, fuzz, blur)
+        d = self._expectFramebuffer(filename, x, y, fuzz, blur)
+        return _bounded(d, timeout, f"rexpect {filename}: no match")
 
     def stableScreen(
         self,
@@ -572,9 +609,8 @@ class VNCDoToolClient(rfb.RFBClient):
             settled this many seconds after ``seconds`` could first have elapsed.
         """
         log.debug("stableScreen %f", seconds)
-        return _StableWatch(
-            self, seconds, self._fuzz(fuzz), self._blur(blur), self.renderScreen, timeout
-        ).start()
+        d = _StableWatch(self, seconds, self._fuzz(fuzz), self._blur(blur), self.renderScreen).start()
+        return _bounded(d, _past(seconds, timeout), f"stable {seconds:g}: never settled")
 
     def stableRegion(
         self,
@@ -590,14 +626,14 @@ class VNCDoToolClient(rfb.RFBClient):
         """Wait until a region of the display stops changing"""
         log.debug("stableRegion %f (%s, %s)", seconds, x, y)
         self._requireOnScreen((x, y, x + w, y + h))
-        return _StableWatch(
+        d = _StableWatch(
             self,
             seconds,
             self._fuzz(fuzz),
             self._blur(blur),
             partial(self.renderRegion, x, y, w, h),
-            timeout,
         ).start()
+        return _bounded(d, _past(seconds, timeout), f"rstable {seconds:g}: never settled")
 
     def _expectFramebuffer(
         self, filename: str, x: int, y: int, fuzz: int | None, blur: int | None
@@ -637,7 +673,7 @@ class VNCDoToolClient(rfb.RFBClient):
             if imagematch.matches(self._shrink(self._render(box), scale_factor), self.expected_image, fuzz, blur):
                 return self
 
-        self.deferred = Deferred()
+        self.deferred = Deferred(self._abandonRefresh)
         self.deferred.addCallback(self._expectCompare, box, fuzz, blur, scale_factor)
         self._requestRefresh(incremental)
 
@@ -673,7 +709,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
         returnValue(self)
 
-    def resizeScreen(self, width: int, height: int) -> Deferred:
+    def resizeScreen(self, width: int, height: int, timeout: float | None = None) -> Deferred:
         """Ask the server to change its desktop to `width` x `height`."""
         log.debug("resize %dx%d", width, height)
         if width <= 0 or width >= self.MAX_DESKTOP_SIZE or height <= 0 or height >= self.MAX_DESKTOP_SIZE:
@@ -681,12 +717,16 @@ class VNCDoToolClient(rfb.RFBClient):
         if self._resize is not None:
             raise DesktopResizeError("a resize is already in flight")
 
-        pending = self._resize = _PendingResize((width, height))
+        pending = self._resize = _PendingResize((width, height), self._abandonResize)
         if rfb.Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE in self.negotiated_encodings:
             self._sendResize()
         else:
             self.framebufferUpdateRequest(incremental=False)
-        return pending.deferred
+        return _bounded(pending.deferred, timeout, f"resize {width} {height}: no answer")
+
+    def _abandonResize(self, d: Deferred) -> None:
+        if self._resize is not None and self._resize.deferred is d:
+            self._resize = None
 
     def _sendResize(self) -> None:
         assert self._resize is not None and self._resize.target is not None
@@ -990,9 +1030,16 @@ class VNCDoToolScaledClient(VNCDoToolClient):
         return super().mouseDrag(*self.toNative(x, y), step)
 
     def captureRegion(
-        self, fp: TFile, x: int, y: int, w: int, h: int, incremental: bool = False
+        self,
+        fp: TFile,
+        x: int,
+        y: int,
+        w: int,
+        h: int,
+        incremental: bool = False,
+        timeout: float | None = None,
     ) -> Deferred:
-        return super().captureRegion(fp, *self.regionToNative(x, y, w, h), incremental)
+        return super().captureRegion(fp, *self.regionToNative(x, y, w, h), incremental, timeout)
 
     def stableRegion(
         self,
