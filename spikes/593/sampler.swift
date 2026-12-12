@@ -11,5 +11,5 @@ while Date() < deadline {
         fflush(stdout)
         last = location
     }
-    usleep(50_000)
+    usleep(20_000)
 }

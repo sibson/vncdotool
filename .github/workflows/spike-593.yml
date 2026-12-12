@@ -11,9 +11,9 @@ permissions:
 jobs:
   spike:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: astral-sh/setup-uv@v10.0.1
         with:
@@ -24,14 +24,14 @@ jobs:
       - uses: ./.github/actions/os-server
         with:
           os: macos
-          caffeinate-seconds: '1800'
+          caffeinate-seconds: '2700'
 
       - run: uv run python tests/functional/wait_for_servers.py os
 
       - run: bash spikes/593/run.sh >> "$GITHUB_STEP_SUMMARY"
 
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: spike-593
           path: spike-593/
