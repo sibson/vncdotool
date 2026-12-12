@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Union
 
 from . import api
-from .client import SCROLL_BUTTONS, ConnectionLostError, ScaleDown, VNCDoToolFactory, apply_scale_down
+from .client import SCROLL_BUTTONS, ConnectionLostError, ScaleDown, VNCDoToolFactory, VNCDoToolScaledClient
 from .command import AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, TYPED_KEY_NAMES, ExitStatus, parse_scale_down
 from .cursor import CursorMode
 
@@ -116,12 +116,11 @@ class Session:
 
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
-        factory: type[VNCDoToolFactory] = type("MCPFactory", (VNCDoToolFactory,), {
+        return type("MCPFactory", (VNCDoToolFactory,), {
+            "protocol": type("MCPClient", (VNCDoToolScaledClient,), {"scale_down": config.scale_down}),
             "tls_ca_certs": config.tls_ca_cert,
             "tls_allow_unverified": config.tls_insecure_skip_verify,
         })
-        apply_scale_down(factory, config.scale_down)
-        return factory
 
     def client(self) -> Any:
         if self.proxy is None:
