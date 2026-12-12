@@ -20,11 +20,20 @@ and must be one of `png`, `jpg`, `jpeg`, `gif` or `bmp`; anything
 else is rejected before connecting, exit 2. A path that cannot be written
 exits 30. Needs [Pillow](https://pillow.readthedocs.io/).
 
-## click BUTTON
+## click BUTTON [X Y]
 
-Press and release mouse BUTTON, a number from 1, at the pointer's current
-position. The position is whatever a previous `move` set, and starts at
-(0, 0): a `click` with no `move` before it clicks the top-left corner.
+Press and release mouse BUTTON, a number from 1. Given X and Y, the pointer
+moves there first, so `click 1 640 400` is the same as
+`move 640 400 click 1`. Without them it clicks at the pointer's current
+position: whatever a previous `move` set, or the server last reported, in
+this invocation. Each invocation starts at (0, 0), so a `click` with no
+position and no `move` before it clicks the top-left corner. A single number
+after BUTTON is half a position and exits 2.
+
+## dclick BUTTON [X Y]
+
+Double-click: press and release BUTTON twice with nothing between, at X,Y if
+given, as for `click`.
 
 ## drag X Y
 
@@ -76,14 +85,15 @@ it. `kdown` is an alias.
 Release KEY. Releasing a key that was never pressed is sent to the server
 like any other event, and most servers ignore it. `kup` is an alias.
 
-## mousedown BUTTON, mdown BUTTON
+## mousedown BUTTON [X Y], mdown BUTTON [X Y]
 
-Press mouse BUTTON at the current position and leave it held, for dragging or
-for chording with `drag`. `mdown` is an alias.
+Press mouse BUTTON and leave it held, for dragging or for chording with
+`drag`; at X,Y if given, as for `click`, otherwise at the current position.
+`mdown` is an alias.
 
-## mouseup BUTTON, mup BUTTON
+## mouseup BUTTON [X Y], mup BUTTON [X Y]
 
-Release mouse BUTTON at the current position. `mup` is an alias.
+Release mouse BUTTON, at X,Y if given, as for `click`. `mup` is an alias.
 
 ## move X Y, mousemove X Y
 
@@ -98,6 +108,15 @@ text, and it needs the far side to paste. CRLF line endings are converted to
 LF. The text is encoded Latin-1, as RFB requires, so a character outside it
 fails. `-` reads from stdin. A server is free to ignore the message, and
 nothing reports that it did.
+
+## pointer
+
+Print the pointer's position as `X Y` on a line of stdout: where this
+invocation last moved it, or where the server last reported it, for a server
+that sends the cursor-position pseudo-encoding (a report within a second of
+this client's own `move` is ignored, since a server can answer with where the
+pointer was before it). Nothing is asked of the server, so it is never more
+current than the last update received.
 
 ## pause SECONDS, sleep SECONDS
 
@@ -146,6 +165,14 @@ region fails as for `rcapture`, exit 30. Needs [Pillow](https://pillow.readthedo
 
 Waiting on a region is the way past a server that never goes quiet: exclude
 the clock or the blinking cursor, and the rest of the screen can settle.
+
+## scroll DIRECTION [N] \[X Y\]
+
+Turn the mouse wheel N notches (1 if left out) `up`, `down`, `left` or
+`right`, at X,Y if given, as for `click`. Each notch is a press and release
+of button 4, 5, 6 or 7, which is how RFB carries a wheel, so `scroll down 3`
+is `click 5` three times. One number is N, two are X Y, three are N X Y. An
+unknown direction or an N below 1 exits 2.
 
 ## stable SECONDS [FUZZ]
 

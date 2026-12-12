@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred). Built: 1. Exploration of
+Status: design accepted (items 1-7; 8 deferred). Built: 1, 3 (`--auth` left out: #568 closed without a report). Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -244,7 +244,10 @@ in the 2.0 milestone.
   `_trailing_fuzz` parses a trailing number, so `click 1 640 400` is one
   self-contained action. Same for `mousedown`/`mouseup`.
 - `scroll up|down|left|right [N] [X Y]`, sending N press/release pairs of
-  buttons 4-7 as rfbproto's PointerEvent section defines them.
+  buttons 4-7 as rfbproto's PointerEvent section defines them. Built with
+  N defaulting to 1, one notch, so the command says exactly what it sends;
+  the MCP tool's `amount=3` is that layer's default. One number is N, two
+  are X Y, three are N X Y.
 - `dclick BUTTON [X Y]` -- two presses with no delay between.
 - `pointer` exposes the client's own `x, y` (already tracked, and corrected
   by the cursor-position pseudo-encoding where a server sends it), as

@@ -1,0 +1,1 @@
+Add a position to `click`, `mousedown` and `mouseup` (`click 1 640 400` moves there first), and the `dclick BUTTON [X Y]`, `scroll up|down|left|right [N] [X Y]` and `pointer` commands; `VNCDoToolClient.mouseScroll(direction, amount)` turns the wheel from Python (@sibson)

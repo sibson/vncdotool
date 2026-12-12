@@ -134,6 +134,28 @@ class TestVNCEVSink(TestCase):
         logs = wait_for_log_line("vncev", [r"Ptr: mouse button mask 0x2 at 10,20"], offset=offset)
         self.assertRegex(logs, r"Ptr: mouse button mask 0x2 at 10,20", f"no button-2 press in vncev logs:\n{logs}")
 
+    def test_click_at_a_position_lands_there(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(VNCEV, "click", "1", "31", "42")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        logs = wait_for_log_line("vncev", [r"Ptr: mouse button mask 0x1 at 31,42"], offset=offset)
+        self.assertRegex(logs, r"Ptr: mouse button mask 0x1 at 31,42", f"no click at 31,42 in vncev logs:\n{logs}")
+
+    def test_scroll_sends_wheel_buttons(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(VNCEV, "scroll", "down", "2", "33", "44", "scroll", "up", "33", "44")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        points = [rf"Ptr: mouse button mask {mask} at 33,44\b" for mask in ("0x10", "0x10", "0x8")]
+        logs = wait_for_log_line("vncev", points, offset=offset)
+        self.assertInOrder(logs, points)
+
+    def test_pointer_prints_where_the_pointer_was_put(self) -> None:
+        result = run_vncdo(VNCEV, "move", "51", "62", "pointer")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+        self.assertEqual(result.stdout.strip(), "51 62")
+
     def test_drag_sends_every_intermediate_point(self) -> None:
         offset = len(_compose_logs("vncev"))
         result = run_vncdo(VNCEV, "move", "10", "20", "mousedown", "1", "drag", "15", "20", "mouseup", "1")

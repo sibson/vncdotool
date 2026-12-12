@@ -74,6 +74,79 @@ class TestBuildCommandList(unittest.TestCase):
     def test_click_missing(self) -> None:
         pass
 
+    def added(self) -> list[tuple]:
+        return [c.args for c in self.deferred.addCallback.call_args_list]
+
+    def test_click_at_a_position_moves_first(self) -> None:
+        self.call_build_commands_list('click 1 640 400 key a')
+        self.assertEqual(self.added(), [
+            (self.client.mouseMove, 640, 400),
+            (self.client.mousePress, 1),
+            (self.client.keyPress, 'a'),
+        ])
+
+    def test_click_with_half_a_position_is_a_parse_error(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, 'X Y'):
+            self.call_build_commands_list('click 1 640')
+
+    def test_mousedown_and_mouseup_take_a_position(self) -> None:
+        self.call_build_commands_list('mousedown 1 10 20 mouseup 1 30 40')
+        self.assertEqual(self.added(), [
+            (self.client.mouseMove, 10, 20),
+            (self.client.mouseDown, 1),
+            (self.client.mouseMove, 30, 40),
+            (self.client.mouseUp, 1),
+        ])
+
+    def test_dclick_presses_twice(self) -> None:
+        self.call_build_commands_list('dclick 1 5 6')
+        self.assertEqual(self.added(), [
+            (self.client.mouseMove, 5, 6),
+            (self.client.mousePress, 1),
+            (self.client.mousePress, 1),
+        ])
+
+    def test_scroll_defaults_to_one_notch_where_the_pointer_is(self) -> None:
+        self.call_build_commands_list('scroll down')
+        self.assertEqual(self.added(), [(self.client.mouseScroll, 'down', 1)])
+
+    def test_scroll_with_a_count(self) -> None:
+        self.call_build_commands_list('scroll up 3 key a')
+        self.assertEqual(self.added(), [
+            (self.client.mouseScroll, 'up', 3),
+            (self.client.keyPress, 'a'),
+        ])
+
+    def test_scroll_with_two_numbers_reads_a_position(self) -> None:
+        self.call_build_commands_list('scroll left 100 200')
+        self.assertEqual(self.added(), [
+            (self.client.mouseMove, 100, 200),
+            (self.client.mouseScroll, 'left', 1),
+        ])
+
+    def test_scroll_with_a_count_and_a_position(self) -> None:
+        self.call_build_commands_list('scroll right 4 100 200')
+        self.assertEqual(self.added(), [
+            (self.client.mouseMove, 100, 200),
+            (self.client.mouseScroll, 'right', 4),
+        ])
+
+    def test_scroll_in_an_unknown_direction_is_a_parse_error(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, 'sideways'):
+            self.call_build_commands_list('scroll sideways')
+
+    def test_scroll_zero_notches_is_a_parse_error(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, 'count'):
+            self.call_build_commands_list('scroll up 0')
+
+    def test_pointer_prints_the_clients_position(self) -> None:
+        self.call_build_commands_list('pointer')
+        [(report,)] = self.added()
+        client = mock.Mock(x=12, y=34)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertIs(report(client), client)
+        self.assertEqual(out.getvalue(), '12 34\n')
+
     def test_type(self) -> None:
         self.call_build_commands_list('type foobar')
         call = self.factory.deferred.addCallback

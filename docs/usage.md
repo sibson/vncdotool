@@ -23,19 +23,31 @@ command, which does not support special characters:
 > vncdo type "hello world"
 ```
 
-You can control the mouse pointer with move and click commands.
-NOTE, you should almost always issue a move before a click, as in:
+You can control the mouse pointer with move and click commands. A click
+takes the position to click at, or uses wherever the last move left the
+pointer; these two are the same:
 
 ```
+> vncdo click 1 100 100
 > vncdo move 100 100 click 1
 ```
 
 The following would seem to be equivalent but would actually click at (0, 0).
-This occurs due to how click events are encoded by VNC, meaning you need to initialise the position of the mouse.:
+Each invocation is a new connection, and VNC sends a click with the
+position it happens at, so the second invocation does not know where the
+first one left the pointer:
 
 ```
 > vncdo move 100 100
 > vncdo click 1
+```
+
+`dclick` double-clicks, `scroll down 3` turns the wheel three notches, and
+`pointer` prints where the pointer is as `X Y`:
+
+```
+> vncdo dclick 1 200 150
+> vncdo scroll down 3 400 300
 ```
 
 If you have the Python Imaging Library ([Pillow](http://www.pythonware.com/products/pil)) installed you can also
