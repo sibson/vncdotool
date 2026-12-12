@@ -14,8 +14,8 @@ first, and keep using it once it has.
 | 2 | Non-interactive safety | accepted; split into 2.0 issues #565, #566 |
 | 3 | Pointer and input ergonomics | accepted: additive except `type`, which is #567; `--auth` waits on #568 |
 | 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; settle 0.5 s, no batch call in v1 |
-| 5 | Scaled screenshots with coordinate mapping | revised: `--scale auto\|WxH\|1/N`, whole divisors only, replacing `--max-size`; a session is native or scaled throughout |
-| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale` line; `--output-dir` for captures |
+| 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
+| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `--output-dir` for captures |
 | 7 | `--json` | accepted; shape in 7, `capture -` rejected |
 | 8 | Skill and plugin | deferred until the others land |
 
@@ -377,50 +377,52 @@ agent does this itself.
   oversized images itself, except past a 30,000-patch limit, which it
   rejects. Coordinates come back in the screenshot's space and must be
   mapped back if it was scaled.
-- `--scale auto` fits a 1920x1080 box, and the MCP server defaults to it,
+- `--scale-down auto` fits a 1920x1080 box, and the MCP server defaults to it,
   since an MCP server cannot tell which model is calling it.
   Most desktops then go unscaled, as OpenAI prefers; it is the ceiling
   Anthropic's page recommends; and it is inside every Claude 5.x model's
   limit (2691 visual tokens of 4784). It is over the pre-4.7 Claude limit,
-  so a user on an older Claude sets `--scale 1280x800`. Rejected:
+  so a user on an older Claude sets `--scale-down 1280x800`. Rejected:
   1440x900 (OpenAI's best-observed downscale, 1716 tokens), which saves
   about a third of the tokens per screenshot but discards detail on the
   common 1920x1080 desktop with no evidence it clicks better; and
   1280x800, safe for every documented model, at more cost in detail.
-- `--scale` (CLI, off by default; the MCP server's launch option of the
+- `--scale-down` (CLI, off by default; the MCP server's launch option of the
   same name defaults to `auto`) puts a session in one of two modes,
   **native** or **scaled**, for its whole length. There is no per-command
   choice: two capture commands, one for the model and one for references,
   were rejected, since every caller would have to know which to use when.
-  - `--scale 1/N`: a fixed whole divisor.
-  - `--scale WxH`: the largest whole divisor that fits the screen inside
-    that box. `--scale auto` is `--scale 1920x1080`, below.
-  - No flag: native, as before. Other factors (`0.4`, `0.75`) are refused.
-- Whole divisors because the mapping is then exact: a scaled pixel is an
+  - `--scale-down N`: a fixed whole scale factor; `2` halves each side.
+  - `--scale-down WxH`: the smallest whole scale factor that fits the screen inside
+    that box. `--scale-down auto` is `--scale-down 1920x1080`, below.
+  - No flag: native, as before. Fractions (`1.5`) are refused.
+  - Rejected spellings: `--scale 1/N`, awkward to type and read; and
+    `--scale 2`, which reads as enlarging.
+- Whole scale factors because the mapping is then exact: a scaled pixel is an
   N x N block of native pixels, a scaled point maps to native
   `x * N + N // 2`, the block's centre, and the pointer maps back to the
   same scaled point. An odd factor (3440x1440 fitted exactly into a box)
   rounds, so a point can map past the screen edge and the pointer drifts
   by one; the first build (`--max-size`, an exact fit) needed a clamp for
-  it. The cost is a smaller image: 3440x1440 in 1280x800 becomes 1/3,
+  it. The cost is a smaller image: 3440x1440 in 1280x800 becomes scale factor 3,
   1147x480, where an exact fit gives 1280x536.
 - In scaled mode everything is in the scaled space: `capture` and
   `rcapture` write shrunk images (box-filtered, aspect kept), every
   coordinate a command takes -- `move`, `click`, `drag`, `scroll`,
   `rcapture`, `rstable`, `rexpect` -- is scaled, and so are `pointer` and
   `--json`'s `pointer`. `--json`'s `desktop` keeps the native size beside
-  the divisor.
-- A capture is stamped with its divisor in the PNG's metadata. `expect`
-  and `rexpect` compare at the reference's divisor, shrinking the live
+  the scale factor.
+- A capture is stamped with its scale factor in the PNG's metadata. `expect`
+  and `rexpect` compare at the reference's scale factor, shrinking the live
   screen by it, whatever mode the session is in: an unstamped reference
   compares natively, a stamped one at its own scale. A reference taken
-  under one divisor is never silently compared at another.
+  under one scale factor is never silently compared at another.
 - As built: a screen that N does not divide loses its last partial row
   and column of blocks (under N pixels) from a full capture, so every
   scaled pixel is a whole block and every scaled point lands on the
-  screen. A `scale` line with no `--scale` mixes the scaled client in at
+  screen. A `scale-down` line with no `--scale-down` mixes the scaled client in at
   that line, so the commands before it stay native.
-- The divisor is recomputed on a desktop resize. Client-side only: RFB has
+- The scale factor is recomputed on a desktop resize. Client-side only: RFB has
   no portable server-side scaling (UltraVNC's SetScale is one server's).
 
 ### 6. Agent-written scripts (impact high, effort S)
@@ -441,14 +443,14 @@ script needs no pruning.
   which steps mattered. Recording also needed its own `checkpoint`
   command to save native references from a scaled session, which a
   session that is scaled throughout does not need.
-- A script written in scaled mode starts with a `scale` line repeating
-  the agent's `--scale` value (`scale auto`, `scale 1/2`), so the file is
+- A script written in scaled mode starts with a `scale-down` line repeating
+  the agent's `--scale-down` value (`scale-down auto`, `scale-down 2`), so the file is
   self-describing and `vncdo test.vdo` replays it with no flag. A
-  `--scale` on the command line that disagrees with the script's line is
+  `--scale-down` on the command line that disagrees with the script's line is
   refused rather than applied twice. A different desktop size breaks
-  coordinates whichever mode the script was written in; the divisor stamp
-  on each reference makes that fail loudly, naming both divisors.
-- A reference image is a `capture`: in scaled mode `vncdo --scale auto
+  coordinates whichever mode the script was written in; the scale factor stamp
+  on each reference makes that fail loudly, naming both scale factors.
+- A reference image is a `capture`: in scaled mode `vncdo --scale-down auto
   capture ok.png` then `expect ok.png` in the script. One that should
   stay native is `vncdo capture native.png`, unstamped, which `expect`
   compares natively even in a scaled script. No separate checkpoint
@@ -467,7 +469,7 @@ script needs no pruning.
 One JSON object on stdout when the run ends, success or failure:
 
     {"exit_status": 0,
-     "desktop": {"name": "...", "width": 1280, "height": 800, "scale": 1.0},
+     "desktop": {"name": "...", "width": 1280, "height": 800, "scale_factor": 1},
      "pointer": {"x": 640, "y": 400},
      "captures": [{"path": "s.png", "width": 1280, "height": 800}],
      "error": null}
@@ -480,7 +482,7 @@ agent parses one format whichever front end it uses. The exit status is
 unchanged; a separate `status` string was dropped as a restatement of it.
 
 - `desktop` is null when the connection never completed.
-- `scale` is 1.0 unless `--scale` (item 5) shrank the captures;
+- `scale_factor` is 1 unless `--scale-down` (item 5) shrank the captures;
   `captures[].width/height` are the sizes written, so an agent can map a
   coordinate back without opening the file.
 - `pointer` is the client's own position (item 3). The `pointer` command
@@ -537,7 +539,7 @@ traps it has today.
 | 3 | `click X Y`, `scroll`, `dclick`, Unicode `type` | high | S-M | -- |
 | 4 | MCP server as `vncdotool[mcp]` | highest | M | approved |
 | 5 | Scaled screenshots with coordinate mapping | high | M | -- |
-| 6 | Agent-written `.vdo` with a `scale` line; `--output-dir` | high | S | -- |
+| 6 | Agent-written `.vdo` with a `scale-down` line; `--output-dir` | high | S | -- |
 | 7 | `--json` | medium | S-M | -- |
 | 8 | Skill and plugin | medium | S | new shipped files, marketplace |
 
@@ -550,7 +552,7 @@ with 5's revision; then 4; 8 last.
 Per the repo's conventions: unit tests in `tests/unit/` drive the protocol
 class with a mocked transport and never start the reactor -- coordinate
 mapping, `click X Y` parsing, `scroll` button masks, Unicode keysyms and the
-divisor stamp are all testable there. Whole-client behaviour goes in
+scale factor stamp are all testable there. Whole-client behaviour goes in
 the functional suite against the fleet: `--json` output and the no-TTY
 password failure through `vncdo` subprocesses, and the MCP server through a
 stdio client subprocess, one case per fleet server through `load_tests`.

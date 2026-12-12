@@ -125,7 +125,7 @@ class TestJSON(TestCase):
         self.assertIsNone(report["error"])
         self.assertEqual(report["pointer"], {"x": 12, "y": 34})
         self.assertEqual((report["desktop"]["width"], report["desktop"]["height"]), (width, height))
-        self.assertEqual(report["desktop"]["scale"], 1.0)
+        self.assertEqual(report["desktop"]["scale_factor"], 1)
         self.assertEqual(report["captures"], [
             {"path": str(whole), "width": width, "height": height},
             {"path": str(part), "width": 16, "height": 8},
@@ -136,7 +136,7 @@ class TestJSON(TestCase):
             whole, part = Path(tmp) / "whole.png", Path(tmp) / "part.png"
             result = run_vncdo(
                 TIGERVNC, "capture", str(whole), "rcapture", str(part), "8", "8", "32", "16",
-                options=("--json", "--scale", "128x128"),
+                options=("--json", "--scale-down", "128x128"),
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             with Image.open(whole) as image:
@@ -144,7 +144,7 @@ class TestJSON(TestCase):
             with Image.open(part) as image:
                 part_size = image.size
         report = json.loads(result.stdout)
-        self.assertEqual(report["desktop"]["scale"], 0.5)
+        self.assertEqual(report["desktop"]["scale_factor"], 2)
         self.assertEqual((report["desktop"]["width"], report["desktop"]["height"]), (256, 192))
         self.assertEqual(whole_size, (128, 96))
         self.assertEqual(part_size, (32, 16))
@@ -154,10 +154,10 @@ class TestJSON(TestCase):
 
     def test_a_scaled_script_replays_with_no_flag(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            capture = run_vncdo(TIGERVNC, "capture", "ref.png", options=("--scale", "1/2", "--output-dir", tmp))
+            capture = run_vncdo(TIGERVNC, "capture", "ref.png", options=("--scale-down", "2", "--output-dir", tmp))
             self.assertEqual(capture.returncode, 0, capture.stderr)
             script = Path(tmp) / "test.vdo"
-            script.write_text("scale 1/2\nexpect ref.png 10\n")
+            script.write_text("scale-down 2\nexpect ref.png 10\n")
             replay = run_vncdo(TIGERVNC, str(script), cwd=tmp)
             self.assertEqual(replay.returncode, 0, replay.stderr)
 

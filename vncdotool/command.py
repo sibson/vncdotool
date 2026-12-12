@@ -45,7 +45,7 @@ from .client import (
     VNCDoToolFactory,
     VNCDoToolScaledClient,
     apply_dialect,
-    apply_scale,
+    apply_scale_down,
     factory_connect,
 )
 from .loggingproxy import VNCLoggingServerFactory
@@ -232,7 +232,7 @@ class JSONReport(Report):
                 "name": client.name.decode("utf-8", "replace"),
                 "width": client.width,
                 "height": client.height,
-                "scale": client.scale if isinstance(client, VNCDoToolScaledClient) else 1.0,
+                "scale_factor": client.scale_factor if isinstance(client, VNCDoToolScaledClient) else 1,
             }
             x, y = client.pointer
             pointer = {"x": x, "y": y}
@@ -296,7 +296,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  pointer\t\tprint where this client last put or saw the pointer, as X Y\n"
             "  drag X Y\t\tmove the mouse to X,Y in small steps\n"
             "  resize W H\t\task the server for a W x H desktop\n"
-            "  scale auto|WxH|1/N\tfrom here on, work as --scale does\n"
+            "  scale-down auto|WxH|N\tfrom here on, work as --scale-down does\n"
             "  rcapture FILE X Y W H\tcapture a region of the screen\n"
             "  rexpect FILE X Y [FUZZ]\texpect that matches a region of the screen\n"
             "  rstable SECONDS X Y W H [FUZZ]\tstable for a region of the screen\n"
@@ -478,12 +478,12 @@ def build_command_list(
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
             factory.deferred.addCallback(client.mouseScroll, direction, amount)
-        elif cmd == "scale":
-            spec = _parse_scale_command(args.pop(0) if args else "", client)
+        elif cmd == "scale-down":
+            spec = _parse_scale_down_command(args.pop(0) if args else "", client)
             if not issubclass(client, VNCDoToolScaledClient):
-                apply_scale(factory, None)
+                apply_scale_down(factory, None)
                 client = factory.protocol
-            factory.deferred.addCallback(VNCDoToolScaledClient.setScale, spec)
+            factory.deferred.addCallback(VNCDoToolScaledClient.setScaleDown, spec)
         elif cmd == "pointer":
             factory.deferred.addCallback(report.pointer)
         elif cmd == "type":
@@ -636,8 +636,8 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             os.makedirs(options.output_dir, exist_ok=True)
         except OSError as exc:
             usage_exit(options.report, f"--output-dir {options.output_dir}: {exc.strerror}")
-    if options.scale is not None:
-        apply_scale(factory, options.scale)
+    if options.scale_down is not None:
+        apply_scale_down(factory, options.scale_down)
     factory.report = options.report
     factory.deferred.addCallback(factory.report.connected)
 
@@ -757,30 +757,27 @@ def _in_output_dir(output_dir: str | None, filename: str) -> str:
     return os.path.join(output_dir, filename) if output_dir else filename
 
 
-def parse_scale(text: str) -> int | tuple[int, int]:
+def parse_scale_down(text: str) -> int | tuple[int, int]:
     text = text.lower()
     if text == "auto":
         return AUTO_SCALE_BOX
-    one, slash, divisor = text.partition("/")
-    if slash:
-        if one == "1" and divisor.isdigit() and int(divisor) >= 1:
-            return int(divisor)
-    else:
-        width, x, height = text.partition("x")
-        if x and width.isdigit() and height.isdigit() and int(width) >= 1 and int(height) >= 1:
-            return int(width), int(height)
+    if text.isdigit() and int(text) >= 1:
+        return int(text)
+    width, x, height = text.partition("x")
+    if x and width.isdigit() and height.isdigit() and int(width) >= 1 and int(height) >= 1:
+        return int(width), int(height)
     raise argparse.ArgumentTypeError(
-        f"takes auto, a box WIDTHxHEIGHT such as 1280x800, or a whole divisor 1/N such as 1/2, not {text!r}"
+        f"takes auto, a box WIDTHxHEIGHT such as 1280x800, or a whole scale factor N such as 2, not {text!r}"
     )
 
 
-def _parse_scale_command(text: str, client: type[VNCDoToolClient]) -> int | tuple[int, int]:
+def _parse_scale_down_command(text: str, client: type[VNCDoToolClient]) -> int | tuple[int, int]:
     try:
-        spec = parse_scale(text)
+        spec = parse_scale_down(text)
     except argparse.ArgumentTypeError as exc:
-        raise CommandParseError(f"scale {exc}") from exc
+        raise CommandParseError(f"scale-down {exc}") from exc
     if issubclass(client, VNCDoToolScaledClient) and client.scale_spec not in (None, spec):
-        raise CommandParseError(f"the script says scale {text}, but --scale says otherwise")
+        raise CommandParseError(f"the script says scale-down {text}, but --scale-down says otherwise")
     return spec
 
 
@@ -1089,11 +1086,11 @@ def vncdo(argv: list[str] | None = None) -> None:
         help='set the "incremental" flag',
     )
     parser.add_argument(
-        "--scale",
-        type=parse_scale,
-        metavar="auto|WxH|1/N",
+        "--scale-down",
+        type=parse_scale_down,
+        metavar="auto|WxH|N",
         help="work in a shrunk copy of the screen: captures are reduced by a whole "
-        "divisor N, the largest that fits W x H (auto is 1920x1080) or the one given, "
+        "scale factor N, the smallest that fits W x H (auto is 1920x1080) or the one given, "
         "and every coordinate, the pointer, and expect are in that image's pixels; "
         "captures are stamped with N, and expect compares at its reference's N [off]",
     )

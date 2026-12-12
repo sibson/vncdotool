@@ -325,14 +325,14 @@ whole job, use your CI job's timeout or `timeout(1)`.
 ## Screenshots for a Model
 
 A computer-use model is given screenshots within a pixel budget and answers
-in that screenshot's coordinates. `--scale` runs the whole session on a
-copy of the screen shrunk by a whole divisor N:
+in that screenshot's coordinates. `--scale-down` runs the whole session on
+a copy of the screen shrunk by a whole scale factor N:
 
-- `--scale WxH` picks the largest N that fits the screen inside W by H;
-  `--scale auto` is `--scale 1920x1080`. A desktop already inside the box
-  is left alone.
-- `--scale 1/N` uses N as given. Other factors, such as `0.75`, are
-  refused.
+- `--scale-down WxH` picks the smallest N that fits the screen inside W by
+  H; `--scale-down auto` is `--scale-down 1920x1080`. A desktop already
+  inside the box is left alone.
+- `--scale-down N` uses N as given: `--scale-down 2` halves each side.
+  Fractions, such as `1.5`, are refused.
 
 Every `capture` and `rcapture` is shrunk by N, and every coordinate you give
 `move`, `click`, `dclick`, `mousedown`, `mouseup`, `drag`, `scroll`,
@@ -342,11 +342,11 @@ where the model saw it, and `pointer` and `--json` report it back as the
 same point:
 
 ```
-> vncdo --scale auto capture s.png
-> vncdo --scale auto click 1 640 400
+> vncdo --scale-down auto capture s.png
+> vncdo --scale-down auto click 1 640 400
 ```
 
-A scaled capture records N in the PNG. `expect` and `rexpect` compare at
+A scaled-down capture records N in the PNG. `expect` and `rexpect` compare at
 their reference's N, whatever the session's: an unstamped (native) reference
 compares natively, a stamped one shrinks the screen to match. A reference
 stamped with a different N from a scaled session's is refused, naming both.
@@ -358,20 +358,20 @@ builds a test by appending each step once it has worked, and a reference by
 capturing the screen it expects:
 
 ```
-> vncdo --scale auto --output-dir flow click 1 640 400
-> vncdo --scale auto --output-dir flow capture dialog.png
+> vncdo --scale-down auto --output-dir flow click 1 640 400
+> vncdo --scale-down auto --output-dir flow capture dialog.png
 ```
 
 `flow/test.vdo`:
 
 ```
-scale auto
+scale-down auto
 click 1 640 400
 stable 0.5
 expect dialog.png
 ```
 
-A `scale` line puts the rest of the script in scaled mode, so it replays
+A `scale-down` line puts the rest of the script in scaled mode, so it replays
 with no flag, from the directory its references are in:
 
 ```
@@ -379,9 +379,9 @@ with no flag, from the directory its references are in:
 ```
 
 `--output-dir DIR` writes `capture` and `rcapture` files given as relative
-paths into DIR, so a script can name them bare. A `--scale` that
-contradicts the script's `scale` line is refused. To check against a native
-reference, capture it without `--scale`; `expect` then compares natively.
+paths into DIR, so a script can name them bare. A `--scale-down` that
+contradicts the script's `scale-down` line is refused. To check against a native
+reference, capture it without `--scale-down`; `expect` then compares natively.
 
 ## Machine-Readable Output
 
@@ -392,7 +392,7 @@ stderr:
 ```
 > vncdo --json move 640 400 capture s.png
 {"exit_status": 0,
- "desktop": {"name": "x11", "width": 1280, "height": 800, "scale": 1.0},
+ "desktop": {"name": "x11", "width": 1280, "height": 800, "scale_factor": 1},
  "pointer": {"x": 640, "y": 400},
  "captures": [{"path": "s.png", "width": 1280, "height": 800}],
  "error": null}

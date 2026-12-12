@@ -24,7 +24,7 @@ from vncdotool.client import (
     VNCDoToolClient,
     VNCDoToolFactory,
     apply_dialect,
-    apply_scale,
+    apply_scale_down,
     log,
 )
 from vncdotool.cursor import CursorMode
@@ -710,41 +710,40 @@ class TestScale(TestCase):
         client.pointerEvent = mock.Mock()  # type: ignore[method-assign]
         return client
 
-    def test_the_divisor_is_set_from_the_size_the_server_sends_on_connecting(self) -> None:
+    def test_the_scale_factor_is_set_from_the_size_the_server_sends_on_connecting(self) -> None:
         client = VNCDoToolScaledClient()
         client.factory = mock.Mock(cursor=CursorMode.OMIT, pseudodesktop=False)
         client.transport = mock.Mock()
         client.scale_spec = (1280, 1280)
         client.width, client.height = 2560, 1440
         client.vncConnectionMade()
-        self.assertEqual(client.divisor, 2)
+        self.assertEqual(client.scale_factor, 2)
 
     def test_no_scale_is_native(self) -> None:
         client = self.client(2560, 1440)
-        self.assertEqual(client.divisor, 1)
+        self.assertEqual(client.scale_factor, 1)
         self.assertEqual(client.toNative(100, 200), (100, 200))
 
     def test_a_screen_inside_the_box_is_not_enlarged(self) -> None:
-        self.assertEqual(self.client(1280, 800, (1920, 1080)).divisor, 1)
+        self.assertEqual(self.client(1280, 800, (1920, 1080)).scale_factor, 1)
 
-    def test_the_box_picks_the_largest_whole_divisor_that_fits(self) -> None:
-        self.assertEqual(self.client(2560, 1440, (1920, 1080)).divisor, 2)
-        self.assertEqual(self.client(3440, 1440, (1280, 800)).divisor, 3)
-        self.assertEqual(self.client(1920, 1080, (1920, 1080)).divisor, 1)
+    def test_the_box_picks_the_smallest_scale_factor_that_fits(self) -> None:
+        self.assertEqual(self.client(2560, 1440, (1920, 1080)).scale_factor, 2)
+        self.assertEqual(self.client(3440, 1440, (1280, 800)).scale_factor, 3)
+        self.assertEqual(self.client(1920, 1080, (1920, 1080)).scale_factor, 1)
 
-    def test_a_fixed_divisor_is_used_as_given(self) -> None:
-        self.assertEqual(self.client(1280, 800, 4).divisor, 4)
+    def test_a_fixed_scale_factor_is_used_as_given(self) -> None:
+        self.assertEqual(self.client(1280, 800, 4).scale_factor, 4)
 
-    def test_a_desktop_resize_recomputes_the_divisor(self) -> None:
+    def test_a_desktop_resize_recomputes_the_scale_factor(self) -> None:
         client = self.client(2560, 1440, (1280, 1280))
         client.updateDesktopSize(1280, 720)
-        self.assertEqual(client.divisor, 1)
+        self.assertEqual(client.scale_factor, 1)
 
     def test_set_scale_changes_mode_mid_session(self) -> None:
         client = self.client(2560, 1440)
-        client.setScale(2)
-        self.assertEqual(client.divisor, 2)
-        self.assertEqual(client.scale, 0.5)
+        client.setScaleDown(2)
+        self.assertEqual(client.scale_factor, 2)
 
     def test_a_point_maps_to_the_centre_of_its_block(self) -> None:
         client = self.client(3000, 1500, 3)
@@ -768,17 +767,17 @@ class TestScale(TestCase):
         client._captureSave(None, out, format="PNG")
         self.assertEqual(Image.open(out).size, (500, 500))
 
-    def test_a_scaled_capture_is_stamped_with_its_divisor(self) -> None:
+    def test_a_scaled_capture_is_stamped_with_its_scale_factor(self) -> None:
         client = self.client(2000, 1000, 2)
         out = io.BytesIO()
         client._captureSave(None, out, format="PNG")
-        self.assertEqual(Image.open(out).info["vncdotool-divisor"], "2")
+        self.assertEqual(Image.open(out).info["vncdotool-scale-factor"], "2")
 
     def test_a_native_capture_is_unstamped(self) -> None:
         client = self.client(200, 100)
         out = io.BytesIO()
         client._captureSave(None, out, format="PNG")
-        self.assertNotIn("vncdotool-divisor", Image.open(out).info)
+        self.assertNotIn("vncdotool-scale-factor", Image.open(out).info)
 
     def test_a_region_capture_is_scaled_too(self) -> None:
         client = self.client(2000, 1000, 2)
@@ -808,34 +807,34 @@ class TestScale(TestCase):
 
     def test_scale_mixes_into_the_factorys_protocol(self) -> None:
         factory = KasmVNCFactory()
-        apply_scale(factory, (800, 600))
+        apply_scale_down(factory, (800, 600))
         protocol = factory.buildProtocol(None)
         self.assertIsInstance(protocol, VNCDoToolScaledClient)
         self.assertIsInstance(protocol, KasmVNCClient)
         self.assertEqual(protocol.scale_spec, (800, 600))
 
     def test_the_base_client_does_not_scale(self) -> None:
-        for name in ("scale_spec", "divisor", "scale", "toNative", "toScaled", "regionToNative", "scaleImage"):
+        for name in ("scale_spec", "scale_factor", "toNative", "toScaled", "regionToNative", "scaleImage"):
             self.assertFalse(hasattr(VNCDoToolClient, name), name)
 
 
-class TestExpectAtTheReferenceDivisor(TestCase):
+class TestExpectAtTheReferenceScaleFactor(TestCase):
 
-    def client(self, divisor_spec=None) -> VNCDoToolScaledClient:
-        client = TestScale.client(self, 40, 20, divisor_spec)  # type: ignore[arg-type]
+    def client(self, spec=None) -> VNCDoToolScaledClient:
+        client = TestScale.client(self, 40, 20, spec)  # type: ignore[arg-type]
         client.screen = Image.new("RGB", (40, 20), "black")
         client.screen.paste((255, 0, 0), (20, 0, 40, 20))
         client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
         return client
 
-    def reference(self, size, divisor=None) -> io.BytesIO:
+    def reference(self, size, scale_factor=None) -> io.BytesIO:
         image = Image.new("RGB", size, "black")
         image.paste((255, 0, 0), (size[0] // 2, 0, size[0], size[1]))
         out = io.BytesIO()
         info = None
-        if divisor is not None:
+        if scale_factor is not None:
             info = PngImagePlugin.PngInfo()
-            info.add_text("vncdotool-divisor", str(divisor))
+            info.add_text("vncdotool-scale-factor", str(scale_factor))
         image.save(out, format="PNG", pnginfo=info)
         out.seek(0)
         return out
@@ -856,9 +855,9 @@ class TestExpectAtTheReferenceDivisor(TestCase):
         client = self.client(2)
         self.assertIs(client.expectScreen(self.reference((40, 20)), 0), client)
 
-    def test_a_reference_at_another_divisor_is_refused_naming_both(self) -> None:
+    def test_a_reference_at_another_scale_factor_is_refused_naming_both(self) -> None:
         client = self.client(2)
-        with self.assertRaisesRegex(ScaleError, r"1/4.*1/2"):
+        with self.assertRaisesRegex(ScaleError, r"scale factor 4.*at 2"):
             client.expectScreen(self.reference((10, 5), 4), 0)
 
     def test_a_region_reference_is_placed_in_its_own_space(self) -> None:
@@ -866,7 +865,7 @@ class TestExpectAtTheReferenceDivisor(TestCase):
         reference = Image.new("RGB", (5, 5), (255, 0, 0))
         out = io.BytesIO()
         info = PngImagePlugin.PngInfo()
-        info.add_text("vncdotool-divisor", "2")
+        info.add_text("vncdotool-scale-factor", "2")
         reference.save(out, format="PNG", pnginfo=info)
         out.seek(0)
         self.assertIs(client.expectRegion(out, 10, 0, 0), client)

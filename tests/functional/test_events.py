@@ -153,7 +153,7 @@ class TestVNCEVSink(TestCase):
 
     def test_scale_maps_a_click_to_the_centre_of_its_block(self) -> None:
         offset = len(_compose_logs("vncev"))
-        result = run_vncdo(VNCEV, "click", "1", "10", "20", "pointer", options=("--scale", "1/2"))
+        result = run_vncdo(VNCEV, "click", "1", "10", "20", "pointer", options=("--scale-down", "2"))
         self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
         self.assertEqual(result.stdout.strip(), "10 20")
 

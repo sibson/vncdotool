@@ -17,7 +17,7 @@ from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
 from vncdotool import command, pixelformat, websocket
-from vncdotool.client import AuthenticationError, ProtocolError, RegionError, VNCDoToolScaledClient, apply_scale
+from vncdotool.client import AuthenticationError, ProtocolError, RegionError, VNCDoToolScaledClient, apply_scale_down
 from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
 from vncdotool.loggingproxy import VNCLoggingServerProxy
@@ -172,31 +172,31 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_a_scale_line_sets_the_mode_from_there_on(self) -> None:
         self.factory.protocol = type(scaled_cli_client(None))  # type: ignore[arg-type]
-        self.call_build_commands_list('scale 1/2')
-        self.assertCalled(VNCDoToolScaledClient.setScale, 2)
+        self.call_build_commands_list('scale-down 2')
+        self.assertCalled(VNCDoToolScaledClient.setScaleDown, 2)
 
     def test_a_scale_line_without_the_flag_scales_only_what_follows(self) -> None:
         factory = command.VNCDoCLIFactory()
         factory.deferred = mock.Mock()
-        command.build_command_list(factory, 'move 1 2 scale 1/2 move 3 4'.split())
+        command.build_command_list(factory, 'move 1 2 scale-down 2 move 3 4'.split())
         self.assertTrue(issubclass(factory.protocol, VNCDoToolScaledClient))
         moves = [c.args for c in factory.deferred.addCallback.call_args_list if c.args[0].__name__ == 'mouseMove']
         self.assertEqual(moves, [(command.VNCDoToolClient.mouseMove, 1, 2), (VNCDoToolScaledClient.mouseMove, 3, 4)])
 
     def test_a_scale_line_agreeing_with_the_flag_is_accepted(self) -> None:
         self.factory.protocol = type(scaled_cli_client((1920, 1080)))
-        self.call_build_commands_list('scale auto')
-        self.assertCalled(VNCDoToolScaledClient.setScale, (1920, 1080))
+        self.call_build_commands_list('scale-down auto')
+        self.assertCalled(VNCDoToolScaledClient.setScaleDown, (1920, 1080))
 
     def test_a_scale_line_contradicting_the_flag_is_a_parse_error(self) -> None:
         self.factory.protocol = type(scaled_cli_client(2))
-        with self.assertRaisesRegex(command.CommandParseError, 'scale 1/3'):
-            self.call_build_commands_list('scale 1/3')
+        with self.assertRaisesRegex(command.CommandParseError, 'scale-down 3'):
+            self.call_build_commands_list('scale-down 3')
 
     def test_a_fractional_scale_line_is_a_parse_error(self) -> None:
         self.factory.protocol = type(scaled_cli_client(None))  # type: ignore[arg-type]
-        with self.assertRaisesRegex(command.CommandParseError, 'whole divisor'):
-            self.call_build_commands_list('scale 0.5')
+        with self.assertRaisesRegex(command.CommandParseError, 'whole scale factor'):
+            self.call_build_commands_list('scale-down 0.5')
 
     def test_type(self) -> None:
         self.call_build_commands_list('type foobar')
@@ -768,7 +768,7 @@ class TestBuildTool(unittest.TestCase):
             address_family=socket.AF_INET,
             timeout=0,
             report=command.Report(),
-            scale=None, output_dir=None,
+            scale_down=None, output_dir=None,
         )
 
     def test_undecided_exit_status_starts_none(self, reactor, connect) -> None:
@@ -1206,15 +1206,15 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_an_unknown_pixel_format_is_a_usage_error(self) -> None:
         assert 'rgb999' in self.usage_error(['--pixel-format', 'rgb999', 'key', 'a'])
 
-    def test_scale_takes_a_box_a_divisor_or_auto(self) -> None:
-        self.assertEqual(command.parse_scale('1920x1080'), (1920, 1080))
-        self.assertEqual(command.parse_scale('1280X800'), (1280, 800))
-        self.assertEqual(command.parse_scale('1/3'), 3)
-        self.assertEqual(command.parse_scale('auto'), (1920, 1080))
+    def test_scale_takes_a_box_a_scale_factor_or_auto(self) -> None:
+        self.assertEqual(command.parse_scale_down('1920x1080'), (1920, 1080))
+        self.assertEqual(command.parse_scale_down('1280X800'), (1280, 800))
+        self.assertEqual(command.parse_scale_down('3'), 3)
+        self.assertEqual(command.parse_scale_down('auto'), (1920, 1080))
 
     def test_a_malformed_or_fractional_scale_is_a_usage_error(self) -> None:
-        for bad in ('1920', '0x100', 'axb', '1920x', '0.5', '2/3', '1/0', '1/'):
-            assert '--scale' in self.usage_error(['--scale', bad, 'key', 'a']), bad
+        for bad in ('0', '1/2', '0x100', 'axb', '1920x', '0.5', '-2'):
+            assert '--scale-down' in self.usage_error(['--scale-down', bad, 'key', 'a']), bad
 
     def test_help_lists_the_command_vocabulary(self) -> None:
         help_text = self.output_of(['--help'])
@@ -1394,7 +1394,7 @@ class TestResolveCursorMode(unittest.TestCase):
 
 def scaled_cli_client(spec: int | tuple[int, int]) -> command.VNCDoToolClient:
     factory = command.VNCDoCLIFactory()
-    apply_scale(factory, spec)
+    apply_scale_down(factory, spec)
     return factory.protocol()
 
 
@@ -1413,7 +1413,7 @@ class TestJSONReport(unittest.TestCase):
         report = command.JSONReport()
         report.connected(self.connected_client(spec=(640, 640)))
         rendered = self.rendered(report)
-        self.assertEqual(rendered['desktop'], {'name': 'desk', 'width': 1280, 'height': 800, 'scale': 0.5})
+        self.assertEqual(rendered['desktop'], {'name': 'desk', 'width': 1280, 'height': 800, 'scale_factor': 2})
         self.assertEqual(rendered['pointer'], {'x': 320, 'y': 200})
 
     def test_a_run_that_never_connected_has_no_desktop(self) -> None:
@@ -1425,7 +1425,7 @@ class TestJSONReport(unittest.TestCase):
         report = command.JSONReport()
         report.connected(self.connected_client())
         rendered = self.rendered(report)
-        self.assertEqual(rendered['desktop'], {'name': 'desk', 'width': 1280, 'height': 800, 'scale': 1.0})
+        self.assertEqual(rendered['desktop'], {'name': 'desk', 'width': 1280, 'height': 800, 'scale_factor': 1})
         self.assertEqual(rendered['pointer'], {'x': 640, 'y': 400})
 
     def test_a_capture_reports_the_size_written(self) -> None:
@@ -1457,7 +1457,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
     def options(self, report) -> mock.Mock:
         return mock.Mock(
             verbose=False, delay=None, warp=1.0, incremental_refreshes=0, host='127.0.0.1',
-            port=5900, address_family=socket.AF_INET, timeout=0, report=report, scale=None, output_dir=None,
+            port=5900, address_family=socket.AF_INET, timeout=0, report=report, scale_down=None, output_dir=None,
         )
 
     def test_output_dir_is_created_when_missing(self, reactor, connect) -> None:

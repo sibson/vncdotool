@@ -166,6 +166,15 @@ region fails as for `rcapture`, exit 30. Needs [Pillow](https://pillow.readthedo
 Waiting on a region is the way past a server that never goes quiet: exclude
 the clock or the blinking cursor, and the rest of the screen can settle.
 
+## scale-down auto|WxH|N
+
+From this line on, work as `--scale-down` does: captures are shrunk by the
+whole scale factor N, the smallest that fits the screen inside W by H
+(`auto` is 1920x1080) or the N given, and coordinates and the pointer are in
+the shrunk image's pixels. A script written in that mode starts with it, so
+it replays with no flag. One that contradicts `--scale-down` is a usage
+error.
+
 ## scroll DIRECTION [N] \[X Y\]
 
 Turn the mouse wheel N notches (1 if left out) `up`, `down`, `left` or
