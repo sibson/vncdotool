@@ -45,7 +45,7 @@ spends its budget rediscovering setup gaps.
 The known gap right now: **eight of the twelve labels the skill uses do not
 exist on sibson/vncdotool yet** — `confirmed`, `has-repro`, `needs-info`,
 `probably-fixed`, `duplicate`, `question`, `documentation`,
-`needs-integration-test`. (The repo has `bug`, `feature`, `help wanted`,
+`needs-integration-test`. (The repo has `bug`, `enhancement`, `help wanted`,
 `good first issue`.) Create them before recording any run, or every case will
 correctly and uselessly report that a live run would propose labels it cannot
 apply.
@@ -62,7 +62,7 @@ Every prompt carries `--dry-run`, so the suite investigates real code but writes
 nothing. Verify that held:
 
 ```
-python .claude/skills/issue-triage/evals/check_no_writes.py \
+python .claude/issue-triage-evals/check_no_writes.py \
     issue-triage-workspace/iteration-N/*/*/transcript.jsonl
 ```
 
