@@ -486,6 +486,11 @@ description, round trip and screenshot gallery as Tier 1 via
   change, so it really is a runner with no display: attaching to a live,
   logged-in session still captures one color. See
   tests/servers/screen-sharing/README.md.)
+  (Later still: the runner does have a display. The black capture, and
+  input that was acknowledged but never reached the desktop, came from
+  `com.apple.screensharing.agent` lacking the ScreenCapture and PostEvent
+  privacy grants, which kickstart does not give. The setup now writes both
+  into TCC.db, and the macOS job asserts pixels like the others.)
 
 *Graduation into Phase 0 proper:* both jobs graduate under the
 preceding change-triggered policy: Windows as a full type+capture check with
