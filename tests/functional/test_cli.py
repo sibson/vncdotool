@@ -131,6 +131,27 @@ class TestJSON(TestCase):
             {"path": str(part), "width": 16, "height": 8},
         ])
 
+    def test_max_size_shrinks_captures_and_reports_the_scale(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            whole, part = Path(tmp) / "whole.png", Path(tmp) / "part.png"
+            result = run_vncdo(
+                TIGERVNC, "capture", str(whole), "rcapture", str(part), "8", "8", "32", "16",
+                options=("--json", "--max-size", "128x128"),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with Image.open(whole) as image:
+                whole_size = image.size
+            with Image.open(part) as image:
+                part_size = image.size
+        report = json.loads(result.stdout)
+        self.assertEqual(report["desktop"]["scale"], 0.5)
+        self.assertEqual((report["desktop"]["width"], report["desktop"]["height"]), (256, 192))
+        self.assertEqual(whole_size, (128, 96))
+        self.assertEqual(part_size, (32, 16))
+        self.assertEqual(
+            [(c["width"], c["height"]) for c in report["captures"]], [whole_size, part_size]
+        )
+
     def test_an_unreachable_server_has_no_desktop(self) -> None:
         closed = TIGERVNC._replace(port=1)
         result = run_vncdo(closed, "pause", "0", options=("--json",))
