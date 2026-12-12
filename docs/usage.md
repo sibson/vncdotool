@@ -331,8 +331,9 @@ a copy of the screen shrunk by a whole scale factor N:
 - `--scale-down WxH` picks the smallest N that fits the screen inside W by
   H; `--scale-down auto` is `--scale-down 1920x1080`. A desktop already
   inside the box is left alone.
-- `--scale-down N` uses N as given: `--scale-down 2` halves each side.
-  Fractions, such as `1.5`, are refused.
+- `--scale-down N` uses N as given: each side becomes 1/N of the
+  screen's, so `--scale-down 2` halves it. Fractions, such as `1.5`, are
+  refused.
 
 Every `capture` and `rcapture` is shrunk by N, and every coordinate you give
 `move`, `click`, `dclick`, `mousedown`, `mouseup`, `drag`, `scroll`,
@@ -351,37 +352,10 @@ their reference's N, whatever the session's: an unstamped (native) reference
 compares natively, a stamped one shrinks the screen to match. A reference
 stamped with a different N from a scaled session's is refused, naming both.
 
-### Scripts written by an agent
-
-Every command an agent runs is already a line of a script, so an agent
-builds a test by appending each step once it has worked, and a reference by
-capturing the screen it expects:
-
-```
-> vncdo --scale-down auto --output-dir flow click 1 640 400
-> vncdo --scale-down auto --output-dir flow capture dialog.png
-```
-
-`flow/test.vdo`:
-
-```
-scale-down auto
-click 1 640 400
-stable 0.5
-expect dialog.png
-```
-
-A `scale-down` line puts the rest of the script in scaled mode, so it replays
-with no flag, from the directory its references are in:
-
-```
-> cd flow && vncdo test.vdo
-```
-
-`--output-dir DIR` writes `capture` and `rcapture` files given as relative
-paths into DIR, so a script can name them bare. A `--scale-down` that
-contradicts the script's `scale-down` line is refused. To check against a native
-reference, capture it without `--scale-down`; `expect` then compares natively.
+A `scale-down` line in a script does the same from that line on, so a
+script written in scaled mode replays with no flag; a `--scale-down` that
+contradicts it is refused. `--output-dir DIR` writes `capture` and
+`rcapture` files given as relative paths into DIR, creating it if needed.
 
 ## Machine-Readable Output
 

@@ -482,6 +482,13 @@ class VNCDoToolClient(rfb.RFBClient):
     def _saveImage(self, image: Image.Image, fp: TFile, format: str | None) -> None:
         image.save(fp, format=format)
 
+    @staticmethod
+    def _shrink(image: Image.Image, scale_factor: int) -> Image.Image:
+        if scale_factor == 1:
+            return image
+        n = scale_factor
+        return image.crop((0, 0, image.width // n * n, image.height // n * n)).reduce(n)
+
     def _referenceScaleFactor(self, image: Image.Image) -> int:
         stamp = image.info.get(SCALE_FACTOR_STAMP, "1")
         try:
@@ -600,7 +607,7 @@ class VNCDoToolClient(rfb.RFBClient):
         incremental = False
         if self.screen:
             incremental = True
-            if imagematch.matches(shrink(self._render(box), scale_factor), self.expected_image, fuzz, blur):
+            if imagematch.matches(self._shrink(self._render(box), scale_factor), self.expected_image, fuzz, blur):
                 return self
 
         self.deferred = Deferred()
@@ -921,7 +928,15 @@ class VNCDoToolScaledClient(VNCDoToolClient):
         return self
 
     def _fitScaleFactor(self) -> None:
-        self.scale_factor = fit_scale_factor(self.scale_spec, self.width, self.height)
+        spec = self.scale_spec
+        if spec is None or isinstance(spec, int):
+            self.scale_factor = spec or 1
+            return
+        box_width, box_height = spec
+        n = 1
+        while self.width // n > box_width or self.height // n > box_height:
+            n += 1
+        self.scale_factor = n
 
     def toNative(self, x: int, y: int) -> tuple[int, int]:
         n = self.scale_factor
@@ -935,7 +950,7 @@ class VNCDoToolScaledClient(VNCDoToolClient):
         return x * n, y * n, w * n, h * n
 
     def scaleImage(self, image: Image.Image) -> Image.Image:
-        return shrink(image, self.scale_factor)
+        return self._shrink(image, self.scale_factor)
 
     @property
     def pointer(self) -> tuple[int, int]:
@@ -985,25 +1000,6 @@ class VNCDoToolScaledClient(VNCDoToolClient):
                 f"reference was captured at scale factor {stamped}, but this session is at {self.scale_factor}"
             )
         return stamped
-
-
-def fit_scale_factor(spec: int | tuple[int, int] | None, width: int, height: int) -> int:
-    if spec is None:
-        return 1
-    if isinstance(spec, int):
-        return spec
-    box_width, box_height = spec
-    n = 1
-    while width // n > box_width or height // n > box_height:
-        n += 1
-    return n
-
-
-def shrink(image: Image.Image, scale_factor: int) -> Image.Image:
-    if scale_factor == 1:
-        return image
-    width, height = image.width // scale_factor * scale_factor, image.height // scale_factor * scale_factor
-    return image.crop((0, 0, width, height)).reduce(scale_factor)
 
 
 def apply_scale_down(factory: VNCDoToolFactory, spec: int | tuple[int, int] | None) -> None:
