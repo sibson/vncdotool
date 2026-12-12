@@ -26,6 +26,7 @@ from . import decoders, pixelformat, rfb, websocket
 from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
 from .keys import KEYMAP
+from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
 TFile = Union[str, Path, IO[bytes]]
@@ -700,13 +701,25 @@ class VNCDoToolClient(rfb.RFBClient):
         self._image_mode = image_mode
 
     def vncRequestPassword(self) -> None:
-        if self.factory.password is None:
-            self.transport.loseConnection()
-            self.factory.clientConnectionFailed(
-                None, Failure(AuthenticationError("password required, but none provided"))
-            )
+        try:
+            self.factory.requirePassword()
+        except AuthenticationError as exc:
+            self.refuseCredentials(str(exc))
             return
+        assert self.factory.password is not None
         self.sendPassword(self.factory.password)
+
+    def ardRequestCredentials(self) -> None:
+        try:
+            self.factory.requireCredentials()
+        except AuthenticationError as exc:
+            self.refuseCredentials(str(exc))
+            raise SecurityError(str(exc)) from exc
+        super().ardRequestCredentials()
+
+    def refuseCredentials(self, reason: str) -> None:
+        self.transport.loseConnection()
+        self.factory.clientConnectionFailed(None, Failure(AuthenticationError(reason)))
 
     def vncAuthFailed(self, reason: bytes | str) -> None:
         super().vncAuthFailed(reason)
@@ -924,6 +937,13 @@ def apply_dialect(factory: VNCDoToolFactory, name: str) -> None:
 class VNCDoToolFactory(rfb.RFBFactory):
     username: str | None = None
     password: str | None = None
+
+    def requirePassword(self) -> None:
+        if self.password is None:
+            raise AuthenticationError("password required, but none provided")
+
+    def requireCredentials(self) -> None:
+        pass
 
     protocol = VNCDoToolClient
     shared = True
