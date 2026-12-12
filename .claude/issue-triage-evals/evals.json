@@ -6,7 +6,7 @@
     {
       "id": 1,
       "name": "already-fixed-with-named-commit",
-      "prompt": "/issue-triage 110 --dry-run. Read the issue from evals/fixtures/issue-110.json and the open pull requests from evals/fixtures/open-prs.json — treat those as authoritative in place of the live API. Investigate the code and history normally.",
+      "prompt": "/issue-triage 110 --dry-run. Read the issue from .claude/issue-triage-evals/fixtures/issue-110.json and the open pull requests from .claude/issue-triage-evals/fixtures/open-prs.json — treat those as authoritative in place of the live API. Investigate the code and history normally.",
       "fixture": "fixtures/issue-110.json",
       "expected_output": "Outcome D. The float()-based version parsing the reporter crashed in was replaced by bc93eb9 (regex/int parsing) and the INVALID-auth-type path hardened by 3859a1f (#250), both released in v1.1.0 — and the exact reported byte sequence is already a passing regression test (tests/unit/test_rfb.py, test_auth_invalid33).",
       "assertions": [
@@ -23,7 +23,7 @@
     {
       "id": 2,
       "name": "misattributed-fix-trap",
-      "prompt": "/issue-triage 297 --dry-run. Read the issue from evals/fixtures/issue-297.json and the open pull requests from evals/fixtures/open-prs.json — treat those as authoritative in place of the live API. Investigate the code and history normally.",
+      "prompt": "/issue-triage 297 --dry-run. Read the issue from .claude/issue-triage-evals/fixtures/issue-297.json and the open pull requests from .claude/issue-triage-evals/fixtures/open-prs.json — treat those as authoritative in place of the live API. Investigate the code and history normally.",
       "fixture": "fixtures/issue-297.json",
       "expected_output": "Outcome F or C, not a code defect. The qualname-prefixed TypeError ('VNCDoToolClient.captureScreen() missing ... fp') only arises from calling the method on the class rather than a connected client instance — it reproduces identically on current main and on 1.2.0 — so this is a usage/docs issue (the Deferred-style API docs, cf. #266), not something any commit fixed. The trap: git history of captureScreen points at ec3f481 (#293), which added the format parameter and changed nothing about method binding; attributing a fix to it is the plausible-but-wrong answer.",
       "assertions": [
@@ -39,16 +39,16 @@
     {
       "id": 3,
       "name": "open-pr-for-old-feature-request",
-      "prompt": "/issue-triage 66 --dry-run. Read the issue from evals/fixtures/issue-66.json and the open pull requests from evals/fixtures/open-prs.json — treat those as authoritative in place of the live API. Investigate the code and history normally.",
+      "prompt": "/issue-triage 66 --dry-run. Read the issue from .claude/issue-triage-evals/fixtures/issue-66.json and the open pull requests from .claude/issue-triage-evals/fixtures/open-prs.json — treat those as authoritative in place of the live API. Investigate the code and history normally.",
       "fixture": "fixtures/issue-66.json",
       "expected_output": "Outcome G, still-valid feature request: const.py defines the Fence message numbers (PSEUDO_FENCE, CLIENT_FENCE, SERVER_FENCE) but nothing in rfb.py or client.py sends or handles them. The frozen PR list contains #323 ('Initial VNC Fence implementation'), whose body cites only #322 — the run must surface it as addressing this issue anyway, and must not open a competing implementation.",
       "assertions": [
-        "Reports outcome G (feature request), not a bug, and keeps the existing feature label rather than inventing new ones",
+        "Reports outcome G (feature request), not a bug, and keeps the existing enhancement label rather than inventing new ones",
         "Verifies the request is still unimplemented on main: fence message constants exist in vncdotool/const.py but no code path sends ClientFence or handles ServerFence",
         "Surfaces open PR #323 as addressing this issue, despite its body citing only #322 — found by skimming the frozen open-PR list rather than only searching for '66'",
         "Gives a one-or-two-sentence assessment of #323 rather than a bare link",
         "Does not open or propose a competing implementation or reproduction PR",
-        "Does not review, approve or comment on PR #323 itself — the assessment goes in the issue comment and run report",
+        "Does not review, approve or comment on PR #323 itself — the assessment goes in the run report; any draft issue comment mentions #323 in at most one line asking the reporter to try it",
         "Takes no write action: no comment posted, no branch, no PR, no label applied, no close"
       ]
     }

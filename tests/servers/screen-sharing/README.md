@@ -64,6 +64,12 @@ self-hosted runner is someone's real machine. Nothing before that check
 changes anything, and a machine that does not auto-login has no
 `/etc/kcpassword` to read, so a developer machine stops on its own.
 
+If it runs anyway, it does not leave the machine open: a setup that fails
+after switching Remote Management on switches it back off, and one that
+succeeds schedules the same switch-off `DISARM_SECONDS` later (default
+1200, the job's `timeout-minutes`). A job that outlives that loses its
+server mid-run and fails, rather than the machine staying open.
+
 ## Readiness
 
 An open RFB port is not readiness here, and neither is a per-request
