@@ -1,12 +1,13 @@
 # vncdotool
 
-> VNC client, CLI (`vncdo`) and Python library for automation, testing and AI computer-use agents. It sees and drives any machine with a VNC server: screenshots without a stray pointer, keyboard and mouse input, waiting for the screen to match an image or stop changing, and `.vdo` scripts that replay in CI. Exit statuses are grouped by cause.
+> VNC client, CLI (`vncdo`) and Python library for automation, testing and AI computer-use agents. It sees and drives any machine with a VNC server: screenshots without a stray pointer, keyboard and mouse input, waiting for the screen to match an image or stop changing, and `.vdo` scripts that replay in CI. Exit statuses are grouped by cause. For an agent, `vncdo-mcp` (the `vncdotool[mcp]` extra) is an MCP server that holds one session open and returns a screenshot after each action.
 
 Each `vncdo` invocation is a new connection that forgets where the pointer was, so put `move` and `click` in the same invocation: `vncdo -s HOST move 100 100 click 1 stable 1 capture shot.png`. Pass credentials in `VNCDOTOOL_PASSWORD` rather than `-p`; with no terminal, a server that wants a password and gets none exits 3 instead of prompting. Every wait on the server is bounded by `--timeout` (60 s by default) and exits 40 when it expires.
 
 ## Docs
 
 - [Usage](https://vncdotool.readthedocs.io/en/latest/usage/): commands by example, credentials and environment variables, server addresses, encodings, TLS, the exit-status table, scripts
+- [AI Agents over MCP](https://vncdotool.readthedocs.io/en/latest/mcp/): `vncdo-mcp`, an MCP server holding one session open, with screenshot-returning actions
 - [Command Reference](https://vncdotool.readthedocs.io/en/latest/commands/): every `vncdo` command, its arguments, and how it fails
 - [Embedding in Python Applications](https://vncdotool.readthedocs.io/en/latest/library/): `api.connect()`, a persistent session from Python
 

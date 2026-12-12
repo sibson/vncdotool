@@ -13,6 +13,7 @@ screen on any machine with a VNC server: virtual machines, remote desktops,
 hypervisor consoles, hardware devices.
 
 - Screenshots hold what the server drew, without the mouse pointer.
+- An MCP server, `vncdo-mcp`, gives an agent one session that stays open.
 - A session can be saved as a `.vdo` script and replayed in CI.
 - Every change is tested against the servers under
   [Server Support](#server-support);
@@ -34,6 +35,16 @@ and then send a message to the vncserver with:
 ```
 vncdo -s vncserver type "hello world"
 ```
+
+To give an AI agent the machine over MCP instead, start the
+[MCP server](https://vncdotool.readthedocs.io/en/latest/mcp/) from your agent's
+configuration:
+
+```
+uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver
+```
+
+<!-- mcp-name: io.github.sibson/vncdotool -->
 
 The `vncserver` argument needs to be in the format `address[:display|::port]`. For example:
 

@@ -773,7 +773,7 @@ class TestMaxSize(TestCase):
         client = self.client(2000, 1000, (1000, 1000))
         with mock.patch.object(VNCDoToolClient, "stableRegion") as stable:
             client.stableRegion(1.0, 10, 20, 30, 40)
-        stable.assert_called_once_with(1.0, 20, 40, 60, 80, None, None)
+        stable.assert_called_once_with(1.0, 20, 40, 60, 80, None, None, None)
 
     def test_max_size_mixes_into_the_factorys_protocol(self) -> None:
         factory = KasmVNCFactory()
@@ -1224,6 +1224,27 @@ class TestStableScreen(TestCase):
         self.clock.advance(0.2)
 
         assert settled == [self.client]
+
+    def test_a_screen_that_never_settles_fails_at_the_timeout(self) -> None:
+        failed: list = []
+        self.client.stableScreen(1.0, 0, timeout=2.5).addErrback(failed.append)
+
+        for colour in ("white", "black", "white", "black"):
+            self.clock.advance(0.5)
+            self.paint(colour)
+        assert failed == []
+
+        self.clock.advance(0.6)
+        assert len(failed) == 1 and failed[0].check(TimeoutError)
+        assert not self.clock.getDelayedCalls()
+
+    def test_a_screen_that_settles_cancels_its_timeout(self) -> None:
+        settled: list = []
+        self.client.stableScreen(1.0, 0, timeout=5.0).addCallback(settled.append)
+
+        self.clock.advance(1.1)
+        assert settled == [self.client]
+        assert not self.clock.getDelayedCalls()
 
     def test_keeps_a_request_outstanding_while_it_waits(self) -> None:
         self.waitStable(1.0, 0)

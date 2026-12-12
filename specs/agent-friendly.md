@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 5, 6, 7 (`--auth` left out: #568 closed without a report). Exploration of
+Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 4, 5, 6, 7 (`--auth` left out: #568 closed without a report). Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -43,6 +43,39 @@ wait for 3.0:
 
 Nothing else proposed here is breaking: the rest is new commands, opt-in
 flags or a new extra.
+
+A review on 2026-12-11 added the following, none built yet: key names as
+computer-use models write them, and a clipboard read (3); modifiers, holds,
+a change signal, annotations, a timeout under the client's and a confined
+session directory (4); zoom and the result-size check (5); secrets by
+reference and what a failed step records (6); an agent-in-the-loop eval
+(Testing).
+
+Against what items 3-7 built before that review (#584-#589), the additions
+are new work except where they touch the following:
+
+- Already matching: a failed `vncdo` invocation records the commands that
+  completed and not the failing one (6); region and checkpoint coordinates
+  are in scaled space (5); `checkpoint` takes a name, not a path (4, 6).
+- Differs, and changes built behaviour if adopted:
+  - MCP files: `checkpoint` writes beside `--record FILE` and is a usage
+    error without it; `export_script` takes no argument, returns the text,
+    and lands on disk only through `--record`. The review's `--session-dir`
+    (a temporary directory by default) and `export_script(name?)` replace
+    both, and `info` would report the directory.
+  - The checkpoint name pattern built is `[A-Za-z0-9_][A-Za-z0-9_.-]*`,
+    shared by `vncdo` and the MCP server through `vdo.is_checkpoint_name`;
+    the review's `[A-Za-z0-9][A-Za-z0-9._-]*` refuses a leading `_`.
+  - The MCP per-wait default is built as the CLI's 60 s, not 30 s.
+  - A region screenshot is shrunk by the full screen's scale, not zoomed;
+    `rcapture` under `--max-size` does the same, so the open question in 5
+    has today's answer "no zoom".
+  - `--record`'s help does not yet say that `type` is recorded verbatim;
+    `docs/usage.md` does.
+- Not built: `+` key syntax and the new key names, `clipboard`, `paste`,
+  `modifiers`, `hold_key`, `mouse_down`/`mouse_up`, `type_secret` and
+  `--secret`, `typeenv`, `changed`/`changed_region`, `readOnlyHint`,
+  progress notifications, the script's size comment, and the eval.
 
 ## Problem
 
@@ -88,8 +121,7 @@ Four channels, in the order an agent meets them:
    description is matched against the task; when "take a screenshot of the
    VM" matches, its body is loaded and the agent follows it. A skill costs
    nothing at runtime, needs no new dependency, and can teach the agent the
-   CLI's sharp edges (move before click, always pass `-t` (is this still needed?), read the exit
-   status). Plugins bundle skills and MCP config together and are installed
+   CLI's sharp edges (move before click, read the exit status). Plugins bundle skills and MCP config together and are installed
    from marketplaces (a git repo with a manifest).
 3. **The shell.** An agent with a terminal that already knows vncdotool's
    name runs `vncdo --help` and reads it as its whole manual. Today `--help`
@@ -171,6 +203,10 @@ plugins install from a marketplace repo carrying
 site root: an H1, an optional blockquote summary, then H2 sections of links.
 
 ## The agent loop's needs, against what exists
+
+"Today" is 1.x, as surveyed before this work began. The prompt and timeout
+rows were closed by #565 and #566, typing by #567, scrolling by item 3 and
+the machine-readable outcome by item 7.
 
 | Need | Today | Gap |
 |---|---|---|
@@ -260,6 +296,32 @@ in the 2.0 milestone.
   against the fleet** -- which servers honour Unicode keysyms is exactly the
   kind of thing that works on one server and no other. `pastefile` /
   `paste` (ClientCutText) remain the fallback for large or exotic text.
+- Key names as a computer-use model writes them. Anthropic's computer tool
+  documents its `key` action in xdotool syntax (`ctrl+s`, `Return`,
+  `Page_Down`), and that is what an agent types into `vncdo key` unprompted.
+  Today each fails: `_decodeKey` splits on `-` only, `KEYMAP` holds
+  lower-case short names (`esc`, `bsp`, `pgdn`), and an unknown name reaches
+  `ord()` and raises `TypeError`. So:
+  - a combination with no `-` in it splits on `+`. One with a `-` splits as
+    it does today, so `ctrl-+` keeps meaning control and plus; `plus` joins
+    `minus` as a name for the other form;
+  - a name of more than one character is matched lower-cased with
+    underscores dropped, and `KEYMAP` gains the X keysym spellings that
+    produces (`escape`, `backspace`, `pageup`, `pagedown`, `prior`, `next`,
+    `insert`, `control`, `superl`, `superr`) plus `cmd` and `win` for
+    `super`. A single character stays case-sensitive: `A` is not `a`;
+  - a name still unknown is a usage error naming it, not a traceback.
+
+  Additive: every spelling this accepts raises today.
+- `clipboard` prints the server's most recent cut text (ServerCutText,
+  which `copy_text` only logs today), and `--json` gains a `clipboard`
+  field. It is the one way to read text off the remote machine exactly
+  rather than from pixels: `key ctrl-c pause 0.5 clipboard`. A server sends
+  cut text only when its clipboard changes and only with clipboard sharing
+  on, so the value is null until then. RFC 6143 makes it Latin-1; UTF-8
+  needs the extended-clipboard pseudo-encoding. **Wire change: check
+  rfbproto before designing that part, and the fleet for which servers send
+  cut text at all.**
 
 ### 4. An MCP server, as an optional extra (impact highest, effort M) -- **decision**
 
@@ -312,18 +374,34 @@ reconnect, scale, settle, and render to memory rather than a temp file
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `screenshot` | `region?` | PNG image + `{width, height, scale}` |
-| `click` | `x, y, button=1, count=1` | screenshot after settle |
+| `screenshot` | `region?` | PNG image + `{width, height, scale}`; a region is a zoom (see 5) |
+| `click` | `x, y, button=1, count=1, modifiers?` | screenshot after settle |
 | `move` | `x, y` | `{x, y}` |
-| `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
-| `scroll` | `x, y, direction, amount=3` | screenshot after settle |
+| `drag` | `x1, y1, x2, y2, button=1, modifiers?` | screenshot after settle |
+| `mouse_down`, `mouse_up` | `x, y, button=1` | `{x, y}` |
+| `scroll` | `x, y, direction, amount=3, modifiers?` | screenshot after settle |
 | `type_text` | `text` | screenshot after settle |
-| `key` | `combo` (vncdo key syntax: `ctrl-alt-del`) | screenshot after settle |
+| `type_secret` | `name` | screenshot after settle (see 6) |
+| `key` | `combo` (`ctrl-alt-del` or `ctrl+alt+Delete`, see 3) | screenshot after settle |
+| `hold_key` | `combo, seconds` | screenshot after settle |
+| `clipboard` | -- | the server's last cut text, or null (see 3) |
+| `paste` | `text` | sets the server's clipboard; the agent then sends the paste key |
 | `wait_stable` | `seconds=1, region?` | screenshot |
 | `resize` | `width, height` | `{width, height}` |
-| `info` | -- | desktop name, size, pointer, negotiated encoding and pixel format |
+| `info` | -- | desktop name, size, pointer, negotiated encoding and pixel format, session directory |
 | `checkpoint` | `name, region?` | the reference image it saved (see 6) |
-| `export_script` | `path?` | the session as a `.vdo` script (see 6) |
+| `export_script` | `name?` | the session as a `.vdo` script (see 6) |
+
+`modifiers` is a key combination held around the action (`shift`,
+`ctrl+shift`), which is how Anthropic's click actions take one and what
+multi-select needs. Keys are never left down across calls: `modifiers` and
+`hold_key` release before returning, so a failed or forgotten call cannot
+leave the remote machine with a stuck modifier. `mouse_down`/`mouse_up`
+are the exception, for a drag the agent has to steer; a reconnect
+releases the button.
+
+`screenshot`, `info`, `clipboard` and `wait_stable` carry `readOnlyHint`,
+which clients use to skip a permission prompt.
 
 Every acting tool takes `screenshot: bool = true` and `settle: float = 0.5`:
 after acting it runs `stable settle` (bounded by the server's timeout) and
@@ -333,6 +411,21 @@ half a second flat, so a slow repaint only takes longer; one that pauses
 mid-way for more than that needs a larger `settle` or a `checkpoint`. It
 is the same 0.5 s `--record` writes (item 6), so a session and its replay
 wait alike.
+
+Every acting tool also returns `changed` and, when true, `changed_region`:
+the framebuffer before the action against the one after the settle. It
+tells the agent a click landed on nothing without it comparing two images,
+and when `changed` is false the image is left out, since the agent already
+holds an identical one. That is the largest token saving on offer:
+`screenshot` itself always returns the image.
+
+**Timeout.** The server's per-wait default is 30 s, not the CLI's 60: a
+wait that outlives the client's own tool-call timeout gets the agent a
+cancelled call instead of `TIMEOUT` naming the step. **Needs checking:**
+the MCP SDKs' default request timeout (60 s in the TypeScript SDK when
+last read) and what the common clients set. A call carrying a progress
+token gets progress notifications while it waits, which clients may count
+as liveness.
 
 No batch call in v1. An agent batches by passing `screenshot=false` to
 each action and taking one screenshot at the end, which keeps an error
@@ -347,12 +440,57 @@ variables, never from a tool call. A model should not choose which host to
 open, and credentials in tool arguments land in transcripts. One server per
 MCP process; a second machine is a second configured server.
 
+The same goes for the filesystem and the environment. Checkpoint images
+and exported scripts are written to one session directory, given at launch
+(`--session-dir`, a fresh temporary directory otherwise) and reported by
+`info`. `checkpoint` and `export_script` take a name, not a path, matching
+`[A-Za-z0-9][A-Za-z0-9._-]*`; anything else is a usage error. `type_secret`
+types only variables named at launch (`--secret NAME`, repeatable): with
+no list, a model could type any variable in the server's environment onto
+the screen and read it back from the screenshot.
+
 **Errors.** A failed tool returns `isError` with `{kind, message,
 command}`, the `--json` error object of item 7: `kind` is the `ExitStatus`
 name (`AUTHENTICATION_FAILED`, `CONNECTION_LOST`, `TIMEOUT`, ...) and
 `command` the tool call, so the MCP surface and the CLI share one
 vocabulary. A lost connection reconnects on the next call rather than
 leaving the process dead.
+
+- As built (`vncdotool/mcp.py`, `docs/mcp.md`): the SDK is pinned
+  `mcp>=2.3,<3`, whose server class is `MCPServer` (1.x called it
+  `FastMCP`). The connection is opened on the first tool call, not at
+  startup, so a client that only lists tools never touches the server.
+  Screenshots ask for a full refresh: an incremental one is answered only
+  once something changes, so on a still screen it never returns.
+  `checkpoint` needs `--record FILE`, the directory `NAME.png` goes in,
+  and is a `USAGE` error without it; `export_script` works either way
+  from the lines kept in memory, and takes no `path`: a model choosing
+  where a file is written is the host choice above again, and a screen
+  can prompt-inject it. `--record FILE` is where a script lands. `click` takes `count` 1-3 (a triple
+  click is recorded as `dclick` then `click`), `drag` is recorded as
+  `mousedown`, `drag`, `mouseup`, and `resize` also returns the scale.
+  A connection is dropped and reopened on the next call after any of
+  `CONNECTION_FAILED`, `CONNECTION_LOST`, `AUTHENTICATION_FAILED`,
+  `PROTOCOL_ERROR` or `ERROR`, not only a lost one.
+- A settle that times out is not a tool error: the action was sent, so it
+  is recorded (without its `stable`, since none happened) and the result
+  says `"settled": false`. The wait is bounded on the reactor
+  (`stableScreen(timeout=)`), because the proxy queues each call behind the
+  last and an unbounded watch on a busy screen would block every later one.
+- The functional scenario (`tests/functional/test_mcp.py`) drives
+  `vncdo-mcp` over stdio against every scene server, compares each
+  checkpoint with the scene's oracle image, and replays the recorded
+  script with `vncdo`. It opens no second connection while the session
+  is up: the fleet's KasmVNC refuses one, exiting 20, and drops the first.
+- `server.json` is at the repository root, and `publish.yml`'s
+  `publish-to-mcp-registry` job publishes it, with only `contents: read`
+  and `id-token: write`, not `make release` as approved: the
+  registry checks that the PyPI release it names exists, so a
+  `make release` step would race the upload the tag starts. The job runs
+  after that upload, stamps the tag's version into `server.json`, and
+  publishes with a pinned `mcp-publisher` whose sigstore bundle is
+  verified against the registry's release workflow, logging in with
+  GitHub OIDC so no token is stored. Decided 2026-12-11.
 
 ### 5. Screenshot scaling with coordinate mapping (impact high, effort M)
 
@@ -404,6 +542,20 @@ agent does this itself.
   `expect` and replay to stay exact.
 - `expect` against a reference image stays in native pixels: a reference
   captured at one scale must not silently compare at another.
+- A region is a zoom. The MCP `screenshot`'s `region`, like `checkpoint`'s,
+  is given in the scaled screenshot's coordinates; the native pixels under
+  it are cropped and fitted to the `max_size` box on their own, so a region
+  smaller than the box comes back unscaled. That recovers the detail
+  scaling discards, as the `zoom` action of Anthropic's tool and
+  oriel-vnc's `vnc_zoom` do. The result names the region and its own
+  `scale`; a zoomed image is for reading, and clicks stay in the full
+  screenshot's coordinates. Whether `rcapture` under `--max-size` does the
+  same, with `captures[]` carrying a scale and origin per capture, is to
+  settle while 5 is built.
+- **Needs checking:** the size of a 1920x1080 PNG as an MCP image result
+  against the result limits clients enforce. If a busy desktop exceeds
+  one, the choice is a smaller default box or a lossy format, and a lossy
+  screenshot is not the exact capture the positioning claims.
 - As built: the pointer goes out the way coordinates come in, so `pointer`
   and `--json`'s `pointer` are in scaled pixels too, while `--json`'s
   `desktop` keeps the native size beside the scale. `dclick`, `mousedown`
@@ -456,6 +608,20 @@ Either way:
   A script with no checkpoints only proves the keystrokes were sent.
 - `vnclog` already writes `.vdo` for a human driving a viewer; the line
   format and its writer should be shared, not duplicated.
+- A secret is recorded by reference. `--json` hides what `type` typed, but
+  a script has to replay it, so a recorded `type hunter2` is a password in
+  a file bound for a repository. `typeenv NAME` types the value of an
+  environment variable and is recorded as written; the MCP tool is
+  `type_secret` (item 4). A plain `type` is recorded verbatim, and the
+  help for `--record` says so.
+- A step that fails records nothing. The commands of an invocation that
+  completed before the failure are recorded, since they did act on the
+  screen; the failing command and any after it are not. A dead end the
+  agent backed out of is still in the script: it is a text file, and
+  pruning it is the agent's edit to make.
+- The script opens with a comment giving the framebuffer size it was
+  recorded at. Nothing enforces it: a replay at another size fails at its
+  first checkpoint, and the comment says why.
 - As built (`vncdotool/vdo.py`): `vdo_line` formats a line for both
   `vnclog` and `--record`; `Recorder` appends and flushes per line, and
   `acted(settle=)` takes the settle the MCP server actually waited. Only a
@@ -519,8 +685,7 @@ job, and a second stdout payload would have to be fenced off from `--json`.
 
 A `SKILL.md` ("Drive a VM or remote desktop over VNC: screenshot, click,
 type, wait for the screen, replay as a script") that teaches the CLI's
-contract: move and click in one invocation, always `-t`, `stable` before a
-capture, branch on the exit-status group, `VNCDOTOOL_PASSWORD` rather than
+contract: move and click in one invocation, `stable` before a capture, branch on the exit-status group, `VNCDOTOOL_PASSWORD` rather than
 `-p`. Packaged as a Claude Code plugin alongside the MCP config from 4, in
 this repo (`.claude-plugin/`) or a separate marketplace repo. New shipped
 files and a place to publish them, hence a decision. Deferred until the
@@ -542,7 +707,7 @@ traps it has today.
 | # | Change | Impact | Effort | Decision |
 |---|---|---|---|---|
 | 1 | Positioning: PyPI, README, `--help`, `llms.txt` | high | S | -- |
-| 2 | Non-interactive safety: no TTY prompt, env vars, default timeout var | high | S | -- |
+| 2 | Non-interactive safety: no TTY prompt, env vars, default per-wait timeout | high | S | -- |
 | 3 | `click X Y`, `scroll`, `dclick`, Unicode `type` | high | S-M | -- |
 | 4 | MCP server as `vncdotool[mcp]` | highest | M | approved |
 | 5 | Scaled screenshots with coordinate mapping | high | M | -- |
@@ -566,3 +731,12 @@ password failure through `vncdo` subprocesses, and the MCP server through a
 stdio client subprocess, one case per fleet server through `load_tests`.
 Unicode `type` needs the fleet answer before it ships: one case per server,
 generated, so a server that ignores Unicode keysyms names itself.
+
+None of that puts an agent in the loop, and the tool names and
+descriptions are what an agent actually reads. An eval would: a model
+given the MCP server and a fixed task against one fleet server (open a
+terminal, type a line, confirm it by checkpoint), scored on whether the
+exported script replays. It needs an API key and costs money per run, so
+it stays off CI, run by hand before a release that changes a tool's name
+or description. A new make target and a key to hold -- **decision**, not
+yet made.
