@@ -460,7 +460,8 @@ description, round trip and screenshot gallery as Tier 1 via
 - `vncdo type` + `capture` succeed with genuine, non-black desktop
   content: Windows gives real visual assertions.
 
-*macOS / Screen Sharing: works at the protocol level, with one caveat:*
+*macOS / Screen Sharing: works, pixels included, once Screen Sharing has its
+privacy grants:*
 - `sysadminctl -addUser` a dedicated user, then `kickstart -activate
   -configure -access -on -users … -privs -all -restart -agent`; Screen
   Sharing is socket-activated on port 5900 out of the box.
@@ -494,9 +495,9 @@ description, round trip and screenshot gallery as Tier 1 via
 
 *Graduation into Phase 0 proper:* both jobs graduate under the
 preceding change-triggered policy: Windows as a full type+capture check with
-real screen content, macOS as a protocol/auth/input check with pixel
-assertions explicitly excluded until the black-framebuffer question is
-answered. Productionizing should keep the dedicated-user and
+real screen content, macOS first as a protocol/auth/input check with pixel
+assertions excluded, then, once the privacy grants answered the
+black-framebuffer question (#600), with pixel assertions too. Productionizing should keep the dedicated-user and
 service-mode setup steps and move passwords into repository secrets.
 
 **Graduated:** this spike's workflow now lives at
