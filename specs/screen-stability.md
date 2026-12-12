@@ -165,11 +165,11 @@ motivating case is an agent that believes it. Fail loudly; the recovery is
     VNCDoToolClient.stableScreen(seconds, fuzz=None, blur=None, timeout=None) -> Deferred
     VNCDoToolClient.stableRegion(seconds, x, y, w, h, fuzz=None, blur=None, timeout=None) -> Deferred
 
-`timeout` is counted the way `--timeout` is: the watch fails with
-`TimeoutError` at `seconds + timeout`, and cancels its timers. It defaults to
-`None`, waiting forever, because `vncdo` bounds the wait from outside and exits;
-a library caller through `api.connect()` cannot, since the proxy giving up on a
-call does not cancel it and every later call queues behind the watch.
+The watch fails with `TimeoutError` at `seconds + timeout` and cancels its
+timers; `vncdo` hands it `--timeout` rather than arming a timer of its own.
+`None`, the default, waits forever. A caller through `api.connect()` needs the
+bound on the watch itself: the proxy giving up on a call does not cancel it,
+and every later call queues behind it.
 
 Beside `expectScreen`/`expectRegion`, and resolving `fuzz` and `blur` through
 the same `_fuzz`/`_blur`. `stableRegion` calls `_requireOnScreen`,

@@ -61,10 +61,6 @@ SUPPORTED_FORMATS = ("png", "jpg", "jpeg", "gif", "bmp")
 LOSSY_BLUR = 2
 
 
-class TimeoutError(RuntimeError):
-    pass
-
-
 class ExitStatus(enum.IntEnum):
     """Exit codes returned by :program:`vncdo`, grouped by cause."""
 
@@ -542,10 +538,8 @@ def build_command_list(
             )
         elif cmd == "stable":
             seconds = float(args.pop(0))
-            _bounded(
-                factory, timeout and seconds + timeout,
-                f"stable {seconds:g}: screen never settled",
-                client.stableScreen, seconds, _trailing_fuzz(args, cmd),
+            factory.deferred.addCallback(
+                client.stableScreen, seconds, _trailing_fuzz(args, cmd), timeout=timeout or None
             )
         elif cmd == "rstable":
             seconds = float(args.pop(0))
@@ -553,10 +547,9 @@ def build_command_list(
             y = int(args.pop(0))
             w = int(args.pop(0))
             h = int(args.pop(0))
-            _bounded(
-                factory, timeout and seconds + timeout,
-                f"rstable {seconds:g}: region never settled",
+            factory.deferred.addCallback(
                 client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd),
+                timeout=timeout or None,
             )
         elif cmd in ("pause", "sleep"):
             duration = float(args.pop(0)) / warp

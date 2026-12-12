@@ -149,7 +149,7 @@ class _StableWatch:
             return
         self._stop()
         self.settled.errback(TimeoutError(
-            f"screen did not go {self.seconds:g}s without changing within {self.seconds + self.timeout:g}s"
+            f"stable {self.seconds:g}: never settled within {self.seconds + self.timeout:g}s"
         ))
 
     def _stop(self) -> None:

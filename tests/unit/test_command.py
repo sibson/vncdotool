@@ -33,8 +33,8 @@ class TestBuildCommandList(unittest.TestCase):
         self.client = command.VNCDoToolClient
         self.deferred = self.factory.deferred
 
-    def assertCalled(self, fn, *args) -> None:
-        self.deferred.addCallback.assert_called_with(fn, *args)
+    def assertCalled(self, fn, *args, **kwargs) -> None:
+        self.deferred.addCallback.assert_called_with(fn, *args, **kwargs)
 
     def call_build_commands_list(self, commands, **kwargs) -> None:
         command.build_command_list(self.factory, commands.split(), **kwargs)
@@ -270,25 +270,37 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_stable(self) -> None:
         self.call_build_commands_list('stable 1.5 10')
-        self.assertCalled(self.client.stableScreen, 1.5, 10)
+        self.assertCalled(self.client.stableScreen, 1.5, 10, timeout=None)
 
     def test_stable_without_a_fuzz(self) -> None:
         self.call_build_commands_list('stable 1.5')
-        self.assertCalled(self.client.stableScreen, 1.5, None)
+        self.assertCalled(self.client.stableScreen, 1.5, None, timeout=None)
 
     def test_stable_without_a_fuzz_before_another_command(self) -> None:
         self.call_build_commands_list('stable 1.5 key enter')
         call = self.factory.deferred.addCallback
-        call.assert_any_call(self.client.stableScreen, 1.5, None)
+        call.assert_any_call(self.client.stableScreen, 1.5, None, timeout=None)
         call.assert_any_call(self.client.keyPress, 'enter')
 
     def test_rstable(self) -> None:
         self.call_build_commands_list('rstable 1.5 100 200 400 250 10')
-        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, 10)
+        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, 10, timeout=None)
 
     def test_rstable_without_a_fuzz(self) -> None:
         self.call_build_commands_list('rstable 1.5 100 200 400 250')
-        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, None)
+        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, None, timeout=None)
+
+    def test_stable_hands_its_timeout_to_the_watch(self) -> None:
+        self.call_build_commands_list('stable 1.5', timeout=60)
+        self.assertCalled(self.client.stableScreen, 1.5, None, timeout=60)
+
+    def test_rstable_hands_its_timeout_to_the_watch(self) -> None:
+        self.call_build_commands_list('rstable 1.5 100 200 400 250', timeout=60)
+        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, None, timeout=60)
+
+    def test_a_zero_timeout_leaves_the_watch_unbounded(self) -> None:
+        self.call_build_commands_list('stable 1.5', timeout=0)
+        self.assertCalled(self.client.stableScreen, 1.5, None, timeout=None)
 
     def test_stable_rejects_a_fuzz_off_the_scale(self) -> None:
         with self.assertRaises(command.CommandParseError):
@@ -693,7 +705,7 @@ class TestVNCDoCLIFactory(unittest.TestCase):
         assert self.factory.exit_status == command.ExitStatus.COMMAND_FAILED
 
     def test_timeout(self, reactor) -> None:
-        self.factory.error(Failure(command.TimeoutError('TIMEOUT Exceeded (5s)')))
+        self.factory.error(Failure(TimeoutError('TIMEOUT Exceeded (5s)')))
 
         assert self.factory.exit_status == command.ExitStatus.TIMEOUT
 
@@ -1556,7 +1568,7 @@ class TestPerWaitTimeout(unittest.TestCase):
         self.client = mock.Mock()
         self.waits: list[Deferred] = []
 
-    def pending(self, *args) -> Deferred:
+    def pending(self, *args, **kwargs) -> Deferred:
         d: Deferred = Deferred()
         self.waits.append(d)
         return d
@@ -1584,15 +1596,14 @@ class TestPerWaitTimeout(unittest.TestCase):
         assert self.factory.exit_status == command.ExitStatus.TIMEOUT
         assert f'{step} within {after}s' in self.stderr.getvalue()
 
-    def test_a_stable_that_never_settles_times_out_past_its_window(self) -> None:
-        self.assertTimesOut(['stable', '90'], 'stable 90: screen never settled', after=150)
-
-    def test_a_stable_window_longer_than_the_timeout_is_waited_out(self) -> None:
+    def test_a_stable_that_never_settles_exits_timeout(self) -> None:
         self.build(['stable', '90'])
+        self.factory.deferred.addErrback(self.factory.error)
 
-        self.reactor.advance(149)
+        self.waits[0].errback(TimeoutError('stable 90: never settled within 150s'))
 
-        assert self.factory.exit_status is None
+        assert self.factory.exit_status == command.ExitStatus.TIMEOUT
+        assert 'stable 90: never settled within 150s' in self.stderr.getvalue()
 
     def test_a_resize_never_answered_times_out(self) -> None:
         self.assertTimesOut(['resize', '800', '600'], 'resize 800 600: no answer')
