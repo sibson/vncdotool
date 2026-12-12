@@ -2,7 +2,11 @@ import os
 import sys
 import time
 
+from struct import unpack
+
 from vncdotool import api, client, rfb
+from vncdotool.const import FenceFlags
+from vncdotool.messages import fence
 
 offered: list = []
 
@@ -36,6 +40,22 @@ wrap(rfb.RFBClient, "_handleRectangle",
      f"{int.from_bytes(block[4:6], 'big')}x{int.from_bytes(block[6:8], 'big')} "
      f"encoding={int.from_bytes(block[8:12], 'big', signed=True)}")
 
+wrap(rfb.RFBClient, "clientFence",
+     lambda flags, payload=b"": f"send ClientFence flags={int(flags):#x} payload={payload.decode()}")
+wrap(client.VNCDoToolClient, "updatePointerPos", lambda x, y: f"recv PointerPos {x},{y}")
+
+
+def stamped_fence(self, vnc):
+    flags, length = unpack("!xxxIB", (yield 8))
+    payload = yield length
+    stamp(f"recv ServerFence flags={flags:#x} payload={payload.decode(errors='replace')}")
+    if flags & FenceFlags.REQUEST:
+        known = FenceFlags.BLOCK_BEFORE | FenceFlags.BLOCK_AFTER | FenceFlags.SYNC_NEXT
+        vnc.clientFence(FenceFlags(flags) & known, payload)
+
+
+fence.ServerFenceHandler.handle = stamped_fence
+
 CASES = {
     "zrle-noreq": dict(encodings=None, request_at=None, reoffer_at=None, moves_from=0.2, moves_until=8.0),
     "raw-noreq": dict(encodings=[rfb.Encoding.RAW], request_at=None, reoffer_at=None, moves_from=0.2, moves_until=8.0),
@@ -49,6 +69,10 @@ CASES = {
                       cursor="server", probe=True),
     "probe-zrle": dict(encodings=None, request_at=[0.0], reoffer_at=None, moves_from=0.2, moves_until=8.0,
                        cursor="server", probe=True),
+    "pointerpos": dict(encodings=None, request_at=[0.0], reoffer_at=None, moves_from=0.2, moves_until=8.0,
+                       probe=True),
+    "fence": dict(encodings=None, request_at=[0.0], reoffer_at=None, moves_from=0.2, moves_until=8.0,
+                  fence=True),
 }
 
 
@@ -59,6 +83,7 @@ class Factory(client.VNCDoToolFactory):
 def main(case_name: str) -> None:
     case = CASES[case_name]
     Factory.encodings = case["encodings"]
+    Factory.fence = bool(case.get("fence"))
     stamp(f"start case={case_name}")
     vnc = api.connect(
         sys.argv[2] if len(sys.argv) > 2 else "127.0.0.1::5900",
@@ -94,7 +119,10 @@ def main(case_name: str) -> None:
             encodings = [e for e in offered if e != rfb.Encoding.RAW]
             vnc.setEncodings([rfb.Encoding.TIGHT, rfb.Encoding.ZRLE, rfb.Encoding.HEXTILE, rfb.Encoding.RAW] + encodings)
         else:
-            vnc.mouseMove(int(what.split()[1]), 300)
+            x = int(what.split()[1])
+            vnc.mouseMove(x, 300)
+            if case.get("fence"):
+                vnc.clientFence(FenceFlags.BLOCK_BEFORE | FenceFlags.REQUEST, str(x).encode())
             if case.get("probe"):
                 vnc.framebufferUpdateRequest(incremental=True)
 

@@ -8,6 +8,9 @@ def main(path: str) -> None:
     seen = []
     notes = []
     rects = []
+    positions = []
+    fence_sent = {}
+    fence_back = {}
     for line in open(path):
         parts = line.split(maxsplit=1)
         if len(parts) < 2:
@@ -19,6 +22,15 @@ def main(path: str) -> None:
             moves.append((at, int(m.group(1))))
         elif m := re.match(r"pointer (-?\d+),(-?\d+)", what):
             seen.append((at, int(m.group(1)), int(m.group(2))))
+        elif m := re.match(r"recv PointerPos (\d+),(\d+)", what):
+            positions.append((at, int(m.group(1)), int(m.group(2))))
+        elif m := re.match(r"send ClientFence flags=0x8\w+ payload=(\d+)", what):
+            fence_sent[int(m.group(1))] = at
+        elif m := re.match(r"recv ServerFence flags=(\w+) payload=(.*)", what):
+            if m.group(2).isdigit():
+                fence_back[int(m.group(2))] = at
+            else:
+                notes.append((at, what))
         elif m := re.match(r"recv rect (\d+),(\d+) (\d+)x(\d+) ", what):
             rects.append((at, *map(int, m.groups())))
             if int(m.group(3)) >= 500:
@@ -48,9 +60,28 @@ def main(path: str) -> None:
             None,
         )
 
+    def echoed(sent, x):
+        return next((at for at, px, py in positions if sent <= at <= sent + 0.5 and abs(px - x) <= 1), None)
+
+    def fenced(sent, x):
+        return fence_back.get(x) if x in fence_sent else None
+
     print_stretches("cursor", moves, t0, landed, "landed", "dropped")
     if rects:
         print_stretches("framebuffer", moves, t0, painted, "painted", "unpainted")
+    print(f"  PointerPos received: {len(positions)}")
+    if positions:
+        print_stretches("pointerpos", moves, t0, echoed, "echoed", "silent")
+    if fence_sent:
+        print_stretches("fence", moves, t0, fenced, "answered", "unanswered")
+        if fence_back:
+            cursor_state = {x: landed(sent, x) is not None for sent, x in moves}
+            for state in (True, False):
+                lags = sorted(fence_back[x] - fence_sent[x] for x in fence_back if x in fence_sent
+                              and cursor_state.get(x) is state)
+                if lags:
+                    print(f"  fence lag for {'landed' if state else 'dropped'} moves: "
+                          f"min {lags[0]:.3f}s median {lags[len(lags) // 2]:.3f}s max {lags[-1]:.3f}s")
 
 
 def print_stretches(label, moves, t0, find, yes, no):
