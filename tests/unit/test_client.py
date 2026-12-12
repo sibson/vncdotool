@@ -700,11 +700,11 @@ class TestVNCDoToolClient(TestCase):
 
 class TestScale(TestCase):
 
-    def client(self, width: int, height: int, spec=None) -> VNCDoToolScaledClient:
+    def client(self, width: int, height: int, scale_down=None) -> VNCDoToolScaledClient:
         client = VNCDoToolScaledClient()
         client.factory = mock.Mock(cursor=CursorMode.OMIT)
         client.transport = mock.Mock()
-        client.scale_spec = spec
+        client.scale_down = scale_down
         client.updateDesktopSize(width, height)
         client.screen = Image.new("RGB", (width, height), "white")
         client.pointerEvent = mock.Mock()  # type: ignore[method-assign]
@@ -714,7 +714,7 @@ class TestScale(TestCase):
         client = VNCDoToolScaledClient()
         client.factory = mock.Mock(cursor=CursorMode.OMIT, pseudodesktop=False)
         client.transport = mock.Mock()
-        client.scale_spec = (1280, 1280)
+        client.scale_down = (1280, 1280)
         client.width, client.height = 2560, 1440
         client.vncConnectionMade()
         self.assertEqual(client.scale_factor, 2)
@@ -811,17 +811,17 @@ class TestScale(TestCase):
         protocol = factory.buildProtocol(None)
         self.assertIsInstance(protocol, VNCDoToolScaledClient)
         self.assertIsInstance(protocol, KasmVNCClient)
-        self.assertEqual(protocol.scale_spec, (800, 600))
+        self.assertEqual(protocol.scale_down, (800, 600))
 
     def test_the_base_client_does_not_scale(self) -> None:
-        for name in ("scale_spec", "scale_factor", "toNative", "toScaled", "regionToNative", "scaleImage"):
+        for name in ("scale_down", "scale_factor", "toNative", "toScaled", "regionToNative", "scaleImage"):
             self.assertFalse(hasattr(VNCDoToolClient, name), name)
 
 
 class TestExpectAtTheReferenceScaleFactor(TestCase):
 
-    def client(self, spec=None) -> VNCDoToolScaledClient:
-        client = TestScale.client(self, 40, 20, spec)  # type: ignore[arg-type]
+    def client(self, scale_down=None) -> VNCDoToolScaledClient:
+        client = TestScale.client(self, 40, 20, scale_down)  # type: ignore[arg-type]
         client.screen = Image.new("RGB", (40, 20), "black")
         client.screen.paste((255, 0, 0), (20, 0, 40, 20))
         client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]

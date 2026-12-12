@@ -40,6 +40,7 @@ from .client import (
     SCROLL_BUTTONS,
     AuthenticationError,
     ProtocolError,
+    ScaleDown,
     TClient,
     VNCDoToolClient,
     VNCDoToolFactory,
@@ -479,11 +480,11 @@ def build_command_list(
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
             factory.deferred.addCallback(client.mouseScroll, direction, amount)
         elif cmd == "scale-down":
-            spec = _parse_scale_down_command(args.pop(0) if args else "", client)
+            scale_down = _parse_scale_down_command(args.pop(0) if args else "", client)
             if not issubclass(client, VNCDoToolScaledClient):
                 apply_scale_down(factory, None)
                 client = factory.protocol
-            factory.deferred.addCallback(VNCDoToolScaledClient.setScaleDown, spec)
+            factory.deferred.addCallback(VNCDoToolScaledClient.setScaleDown, scale_down)
         elif cmd == "pointer":
             factory.deferred.addCallback(report.pointer)
         elif cmd == "type":
@@ -757,7 +758,7 @@ def _in_output_dir(output_dir: str | None, filename: str) -> str:
     return os.path.join(output_dir, filename) if output_dir else filename
 
 
-def parse_scale_down(text: str) -> int | tuple[int, int]:
+def parse_scale_down(text: str) -> ScaleDown:
     text = text.lower()
     if text == "auto":
         return AUTO_SCALE_BOX
@@ -771,14 +772,14 @@ def parse_scale_down(text: str) -> int | tuple[int, int]:
     )
 
 
-def _parse_scale_down_command(text: str, client: type[VNCDoToolClient]) -> int | tuple[int, int]:
+def _parse_scale_down_command(text: str, client: type[VNCDoToolClient]) -> ScaleDown:
     try:
-        spec = parse_scale_down(text)
+        scale_down = parse_scale_down(text)
     except argparse.ArgumentTypeError as exc:
         raise CommandParseError(f"scale-down {exc}") from exc
-    if issubclass(client, VNCDoToolScaledClient) and client.scale_spec not in (None, spec):
+    if issubclass(client, VNCDoToolScaledClient) and client.scale_down not in (None, scale_down):
         raise CommandParseError(f"the script says scale-down {text}, but --scale-down says otherwise")
-    return spec
+    return scale_down
 
 
 def format_address(host: str, port: int) -> str:

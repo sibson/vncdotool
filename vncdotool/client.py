@@ -31,6 +31,7 @@ from .security import SecurityError
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
 TScaledClient = TypeVar("TScaledClient", bound="VNCDoToolScaledClient")
 TFile = Union[str, Path, IO[bytes]]
+ScaleDown = Union[int, tuple[int, int]]
 SCALE_FACTOR_STAMP = "vncdotool-scale-factor"
 
 log = logging.getLogger(__name__)
@@ -911,7 +912,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
 
 class VNCDoToolScaledClient(VNCDoToolClient):
-    scale_spec: int | tuple[int, int] | None = None
+    scale_down: ScaleDown | None = None
     scale_factor: int = 1
 
     def vncConnectionMade(self) -> None:
@@ -922,17 +923,17 @@ class VNCDoToolScaledClient(VNCDoToolClient):
         super().updateDesktopSize(width, height)
         self._fitScaleFactor()
 
-    def setScaleDown(self: TScaledClient, spec: int | tuple[int, int] | None) -> TScaledClient:
-        self.scale_spec = spec
+    def setScaleDown(self: TScaledClient, scale_down: ScaleDown | None) -> TScaledClient:
+        self.scale_down = scale_down
         self._fitScaleFactor()
         return self
 
     def _fitScaleFactor(self) -> None:
-        spec = self.scale_spec
-        if spec is None or isinstance(spec, int):
-            self.scale_factor = spec or 1
+        scale_down = self.scale_down
+        if scale_down is None or isinstance(scale_down, int):
+            self.scale_factor = scale_down or 1
             return
-        box_width, box_height = spec
+        box_width, box_height = scale_down
         n = 1
         while self.width // n > box_width or self.height // n > box_height:
             n += 1
@@ -1002,8 +1003,8 @@ class VNCDoToolScaledClient(VNCDoToolClient):
         return stamped
 
 
-def apply_scale_down(factory: VNCDoToolFactory, spec: int | tuple[int, int] | None) -> None:
-    _mixInto(factory, VNCDoToolScaledClient, scale_spec=spec)
+def apply_scale_down(factory: VNCDoToolFactory, scale_down: ScaleDown | None) -> None:
+    _mixInto(factory, VNCDoToolScaledClient, scale_down=scale_down)
 
 
 class KasmVNCDialect(rfb.RFBClient):

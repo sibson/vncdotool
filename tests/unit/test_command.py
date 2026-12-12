@@ -1392,9 +1392,9 @@ class TestResolveCursorMode(unittest.TestCase):
         assert '--cursor none contradicts --localcursor' in error
 
 
-def scaled_cli_client(spec: int | tuple[int, int]) -> command.VNCDoToolClient:
+def scaled_cli_client(scale_down: int | tuple[int, int]) -> command.VNCDoToolClient:
     factory = command.VNCDoCLIFactory()
-    apply_scale_down(factory, spec)
+    apply_scale_down(factory, scale_down)
     return factory.protocol()
 
 
@@ -1403,15 +1403,15 @@ class TestJSONReport(unittest.TestCase):
     def rendered(self, report, status=command.ExitStatus.SUCCESS) -> dict:
         return json.loads(report.render(status))
 
-    def connected_client(self, spec=None):
-        client = command.VNCDoToolClient() if spec is None else scaled_cli_client(spec)
+    def connected_client(self, scale_down=None):
+        client = command.VNCDoToolClient() if scale_down is None else scaled_cli_client(scale_down)
         client.updateDesktopSize(1280, 800)
         client.name, client.x, client.y = b'desk', 640, 400
         return client
 
     def test_a_scaled_run_reports_the_scale_and_a_scaled_pointer(self) -> None:
         report = command.JSONReport()
-        report.connected(self.connected_client(spec=(640, 640)))
+        report.connected(self.connected_client(scale_down=(640, 640)))
         rendered = self.rendered(report)
         self.assertEqual(rendered['desktop'], {'name': 'desk', 'width': 1280, 'height': 800, 'scale_factor': 2})
         self.assertEqual(rendered['pointer'], {'x': 320, 'y': 200})
