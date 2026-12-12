@@ -9,6 +9,7 @@ KICKSTART=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Re
 PORT="${PORT:-5900}"
 WAIT_SECONDS="${WAIT_SECONDS:-60}"
 CAFFEINATE_SECONDS="${CAFFEINATE_SECONDS:-1200}"
+DISARM_SECONDS="${DISARM_SECONDS:-1200}"
 
 KCPASSWORD=/etc/kcpassword
 # Auto-login stores the password obfuscated rather than hashed, because
@@ -58,6 +59,21 @@ decode_kcpassword() {
     printf '%s' "$password"
 }
 
+disarm_on_failure() {
+    local status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "--- setup failed, switching Remote Management back off" >&2
+        sudo "$KICKSTART" -deactivate -configure -access -off || true
+    fi
+}
+
+schedule_disarm() {
+    echo "--- switching Remote Management back off in ${DISARM_SECONDS}s"
+    sudo nohup /bin/bash -c 'sleep "$1"; "$2" -deactivate -configure -access -off' \
+        disarm "$DISARM_SECONDS" "$KICKSTART" >/dev/null 2>&1 &
+    disown
+}
+
 require_disposable_host
 
 USERNAME=$(stat -f %Su /dev/console)
@@ -84,6 +100,9 @@ if [ -n "${GITHUB_ENV:-}" ]; then
         echo "VNCDOTOOL_OS_SERVER_PASSWORD=$PASSWORD"
     } >>"$GITHUB_ENV"
 fi
+
+trap disarm_on_failure EXIT
+schedule_disarm
 
 # Screen Sharing is socket-activated on 5900: nothing has to be started beyond
 # this, and the first connection is what launches the server.
