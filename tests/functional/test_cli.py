@@ -94,6 +94,27 @@ class TestExpect(TestCase):
         )
 
 
+class TestRecord(TestCase):
+    def setUp(self) -> None:
+        if not port_open(HOST, TIGERVNC.port):
+            self.fail(f"{TIGERVNC.name} is not listening on {TIGERVNC.port}; {TIGERVNC.how_to_start}")
+
+    def test_a_recorded_session_replays(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "session.vdo"
+            for step in (("key", "c", *awaiting("c"), "checkpoint", "one"), ("key", "d", *awaiting("d"), "checkpoint", "two")):
+                result = run_vncdo(TIGERVNC, *step, options=("--record", str(script)))
+                self.assertEqual(result.returncode, 0, result.stderr)
+            recorded = script.read_text().splitlines()
+            self.assertEqual(recorded[:2], ["key c", "stable 0.5"])
+            self.assertIn(f"expect {Path(tmp) / 'one.png'}", recorded)
+            self.assertTrue((Path(tmp) / "two.png").exists())
+
+            run_vncdo(TIGERVNC, "key", "0", *awaiting("0"))
+            replay = run_vncdo(TIGERVNC, str(script))
+        self.assertEqual(replay.returncode, 0, f"replay of\n{chr(10).join(recorded)}\nfailed:\n{replay.stderr}")
+
+
 class TestJSON(TestCase):
     def test_json_reports_a_failed_expect(self) -> None:
         noise = Image.frombytes("RGB", (8, 8), random.Random(371).randbytes(8 * 8 * 3))

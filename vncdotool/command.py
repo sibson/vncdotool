@@ -51,6 +51,7 @@ from .client import (
 from .loggingproxy import VNCLoggingServerFactory
 from .replay import Capture
 from .security import SecurityError
+from .vdo import SETTLE, Recorder, is_checkpoint_name
 
 log = logging.getLogger()
 
@@ -281,6 +282,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  expect FILE [FUZZ]\twait until screen matches FILE\n"
             "  stable SECONDS [FUZZ]\twait until screen stops changing\n"
             "  pause SECONDS\t\twait SECONDS before sending next command\n"
+            "  checkpoint NAME [X Y W H]\twith --record, save NAME.png and expect it on replay\n"
             "\n"
             "Other Commands (CMD):\n"
             "  keyup KEY\t\tsend KEY released\n"
@@ -388,6 +390,54 @@ def _pointer(client: VNCDoCLIClient) -> tuple[int, int]:
     return client.pointer if isinstance(client, ScaledMixin) else (client.x, client.y)
 
 
+def _native_region(client: VNCDoCLIClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
+    return client.regionToNative(x, y, w, h) if isinstance(client, ScaledMixin) else (x, y, w, h)
+
+
+UNRECORDED = frozenset({"capture", "rcapture", "pointer", "checkpoint"})
+WAITS = frozenset({"expect", "rexpect", "stable", "pause", "sleep"})
+
+
+def _recorded(client: VNCDoCLIClient, typed: list[str]) -> tuple[list[object] | None, bool]:
+    cmd = typed[0]
+    if cmd in UNRECORDED:
+        return None, False
+    if cmd in ("move", "mousemove"):
+        return ["move", client.x, client.y], True
+    if cmd == "drag":
+        return ["drag", client.x, client.y], True
+    if cmd in BUTTON_ACTIONS:
+        return [cmd, typed[1], client.x, client.y], True
+    if cmd == "scroll":
+        direction, amount, _ = _parse_scroll(typed[1:])
+        return ["scroll", direction, amount, client.x, client.y], True
+    if cmd == "rstable":
+        x, y, w, h = (int(n) for n in typed[2:6])
+        return ["rstable", typed[1], *_native_region(client, x, y, w, h), *typed[6:]], False
+    return list(typed), cmd not in WAITS
+
+
+def _record(client: VNCDoCLIClient, recorder: Recorder, typed: list[str]) -> VNCDoCLIClient:
+    tokens, acted = _recorded(client, typed)
+    if tokens is not None:
+        (recorder.acted if acted else recorder.write)(*tokens)
+    return client
+
+
+def _write_checkpoint(
+    client: VNCDoCLIClient, recorder: Recorder, name: str, region: list[int]
+) -> VNCDoCLIClient:
+    path = recorder.reference_path(name)
+    if region:
+        x, y, w, h = _native_region(client, *region)
+        client.renderRegion(x, y, w, h).save(path)
+        recorder.write("rexpect", path, x, y)
+    else:
+        client.renderScreen().save(path)
+        recorder.write("expect", path)
+    return client
+
+
 TYPED_KEY_NAMES = {"\n": "enter", "\t": "tab", "-": "minus"}
 
 
@@ -446,6 +496,7 @@ def build_command_list(
     incremental_refreshes: bool = False,
     timeout: float | None = None,
     report: JSONReport | None = None,
+    recorder: Recorder | None = None,
 ) -> None:
     client = factory.protocol
 
@@ -454,6 +505,7 @@ def build_command_list(
 
     while args:
         unparsed = list(args)
+        spliced = False
         label: list[str] = []
         if report is not None:
             factory.deferred.addCallback(report.running, label)
@@ -575,12 +627,35 @@ def build_command_list(
             lex.whitespace_split = True
             args = list(lex) + args
             unparsed = [cmd] + args
+            spliced = True
+        elif cmd == "checkpoint":
+            if recorder is None:
+                raise CommandParseError("checkpoint adds to a script being recorded: pass --record FILE")
+            name = args.pop(0)
+            if not is_checkpoint_name(name):
+                raise CommandParseError(
+                    f'checkpoint takes a name of letters, digits, "_", "." and "-" for NAME.png, not a path: "{name}"'
+                )
+            region = _leading_ints(args, 4)
+            if len(region) not in (0, 4):
+                raise CommandParseError("checkpoint takes a region as X Y W H, or none")
+            if region:
+                _bounded(
+                    factory, timeout and SETTLE + timeout, f"checkpoint {name}: region never settled",
+                    client.stableRegion, SETTLE, *region, None,
+                )
+            else:
+                _bounded(
+                    factory, timeout and SETTLE + timeout, f"checkpoint {name}: screen never settled",
+                    client.stableScreen, SETTLE, None,
+                )
+            factory.deferred.addCallback(_write_checkpoint, recorder, name, region)
         else:
             raise CommandParseError('unknown cmd "%s"' % cmd)
         typed = unparsed[: len(unparsed) - len(args)]
-        if cmd == "type":
-            typed = [cmd, f"<{len(typed[1])} characters>"]
-        label.append(shlex.join(typed))
+        if recorder is not None and not spliced:
+            factory.deferred.addCallback(_record, recorder, typed)
+        label.append(shlex.join([cmd, f"<{len(typed[1])} characters>"] if cmd == "type" else typed))
 
         if delay and args:
             factory.deferred.addCallback(client.pause, delay)
@@ -652,6 +727,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             options.incremental_refreshes,
             options.timeout,
             factory.report,
+            options.recorder,
         )
     except CommandParseError as exc:
         usage_exit(factory.report, str(exc))
@@ -1071,6 +1147,13 @@ def vncdo(argv: list[str] | None = None) -> None:
         "server's [off]",
     )
     parser.add_argument(
+        "--record",
+        metavar="FILE",
+        help="append each command that succeeds to the .vdo script FILE, in the "
+        "server's coordinates, with a stable %g after each action; checkpoint NAME "
+        "saves NAME.png beside FILE and adds an expect on it" % SETTLE,
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         default=False,
@@ -1080,6 +1163,12 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     options = parser.parse_args(args=argv)
     options.report = parser.report = JSONReport() if options.json else None
+    options.recorder = None
+    if options.record:
+        try:
+            options.recorder = Recorder(options.record)
+        except OSError as exc:
+            parser.error(f"--record cannot write {options.record}: {exc.strerror}")
     args = trailing_args(options)
     if not len(args):
         parser.error("no command provided")

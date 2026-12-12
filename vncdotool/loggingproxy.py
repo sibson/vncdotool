@@ -3,7 +3,6 @@ from __future__ import annotations
 import io
 import logging
 import os.path
-import shlex
 import socket
 import sys
 import time
@@ -26,6 +25,7 @@ from .client import VNCDoToolClient
 from .cursor import CursorMode
 from .keys import KEYMAP
 from .rfb import PixelFormat
+from .vdo import vdo_line
 
 log = logging.getLogger(__name__)
 
@@ -471,35 +471,30 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
     def handle_keyEvent(self, key: int, down: bool) -> None:
         now = time.time()
 
-        # Unmapped keysyms fall back to a raw char (', ", #, \) that shlex
-        # would otherwise treat as quoting or a comment on replay.
-        rev = shlex.quote(REVERSE_MAP.get(key, chr(key)))
+        # Unmapped keysyms fall back to a raw char (', ", #, \) that vdo_line
+        # quotes, since shlex would otherwise read quoting or a comment on replay.
+        rev = REVERSE_MAP.get(key, chr(key))
 
-        cmds = ["pause", "%.4f" % (now - self.last_event)]
+        cmds: list[object] = ["pause", "%.4f" % (now - self.last_event)]
         self.last_event = now
-        if down:
-            cmds += "keydown", rev
-        else:
-            cmds += "keyup", rev
-        cmds.append("\n")
+        cmds += ["keydown" if down else "keyup", rev]
         assert self.recorder is not None
-        self.recorder(" ".join(cmds))
+        self.recorder(vdo_line(*cmds))
 
     def handle_pointerEvent(self, x: int, y: int, buttonmask: int) -> None:
         now = time.time()
 
-        cmds = ["pause", "%.4f" % (now - self.last_event)]
+        cmds: list[object] = ["pause", "%.4f" % (now - self.last_event)]
         self.last_event = now
         if self.mouse != (x, y):
-            cmds.append("move %d %d" % (x, y))
+            cmds += ["move", x, y]
             self.mouse = x, y
 
         for button in range(1, 9):
             if buttonmask & (1 << (button - 1)):
-                cmds.append("click %d" % button)
-        cmds.append("\n")
+                cmds += ["click", button]
         assert self.recorder is not None
-        self.recorder(" ".join(cmds))
+        self.recorder(vdo_line(*cmds))
 
 
 class VNCLoggingServerFactory(portforward.ProxyFactory):

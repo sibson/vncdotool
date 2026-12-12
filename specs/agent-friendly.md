@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 5, 7 (`--auth` left out: #568 closed without a report). Exploration of
+Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 5, 6, 7 (`--auth` left out: #568 closed without a report). Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -456,6 +456,20 @@ Either way:
   A script with no checkpoints only proves the keystrokes were sent.
 - `vnclog` already writes `.vdo` for a human driving a viewer; the line
   format and its writer should be shared, not duplicated.
+- As built (`vncdotool/vdo.py`): `vdo_line` formats a line for both
+  `vnclog` and `--record`; `Recorder` appends and flushes per line, and
+  `acted(settle=)` takes the settle the MCP server actually waited. Only a
+  command that succeeds is written, so a failed attempt leaves nothing to
+  delete. Native coordinates come from the client after the action ran
+  (`click` is written with the position it happened at, even when none
+  was given, so the script does not depend on a previous invocation), not
+  from mapping the typed ones a second time. `checkpoint` waits `stable
+  0.5` itself before saving, since under `--record` the recorded `stable`
+  is not waited on live; its image is native whatever `--max-size` says.
+  Reference paths are written as `dirname(FILE)/NAME.png`, so a script
+  replays from the directory it was recorded from; resolving script-relative
+  paths would change every existing script's meaning. `capture`, `rcapture`
+  and `pointer` record nothing; an explicit `pause` is kept.
 
 ### 7. `--json` for the CLI (impact medium, effort S-M)
 
