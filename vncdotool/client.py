@@ -250,7 +250,7 @@ class VNCDoToolClient(rfb.RFBClient):
     _image_mode = pixelformat.raw_mode(rfb.PixelFormat())
     _raw_mode_format: rfb.PixelFormat | None = None
     _raw_mode = ""
-    pending_refresh: Deferred | None = None
+    _pending_refresh: Deferred | None = None
 
     cursor: Image.Image | None = None
     cmask: Image.Image | None = None
@@ -284,8 +284,8 @@ class VNCDoToolClient(rfb.RFBClient):
         super().connectionLost(reason)
         if self._resize is not None:
             self._resizeFailed("connection lost before the server answered")
-        if self.pending_refresh is not None:
-            d, self.pending_refresh = self.pending_refresh, None
+        if self._pending_refresh is not None:
+            d, self._pending_refresh = self._pending_refresh, None
             d.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
         self.factory.clientConnectionLost(self, reason)
 
@@ -404,13 +404,13 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._withTimeout(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred:
-        d = self.pending_refresh = Deferred(self._abandonRefresh)
+        d = self._pending_refresh = Deferred(self._abandonRefresh)
         self._requestRefresh(incremental)
         return d
 
     def _abandonRefresh(self, d: Deferred) -> None:
-        if self.pending_refresh is d:
-            self.pending_refresh = None
+        if self._pending_refresh is d:
+            self._pending_refresh = None
 
     def _withTimeout(self, d: Deferred, timeout: float | None, step: str) -> Deferred:
         if timeout is None:
@@ -620,8 +620,8 @@ class VNCDoToolClient(rfb.RFBClient):
         return matched
 
     def _cancelRefresh(self, _: Deferred) -> None:
-        if self.pending_refresh is not None:
-            self.pending_refresh.cancel()
+        if self._pending_refresh is not None:
+            self._pending_refresh.cancel()
 
     def _fuzz(self, fuzz: int | None) -> int:
         """A server sending 5-bit red cannot reproduce most 8-bit values, so an
@@ -649,11 +649,11 @@ class VNCDoToolClient(rfb.RFBClient):
             if imagematch.matches(self._shrink(self._render(box), scale_factor), self.expected_image, fuzz, blur):
                 return self
 
-        self.pending_refresh = Deferred(self._abandonRefresh)
-        self.pending_refresh.addCallback(self._expectCompare, box, fuzz, blur, scale_factor)
+        self._pending_refresh = Deferred(self._abandonRefresh)
+        self._pending_refresh.addCallback(self._expectCompare, box, fuzz, blur, scale_factor)
         self._requestRefresh(incremental)
 
-        return self.pending_refresh
+        return self._pending_refresh
 
     @property
     def pointer(self) -> tuple[int, int]:
@@ -700,10 +700,9 @@ class VNCDoToolClient(rfb.RFBClient):
             self.framebufferUpdateRequest(incremental=False)
         return self._withTimeout(pending.deferred, timeout, f"resize {width} {height}: no answer")
 
-    def _abandonResize(self, d: Deferred) -> None:
-        if self._resize is not None and self._resize.deferred is d:
-            self._resize = None
-            self.transport.loseConnection()
+    def _abandonResize(self, _: Deferred) -> None:
+        self._resize = None
+        self.transport.loseConnection()
 
     def _sendResize(self) -> None:
         assert self._resize is not None and self._resize.target is not None
@@ -898,7 +897,7 @@ class VNCDoToolClient(rfb.RFBClient):
         self._saw_extended_desktop_size = False
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
-        if self.pending_refresh:
+        if self._pending_refresh:
             if not rectangles or self.screen is None:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
@@ -912,8 +911,8 @@ class VNCDoToolClient(rfb.RFBClient):
                     return
                 log.warning("%s", self._fullscreen)
             self._fullscreen = _FullScreenReceived.satisfied()
-            d = self.pending_refresh
-            self.pending_refresh = None
+            d = self._pending_refresh
+            self._pending_refresh = None
             d.callback(self)
 
     def updateCursor(
