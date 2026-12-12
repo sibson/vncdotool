@@ -147,6 +147,42 @@ class TestVNCDoToolClient(TestCase):
             rfb.Encoding.PSEUDO_FENCE,
         ])
 
+    def _offered_after_handshake(self, handshake: bytes) -> list:
+        client = self.client
+        client._packet = bytearray(handshake)
+        client._handleInitial()
+        client._handleServerInit(self.MSG_INIT)
+        (offered,) = client.setEncodings.call_args[0]
+        return offered
+
+    def test_zrle_is_not_offered_to_screen_sharing_by_default(self):
+        """macOS Screen Sharing drops input for a few seconds after a sole viewer offers ZRLE."""
+        expected = [e for e in decoders.DEFAULT_ENCODINGS if e != rfb.Encoding.ZRLE]
+
+        offered = self._offered_after_handshake(b"RFB 003.889\n")
+
+        self.assertEqual(expected, offered[:len(expected)])
+        self.assertNotIn(rfb.Encoding.ZRLE, offered)
+
+    def test_zrle_is_offered_to_an_rfb_3_8_server_by_default(self):
+        offered = self._offered_after_handshake(b"RFB 003.008\n")
+
+        self.assertEqual(decoders.DEFAULT_ENCODINGS, offered[:len(decoders.DEFAULT_ENCODINGS)])
+        self.assertIn(rfb.Encoding.ZRLE, offered)
+
+    def test_zrle_is_offered_to_a_newer_than_3_8_server_by_default(self):
+        offered = self._offered_after_handshake(b"RFB 004.000\n")
+
+        self.assertEqual(decoders.DEFAULT_ENCODINGS, offered[:len(decoders.DEFAULT_ENCODINGS)])
+        self.assertIn(rfb.Encoding.ZRLE, offered)
+
+    def test_requested_encodings_reach_screen_sharing_unchanged(self):
+        self.client.requested_encodings = list(decoders.DEFAULT_ENCODINGS)
+
+        offered = self._offered_after_handshake(b"RFB 003.889\n")
+
+        self.assertEqual(decoders.DEFAULT_ENCODINGS, offered[:len(decoders.DEFAULT_ENCODINGS)])
+
     def test_fence_is_not_offered_by_default(self):
         """The mocked factory above answers True to every flag, so the real
         one is needed to see what is actually offered. A server sends fences

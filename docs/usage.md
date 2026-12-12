@@ -218,7 +218,11 @@ CA to trust one:
 ## Encodings
 
 By default vncdo offers the lossless encodings it decodes, most compact
-first; `vncdo --help` lists them. `--encodings` replaces that list, most
+first; `vncdo --help` lists them. Against macOS Screen Sharing the default
+leaves out `zrle`, because offering it makes that server drop input for a few
+seconds; its captures then arrive uncompressed unless `--encodings` names
+`zrle`.
+`--encodings` replaces that list, most
 preferred first, and the server picks from what you offered:
 
 ```

@@ -777,6 +777,10 @@ class VNCDoToolClient(rfb.RFBClient):
     def vncConnectionMade(self) -> None:
         self.setImageMode()
         encodings = list(self.requested_encodings or decoders.DEFAULT_ENCODINGS)
+        if not self.requested_encodings and self._version_server == rfb.ARD_VERSION:
+            # macOS Screen Sharing drops pointer and key events for a few
+            # seconds after a sole viewer offers ZRLE.
+            encodings = [e for e in encodings if e != rfb.Encoding.ZRLE]
         # A server that paints the pointer into the framebuffer stops once a
         # client asks for Cursor, so `none` offers it too, and discards it.
         if self.factory.cursor is not CursorMode.SERVER:

@@ -1,0 +1,4 @@
+Fix macOS Screen Sharing dropping pointer and key events that a script sends
+before asking for the screen: ZRLE is no longer offered to it by default, so
+its captures arrive uncompressed unless `--encodings` names `zrle`
+(@Kolahzary, #593)

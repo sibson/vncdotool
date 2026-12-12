@@ -1,7 +1,8 @@
 # Offering more than Raw by default
 
 `vncdo` offers `DEFAULT_ENCODING_NAMES` (`vncdotool/decoders/__init__.py`)
-unless `--encodings` says otherwise. This is the measurement behind that list
+unless `--encodings` says otherwise, leaving out ZRLE for macOS Screen Sharing
+(below). This is the measurement behind that list
 and the reasoning behind its order.
 
 ## What the encodings actually cost
@@ -70,6 +71,21 @@ source offset — so it neither competes with Tight nor is exercised by the
 scene catalogue, which never scrolls. Most viewers enable it always. It should
 be added once there is a scene that moves content and a number to point at.
 
+## macOS Screen Sharing
+
+`vncdo` leaves ZRLE out of the default list when the server announces RFB
+003.889, Apple's version string. Offering ZRLE makes Screen Sharing drop
+pointer and key events for a few seconds while the client is its only viewer
+(#593, seen on macOS 27.0.1 in a background session and on a hosted macOS 26.7
+runner in the console session). Its first screen update opens the same window
+whatever was offered, so this helps input sent before any update, not a click
+sent 0.5 s after a `capture`.
+
+The cost is bandwidth: Screen Sharing answers Tight and Hextile with Raw, so a
+full 1920x1080 capture arrives uncompressed, about 8 MB at 32 bpp.
+`--encodings tight,zrle,hextile,raw` brings ZRLE back for scripts that only
+capture.
+
 ## What it costs users
 
 `vncdo` sends less data and uses more CPU. Captures stay exact: every encoding
@@ -77,8 +93,8 @@ on the list is lossless. Scripts that pass `--encodings` are unaffected.
 
 The standing risk is a server that mis-implements an encoding now requested by
 default, where before everyone got Raw. CI exercises Tight against tigervnc,
-x11vnc, UltraVNC, macOS Screen Sharing and QEMU/KVM; libvncserver-example
-falls back to Raw for Tight, which is itself a useful proof that the fallback
+x11vnc, UltraVNC and QEMU/KVM; libvncserver-example and macOS Screen Sharing
+fall back to Raw for Tight, which is itself a useful proof that the fallback
 path works. It is also how #483 surfaced: the CI functional suite's readiness
 probe uses the default list against every fleet server, and libvncserver-example
 does not fall back for ZRLE the way it does for Tight.

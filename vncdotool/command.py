@@ -1028,7 +1028,7 @@ def vncdo(argv: list[str] | None = None) -> None:
         "--encodings",
         metavar="LIST",
         help="comma-separated encodings to offer the server, in preference "
-        "order (%s) [%s]"
+        "order (%s) [%s; no zrle for macOS Screen Sharing]"
         % (
             ", ".join(decoders.ENCODING_NAMES),
             ",".join(decoders.DEFAULT_ENCODING_NAMES),

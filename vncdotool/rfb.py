@@ -57,6 +57,8 @@ from .pixelformat import PixelFormat
 
 Ver = Tuple[int, int]
 
+ARD_VERSION: Ver = (3, 889)
+
 _DECODE_ERRORS = (decoders.DecodeError, StructError, MemoryError, zlib.error)
 _SECURITY_ERRORS = (security.SecurityError, StructError)
 
@@ -75,7 +77,7 @@ class RFBClient(Protocol):
         # (3, 5),
         (3, 7),
         (3, 8),
-        (3, 889),  # Apple Remote Desktop
+        ARD_VERSION,  # Apple Remote Desktop
         (4, 0),  # Intel AMT KVM
         (4, 1),  # RealVNC 4.6
         (5, 0),  # RealVNC 5.3
