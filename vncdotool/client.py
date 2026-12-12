@@ -589,6 +589,10 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return self.deferred
 
+    @property
+    def pointer(self) -> tuple[int, int]:
+        return self.x, self.y
+
     def mouseMove(self: TClient, x: int, y: int) -> TClient:
         """Move the mouse pointer to position (x, y)"""
         log.debug("mouseMove %d,%d", x, y)
@@ -1012,15 +1016,16 @@ DIALECTS: dict[str, type | None] = {
 
 
 def apply_dialect(factory: VNCDoToolFactory, name: str) -> None:
-    """The CLI and the library each bring their own client subclass, so a
-    dialect mixes into `factory.protocol` rather than replacing it.
-    """
     dialect = DIALECTS[name]
     if dialect is not None:
         _mixInto(factory, dialect)
 
 
 def _mixInto(factory: VNCDoToolFactory | type[VNCDoToolFactory], mixin: type, **attrs: Any) -> None:
+    """The CLI and the library each bring their own client subclass, so a
+    dialect or `ScaledClient` mixes into `factory.protocol` rather than
+    replacing it.
+    """
     factory.protocol = cast(
         "type[VNCDoToolClient]",
         type(mixin.__name__ + factory.protocol.__name__, (mixin, factory.protocol), attrs),

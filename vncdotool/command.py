@@ -185,7 +185,7 @@ class Report:
         return client
 
     def pointer(self, client: VNCDoToolClient) -> VNCDoToolClient:
-        print(*_pointer(client), flush=True)
+        print(*client.pointer, flush=True)
         return client
 
     def failed(self, status: ExitStatus, message: str) -> None:
@@ -234,7 +234,7 @@ class JSONReport(Report):
                 "height": client.height,
                 "scale": client.scale if isinstance(client, ScaledClient) else 1.0,
             }
-            x, y = _pointer(client)
+            x, y = client.pointer
             pointer = {"x": x, "y": y}
         return json.dumps({
             "exit_status": int(status),
@@ -381,10 +381,6 @@ BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
     "mup": (VNCDoToolClient.mouseUp,),
     "mouseup": (VNCDoToolClient.mouseUp,),
 }
-
-
-def _pointer(client: VNCDoToolClient) -> tuple[int, int]:
-    return client.pointer if isinstance(client, ScaledClient) else (client.x, client.y)
 
 
 TYPED_KEY_NAMES = {"\n": "enter", "\t": "tab", "-": "minus"}

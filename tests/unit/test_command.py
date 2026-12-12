@@ -147,7 +147,7 @@ class TestBuildCommandList(unittest.TestCase):
         report = command.Report()
         self.call_build_commands_list('pointer', report=report)
         self.assertCalled(report.pointer)
-        client = mock.Mock(x=12, y=34)
+        client = mock.Mock(pointer=(12, 34))
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertIs(report.pointer(client), client)
         self.assertEqual(out.getvalue(), '12 34\n')
