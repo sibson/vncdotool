@@ -11,6 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Callable, Union
 
+from twisted.internet import reactor
+from twisted.internet.interfaces import IReactorThreads
+
 from . import api
 from .client import SCROLL_BUTTONS, ConnectionLostError, ScaleDown, VNCDoToolFactory, VNCDoToolScaledClient
 from .command import AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, TYPED_KEY_NAMES, ExitStatus, parse_scale_down
@@ -108,6 +111,17 @@ def check_region(region: list[int] | None) -> None:
         raise UsageError(f"region takes [x, y, width, height], not {region}")
 
 
+def drop(proxy: Any) -> None:
+    def lose(protocol: Any) -> Any:
+        protocol.transport.loseConnection()
+        return protocol
+
+    if proxy.protocol is not None:
+        IReactorThreads(reactor).callFromThread(proxy.protocol.transport.loseConnection)
+    else:
+        IReactorThreads(reactor).callFromThread(proxy.factory.deferred.addCallback, lose)
+
+
 class Session:
     def __init__(self, config: Config, connect: Callable[..., Any] = api.connect) -> None:
         self.config = config
@@ -132,12 +146,14 @@ class Session:
                 username=self.config.username,
                 cursor=CursorMode.OMIT,
             )
-            proxy.refreshScreen(False)
             self.proxy = proxy
+            proxy.refreshScreen(False)
         return self.proxy
 
     def forget(self) -> None:
-        self.proxy = None
+        proxy, self.proxy = self.proxy, None
+        if proxy is not None:
+            drop(proxy)
 
     def wait_for_quiet(self, seconds: float, region: list[int] | None = None) -> None:
         check_region(region)
@@ -344,8 +360,8 @@ def parse_args(argv: list[str] | None = None) -> Config:
     parser.add_argument("-p", "--password", default=os.environ.get("VNCDOTOOL_PASSWORD"),
                         help="password; prefer VNCDOTOOL_PASSWORD, which stays out of ps")
     parser.add_argument("-u", "--username", default=os.environ.get("VNCDOTOOL_USERNAME"))
-    parser.add_argument("-t", "--timeout", type=float, default=float(os.environ.get("VNCDOTOOL_TIMEOUT", 60)),
-                        help="give up on any one wait on the server after SECONDS; 0 waits forever [%(default)g]")
+    parser.add_argument("-t", "--timeout", type=float, default=os.environ.get("VNCDOTOOL_TIMEOUT", "60"),
+                        help="give up on any one wait on the server after SECONDS; 0 waits forever [%(default)s]")
     parser.add_argument("--scale-down", type=parse_scale_down, default=AUTO_SCALE_BOX, metavar="auto|WxH|N",
                         help="shrink screenshots by a whole scale factor N, the smallest that fits W x H "
                         "(auto is 1920x1080) or the one given, and read coordinates in that space; "

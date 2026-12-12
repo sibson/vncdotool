@@ -31,38 +31,37 @@ SCENES = ("c", "d")
 
 
 class DrivesTheServer:
+    scene: str
+
     def mcp_argv(self) -> list[str]:
         argv = vncdo_argv(self.server, options=("--scale-down", SCALE_BOX))
         return [VNCDO_MCP, *argv[1:]]
 
-    async def drive(self, argv: list[str]) -> dict[str, tuple[dict[str, Any], Image.Image]]:
-        shots = {}
+    async def drive(self, argv: list[str]) -> tuple[dict[str, Any], Image.Image]:
         async with Client(StdioServerParameters(command=argv[0], args=argv[1:])) as client:
-            for key in SCENES:
-                pressed = await client.call_tool("key", {"combo": key, "screenshot": False})
-                self.assertFalse(pressed.is_error, f"{self.server.name}: key {key}: {pressed.content}")
-                shot = await client.call_tool("wait_stable", {"seconds": 1.0})
-                self.assertFalse(shot.is_error, f"{self.server.name}: wait_stable after {key}: {shot.content}")
-                image = Image.open(io.BytesIO(base64.b64decode(shot.content[0].data))).convert("RGB")
-                shots[key] = (json.loads(shot.content[1].text), image)
-        return shots
+            pressed = await client.call_tool("key", {"combo": self.scene, "screenshot": False})
+            self.assertFalse(pressed.is_error, f"{self.server.name}: key {self.scene}: {pressed.content}")
+            shot = await client.call_tool("wait_stable", {"seconds": 1.0})
+            self.assertFalse(shot.is_error, f"{self.server.name}: wait_stable after {self.scene}: {shot.content}")
+            image = Image.open(io.BytesIO(base64.b64decode(shot.content[0].data))).convert("RGB")
+            return json.loads(shot.content[1].text), image
 
-    def test_screenshots_through_mcp_are_the_scene_scaled_down(self) -> None:
+    def test_a_screenshot_through_mcp_is_the_scene_scaled_down(self) -> None:
         reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
         self.assertEqual(reset.returncode, 0, reset.stderr)
-        budget = 4 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
-        shots = asyncio.run(asyncio.wait_for(self.drive(self.mcp_argv()), budget))
-        for key, (summary, image) in shots.items():
-            self.assertEqual(summary["scale_factor"], 2, f"{self.server.name}: {summary}")
-            with Image.open(SCENES_DIR / f"{key}.png") as oracle:
-                expected = VNCDoToolClient._shrink(oracle.convert("RGB"), 2)
-            assert_images_match(self, image, expected, f"{self.server.name}-mcp-{key}")
+        budget = 2 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
+        summary, image = asyncio.run(asyncio.wait_for(self.drive(self.mcp_argv()), budget))
+        self.assertEqual(summary["scale_factor"], 2, f"{self.server.name}: {summary}")
+        with Image.open(SCENES_DIR / f"{self.scene}.png") as oracle:
+            expected = VNCDoToolClient._shrink(oracle.convert("RGB"), 2)
+        assert_images_match(self, image, expected, f"{self.server.name}-mcp-{self.scene}")
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     suite = unittest.TestSuite()
     for server in SCENE_SERVERS:
-        name = f"TestMCP_{server.name.replace('-', '_')}"
-        case = type(name, (DrivesTheServer, FleetTestCase), {"server": server})
-        suite.addTests(loader.loadTestsFromTestCase(case))
+        for scene in SCENES:
+            name = f"TestMCP_{server.name.replace('-', '_')}_{scene}"
+            case = type(name, (DrivesTheServer, FleetTestCase), {"server": server, "scene": scene})
+            suite.addTests(loader.loadTestsFromTestCase(case))
     return suite

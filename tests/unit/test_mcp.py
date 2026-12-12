@@ -17,6 +17,7 @@ from vncdotool.mcp import (
     UsageError,
     build_server,
     describe_call,
+    drop,
     error_kind,
     parse_args,
 )
@@ -184,6 +185,14 @@ class TestParseArgs(unittest.TestCase):
             with self.subTest(argv=argv), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
                 parse_args(argv)
 
+    def test_the_timeout_comes_from_the_environment_and_is_checked_there_too(self) -> None:
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "7"}, clear=True):
+            self.assertEqual(parse_args([]).timeout, 7.0)
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "soon"}, clear=True), \
+                mock.patch("sys.stderr"), self.assertRaises(SystemExit) as raised:
+            parse_args([])
+        self.assertEqual(raised.exception.code, 2)
+
 
 def call_tools(session: Session, *calls: tuple[str, dict[str, Any]]) -> list[Any]:
     async def run() -> list[Any]:
@@ -228,6 +237,46 @@ class TestServer(unittest.TestCase):
         _, failed, worked = call_tools(Session(Config(), connect=connect), ("info", {}), ("info", {}))
         self.assertEqual(json.loads(failed.content[0].text)["kind"], "CONNECTION_FAILED")
         self.assertFalse(worked.is_error)
+
+    def test_a_lost_connection_is_closed_before_the_next_one_opens(self) -> None:
+        first, second = FakeClient(), FakeClient()
+        first.keyPress = mock.Mock(side_effect=ConnectionLostError("gone"))
+        clients = [first, second]
+        with mock.patch("vncdotool.mcp.drop") as drop:
+            _, lost, worked = call_tools(
+                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("info", {})
+            )
+        self.assertEqual(json.loads(lost.content[0].text)["kind"], "CONNECTION_LOST")
+        drop.assert_called_once_with(first)
+        self.assertFalse(worked.is_error)
+
+    def test_a_first_refresh_that_fails_still_leaves_its_connection_to_close(self) -> None:
+        fake = FakeClient()
+        fake.refreshScreen = mock.Mock(side_effect=ConnectionLostError("gone"))
+        session = session_for(fake)
+        with self.assertRaises(ConnectionLostError):
+            session.client()
+        with mock.patch("vncdotool.mcp.drop") as drop:
+            session.forget()
+        drop.assert_called_once_with(fake)
+
+
+class TestDrop(unittest.TestCase):
+    def test_a_connected_proxy_loses_its_transport(self) -> None:
+        proxy = mock.Mock()
+        with mock.patch("vncdotool.mcp.IReactorThreads") as threads:
+            drop(proxy)
+        threads.return_value.callFromThread.assert_called_once_with(proxy.protocol.transport.loseConnection)
+
+    def test_a_proxy_still_connecting_closes_once_it_connects(self) -> None:
+        proxy = mock.Mock(protocol=None)
+        with mock.patch("vncdotool.mcp.IReactorThreads") as threads:
+            drop(proxy)
+        add_callback, lose = threads.return_value.callFromThread.call_args.args
+        self.assertIs(add_callback, proxy.factory.deferred.addCallback)
+        protocol = mock.Mock()
+        self.assertIs(lose(protocol), protocol)
+        protocol.transport.loseConnection.assert_called_once_with()
 
 
 if __name__ == "__main__":
