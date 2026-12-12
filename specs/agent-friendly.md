@@ -408,7 +408,7 @@ agent does this itself.
   and `--json`'s `pointer` are in scaled pixels too, while `--json`'s
   `desktop` keeps the native size beside the scale. `dclick`, `mousedown`
   and `mouseup` take scaled positions like `click`. The scale lives in
-  `ScaledClient`, which `apply_max_size(factory, size)` mixes into the
+  `VNCDoToolScaledClient`, which `apply_max_size(factory, size)` mixes into the
   factory's protocol class, the way `apply_dialect` does: its `mouseMove`,
   `mouseDrag`, `captureRegion` and `stableRegion` take scaled values, its
   `pointer` reads back scaled, and a capture is shrunk where it is

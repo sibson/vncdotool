@@ -18,7 +18,7 @@ from vncdotool.client import (
     KasmVNCFactory,
     ProtocolError,
     RegionError,
-    ScaledClient,
+    VNCDoToolScaledClient,
     VMWareClient,
     VNCDoToolClient,
     VNCDoToolFactory,
@@ -699,8 +699,8 @@ class TestVNCDoToolClient(TestCase):
 
 class TestMaxSize(TestCase):
 
-    def client(self, width: int, height: int, max_size=None) -> ScaledClient:
-        client = ScaledClient()
+    def client(self, width: int, height: int, max_size=None) -> VNCDoToolScaledClient:
+        client = VNCDoToolScaledClient()
         client.factory = mock.Mock(cursor=CursorMode.OMIT)
         client.transport = mock.Mock()
         client.max_size = max_size
@@ -710,7 +710,7 @@ class TestMaxSize(TestCase):
         return client
 
     def test_the_scale_is_set_from_the_size_the_server_sends_on_connecting(self) -> None:
-        client = ScaledClient()
+        client = VNCDoToolScaledClient()
         client.factory = mock.Mock(cursor=CursorMode.OMIT, pseudodesktop=False)
         client.transport = mock.Mock()
         client.max_size = (1280, 1280)
@@ -789,7 +789,7 @@ class TestMaxSize(TestCase):
         factory = KasmVNCFactory()
         apply_max_size(factory, (800, 600))
         protocol = factory.buildProtocol(None)
-        self.assertIsInstance(protocol, ScaledClient)
+        self.assertIsInstance(protocol, VNCDoToolScaledClient)
         self.assertIsInstance(protocol, KasmVNCClient)
         self.assertEqual(protocol.max_size, (800, 600))
 
@@ -798,7 +798,7 @@ class TestMaxSize(TestCase):
             self.assertFalse(hasattr(VNCDoToolClient, name), name)
 
 
-def client_box(client: ScaledClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
+def client_box(client: VNCDoToolScaledClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
     nx, ny, nw, nh = client.regionToNative(x, y, w, h)
     return nx, ny, nx + nw, ny + nh
 

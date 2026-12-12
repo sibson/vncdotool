@@ -29,7 +29,7 @@ from .keys import KEYMAP
 from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
-TScaled = TypeVar("TScaled", bound="ScaledClient")
+TScaledClient = TypeVar("TScaledClient", bound="VNCDoToolScaledClient")
 TFile = Union[str, Path, IO[bytes]]
 
 log = logging.getLogger(__name__)
@@ -883,7 +883,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self._fullscreen = _FullScreenReceived.awaiting(width, height)
 
 
-class ScaledClient(VNCDoToolClient):
+class VNCDoToolScaledClient(VNCDoToolClient):
     max_size: tuple[int, int] | None = None
     scale: float = 1.0
 
@@ -931,7 +931,7 @@ class ScaledClient(VNCDoToolClient):
     def pointer(self) -> tuple[int, int]:
         return self.toScaled(self.x, self.y)
 
-    def mouseMove(self: TScaled, x: int, y: int) -> TScaled:
+    def mouseMove(self: TScaledClient, x: int, y: int) -> TScaledClient:
         return super().mouseMove(*self.toNative(x, y))
 
     def mouseDrag(self, x: int, y: int, step: int = 1) -> Deferred:
@@ -959,7 +959,7 @@ class ScaledClient(VNCDoToolClient):
 
 
 def apply_max_size(factory: VNCDoToolFactory, max_size: tuple[int, int] | None) -> None:
-    _mixInto(factory, ScaledClient, max_size=max_size)
+    _mixInto(factory, VNCDoToolScaledClient, max_size=max_size)
 
 
 class KasmVNCDialect(rfb.RFBClient):
@@ -1023,7 +1023,7 @@ def apply_dialect(factory: VNCDoToolFactory, name: str) -> None:
 
 def _mixInto(factory: VNCDoToolFactory | type[VNCDoToolFactory], mixin: type, **attrs: Any) -> None:
     """The CLI and the library each bring their own client subclass, so a
-    dialect or `ScaledClient` mixes into `factory.protocol` rather than
+    dialect or `VNCDoToolScaledClient` mixes into `factory.protocol` rather than
     replacing it.
     """
     factory.protocol = cast(

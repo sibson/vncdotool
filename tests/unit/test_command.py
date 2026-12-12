@@ -16,7 +16,7 @@ from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
 from vncdotool import command, pixelformat, websocket
-from vncdotool.client import AuthenticationError, ProtocolError, RegionError, ScaledClient, apply_max_size
+from vncdotool.client import AuthenticationError, ProtocolError, RegionError, VNCDoToolScaledClient, apply_max_size
 from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
 from vncdotool.loggingproxy import VNCLoggingServerProxy
@@ -164,8 +164,8 @@ class TestBuildCommandList(unittest.TestCase):
         self.factory.protocol = type(scaled_cli_client((1000, 1000)))
         self.call_build_commands_list('move 1 2 click 1 3 4 drag 5 6 rcapture r.png 1 2 3 4 rstable 1 1 2 3 4')
         called = [c.args[0] for c in self.deferred.addCallback.call_args_list]
-        for scaled in (ScaledClient.mouseMove, ScaledClient.mouseDrag, ScaledClient.captureRegion,
-                       ScaledClient.stableRegion):
+        for scaled in (VNCDoToolScaledClient.mouseMove, VNCDoToolScaledClient.mouseDrag, VNCDoToolScaledClient.captureRegion,
+                       VNCDoToolScaledClient.stableRegion):
             self.assertIn(scaled, called)
         self.assertNotIn(self.client.mouseMove, called)
 

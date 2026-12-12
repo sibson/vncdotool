@@ -43,7 +43,7 @@ from .client import (
     TClient,
     VNCDoToolClient,
     VNCDoToolFactory,
-    ScaledClient,
+    VNCDoToolScaledClient,
     apply_dialect,
     apply_max_size,
     factory_connect,
@@ -232,7 +232,7 @@ class JSONReport(Report):
                 "name": client.name.decode("utf-8", "replace"),
                 "width": client.width,
                 "height": client.height,
-                "scale": client.scale if isinstance(client, ScaledClient) else 1.0,
+                "scale": client.scale if isinstance(client, VNCDoToolScaledClient) else 1.0,
             }
             x, y = client.pointer
             pointer = {"x": x, "y": y}
