@@ -48,7 +48,12 @@ mildly annoyed to get the notification. Earn it.
   labels that predate this process — `bug`, `feature`, `help wanted`,
   `good first issue` — record the reporter's framing, not an investigation:
   nearly every open issue already carries `bug` or `feature`, and an issue
-  carrying only those is still untriaged.
+  carrying only those is still untriaged — unless its newest comment is a
+  triage comment (it ends with the attribution footer below). Outcome G
+  applies only `feature`, so label-only selection returns the same issues on
+  every run: the batch skips an issue until someone other than this process
+  comments on it. Select from the API, newest-comment check included, and
+  keep reading until you have the batch size.
 
   The batch is selected by querying the API and sorting by `updated_at`
   ascending. It is never read off the filesystem. Files under `evals/fixtures/`
