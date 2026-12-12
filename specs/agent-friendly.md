@@ -303,6 +303,19 @@ own daemon thread. Two ways to honour that:
 
 Never `api.shutdown()` until the process exits; a reactor cannot restart.
 
+**Transport: stdio only.** The client that starts the process is the only
+one that can drive the machine.
+
+- Rejected for v1: streamable HTTP. The SDK serves it with one call, but
+  then anything that reaches the port types and clicks on the machine --
+  any local process, and a browser page through DNS rebinding -- so it
+  needs token or OAuth auth and Origin checks. What it buys (an agent in a
+  container or on another host, a session outliving its client, clients
+  sharing a screen and fighting over the pointer) is no use case yet.
+- Rejected: a Unix socket. MCP defines stdio and streamable HTTP only, and
+  clients start a command or open a URL, so a socket needs a bridge in
+  front; a session outliving its client is HTTP's case too.
+
 **Tools.** Names follow the action vocabulary Anthropic's and OpenAI's
 computer tools share (screenshot, click, type, key, scroll, drag, wait), one
 tool per action as Anthropic's newest toolset does, so an agent's prior
