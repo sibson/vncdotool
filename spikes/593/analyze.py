@@ -11,6 +11,7 @@ def main(path: str) -> None:
     positions = []
     fence_sent = {}
     fence_back = {}
+    traced = {}
     for line in open(path):
         parts = line.split(maxsplit=1)
         if len(parts) < 2:
@@ -22,6 +23,10 @@ def main(path: str) -> None:
             moves.append((at, int(m.group(1))))
         elif m := re.match(r"pointer (-?\d+),(-?\d+)", what):
             seen.append((at, int(m.group(1)), int(m.group(2))))
+        elif what.startswith("dtrace attached"):
+            notes.append((at, what))
+        elif m := re.match(r"dtrace (\S+) (\S+)", what):
+            traced.setdefault(f"{m.group(1)} {m.group(2)}", []).append(at)
         elif m := re.match(r"recv PointerPos (\d+),(\d+)", what):
             positions.append((at, int(m.group(1)), int(m.group(2))))
         elif m := re.match(r"send ClientFence flags=0x8\w+ payload=(\d+)", what):
@@ -65,6 +70,14 @@ def main(path: str) -> None:
 
     def fenced(sent, x):
         return fence_back.get(x) if x in fence_sent else None
+
+    for name, times in sorted(traced.items()):
+        bins = [0] * 24
+        for at in times:
+            index = int((at - t0) / 0.5)
+            if 0 <= index < len(bins):
+                bins[index] += 1
+        print(f"  {name}: {len(times)} calls; per 0.5 s from t0: {' '.join(map(str, bins))}")
 
     print_stretches("cursor", moves, t0, landed, "landed", "dropped")
     if rects:

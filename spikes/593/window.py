@@ -71,6 +71,7 @@ CASES = {
                        cursor="server", probe=True),
     "pointerpos": dict(encodings=None, request_at=[0.0], reoffer_at=None, moves_from=0.2, moves_until=8.0,
                        probe=True),
+    "dtrace": dict(encodings=[rfb.Encoding.RAW], request_at=[4.0], reoffer_at=None, moves_from=0.2, moves_until=9.0),
     "fence": dict(encodings=None, request_at=[0.0], reoffer_at=None, moves_from=0.2, moves_until=8.0,
                   fence=True),
 }
