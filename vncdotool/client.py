@@ -124,7 +124,7 @@ class _StableWatch:
 
     def start(self) -> Deferred:
         if self.timeout is not None:
-            self.deadline = reactor.callLater(self.timeout, self._expire)
+            self.deadline = reactor.callLater(self.seconds + self.timeout, self._expire)
         if self.client.screen is not None:
             self.baseline = self.render()
             self._restart()
@@ -149,7 +149,7 @@ class _StableWatch:
             return
         self._stop()
         self.settled.errback(TimeoutError(
-            f"screen did not go {self.seconds:g}s without changing within {self.timeout:g}s"
+            f"screen did not go {self.seconds:g}s without changing within {self.seconds + self.timeout:g}s"
         ))
 
     def _stop(self) -> None:
@@ -568,7 +568,8 @@ class VNCDoToolClient(rfb.RFBClient):
             previous frame and still count as unchanged, on the scale
             :meth:`expectScreen` takes, and with the same default.
         :param blur: blur both frames by this radius before comparing.
-        :param timeout: fail with :class:`TimeoutError` after this many seconds.
+        :param timeout: fail with :class:`TimeoutError` if the screen has not
+            settled this many seconds after ``seconds`` could first have elapsed.
         """
         log.debug("stableScreen %f", seconds)
         return _StableWatch(
