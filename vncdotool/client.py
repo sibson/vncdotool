@@ -649,7 +649,13 @@ class VNCDoToolClient(rfb.RFBClient):
 
         box = (x * n, y * n, (x + w) * n, (y + h) * n)
         self._requireOnScreen(box)
-        return succeed(None).addCallback(self._expectCompare, box, self._fuzz(fuzz), self._blur(blur), n)
+        matched: Deferred = Deferred(self._abandonExpect)
+        succeed(None).addCallback(self._expectCompare, box, self._fuzz(fuzz), self._blur(blur), n).chainDeferred(matched)
+        return matched
+
+    def _abandonExpect(self, _: Deferred) -> None:
+        if self.pending_refresh is not None:
+            self.pending_refresh.cancel()
 
     def _fuzz(self, fuzz: int | None) -> int:
         """A server sending 5-bit red cannot reproduce most 8-bit values, so an

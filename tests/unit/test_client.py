@@ -1,6 +1,7 @@
 from unittest import TestCase, mock
 import io
 import struct
+import sys
 import unittest
 
 from PIL import Image, PngImagePlugin
@@ -1448,6 +1449,17 @@ class TestWaitTimeout(TestCase):
         assert fired == []
 
         self.clock.advance(1)
+        self.assertTimedOut(fired, "expect white.png: no match within 2s")
+
+    @mock.patch("vncdotool.client.Image.open")
+    def test_an_expect_through_more_rounds_than_the_recursion_limit_still_times_out(self, image_open) -> None:
+        image_open.return_value = Image.new("RGB", (4, 4), "white")
+        fired = self.outcome(self.client.expectScreen("white.png", 0, timeout=2))
+
+        for _ in range(sys.getrecursionlimit() * 2):
+            self.repaint()
+        self.clock.advance(2)
+
         self.assertTimedOut(fired, "expect white.png: no match within 2s")
 
     @mock.patch("vncdotool.client.Image.open")

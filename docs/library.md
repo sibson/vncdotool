@@ -75,7 +75,8 @@ reactor, and every later call queues behind it. A wait on the server --
 `expectScreen`, `expectRegion`, `captureScreen`, `captureRegion`,
 `stableScreen`, `stableRegion`, `resizeScreen` -- takes its own `timeout=`,
 which abandons the wait and frees the connection for the next call. For
-`stableScreen` and `stableRegion` it counts from the end of the window.
+`stableScreen` and `stableRegion` the deadline is `seconds + timeout` after
+the call, however often a change restarts the window.
 
 ```python
 try:
