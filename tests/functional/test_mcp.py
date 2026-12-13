@@ -42,8 +42,8 @@ class DrivesTheServer:
         async with Client(StdioServerParameters(command=argv[0], args=argv[1:])) as client:
             pressed = await client.call_tool("key", {"combo": self.scene, "screenshot": False})
             self.assertFalse(pressed.is_error, f"{self.server.name}: key {self.scene}: {pressed.content}")
-            shot = await client.call_tool("wait_stable", {"seconds": 1.0})
-            self.assertFalse(shot.is_error, f"{self.server.name}: wait_stable after {self.scene}: {shot.content}")
+            shot = await client.call_tool("stable", {"seconds": 1.0})
+            self.assertFalse(shot.is_error, f"{self.server.name}: stable after {self.scene}: {shot.content}")
             image = Image.open(io.BytesIO(base64.b64decode(shot.content[0].data))).convert("RGB")
             return json.loads(shot.content[1].text), image
 

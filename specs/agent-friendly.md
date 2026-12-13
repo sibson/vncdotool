@@ -251,7 +251,7 @@ in the 2.0 milestone.
 - `dclick BUTTON [X Y]` -- two presses with no delay between.
 - `pointer` exposes the client's own `x, y` (already tracked, and corrected
   by the cursor-position pseudo-encoding where a server sends it), as
-  `info` and `--json` do below; today no command reports it.
+  `--json` does below; today no command reports it.
 - An auth-type choice (`--auth vnc,none,...`) restricting what the client
   offers, which today takes overwriting `RFBClient.SUPPORTED_AUTHS`. **Wire change: check rfbproto's security-type
   sections and the `screen-sharing` fleet entry before designing it.**
@@ -319,7 +319,11 @@ one that can drive the machine.
 **Tools.** Names follow the action vocabulary Anthropic's and OpenAI's
 computer tools share (screenshot, click, type, key, scroll, drag, wait), one
 tool per action as Anthropic's newest toolset does, so an agent's prior
-transfers. Beyond the client, this layer must track the pointer,
+transfers. Where `vncdo` has a command for the same action the tool takes
+its name, so an agent that moves between the two reuses one vocabulary:
+`stable`, not `wait`, whose vendor meaning is a fixed sleep. `screenshot`
+keeps the vendor name, since it returns the image where `capture` writes a
+file. Beyond the client, this layer must track the pointer,
 reconnect, scale, settle, and render to memory rather than a temp file
 (`renderScreen()` already does).
 
@@ -330,11 +334,10 @@ reconnect, scale, settle, and render to memory rather than a temp file
 | `move` | `x, y` | `{x, y}` |
 | `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
 | `scroll` | `x, y, direction, amount=3` | screenshot after settle |
-| `type_text` | `text` | screenshot after settle |
+| `type` | `text` | screenshot after settle |
 | `key` | `combo` (vncdo key syntax: `ctrl-alt-del`) | screenshot after settle |
-| `wait_stable` | `seconds=1, region?` | screenshot |
+| `stable` | `seconds=1, region?` | screenshot |
 | `resize` | `width, height` | `{width, height}` |
-| `info` | -- | desktop name, size, pointer, negotiated encoding and pixel format |
 
 Every acting tool takes `screenshot: bool = true` and `settle: float = 0.5`:
 after acting it runs `stable settle` (bounded by the server's timeout) and
@@ -342,7 +345,7 @@ returns the image -- the "one call that acts and returns a fresh
 screenshot". `stable 0.5` waits for half a second without a change, not
 half a second flat, so a slow repaint only takes longer; one that pauses
 mid-way for more than that needs a larger `settle` or an explicit
-`wait_stable`.
+`stable`.
 
 No batch call in v1. An agent batches by passing `screenshot=false` to
 each action and taking one screenshot at the end, which keeps an error
@@ -372,8 +375,8 @@ leaving the process dead.
   reactor like every other wait. An incremental refresh is answered only
   once something changes, so on a still screen it never returns.
   `click` takes `count` 1-3. `--scale-down` takes what `vncdo
-  --scale-down` does and defaults to `auto`; `1` is native. Screenshots,
-  `resize` and `info` report the `scale_factor`.
+  --scale-down` does and defaults to `auto`; `1` is native. Screenshots
+  and `resize` report the `scale_factor`.
 - The session drops its connection and reopens it on the next call in
   three cases. The first is a call that fails with `CONNECTION_FAILED`,
   `CONNECTION_LOST`, `AUTHENTICATION_FAILED` or `PROTOCOL_ERROR`. The
