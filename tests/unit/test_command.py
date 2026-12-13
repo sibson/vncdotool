@@ -599,7 +599,7 @@ class TestCLICredentials(unittest.TestCase):
     def test_ardRequestCredentials_without_a_terminal_fails_naming_the_options(self, has_terminal):
         client = self.client
         client.transport = mock.Mock()
-        client.factory.username = 'alice'
+        client.factory.username = None
         client.factory.password = None
         with (
             mock.patch('builtins.input') as input_,
@@ -614,6 +614,20 @@ class TestCLICredentials(unittest.TestCase):
         assert reason.check(AuthenticationError)
         for named in ('-u/--username', '-p/--password', 'VNCDOTOOL_USERNAME', 'VNCDOTOOL_PASSWORD'):
             assert named in reason.getErrorMessage(), named
+
+    @mock.patch('vncdotool.command.has_terminal', return_value=True)
+    def test_ardRequestCredentials_given_a_username_prompts_only_for_the_password(self, has_terminal):
+        client = self.client
+        client.factory.username = 'alice'
+        client.factory.password = None
+        with (
+            mock.patch('builtins.input') as input_,
+            mock.patch('getpass.getpass', return_value='secret'),
+        ):
+            client.ardRequestCredentials()
+
+        input_.assert_not_called()
+        assert client.factory.password == 'secret'
 
     @mock.patch('vncdotool.command.has_terminal', return_value=False)
     def test_ardRequestCredentials_given_both_needs_no_terminal(self, has_terminal):

@@ -784,7 +784,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def vncRequestPassword(self) -> None:
         try:
-            self.factory.requirePassword()
+            self.factory.requireCredentials(username=False)
         except AuthenticationError as exc:
             self.refuseCredentials(str(exc))
             return
@@ -793,11 +793,10 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def ardRequestCredentials(self) -> None:
         try:
-            self.factory.requireCredentials()
+            self.factory.requireCredentials(username=True)
         except AuthenticationError as exc:
             self.refuseCredentials(str(exc))
             raise SecurityError(str(exc)) from exc
-        super().ardRequestCredentials()
 
     def refuseCredentials(self, reason: str) -> None:
         self.transport.loseConnection()
@@ -1124,13 +1123,18 @@ class VNCDoToolFactory(rfb.RFBFactory):
     username: str | None = None
     password: str | None = None
 
-    def requirePassword(self) -> None:
+    def missingCredentials(self, *, username: bool) -> list[str]:
+        missing = ["username"] if username and self.username is None else []
         if self.password is None:
-            raise AuthenticationError("password required, but none provided")
+            missing.append("password")
+        return missing
 
-    def requireCredentials(self) -> None:
-        if self.username is None or self.password is None:
-            raise AuthenticationError("the server wants a username and password: pass both username= and password=")
+    def requireCredentials(self, *, username: bool) -> None:
+        missing = self.missingCredentials(username=username)
+        if missing:
+            raise AuthenticationError(
+                f"the server wants a {' and '.join(missing)}: pass {' and '.join(f'{name}=' for name in missing)}"
+            )
 
     protocol = VNCDoToolClient
     shared = True

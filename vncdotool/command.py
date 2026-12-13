@@ -113,6 +113,12 @@ def has_terminal() -> bool:
         return False
 
 
+_CREDENTIAL_SOURCES = {
+    "username": ("-u/--username", "VNCDOTOOL_USERNAME"),
+    "password": ("-p/--password", "VNCDOTOOL_PASSWORD"),
+}
+
+
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
 
@@ -120,22 +126,19 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         super().__init__()
         self.report: Report = Report()
 
-    def requirePassword(self) -> None:
-        if self.password is None:
-            if not has_terminal():
-                raise AuthenticationError(
-                    "the server wants a password and there is no terminal to ask "
-                    "for one on: pass -p/--password or set VNCDOTOOL_PASSWORD"
-                )
-            self.password = getpass.getpass("VNC password:")
-
-    def requireCredentials(self) -> None:
-        if (self.username is None or self.password is None) and not has_terminal():
+    def requireCredentials(self, *, username: bool) -> None:
+        missing = self.missingCredentials(username=username)
+        if missing and not has_terminal():
+            flags = " and ".join(_CREDENTIAL_SOURCES[name][0] for name in missing)
+            env = " and ".join(_CREDENTIAL_SOURCES[name][1] for name in missing)
             raise AuthenticationError(
-                "the server wants a username and password and there is no terminal "
-                "to ask for them on: pass -u/--username and -p/--password, or set "
-                "VNCDOTOOL_USERNAME and VNCDOTOOL_PASSWORD"
+                f"the server wants a {' and '.join(missing)} and there is no terminal "
+                f"to ask on: pass {flags}, or set {env}"
             )
+        if "username" in missing:
+            self.username = input("username: ")
+        if "password" in missing:
+            self.password = getpass.getpass("VNC password:")
 
     def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:
         # losing the connection is never itself a success: the command chain
