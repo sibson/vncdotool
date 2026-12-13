@@ -399,6 +399,30 @@ class TestBuildCommandList(unittest.TestCase):
         with self.assertRaisesRegex(command.CommandParseError, r'^unknown cmd "json"$'):
             self.call_build_commands_list('json')
 
+    def test_unknown_word_after_type_says_to_quote_the_text(self) -> None:
+        with self.assertRaisesRegex(
+            command.CommandParseError,
+            r'^unknown cmd "Hopper": type takes one argument, so quote text with spaces: type "Grace Hopper"$',
+        ):
+            self.call_build_commands_list('type Grace Hopper')
+
+    def test_quote_hint_escapes_what_it_quotes(self) -> None:
+        with self.assertRaises(command.CommandParseError) as raised:
+            command.build_command_list(self.factory, ['type', 'say', '"hi"'])
+        self.assertTrue(str(raised.exception).endswith(r'type "say \"hi\""'))
+
+    def test_unknown_word_after_another_command_gets_no_type_hint(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, r'^unknown cmd "Hopper"$'):
+            self.call_build_commands_list('type Grace key a Hopper')
+
+    def test_unknown_word_in_a_script_after_type_says_to_quote_the_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            script = os.path.join(tmp, 'test.vdo')
+            with open(script, 'w') as f:
+                f.write('type Grace Hopper\n')
+            with self.assertRaisesRegex(command.CommandParseError, 'type "Grace Hopper"'):
+                command.build_command_list(self.factory, [script])
+
     def test_dash_argument_is_not_an_option(self) -> None:
         self.call_build_commands_list('key - type --json')
         self.assertEqual(self.added()[0], (self.client.keyPress, '-'))

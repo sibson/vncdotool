@@ -208,6 +208,10 @@ Send TEXT as one keypress per character, with `--delay` between them.
 Newlines are sent as `enter`, tabs as `tab`, `-` as `minus`, and carriage
 returns are dropped. Use `key` for named keys and combinations.
 
+TEXT is one argument, on the command line and in a script alike, so text
+with spaces is quoted: `type "Grace Hopper"`. Unquoted, the second word is
+read as a command and exits 2, the message showing the quoted form.
+
 A character up to U+00FF is sent as its Latin-1 keysym; anything above, as
 the X11 Unicode keysym, `0x01000000` plus its code point. X-based servers
 (TigerVNC, KasmVNC, x11vnc) type either. A server that maps keysyms through

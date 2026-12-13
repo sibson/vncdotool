@@ -428,6 +428,7 @@ def build_command_list(
     if delay:
         delay = float(delay) / 1000.0
 
+    typed_text: str | None = None
     while args:
         unparsed = list(args)
         label: list[str] = []
@@ -542,14 +543,21 @@ def build_command_list(
             x, y = int(args.pop(0)), int(args.pop(0))
             factory.deferred.addCallback(client.mouseDrag, x, y)
         elif os.path.isfile(cmd):
-            lex = shlex.shlex(open(cmd), posix=True)
-            lex.whitespace_split = True
-            args = list(lex) + args
+            with open(cmd) as script:
+                lex = shlex.shlex(script, posix=True)
+                lex.whitespace_split = True
+                args = list(lex) + args
             unparsed = [cmd] + args
         elif cmd.startswith("-"):
             raise CommandParseError(f'unknown cmd "{cmd}": options go before the commands')
+        elif typed_text is not None:
+            quoted = f"{typed_text} {cmd}".replace("\\", "\\\\").replace('"', '\\"')
+            raise CommandParseError(
+                f'unknown cmd "{cmd}": type takes one argument, so quote text with spaces: type "{quoted}"'
+            )
         else:
             raise CommandParseError('unknown cmd "%s"' % cmd)
+        typed_text = unparsed[1] if cmd == "type" else None
         typed = unparsed[: len(unparsed) - len(args)]
         if cmd == "type":
             typed = [cmd, f"<{len(typed[1])} characters>"]
