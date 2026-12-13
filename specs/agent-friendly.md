@@ -377,10 +377,10 @@ leaving the process dead.
 - The session drops its connection and reopens it on the next call in
   three cases. The first is a call that fails with `CONNECTION_FAILED`,
   `CONNECTION_LOST`, `AUTHENTICATION_FAILED` or `PROTOCOL_ERROR`. The
-  second is the proxy giving up on an answer: the call it gave up on
-  stays queued and blocks every later call. The third is the server
-  closing the connection, which the session checks for before each action
-  so the action is not written into a closed socket.
+  second is `api.ProxyTimeoutError`: the proxy cancels the call, but a
+  server that left it unanswered for the whole timeout is not trusted
+  with the next one. The third is the server closing the connection,
+  which the session checks for before it hands out the client.
 - A settle that times out is not a tool error: the action was sent, so
   the result says `"settled": false` rather than inviting a retry. The
   wait is bounded on the reactor (`stableScreen(timeout=)`), because the

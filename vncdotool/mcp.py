@@ -3,11 +3,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
-import contextlib
 import io
 import json
 import os
-import queue
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -21,7 +19,6 @@ from . import api
 from .client import (
     DIALECTS,
     SCROLL_BUTTONS,
-    AuthenticationError,
     ConnectionLostError,
     ScaleDown,
     VNCDoToolFactory,
@@ -128,14 +125,8 @@ def check_button(button: int) -> None:
         raise UsageError(f"button takes 1 (left), 2 (middle) or 3 (right), not {button}; scroll turns the wheel")
 
 
-def proxy_gave_up(exc: BaseException) -> bool:
-    return isinstance(exc, TimeoutError) and isinstance(exc.__context__, queue.Empty)
-
-
 class MCPClient(VNCDoToolScaledClient):
     def refreshWithin(self, timeout: float | None) -> Deferred:
-        if self.factory.lost:
-            raise ConnectionLostError("the server closed the connection")
         return self._withTimeout(self.refreshScreen(False), timeout, "screenshot: no screen update")
 
 
@@ -146,13 +137,6 @@ class MCPFactory(VNCDoToolFactory):
     def clientConnectionLost(self, connector: Any, reason: Any) -> None:
         self.lost = True
         super().clientConnectionLost(connector, reason)
-
-    def requireCredentials(self) -> None:
-        if self.username is None or self.password is None:
-            raise AuthenticationError(
-                "the server wants a username and password: pass -u/--username and -p/--password, "
-                "or set VNCDOTOOL_USERNAME and VNCDOTOOL_PASSWORD"
-            )
 
 
 def drop(proxy: Any) -> None:
@@ -234,9 +218,9 @@ class Session:
         if settle > 0:
             try:
                 self.wait_for_quiet(settle)
-            except TimeoutError as exc:
-                if proxy_gave_up(exc):
-                    raise
+            except api.ProxyTimeoutError:
+                raise
+            except TimeoutError:
                 settled = False
         if screenshot:
             shot = self.shot()
@@ -275,14 +259,9 @@ class Session:
         self.on_screen(client, (x1, y1), (x2, y2))
         client.mouseMove(x1, y1)
         client.mouseDown(button)
-        try:
-            for step in range(1, DRAG_STEPS + 1):
-                client.pause(DRAG_STEP_PAUSE)
-                client.mouseMove(x1 + (x2 - x1) * step // DRAG_STEPS, y1 + (y2 - y1) * step // DRAG_STEPS)
-        except Exception:
-            with contextlib.suppress(Exception):
-                client.mouseUp(button)
-            raise
+        for step in range(1, DRAG_STEPS + 1):
+            client.pause(DRAG_STEP_PAUSE)
+            client.mouseMove(x1 + (x2 - x1) * step // DRAG_STEPS, y1 + (y2 - y1) * step // DRAG_STEPS)
         client.mouseUp(button)
         return self.after_action(settle, screenshot)
 
@@ -358,7 +337,7 @@ def build_server(session: Session) -> Any:
             try:
                 return fn()
             except Exception as exc:
-                if error_kind(exc) in RECONNECT_AFTER or proxy_gave_up(exc):
+                if error_kind(exc) in RECONNECT_AFTER or isinstance(exc, api.ProxyTimeoutError):
                     session.forget()
                 raise
 

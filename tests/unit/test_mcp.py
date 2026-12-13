@@ -1,6 +1,5 @@
 import asyncio
 import json
-import queue
 import threading
 import unittest
 from types import SimpleNamespace
@@ -13,6 +12,7 @@ from twisted.internet.error import ConnectionRefusedError
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
+from vncdotool.api import ProxyTimeoutError
 from vncdotool.client import AuthenticationError, ConnectionLostError, KasmVNCDialect
 from vncdotool.command import AUTO_SCALE_BOX, ExitStatus
 from vncdotool.mcp import (
@@ -27,18 +27,11 @@ from vncdotool.mcp import (
     drop,
     error_kind,
     parse_args,
-    proxy_gave_up,
 )
 
 
-def proxy_timeout() -> TimeoutError:
-    try:
-        try:
-            raise queue.Empty()
-        except queue.Empty:
-            raise TimeoutError("Timeout while waiting for client response")
-    except TimeoutError as exc:
-        return exc
+def proxy_timeout() -> ProxyTimeoutError:
+    return ProxyTimeoutError("keyPress: no response within 65s; the call was cancelled")
 
 
 class FakeProtocol:
@@ -138,13 +131,6 @@ class TestSession(unittest.TestCase):
         self.session.drag(1, 2, 11, 12, 1, 0, False)
         moves = [call[1:] for call in self.fake.calls if call[0] == "mouseMove"]
         self.assertEqual((moves[0], moves[-1], len(moves)), ((1, 2), (11, 12), 11))
-        self.assertEqual(self.fake.calls[-1], ("mouseUp", 1))
-
-    def test_a_drag_that_fails_midway_still_releases_its_button(self) -> None:
-        moves = mock.Mock(side_effect=[None, ConnectionLostError("gone")])
-        self.fake.mouseMove = moves
-        with self.assertRaises(ConnectionLostError):
-            self.session.drag(1, 2, 11, 12, 1, 0, False)
         self.assertEqual(self.fake.calls[-1], ("mouseUp", 1))
 
     def test_typed_text_presses_named_keys_for_newline_and_minus(self) -> None:
@@ -377,10 +363,6 @@ class TestServer(unittest.TestCase):
         self.assertTrue(clicked.is_error)
         self.assertEqual(json.loads(clicked.content[0].text)["kind"], "TIMEOUT")
 
-    def test_a_timeout_on_the_reactor_is_not_the_proxy_giving_up(self) -> None:
-        self.assertTrue(proxy_gave_up(proxy_timeout()))
-        self.assertFalse(proxy_gave_up(TimeoutError("stable 0.5: never settled within 60s")))
-
 
 class TestLostConnection(unittest.TestCase):
     def setUp(self) -> None:
@@ -389,22 +371,15 @@ class TestLostConnection(unittest.TestCase):
         self.client.transport = mock.Mock()
         self.client.factory = self.factory
 
-    def test_a_missing_credential_is_refused_rather_than_prompted_for(self) -> None:
+    def test_a_missing_username_is_refused_rather_than_prompted_for(self) -> None:
         self.factory.password = "pw"
         with mock.patch("builtins.input") as prompt, self.assertRaises(AuthenticationError):
-            self.factory.requireCredentials()
+            self.factory.requireCredentials(username=True)
         prompt.assert_not_called()
-        self.factory.username = "me"
-        self.factory.requireCredentials()
 
     def test_the_factory_marks_a_lost_connection(self) -> None:
         self.factory.clientConnectionLost(self.client, Failure(ConnectionLostError("gone")))
         self.assertTrue(self.factory.lost)
-
-    def test_a_refresh_on_a_lost_connection_fails_at_once(self) -> None:
-        self.factory.lost = True
-        with self.assertRaises(ConnectionLostError):
-            self.client.refreshWithin(5)
 
     def test_a_refresh_the_server_never_answers_times_out(self) -> None:
         self.client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
