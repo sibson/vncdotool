@@ -24,6 +24,7 @@ from vncdotool.client import (
     VNCDoToolScaledClient,
 )
 from vncdotool.command import AUTO_SCALE_BOX, ExitStatus
+from vncdotool.keys import UnknownKeyError
 from vncdotool.mcp import (
     PROXY_MARGIN,
     Config,
@@ -117,6 +118,11 @@ class TestSession(unittest.TestCase):
         self.assertIsNone(self.session.key("ctrl-c", 1, 0, False))
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
 
+    def test_an_unknown_key_sends_nothing(self) -> None:
+        with self.assertRaisesRegex(UnknownKeyError, r'^unknown key "Foo": '):
+            self.session.key("ctrl-Foo", 0, False)
+        self.assertEqual(self.fake.calls, [])
+
     def test_a_settle_wait_extends_the_timeout_only_while_it_runs(self) -> None:
         self.session.key("a", 1, 2.0, False)
         self.assertEqual(self.fake.timeouts_seen, [62.0 + PROXY_MARGIN])
@@ -190,6 +196,7 @@ class RefusesBadArguments:
 ERROR_KINDS: dict[str, tuple[BaseException, ExitStatus]] = {
     "usage": (UsageError("x"), ExitStatus.USAGE),
     "off_screen_region": (RegionError("x"), ExitStatus.USAGE),
+    "unknown_key": (UnknownKeyError("x"), ExitStatus.USAGE),
     "timeout": (TimeoutError(), ExitStatus.TIMEOUT),
     "connection_lost": (ConnectionLostError("x"), ExitStatus.CONNECTION_LOST),
     "authentication": (AuthenticationError("x"), ExitStatus.AUTHENTICATION_FAILED),

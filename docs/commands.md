@@ -64,15 +64,19 @@ the screen can never match and fails immediately, exit 30. Needs [Pillow](https:
 ## key KEY [N]
 
 Press and release KEY, N times if given: `key right 50`. N is a whole
-number of 1 or more; `--delay` paces the presses as it does `type`. A single character is sent as itself, by the
-same rule as `type`; longer names
-come from the keysym table -- `enter`, `tab`, `del`, `f1`. `-`
-joins modifiers to a key: `ctrl-c`, `shift-a`, `ctrl-alt-del`.
+number of 1 or more; `--delay` paces the presses as it does `type`. A
+single character is sent as itself, by the
+same rule as `type`; longer names come from the keysym table, matched
+without regard to case -- `enter`, `tab`, `del`, `f1` -- and also take the
+X keysym names that xdotool and computer-use agents send: `Return`,
+`BackSpace`, `Escape`, `Page_Down`, `Prior`, `Control_L`, `super`.
+`-` or `+` joins modifiers to a key: `ctrl-c`, `ctrl+s`, `shift-a`,
+`ctrl-alt-del`.
 
-Because `-` is the separator, a hyphen as part of a combination has to be
-written `minus`: `key -` sends a hyphen, but `key ctrl--` is an error
-and `key ctrl-minus` is what to write. An unrecognised name is not
-reported; each part of it is sent as a literal character.
+A `-` or `+` at either end of a part is the key itself, so `key ctrl--`
+and `key shift-+` send a hyphen and a plus with their modifier; `minus` and
+`plus` name them too. An unrecognised name exits 2 before connecting,
+naming the part it could not read.
 
 `--force-caps` sends capitals as `shift-LETTER`, for servers that
 otherwise type them lowercase.

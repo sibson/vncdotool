@@ -31,6 +31,7 @@ from .command import (
     AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, TYPED_KEY_NAMES, ExitStatus, connect_failure_message, parse_scale_down,
 )
 from .cursor import CursorMode
+from .keys import UnknownKeyError, decode_key
 
 try:
     from mcp.server.mcpserver import MCPServer
@@ -63,7 +64,8 @@ DESCRIPTIONS = {
     "drag": "Press button at x1, y1, move to x2, y2 and release it there.",
     "scroll": "Turn the mouse wheel amount notches up, down, left or right at x, y.",
     "type": "Type text as keypresses; a newline presses Enter and a tab Tab.",
-    "key": "Press a key or combination count times: enter, tab, esc, f5, ctrl-c, ctrl-alt-del.",
+    "key": "Press a key or combination count times: enter, tab, esc, f5, Page_Down, ctrl-c, ctrl+shift+t, "
+           "ctrl-alt-del.",
     "stable": "Wait until the screen, or the region, has gone seconds without changing; then screenshot it.",
     "resize": "Ask the server to make its desktop width x height, in its own pixels.",
 }
@@ -101,7 +103,7 @@ class Shot:
 
 
 def error_kind(exc: BaseException) -> ExitStatus:
-    if isinstance(exc, (UsageError, RegionError)):
+    if isinstance(exc, (UsageError, RegionError, UnknownKeyError)):
         return ExitStatus.USAGE
     if isinstance(exc, ConnectionLostError):
         return ExitStatus.CONNECTION_LOST
@@ -330,6 +332,7 @@ class Session:
     def key(self, combo: str, count: int, settle: float, screenshot: bool) -> Acted:
         if count < 1:
             raise UsageError(f"count takes 1 or more presses, not {count}")
+        decode_key(combo)
         client = self.client()
         for _ in range(count):
             client.keyPress(combo)

@@ -78,6 +78,18 @@ class TestBuildCommandList(unittest.TestCase):
     def test_key_missing(self) -> None:
         pass
 
+    def test_x_key_names_are_accepted(self) -> None:
+        self.call_build_commands_list('key Return keydown Control_L keyup ctrl+s')
+        self.assertEqual(self.added(), [
+            (self.client.keyPress, 'Return'),
+            (self.client.keyDown, 'Control_L'),
+            (self.client.keyUp, 'ctrl+s'),
+        ])
+
+    def test_unknown_key_name_is_a_parse_error(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, r'^unknown key "Foo": '):
+            self.call_build_commands_list('kup ctrl-Foo')
+
     def test_move(self) -> None:
         self.call_build_commands_list('move 100 200')
         self.assertCalled(self.client.mouseMove, 100, 200)
@@ -952,6 +964,13 @@ class TestBuildTool(unittest.TestCase):
             command.build_tool(self.options, ['key'])
 
         assert raised.exception.code == command.ExitStatus.USAGE
+
+    def test_unknown_key_exits_usage_before_connecting(self, reactor, connect) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            command.build_tool(self.options, ['key', 'Foo'])
+
+        assert raised.exception.code == command.ExitStatus.USAGE
+        connect.assert_not_called()
 
     def test_invalid_command_argument_exits_usage(self, reactor, connect) -> None:
         with self.assertRaises(SystemExit) as raised:

@@ -49,6 +49,7 @@ from .client import (
     apply_scale_down,
     factory_connect,
 )
+from .keys import UnknownKeyError, decode_key
 from .loggingproxy import VNCLoggingServerFactory
 from .replay import Capture
 
@@ -384,6 +385,15 @@ BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
 }
 
 
+KEY_ACTIONS: dict[str, Callable[..., object]] = {
+    "key": VNCDoToolClient.keyPress,
+    "kdown": VNCDoToolClient.keyDown,
+    "keydown": VNCDoToolClient.keyDown,
+    "kup": VNCDoToolClient.keyUp,
+    "keyup": VNCDoToolClient.keyUp,
+}
+
+
 TYPED_KEY_NAMES = {"\n": "enter", "\t": "tab", "-": "minus"}
 
 
@@ -434,21 +444,19 @@ def build_command_list(
         label: list[str] = []
         factory.deferred.addCallback(report.running, label)
         cmd = args.pop(0)
-        if cmd == "key":
+        if cmd in KEY_ACTIONS:
             key = args.pop(0)
-            count = _leading_ints(args, 1) or [1]
+            try:
+                decode_key(key)
+            except UnknownKeyError as exc:
+                raise CommandParseError(str(exc)) from exc
+            count = (_leading_ints(args, 1) or [1]) if cmd == "key" else [1]
             if count[0] < 1:
                 raise CommandParseError(f"key takes a count of 1 or more, not {count[0]}")
             for press in range(count[0]):
                 if press and delay:
                     factory.deferred.addCallback(client.pause, delay)
-                factory.deferred.addCallback(client.keyPress, key)
-        elif cmd in ("kdown", "keydown"):
-            key = args.pop(0)
-            factory.deferred.addCallback(client.keyDown, key)
-        elif cmd in ("kup", "keyup"):
-            key = args.pop(0)
-            factory.deferred.addCallback(client.keyUp, key)
+                factory.deferred.addCallback(KEY_ACTIONS[cmd], key)
         elif cmd in ("move", "mousemove"):
             x, y = int(args.pop(0)), int(args.pop(0))
             factory.deferred.addCallback(client.mouseMove, x, y)
