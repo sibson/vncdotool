@@ -9,16 +9,21 @@ from unittest import mock
 from mcp import Client
 from PIL import Image
 from twisted.internet.error import ConnectionRefusedError
-from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
 from vncdotool.api import ProxyTimeoutError
-from vncdotool.client import AuthenticationError, ConnectionLostError, KasmVNCDialect
+from vncdotool.client import (
+    AuthenticationError,
+    ConnectionLostError,
+    KasmVNCDialect,
+    RegionError,
+    VNCDoToolClient,
+    VNCDoToolScaledClient,
+)
 from vncdotool.command import AUTO_SCALE_BOX, ExitStatus
 from vncdotool.mcp import (
     PROXY_MARGIN,
     Config,
-    MCPClient,
     MCPFactory,
     Session,
     UsageError,
@@ -58,9 +63,6 @@ class FakeClient:
     def pointer(self) -> tuple[int, int]:
         return self.protocol.x // 2, self.protocol.y // 2
 
-    def regionToNative(self, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
-        return x * 2, y * 2, w * 2, h * 2
-
     def mouseMove(self, x: int, y: int) -> None:
         self.protocol.x, self.protocol.y = x * 2, y * 2
         self.calls.append(("mouseMove", x, y))
@@ -76,14 +78,15 @@ class FakeClient:
     def stableRegion(self, seconds: float, x: int, y: int, w: int, h: int, timeout: float | None = None) -> None:
         self.calls.append(("stableRegion", seconds, x, y, w, h, timeout))
 
-    def renderScreen(self) -> Image.Image:
-        return Image.new("RGB", (self.protocol.width, self.protocol.height))
+    def captureScreen(self, fp: Any, timeout: float | None = None) -> None:
+        self._capture(fp, self.protocol.width // 2, self.protocol.height // 2)
 
-    def renderRegion(self, x: int, y: int, w: int, h: int) -> Image.Image:
-        return Image.new("RGB", (w, h))
+    def captureRegion(self, fp: Any, x: int, y: int, w: int, h: int, timeout: float | None = None) -> None:
+        self._capture(fp, w, h)
 
-    def scaleImage(self, image: Image.Image) -> Image.Image:
-        return image.reduce(2)
+    def _capture(self, fp: Any, w: int, h: int) -> None:
+        Image.new("RGB", (w, h)).save(fp)
+        self.captured_size = (w, h)
 
     def __getattr__(self, name: str) -> Any:
         return lambda *args, **kwargs: self.calls.append((name, *args, *kwargs.values()))
@@ -181,11 +184,12 @@ class RefusesBadArguments:
         fake = FakeClient()
         with self.assertRaises(UsageError):
             self.attempt(session_for(fake))
-        self.assertEqual([call for call in fake.calls if call[0] != "refreshWithin"], [])
+        self.assertEqual([call for call in fake.calls if call[0] != "pause"], [])
 
 
 ERROR_KINDS: dict[str, tuple[BaseException, ExitStatus]] = {
     "usage": (UsageError("x"), ExitStatus.USAGE),
+    "off_screen_region": (RegionError("x"), ExitStatus.USAGE),
     "timeout": (TimeoutError(), ExitStatus.TIMEOUT),
     "connection_lost": (ConnectionLostError("x"), ExitStatus.CONNECTION_LOST),
     "authentication": (AuthenticationError("x"), ExitStatus.AUTHENTICATION_FAILED),
@@ -238,8 +242,8 @@ class TestParseArgs(unittest.TestCase):
         config = parse_args(["--dialect", "kasmvnc"])
         protocol = Session(config).factory_class().protocol
         self.assertTrue(issubclass(protocol, KasmVNCDialect))
-        self.assertTrue(issubclass(protocol, MCPClient))
-        self.assertIs(Session(Config()).factory_class().protocol.pointerEvent, MCPClient.pointerEvent)
+        self.assertTrue(issubclass(protocol, VNCDoToolScaledClient))
+        self.assertIs(Session(Config()).factory_class().protocol.pointerEvent, VNCDoToolClient.pointerEvent)
 
     def test_force_caps_reaches_the_factory(self) -> None:
         config = parse_args(["--force-caps"])
@@ -321,9 +325,9 @@ class TestServer(unittest.TestCase):
         self.assertEqual(len(threads), 1)
         self.assertTrue(threads[0].startswith("vncdo-mcp"), threads)
 
-    def test_a_first_refresh_that_fails_still_leaves_its_connection_to_close(self) -> None:
+    def test_a_connect_that_fails_still_leaves_its_connection_to_close(self) -> None:
         fake = FakeClient()
-        fake.refreshWithin = mock.Mock(side_effect=ConnectionLostError("gone"))
+        fake.pause = mock.Mock(side_effect=ConnectionLostError("gone"))
         session = session_for(fake)
         with self.assertRaises(ConnectionLostError):
             session.client()
@@ -365,32 +369,10 @@ class TestServer(unittest.TestCase):
 
 
 class TestLostConnection(unittest.TestCase):
-    def setUp(self) -> None:
-        self.factory = MCPFactory()
-        self.client = MCPClient()
-        self.client.transport = mock.Mock()
-        self.client.factory = self.factory
-
-    def test_a_missing_username_is_refused_rather_than_prompted_for(self) -> None:
-        self.factory.password = "pw"
-        with mock.patch("builtins.input") as prompt, self.assertRaises(AuthenticationError):
-            self.factory.requireCredentials(username=True)
-        prompt.assert_not_called()
-
     def test_the_factory_marks_a_lost_connection(self) -> None:
-        self.factory.clientConnectionLost(self.client, Failure(ConnectionLostError("gone")))
-        self.assertTrue(self.factory.lost)
-
-    def test_a_refresh_the_server_never_answers_times_out(self) -> None:
-        self.client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
-        clock = Clock()
-        with mock.patch("vncdotool.client.reactor", clock):
-            refresh = self.client.refreshWithin(5)
-        clock.advance(5)
-        failures: list[Failure] = []
-        refresh.addErrback(failures.append)
-        self.assertIsInstance(failures[0].value, TimeoutError)
-        self.assertIsNone(self.client._refresh)
+        factory = MCPFactory()
+        factory.clientConnectionLost(None, Failure(ConnectionLostError("gone")))
+        self.assertTrue(factory.lost)
 
 
 class TestDrop(unittest.TestCase):

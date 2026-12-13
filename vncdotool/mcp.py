@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from typing import Any, Callable, Union
 
 from twisted.internet import reactor
-from twisted.internet.defer import Deferred
 from twisted.internet.interfaces import IReactorThreads
 
 from . import api
@@ -20,9 +19,11 @@ from .client import (
     DIALECTS,
     SCROLL_BUTTONS,
     ConnectionLostError,
+    RegionError,
     ScaleDown,
     VNCDoToolFactory,
-    VNCDoToolScaledClient,
+    apply_dialect,
+    apply_scale_down,
 )
 from .command import AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, TYPED_KEY_NAMES, ExitStatus, parse_scale_down
 from .cursor import CursorMode
@@ -95,7 +96,7 @@ class Shot:
 
 
 def error_kind(exc: BaseException) -> ExitStatus:
-    if isinstance(exc, UsageError):
+    if isinstance(exc, (UsageError, RegionError)):
         return ExitStatus.USAGE
     if isinstance(exc, ConnectionLostError):
         return ExitStatus.CONNECTION_LOST
@@ -125,13 +126,7 @@ def check_button(button: int) -> None:
         raise UsageError(f"button takes 1 (left), 2 (middle) or 3 (right), not {button}; scroll turns the wheel")
 
 
-class MCPClient(VNCDoToolScaledClient):
-    def refreshWithin(self, timeout: float | None) -> Deferred:
-        return self._withTimeout(self.refreshScreen(False), timeout, "screenshot: no screen update")
-
-
 class MCPFactory(VNCDoToolFactory):
-    protocol = MCPClient
     lost = False
 
     def clientConnectionLost(self, connector: Any, reason: Any) -> None:
@@ -158,14 +153,14 @@ class Session:
 
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
-        dialect = DIALECTS[config.dialect]
-        bases = (MCPClient,) if dialect is None else (dialect, MCPClient)
-        return type("MCPSessionFactory", (MCPFactory,), {
-            "protocol": type("MCPSessionClient", bases, {"scale_down": config.scale_down}),
+        factory = type("MCPSessionFactory", (MCPFactory,), {
             "tls_ca_certs": config.tls_ca_cert,
             "tls_allow_unverified": config.tls_insecure_skip_verify,
             "force_caps": config.force_caps,
         })
+        apply_dialect(factory, config.dialect)
+        apply_scale_down(factory, config.scale_down)
+        return factory
 
     def client(self) -> Any:
         if self.proxy is not None and self.proxy.factory.lost:
@@ -180,7 +175,7 @@ class Session:
                 cursor=CursorMode.OMIT,
             )
             self.proxy = proxy
-            proxy.refreshWithin(self.config.timeout or None)
+            proxy.pause(0)
         return self.proxy
 
     def proxy_timeout(self, window: float) -> float | None:
@@ -206,12 +201,14 @@ class Session:
     def shot(self, region: list[int] | None = None) -> Shot:
         check_region(region)
         client = self.client()
-        client.refreshWithin(self.config.timeout or None)
-        image = client.renderRegion(*client.regionToNative(*region)) if region else client.renderScreen()
-        image = client.scaleImage(image)
         out = io.BytesIO()
-        image.save(out, format="PNG")
-        return Shot(out.getvalue(), image.width, image.height, client.scale_factor)
+        out.name = "screenshot.png"
+        if region:
+            client.captureRegion(out, *region, timeout=self.config.timeout or None)
+        else:
+            client.captureScreen(out, timeout=self.config.timeout or None)
+        width, height = client.captured_size
+        return Shot(out.getvalue(), width, height, client.scale_factor)
 
     def after_action(self, settle: float, screenshot: bool) -> Acted:
         settled = True
