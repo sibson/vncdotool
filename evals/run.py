@@ -25,8 +25,8 @@ DESKTOP = ("A Linux desktop is served over VNC at 127.0.0.1 port 5960, with no p
 SURFACE_NOTE = {
     "cli": "The vncdotool package is installed and its `vncdo` CLI is on PATH. Its guide for agents is "
            "./llms.txt in this directory.",
-    "mcp": "A vncdotool MCP server named `vnc` is connected to that machine. vncdotool's guide for agents "
-           "is ./llms.txt in this directory.",
+    "mcp": "A vncdotool MCP server named `vnc` is connected to that machine, started with `--output-dir "
+           "./flow`. vncdotool's guide for agents is ./llms.txt in this directory.",
 }
 
 
@@ -152,7 +152,8 @@ def claude_cmd(task, model, surface, run_dir, prompt):
     if surface == "cli" or task.get("cli"):
         tools += [f"Bash({rule})" for rule in SHELL_ALLOW]
     if surface == "mcp":
-        cfg = {"mcpServers": {"vnc": {"command": str(BIN / "vncdo-mcp"), "args": ["-s", SERVER]}}}
+        cfg = {"mcpServers": {"vnc": {"command": str(BIN / "vncdo-mcp"),
+                                      "args": ["-s", SERVER, "--output-dir", str(run_dir / "flow")]}}}
         (run_dir / "mcp.json").write_text(json.dumps(cfg))
         cmd += ["--mcp-config", str(run_dir / "mcp.json")]
         tools.append("mcp__vnc")
@@ -167,7 +168,8 @@ def opencode_cmd(task, model, surface, run_dir, prompt):
            "permission": {"bash": bash, "edit": "allow", "read": "allow", "webfetch": "deny",
                           "websearch": "deny", "external_directory": "deny", "task": "deny"}}
     if surface == "mcp":
-        cfg["mcp"] = {"vnc": {"type": "local", "command": [str(BIN / "vncdo-mcp"), "-s", SERVER]}}
+        cfg["mcp"] = {"vnc": {"type": "local", "command": [str(BIN / "vncdo-mcp"), "-s", SERVER,
+                                                           "--output-dir", str(run_dir / "flow")]}}
     (run_dir / "opencode.json").write_text(json.dumps(cfg, indent=1))
     return ["opencode", "run", "--pure", "--dir", str(run_dir), "--format", "json", "-m", OPENCODE_MODELS[model],
             prompt]
