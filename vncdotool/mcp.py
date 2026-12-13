@@ -142,13 +142,16 @@ class Session:
                 self.config.server,
                 self.config.password,
                 self.factory_class(),
-                timeout=self.config.timeout or None,
+                timeout=self.proxy_timeout(0),
                 username=self.config.username,
                 cursor=CursorMode.OMIT,
             )
             self.proxy = proxy
             proxy.refreshScreen(False)
         return self.proxy
+
+    def proxy_timeout(self, window: float) -> float | None:
+        return window + self.config.timeout + PROXY_MARGIN if self.config.timeout else None
 
     def forget(self) -> None:
         proxy, self.proxy = self.proxy, None
@@ -158,15 +161,14 @@ class Session:
     def wait_for_quiet(self, seconds: float, region: list[int] | None = None) -> None:
         check_region(region)
         client = self.client()
-        limit = seconds + self.config.timeout if self.config.timeout else None
-        client.timeout = limit + PROXY_MARGIN if limit is not None else None
+        client.timeout = self.proxy_timeout(seconds)
         try:
             if region:
-                client.stableRegion(seconds, *region, timeout=limit)
+                client.stableRegion(seconds, *region, timeout=self.config.timeout or None)
             else:
-                client.stableScreen(seconds, timeout=limit)
+                client.stableScreen(seconds, timeout=self.config.timeout or None)
         finally:
-            client.timeout = self.config.timeout or None
+            client.timeout = self.proxy_timeout(0)
 
     def shot(self, region: list[int] | None = None) -> Shot:
         check_region(region)
@@ -243,7 +245,7 @@ class Session:
 
     def resize(self, width: int, height: int) -> dict[str, Any]:
         client = self.client()
-        client.resizeScreen(width, height)
+        client.resizeScreen(width, height, timeout=self.config.timeout or None)
         protocol = client.protocol
         return {"width": protocol.width, "height": protocol.height, "scale_factor": client.scale_factor}
 

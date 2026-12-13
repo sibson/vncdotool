@@ -74,7 +74,7 @@ class FakeClient:
         return image.reduce(2)
 
     def __getattr__(self, name: str) -> Any:
-        return lambda *args: self.calls.append((name, *args))
+        return lambda *args, **kwargs: self.calls.append((name, *args, *kwargs.values()))
 
 
 def session_for(fake: FakeClient, **config: Any) -> Session:
@@ -90,7 +90,7 @@ class TestSession(unittest.TestCase):
         shot = self.session.click(10, 20, 1, 1, 0.5, True)
         self.assertIn(("mouseMove", 10, 20), self.fake.calls)
         self.assertIn(("mousePress", 1), self.fake.calls)
-        self.assertIn(("stableScreen", 0.5, 60.5), self.fake.calls)
+        self.assertIn(("stableScreen", 0.5, 60.0), self.fake.calls)
         assert shot is not None and not isinstance(shot, dict)
         self.assertEqual((shot.width, shot.height, shot.scale_factor, shot.settled), (128, 96, 2, True))
 
@@ -105,7 +105,7 @@ class TestSession(unittest.TestCase):
     def test_a_settle_wait_extends_the_timeout_only_while_it_runs(self) -> None:
         self.session.key("a", 2.0, False)
         self.assertEqual(self.fake.timeouts_seen, [62.0 + PROXY_MARGIN])
-        self.assertEqual(self.fake.timeout, 60.0)
+        self.assertEqual(self.fake.timeout, 60.0 + PROXY_MARGIN)
 
     def test_a_settle_that_times_out_keeps_the_action_and_says_so(self) -> None:
         self.fake.never_settles = True
@@ -143,7 +143,12 @@ class TestSession(unittest.TestCase):
 
     def test_wait_stable_passes_the_scaled_region_through(self) -> None:
         self.session.wait_stable(1.0, [1, 1, 4, 4])
-        self.assertIn(("stableRegion", 1.0, 1, 1, 4, 4, 61.0), self.fake.calls)
+        self.assertIn(("stableRegion", 1.0, 1, 1, 4, 4, 60.0), self.fake.calls)
+
+    def test_a_resize_gives_up_before_the_proxy_does(self) -> None:
+        self.session.resize(800, 600)
+        self.assertIn(("resizeScreen", 800, 600, 60.0), self.fake.calls)
+        self.assertEqual(self.session.proxy_timeout(0), 60.0 + PROXY_MARGIN)
 
     def test_info_reports_the_scaled_pointer(self) -> None:
         self.fake.protocol.x, self.fake.protocol.y = 100, 50
