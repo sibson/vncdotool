@@ -531,6 +531,15 @@ script needs no pruning.
   directory.
 - Agent think-time is not a `pause`: the agent appends a `stable` after an
   action whose effect a later line depends on.
+- Over MCP the server writes the lines: every acting tool returns `vdo`,
+  its step as one `.vdo` line, ending in `stable S` for a settle that
+  completed. An agent never holds a screenshot's bytes, only the image, so
+  a reference is `screenshot(save="ok.png")`: the server writes the PNG it
+  returned, already scaled and stamped, and returns `expect ok.png` (or
+  `rexpect ok.png X Y` for a region). Saving is off until `vncdo-mcp
+  --output-dir DIR` grants a directory at launch, and a name that is not a
+  `.png` inside it is refused: the server writes outside the client's own
+  file permissions, so the launch command is where that write is granted.
 
 ### 7. `--json` for the CLI (impact medium, effort S-M)
 
