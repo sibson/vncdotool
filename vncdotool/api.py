@@ -110,7 +110,7 @@ class ThreadedVNCClientProxy:
         def callable_threaded_proxy(*args: Any, **kwargs: Any) -> Any:
             results: queue.Queue[Any] = queue.Queue()
             running: list[Deferred] = []
-            abandoned = False
+            abandoned = threading.Event()
 
             def threaded_call(
                 protocol: VNCDoToolClient, *args: Any, **kwargs: Any
@@ -119,15 +119,14 @@ class ThreadedVNCClientProxy:
                     results.put(result)
                     return protocol
 
-                if abandoned:
+                if abandoned.is_set():
                     return protocol
                 d = maybeDeferred(method, protocol, *args, **kwargs).addBoth(deliver)
                 running.append(d)
                 return d
 
             def abandon() -> None:
-                nonlocal abandoned
-                abandoned = True
+                abandoned.set()
                 for d in running:
                     d.cancel()
 
