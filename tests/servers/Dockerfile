@@ -242,6 +242,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         tint2 \
         firefox-esr \
         fonts-dejavu-core \
+        xdotool \
+        scrot \
     && rm -rf /var/lib/apt/lists/*
 
 RUN sed -i 's|</applications>|<application class="*"><maximized>yes</maximized></application></applications>|' /etc/xdg/openbox/rc.xml \

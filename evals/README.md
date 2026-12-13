@@ -29,19 +29,20 @@ before every run instead, which also gives Firefox a fresh profile.
 
 ## The Internet tasks
 
-Nine more tasks run on Sauce Labs' [the-internet](https://github.com/saucelabs/the-internet)
+Seven more tasks run on Sauce Labs' [the-internet](https://github.com/saucelabs/the-internet)
 (Apache-2.0), the compose service `the-internet`, built from a pinned commit
 of its repository, which Firefox reaches at `http://the-internet:5000`. They
 are left out of the default `--tasks`, so recorded batches stay comparable;
 name them to run them:
 
-    make eval EVAL_ARGS="--tasks alert,drag,hover,dropdown,late"
-    make eval EVAL_ARGS="--tasks login,controls,tables,editor"
+    make eval EVAL_ARGS="--tasks alert,drag,hover,dropdown,late,controls,editor"
 
-The first five are one widget each, on a page that already shows it, and the
-prompt names the widget. The other four are harder: the prompt states a goal
-rather than the control that reaches it, and each needs several steps, with
-the page changing between them.
+Each covers a kind of input the web app's tasks do not: a browser dialog,
+a held-button drag, a hover, a native popup list, a wait, a target that
+moves after a delay, an iframe with key combinations. They are not meant to
+rank models: Haiku, Sonnet and Opus all solve them. They show whether an
+agent does as well through vncdotool as through its own computer-use tool
+(see Conditions).
 
 | Task | Page | The agent must | Graded on |
 |------|------|----------------|-----------|
@@ -50,9 +51,7 @@ the page changing between them.
 | `hover` | `/hovers` | hover the third avatar and leave the pointer there | the "name: user3" caption and its link |
 | `dropdown` | `/dropdown` | choose Option 2 in a `<select>` | the select's text |
 | `late` | `/dynamic_loading/2` | press Start and wait for the element | the "Hello World!" heading |
-| `login` | `/` | find the login page among the examples, read the credentials it gives, and sign in | the "Secure Area" heading and "Logged in as tomsmith" |
 | `controls` | `/dynamic_controls` | remove the checkbox, enable the disabled field and type `vncdotool`; both buttons act after a delay and move what is below them | the Add button that replaces Remove, and the enabled field's text, each at its own offset |
-| `tables` | `/tables` | scroll to the second of two identical tables and sort it by amount due, highest first; the header shows no sort direction | the "Example 2" heading and the first two rows |
 | `editor` | `/iframe` | replace the text in a TinyMCE editor inside an iframe with `vncdotool`, bold and centred | the editor's first line |
 
 the-internet keeps no record of what was done, so these are graded from the
@@ -81,8 +80,22 @@ appears five seconds later either way.
 
 `--conditions` takes `MODEL:SURFACE` pairs. `MODEL` is a `claude --model`
 alias, run as `claude -p`, or an `oc-*` name from `OPENCODE_MODELS`, run
-as `opencode run`. `SURFACE` is `cli` (`vncdo` allowed in Bash) or `mcp`
-(`vncdo-mcp` connected; the `script` task also gets `vncdo`).
+as `opencode run`. `SURFACE` is `cli` (`vncdo` allowed in Bash), `mcp`
+(`vncdo-mcp` connected; the `script` task also gets `vncdo`), or
+`computer`, the baseline the other two are measured against.
+
+`computer` gives the model (`haiku`, `sonnet` or `opus`, the current
+version of each) Anthropic's own computer-use tool,
+`computer_toolset_20260801`, in a plain Messages API loop,
+`evals/computer.py`, as Anthropic's computer-use demo does: each action runs
+as `xdotool` inside the desktop container, and each screenshot is `scrot`
+there, halved to 1280x720 as `--scale-down auto` halves the vncdo agents'
+screenshots, with coordinates doubled back. It needs Anthropic API
+credentials (`ant auth login`, or `ANTHROPIC_API_KEY`), and its cost is
+computed from the response's token usage at list prices. It has no shell,
+so it cannot run `script`. Its harness differs from `claude -p` in its
+system prompt and in waiting 0.5 s before each screenshot where `vncdo-mcp`
+waits for the screen to settle, so compare it per task, not to the cent.
 
 ## Tracking improvement
 

@@ -61,6 +61,7 @@ vncdo-mcp = "vncdotool.mcp:main"
 
 [dependency-groups]
 dev = [
+    "anthropic>=2.17.0",
     "coverage>=7.10",
     "flake8",
     "mypy",
