@@ -369,6 +369,20 @@ class TestBuildCommandList(unittest.TestCase):
         with self.assertRaises(command.CommandParseError):
             self.call_build_commands_list('ra 100 200')
 
+    def test_trailing_option_says_options_go_first(self) -> None:
+        with self.assertRaisesRegex(
+            command.CommandParseError, r'^unknown cmd "--json": options go before the commands$'
+        ):
+            self.call_build_commands_list('capture foo.png --json')
+
+    def test_unknown_word_gets_no_option_hint(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, r'^unknown cmd "json"$'):
+            self.call_build_commands_list('json')
+
+    def test_dash_argument_is_not_an_option(self) -> None:
+        self.call_build_commands_list('key - type --json')
+        self.assertEqual(self.added()[0], (self.client.keyPress, '-'))
+
     def test_insert_delay(self) -> None:
         self.call_build_commands_list('click 1 key a', delay=100)
         self.assertEqual(self.added(), [

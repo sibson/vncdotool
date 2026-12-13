@@ -538,6 +538,8 @@ def build_command_list(
             lex.whitespace_split = True
             args = list(lex) + args
             unparsed = [cmd] + args
+        elif cmd.startswith("-"):
+            raise CommandParseError(f'unknown cmd "{cmd}": options go before the commands')
         else:
             raise CommandParseError('unknown cmd "%s"' % cmd)
         typed = unparsed[: len(unparsed) - len(args)]

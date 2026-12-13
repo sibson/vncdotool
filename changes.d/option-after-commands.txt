@@ -1,0 +1,1 @@
+An option given after the commands, such as `vncdo -s HOST capture x.png --json`, now fails with `unknown cmd "--json": options go before the commands` instead of a bare `unknown cmd` (@sibson)
