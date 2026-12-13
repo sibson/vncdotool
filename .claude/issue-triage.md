@@ -9,6 +9,7 @@ file first. Edit the process there; edit this file here.
 - Slug: `sibson/vncdotool` — `OWNER` = `sibson`, `NAME` = `vncdotool`.
 - Maintainer login (`MAINTAINER`): `sibson`.
 - Overdue threshold: **90 days**.
+- Session name: `vncdotool - Triage`.
 - Evals: `.claude/issue-triage-evals/` (fixtures in `fixtures/`). See its
   `README.md`.
 
