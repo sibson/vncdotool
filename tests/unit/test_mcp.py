@@ -114,11 +114,11 @@ class TestSession(unittest.TestCase):
         self.assertEqual(self.fake.calls.count(("mousePress", 1)), 3)
 
     def test_settle_zero_does_not_wait(self) -> None:
-        self.assertIsNone(self.session.key("ctrl-c", 0, False))
+        self.assertIsNone(self.session.key("ctrl-c", 1, 0, False))
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
 
     def test_a_settle_wait_extends_the_timeout_only_while_it_runs(self) -> None:
-        self.session.key("a", 2.0, False)
+        self.session.key("a", 1, 2.0, False)
         self.assertEqual(self.fake.timeouts_seen, [62.0 + PROXY_MARGIN])
         self.assertEqual(self.fake.timeout, 60.0 + PROXY_MARGIN)
 
@@ -128,13 +128,18 @@ class TestSession(unittest.TestCase):
         assert shot is not None and not isinstance(shot, dict)
         self.assertIs(shot.settled, False)
         self.assertIn(("mousePress", 1), self.fake.calls)
-        self.assertEqual(self.session.key("a", 0.5, False), {"settled": False})
+        self.assertEqual(self.session.key("a", 1, 0.5, False), {"settled": False})
 
-    def test_a_drag_presses_moves_in_steps_and_releases(self) -> None:
+    def test_a_drag_presses_drags_and_releases(self) -> None:
         self.session.drag(1, 2, 11, 12, 1, 0, False)
-        moves = [call[1:] for call in self.fake.calls if call[0] == "mouseMove"]
-        self.assertEqual((moves[0], moves[-1], len(moves)), ((1, 2), (11, 12), 11))
-        self.assertEqual(self.fake.calls[-1], ("mouseUp", 1))
+        self.assertEqual(
+            self.fake.calls[1:],
+            [("mouseMove", 1, 2), ("mouseDown", 1), ("mouseDrag", 11, 12), ("mouseUp", 1)],
+        )
+
+    def test_a_key_count_presses_that_many_times(self) -> None:
+        self.session.key("right", 3, 0, False)
+        self.assertEqual(self.fake.calls[1:], [("keyPress", "right")] * 3)
 
     def test_typed_text_presses_named_keys_for_newline_and_minus(self) -> None:
         self.session.type_("a-\n", 0, False)
@@ -162,6 +167,7 @@ BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
     "click_button_zero": lambda session: session.click(1, 1, 0, 1, 0, False),
     "click_wheel_button": lambda session: session.click(1, 1, 4, 1, 0, False),
     "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0, 0, False),
+    "key_no_presses": lambda session: session.key("a", 0, 0, False),
     "shot_three_numbers": lambda session: session.shot([1, 2, 3]),
     "stable_three_numbers": lambda session: session.stable(1.0, [1, 2, 3]),
     "move_negative": lambda session: session.move(-1, 5),
@@ -366,13 +372,18 @@ class TestServer(unittest.TestCase):
         _, clicked = call_tools(session_for(fake), ("key", {"combo": "a", "screenshot": False}))
         self.assertEqual(json.loads(clicked.content[0].text), {"settled": False, "vdo": "key a"})
 
-    def test_a_drag_line_moves_in_the_same_steps_as_the_drag(self) -> None:
-        fake = FakeClient()
-        _, dragged = call_tools(session_for(fake), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12, "settle": 0}))
-        words = shlex.split(json.loads(dragged.content[-1].text)["vdo"])
-        moves = [(int(words[i + 1]), int(words[i + 2])) for i, word in enumerate(words) if word == "move"]
-        self.assertEqual(moves, [call[1:] for call in fake.calls if call[0] == "mouseMove"])
-        self.assertEqual((words[3:5], words[-2:]), (["mousedown", "1"], ["mouseup", "1"]))
+    def test_a_drag_line_is_the_cli_drag_recipe(self) -> None:
+        _, dragged = call_tools(session_for(FakeClient()), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12, "settle": 0}))
+        self.assertEqual(json.loads(dragged.content[-1].text)["vdo"], "mousedown 1 1 2 drag 11 12 mouseup 1")
+
+    def test_a_key_line_carries_its_count_only_when_repeated(self) -> None:
+        _, once, many = call_tools(
+            session_for(FakeClient()),
+            ("key", {"combo": "right", "settle": 0}),
+            ("key", {"combo": "right", "count": 50, "settle": 0}),
+        )
+        self.assertEqual(json.loads(once.content[-1].text)["vdo"], "key right")
+        self.assertEqual(json.loads(many.content[-1].text)["vdo"], "key right 50")
 
     def test_a_typed_line_reads_back_as_the_text_through_the_script_lexer(self) -> None:
         text = "it's #1\n\"quoted\"\ttab"
@@ -459,7 +470,7 @@ class TestServer(unittest.TestCase):
         session.client()
         first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop") as drop:
-            session.key("a", 0, False)
+            session.key("a", 1, 0, False)
         drop.assert_called_once_with(first)
         self.assertNotIn(("keyPress", "a"), first.calls)
         self.assertIn(("keyPress", "a"), second.calls)

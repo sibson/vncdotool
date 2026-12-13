@@ -1,6 +1,6 @@
 # Key Repeat and a Fast Drag
 
-Status: design accepted, not built. Two frictions an agent-usability eval
+Status: design accepted and built; the Firefox drag-and-drop check on the eval desktop is still to run. Two frictions an agent-usability eval
 (Claude Haiku driving a 2560x1440 TigerVNC desktop with Firefox through
 `vncdo` and `vncdo-mcp`) ran into: no way to press a key N times, and a
 CLI `drag` too slow to use.

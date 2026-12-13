@@ -1,0 +1,4 @@
+`key KEY [N]` presses a key N times, and the MCP `key` tool takes `count`;
+`drag` (and `VNCDoToolClient.mouseDrag`) moves in ten steps 0.02 s apart, so a
+drag of any length takes 0.2 s instead of 0.2 s per pixel, and the MCP `drag`
+tool's `vdo` line is `mousedown 1 X1 Y1 drag X2 Y2 mouseup 1` (@sibson)

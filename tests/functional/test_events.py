@@ -174,6 +174,24 @@ class TestVNCEVSink(TestCase):
         logs = wait_for_log_line("vncev", points, offset=offset)
         self.assertInOrder(logs, points)
 
+    def test_a_long_drag_arrives_in_ten_steps(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(VNCEV, "mousedown", "1", "10", "20", "drag", "410", "20", "mouseup", "1")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        points = [rf"Ptr: mouse button mask 0x1 at {x},20\b" for x in range(10, 411, 40)]
+        logs = wait_for_log_line("vncev", points, offset=offset)
+        self.assertInOrder(logs, points)
+
+    def test_a_key_count_presses_the_key_that_many_times(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(VNCEV, "key", "a", "3", "key", "b")
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        events = [rf"{edge}:.*\({k}\)" for k in ("0x61", "0x61", "0x61", "0x62") for edge in ("down", "up")]
+        logs = wait_for_log_line("vncev", events, offset=offset)
+        self.assertInOrder(logs, events)
+
     def test_type_seen_by_vncev(self) -> None:
         offset = len(_compose_logs("vncev"))
         result = run_vncdo(VNCEV, "type", "abc")

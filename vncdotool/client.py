@@ -56,6 +56,8 @@ except ImportError:
 UNICODE_KEYSYM_OFFSET = 0x01000000
 
 SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
+DRAG_STEPS = 10
+DRAG_STEP_PAUSE = 0.02
 
 
 def _char_keysym(char: str) -> int:
@@ -695,18 +697,17 @@ class VNCDoToolClient(rfb.RFBClient):
             raise ValueError(f"pointer position {x},{y}: RFB coordinates are 0 to 65535")
 
     @inlineCallbacks
-    def mouseDrag(self, x: int, y: int, step: int = 1) -> Generator[Deferred, Any, None]:
+    def mouseDrag(self, x: int, y: int, step: int | None = None) -> Generator[Deferred, Any, None]:
         """Move the mouse point to position (x, y) in increments of step"""
         log.debug("mouseDrag %d,%d", x, y)
         self._checkPosition(x, y)
         ox, oy = self.x, self.y
         dx, dy = x - ox, y - oy
         dmax = max(abs(dx), abs(dy))
-        for s in range(0, dmax, step):
-            self._movePointer(ox + dx * s // dmax, oy + dy * s // dmax)
-            yield self.pause(0.2)
-
-        self._movePointer(x, y)
+        steps = max(1, min(dmax, DRAG_STEPS) if step is None else -(-dmax // step))
+        for s in range(1, steps + 1):
+            self._movePointer(ox + dx * s // steps, oy + dy * s // steps)
+            yield self.pause(DRAG_STEP_PAUSE)
 
         returnValue(self)
 
@@ -1021,7 +1022,7 @@ class VNCDoToolScaledClient(VNCDoToolClient):
     def mouseMove(self: TScaledClient, x: int, y: int) -> TScaledClient:
         return super().mouseMove(*self.toNative(x, y))
 
-    def mouseDrag(self, x: int, y: int, step: int = 1) -> Deferred:
+    def mouseDrag(self, x: int, y: int, step: int | None = None) -> Deferred:
         return super().mouseDrag(*self.toNative(x, y), step)
 
     def captureRegion(

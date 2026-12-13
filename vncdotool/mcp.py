@@ -40,8 +40,6 @@ except ImportError:
     HAVE_MCP = False
 
 SETTLE = 0.5
-DRAG_STEPS = 10
-DRAG_STEP_PAUSE = 0.02
 PROXY_MARGIN = 5.0
 RECONNECT_AFTER = frozenset({
     ExitStatus.CONNECTION_FAILED,
@@ -65,7 +63,7 @@ DESCRIPTIONS = {
     "drag": "Press button at x1, y1, move to x2, y2 and release it there.",
     "scroll": "Turn the mouse wheel amount notches up, down, left or right at x, y.",
     "type": "Type text as keypresses; a newline presses Enter and a tab Tab.",
-    "key": "Press a key or combination: enter, tab, esc, f5, ctrl-c, ctrl-alt-del.",
+    "key": "Press a key or combination count times: enter, tab, esc, f5, ctrl-c, ctrl-alt-del.",
     "stable": "Wait until the screen, or the region, has gone seconds without changing; then screenshot it.",
     "resize": "Ask the server to make its desktop width x height, in its own pixels.",
 }
@@ -152,12 +150,11 @@ def click_script(x: int, y: int, button: int, count: int) -> list[list[Any]]:
 
 
 def drag_script(x1: int, y1: int, x2: int, y2: int, button: int) -> list[list[Any]]:
-    script: list[list[Any]] = [["move", x1, y1], ["mousedown", button]]
-    for step in range(1, DRAG_STEPS + 1):
-        script.append(["pause", DRAG_STEP_PAUSE])
-        script.append(["move", x1 + (x2 - x1) * step // DRAG_STEPS, y1 + (y2 - y1) * step // DRAG_STEPS])
-    script.append(["mouseup", button])
-    return script
+    return [["mousedown", button, x1, y1], ["drag", x2, y2], ["mouseup", button]]
+
+
+def key_script(combo: str, count: int) -> list[list[Any]]:
+    return [["key", combo, count] if count > 1 else ["key", combo]]
 
 
 class MCPFactory(VNCDoToolFactory):
@@ -308,9 +305,7 @@ class Session:
         self.on_screen(client, (x1, y1), (x2, y2))
         client.mouseMove(x1, y1)
         client.mouseDown(button)
-        for step in range(1, DRAG_STEPS + 1):
-            client.pause(DRAG_STEP_PAUSE)
-            client.mouseMove(x1 + (x2 - x1) * step // DRAG_STEPS, y1 + (y2 - y1) * step // DRAG_STEPS)
+        client.mouseDrag(x2, y2)
         client.mouseUp(button)
         return self.after_action(settle, screenshot)
 
@@ -332,8 +327,12 @@ class Session:
                 client.keyPress(TYPED_KEY_NAMES.get(char, char))
         return self.after_action(settle, screenshot)
 
-    def key(self, combo: str, settle: float, screenshot: bool) -> Acted:
-        self.client().keyPress(combo)
+    def key(self, combo: str, count: int, settle: float, screenshot: bool) -> Acted:
+        if count < 1:
+            raise UsageError(f"count takes 1 or more presses, not {count}")
+        client = self.client()
+        for _ in range(count):
+            client.keyPress(combo)
         return self.after_action(settle, screenshot)
 
     def stable(self, seconds: float, region: list[int] | None) -> Shot:
@@ -442,9 +441,9 @@ def build_server(session: Session) -> Any:
                           [["type", text.replace("\r", "")]], settle)
 
     @tool
-    async def key(combo: str, screenshot: bool = True, settle: float = SETTLE) -> CallToolResult:
-        return await call("key", {"combo": combo}, lambda: session.key(combo, settle, screenshot),
-                          [["key", combo]], settle)
+    async def key(combo: str, count: int = 1, screenshot: bool = True, settle: float = SETTLE) -> CallToolResult:
+        return await call("key", {"combo": combo, "count": count},
+                          lambda: session.key(combo, count, settle, screenshot), key_script(combo, count), settle)
 
     @tool
     async def stable(seconds: float = 1.0, region: list[int] | None = None) -> CallToolResult:
