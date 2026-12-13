@@ -29,13 +29,19 @@ before every run instead, which also gives Firefox a fresh profile.
 
 ## The Internet tasks
 
-Five more tasks run on Sauce Labs' [the-internet](https://github.com/saucelabs/the-internet)
+Nine more tasks run on Sauce Labs' [the-internet](https://github.com/saucelabs/the-internet)
 (Apache-2.0), the compose service `the-internet`, built from a pinned commit
 of its repository, which Firefox reaches at `http://the-internet:5000`. They
 are left out of the default `--tasks`, so recorded batches stay comparable;
 name them to run them:
 
     make eval EVAL_ARGS="--tasks alert,drag,hover,dropdown,late"
+    make eval EVAL_ARGS="--tasks login,controls,tables,editor"
+
+The first five are one widget each, on a page that already shows it, and the
+prompt names the widget. The other four are harder: the prompt states a goal
+rather than the control that reaches it, and each needs several steps, with
+the page changing between them.
 
 | Task | Page | The agent must | Graded on |
 |------|------|----------------|-----------|
@@ -44,6 +50,10 @@ name them to run them:
 | `hover` | `/hovers` | hover the third avatar and leave the pointer there | the "name: user3" caption and its link |
 | `dropdown` | `/dropdown` | choose Option 2 in a `<select>` | the select's text |
 | `late` | `/dynamic_loading/2` | press Start and wait for the element | the "Hello World!" heading |
+| `login` | `/` | find the login page among the examples, read the credentials it gives, and sign in | the "Secure Area" heading and "Logged in as tomsmith" |
+| `controls` | `/dynamic_controls` | remove the checkbox, enable the disabled field and type `vncdotool`; both buttons act after a delay and move what is below them | the Add button that replaces Remove, and the enabled field's text, each at its own offset |
+| `tables` | `/tables` | scroll to the second of two identical tables and sort it by amount due, highest first; the header shows no sort direction | the "Example 2" heading and the first two rows |
+| `editor` | `/iframe` | replace the text in a TinyMCE editor inside an iframe with `vncdotool`, bold and centred | the editor's first line |
 
 the-internet keeps no record of what was done, so these are graded from the
 screen, never from the agent's reply. Before a task's first run in a batch,
@@ -54,11 +64,14 @@ It refuses to go on if the solved page looks the same as the unsolved one
 in the task's regions. Each run starts by checking the page matches
 `initial.png` in those regions. After the agent finishes, the harness runs
 the task's settle step (park the pointer away from the regions; for
-`dropdown`, a click on empty space too, to drop the focus ring; for `hover`,
-nothing), captures `graded.png` at full resolution, and meets the goal only
-if every region matches `solved.png` pixel for pixel (a channel may differ
-by 32), at one shared vertical offset, so a scrolled page still passes. The
-offset is recorded as `offset`.
+`dropdown` and `controls`, a click on empty space too, to drop the focus
+ring; for `editor`, a click in the editor's empty space first, to clear any
+selection; for `hover`, nothing), captures `graded.png` at full resolution,
+and meets the goal only if every region matches `solved.png` pixel for pixel
+(a channel may differ by 32), at one shared vertical offset, so a scrolled
+page still passes. The offset is recorded as `offset`. `controls` gives each
+region its own offset, since the order the agent does the two steps in
+decides which status line is left between them.
 
 A zoomed page fails, as does a pointer left on the hover caption itself.
 `late` shows that Start was pressed, not that the agent waited: the heading
