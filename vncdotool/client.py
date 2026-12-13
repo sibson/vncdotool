@@ -16,7 +16,7 @@ from struct import pack
 from typing import IO, Any, Callable, Generator, NoReturn, Sequence, TypeVar, Union, cast
 
 from twisted.internet import reactor
-from twisted.internet.defer import Deferred, fail, inlineCallbacks, returnValue, succeed
+from twisted.internet.defer import Deferred, inlineCallbacks, returnValue, succeed
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
 from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport
 from twisted.internet.protocol import connectionDone
@@ -90,8 +90,8 @@ class DesktopResizeError(VNCDoException):
 
 
 class ConnectionLostError(VNCDoException):
-    """The connection dropped before or while a capture, expect, refresh,
-    resize or stable watch was waiting on the server"""
+    """The connection dropped before a command was sent, or while it was
+    still waiting on the server"""
 
 
 class _StableWatch:
@@ -122,8 +122,8 @@ class _StableWatch:
     def start(self) -> Deferred:
         if self.client.screen is not None:
             self.baseline = self.render()
-            self._restart()
             self._request(incremental=True)
+            self._restart()
         else:
             # Nothing to compare against yet; ask for the whole screen and
             # start the window once a frame has arrived.
@@ -239,6 +239,20 @@ class _PendingResize:
         self.target: tuple[int, int] | None = target
 
 
+class _ClosedTransport:
+    def __init__(self, transport: Any) -> None:
+        self._transport = transport
+
+    def write(self, data: bytes) -> None:
+        raise ConnectionLostError("connection lost before sending to the server")
+
+    def writeSequence(self, data: Sequence[bytes]) -> None:
+        self.write(b"".join(data))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._transport, name)
+
+
 def _past(window: float, timeout: float | None) -> float | None:
     return None if timeout is None else window + timeout
 
@@ -257,7 +271,6 @@ class VNCDoToolClient(rfb.RFBClient):
     _raw_mode_format: rfb.PixelFormat | None = None
     _raw_mode = ""
     _refresh: _PendingRefresh | None = None
-    _lost = False
 
     cursor: Image.Image | None = None
     cmask: Image.Image | None = None
@@ -285,17 +298,13 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
-        self._lost = True
+        self.transport = _ClosedTransport(self.transport)
         if self._resize is not None:
             self._resizeFailed("connection lost before the server answered")
         if self._refresh is not None:
             refresh, self._refresh = self._refresh, None
             refresh.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
         self.factory.clientConnectionLost(self, reason)
-
-    def _requireConnected(self, command: str) -> None:
-        if self._lost:
-            raise ConnectionLostError(f"connection lost before {command}")
 
     def _decodeKey(self, key: str) -> list[int]:
         if self.factory.force_caps:
@@ -319,7 +328,6 @@ class VNCDoToolClient(rfb.RFBClient):
 
         :param key: either [a-z] or a from :const:`KEYMAP`.
         """
-        self._requireConnected(f"keyPress {key}")
         keys = self._decodeKey(key)
         log.debug("keyPress %s", keys)
         for k in keys:
@@ -330,7 +338,6 @@ class VNCDoToolClient(rfb.RFBClient):
         return self
 
     def keyDown(self: TClient, key: str) -> TClient:
-        self._requireConnected(f"keyDown {key}")
         keys = self._decodeKey(key)
         log.debug("keyDown %s", keys)
         for k in keys:
@@ -339,7 +346,6 @@ class VNCDoToolClient(rfb.RFBClient):
         return self
 
     def keyUp(self: TClient, key: str) -> TClient:
-        self._requireConnected(f"keyUp {key}")
         keys = self._decodeKey(key)
         log.debug("keyUp %s", keys)
         for k in keys:
@@ -372,7 +378,6 @@ class VNCDoToolClient(rfb.RFBClient):
         :param button: [1-n]
         """
         log.debug("mouseDown %s", button)
-        self._requireConnected(f"mouseDown {button}")
         self.buttons |= self._buttonBit(button)
         self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
 
@@ -384,7 +389,6 @@ class VNCDoToolClient(rfb.RFBClient):
         :param button: [1-n]
         """
         log.debug("mouseUp %s", button)
-        self._requireConnected(f"mouseUp {button}")
         self.buttons &= ~self._buttonBit(button)
         self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
 
@@ -423,14 +427,12 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._withTimeout(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred:
-        if self._lost:
-            return fail(ConnectionLostError("connection lost before asking for a screen update"))
         if incremental:
             received = _FullScreenReceived.satisfied()
         else:
             received = _FullScreenReceived.awaiting(self.width, self.height)
-        refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
         self.framebufferUpdateRequest(incremental=incremental)
+        refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
         return refresh.deferred
 
     def _abandonRefresh(self, d: Deferred) -> None:
@@ -682,7 +684,6 @@ class VNCDoToolClient(rfb.RFBClient):
         return self
 
     def _movePointer(self, x: int, y: int) -> None:
-        self._requireConnected(f"move {x} {y}")
         self._checkPosition(x, y)
         self.x, self.y = x, y
         self._moved_at = time.monotonic()
@@ -716,8 +717,6 @@ class VNCDoToolClient(rfb.RFBClient):
             raise ValueError((width, height))
         if self._resize is not None:
             raise DesktopResizeError("a resize is already in flight")
-        if self._lost:
-            return fail(ConnectionLostError("connection lost before asking for a resize"))
 
         pending = self._resize = _PendingResize((width, height), self._abandonResize)
         if rfb.Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE in self.negotiated_encodings:
@@ -871,7 +870,6 @@ class VNCDoToolClient(rfb.RFBClient):
         log.info(f"clipboard copy {text!r}")
 
     def paste(self: TClient, message: str) -> TClient:
-        self._requireConnected("paste")
         self.clientCutText(message)
         return self
 

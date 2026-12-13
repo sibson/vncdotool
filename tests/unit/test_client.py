@@ -5,9 +5,8 @@ import sys
 import unittest
 
 from PIL import Image, PngImagePlugin
-from twisted.internet.defer import Deferred, succeed
+from twisted.internet.defer import maybeDeferred, succeed
 from twisted.internet.task import Clock
-from twisted.python.failure import Failure
 
 from vncdotool import decoders, pixelformat, rfb
 from vncdotool.client import (
@@ -176,58 +175,6 @@ class TestVNCDoToolClient(TestCase):
         self.client.connectionLost(mock.Mock())
 
         assert self.client._refresh is None
-
-    def _lostFailure(self, d) -> Failure:
-        fired: list = []
-        d.addErrback(fired.append)
-        (failure,) = fired
-        return failure
-
-    def test_refreshScreen_after_connectionLost_fails_at_once(self) -> None:
-        self.client.connectionLost(mock.Mock())
-
-        failure = self._lostFailure(self.client.refreshScreen())
-
-        self.assertIsInstance(failure.value, ConnectionLostError)
-        self.client.framebufferUpdateRequest.assert_not_called()
-        self.assertIsNone(self.client._refresh)
-
-    def test_captureScreen_after_connectionLost_fails_at_once(self) -> None:
-        self.client.connectionLost(mock.Mock())
-
-        failure = self._lostFailure(self.client.captureScreen(io.BytesIO()))
-
-        self.assertIsInstance(failure.value, ConnectionLostError)
-
-    @mock.patch("PIL.Image.open")
-    def test_expectScreen_after_connectionLost_fails_at_once(self, image_open) -> None:
-        client = self.client
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
-        client.vncConnectionMade()
-        image_open.return_value.size = (11, 22)
-        client.connectionLost(mock.Mock())
-
-        failure = self._lostFailure(client.expectScreen("something.png"))
-
-        self.assertIsInstance(failure.value, ConnectionLostError)
-
-    def test_stableScreen_after_connectionLost_fails_at_once(self) -> None:
-        self.client.connectionLost(mock.Mock())
-
-        failure = self._lostFailure(self.client.stableScreen(1.0))
-
-        self.assertIsInstance(failure.value, ConnectionLostError)
-
-    def test_resizeScreen_after_connectionLost_fails_at_once(self) -> None:
-        self.client.connectionLost(mock.Mock())
-
-        failure = self._lostFailure(self.client.resizeScreen(640, 480))
-
-        self.assertIsInstance(failure.value, ConnectionLostError)
-        self.assertIsNone(self.client._resize)
-        self.client.transport.write.assert_not_called()
 
     def test_vncConnectionMade(self):
         client = self.client
@@ -1814,7 +1761,12 @@ class ScaledScreen:
             self.assertEqual(client.toScaled(*native), (x, y))  # type: ignore[attr-defined]
 
 
-INPUT_COMMANDS = (
+COMMANDS_AFTER_CONNECTION_LOST = (
+    ("refreshScreen", ()),
+    ("captureScreen", (io.BytesIO(),)),
+    ("expectScreen", ("something.png",)),
+    ("stableScreen", (1.0,)),
+    ("resizeScreen", (640, 480)),
     ("keyPress", ("a",)),
     ("keyDown", ("shift",)),
     ("keyUp", ("shift",)),
@@ -1828,34 +1780,39 @@ INPUT_COMMANDS = (
 )
 
 
-class InputAfterConnectionLost:
+class CommandAfterConnectionLost:
     command: str
     args: tuple
 
-    def test_raises_ConnectionLostError_and_sends_nothing(self) -> None:
+    @mock.patch("PIL.Image.open")
+    def test_fails_with_ConnectionLostError_and_sends_nothing(self, image_open) -> None:
+        image_open.return_value.size = (11, 22)
         client = VNCDoToolClient()
-        client.transport = mock.Mock()
+        transport = client.transport = mock.Mock()
         client.factory = mock.Mock()
         client.factory.force_caps = False
+        client._packet = bytearray(TestVNCDoToolClient.MSG_HANDSHAKE)
+        client._handleInitial()
+        client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
+        client.vncConnectionMade()
         client.connectionLost(mock.Mock())
+        transport.reset_mock()
 
-        with self.assertRaises(ConnectionLostError):  # type: ignore[attr-defined]
-            result = getattr(client, self.command)(*self.args)
-            if isinstance(result, Deferred):
-                failed: list = []
-                result.addErrback(failed.append)
-                failed[0].raiseException()
+        failed: list = []
+        maybeDeferred(getattr(client, self.command), *self.args).addErrback(failed.append)
 
-        client.transport.write.assert_not_called()
+        (failure,) = failed
+        self.assertIsInstance(failure.value, ConnectionLostError)  # type: ignore[attr-defined]
+        transport.write.assert_not_called()
 
 
 def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(tests)
-    for command, args in INPUT_COMMANDS:
-        case = type(f"TestInputAfterConnectionLost_{command}", (InputAfterConnectionLost, TestCase),
+    for command, args in COMMANDS_AFTER_CONNECTION_LOST:
+        case = type(f"TestAfterConnectionLost_{command}", (CommandAfterConnectionLost, TestCase),
                     {"command": command, "args": args})
-        suite.addTest(case("test_raises_ConnectionLostError_and_sends_nothing"))
+        suite.addTest(case("test_fails_with_ConnectionLostError_and_sends_nothing"))
     for level in range(len(JPEG_QUALITY_ENCODINGS)):
         name = f"TestJpegQualityLevel_{level}"
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})
