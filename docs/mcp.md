@@ -9,6 +9,9 @@ connection that lasts the whole session. It ships as an optional extra, so
 uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver
 ```
 
+`vncdo mcp` runs the same server and takes the same options; it is how the
+entry in the MCP registry starts it.
+
 The server speaks MCP on stdin and stdout; an MCP client starts it. For
 Claude Code:
 

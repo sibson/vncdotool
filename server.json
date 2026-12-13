@@ -16,9 +16,10 @@
       "version": "2.0.1.dev0",
       "runtimeHint": "uvx",
       "runtimeArguments": [
-        {"type": "named", "name": "--from", "value": "vncdotool[mcp]"}
+        {"type": "named", "name": "--with", "value": "vncdotool[mcp]==2.0.1.dev0"}
       ],
       "packageArguments": [
+        {"type": "positional", "value": "mcp"},
         {"type": "named", "name": "--server", "description": "VNC server address, in any form vncdo -s takes", "isRequired": true}
       ],
       "transport": {"type": "stdio"},

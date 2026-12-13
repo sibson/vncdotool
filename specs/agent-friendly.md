@@ -402,6 +402,16 @@ leaving the process dead.
   pinned `mcp-publisher` whose sigstore bundle is verified against the
   registry's release workflow, logging in with GitHub OIDC so no token is
   stored.
+- The registry entry launches `vncdo mcp`, not `vncdo-mcp`: `uvx --with
+  vncdotool[mcp]==VERSION vncdotool@VERSION mcp --server HOST`. The
+  schema has no field naming a command, and VS Code builds a PyPI entry
+  as `uvx <runtimeArguments> <identifier>@<version> <packageArguments>`,
+  so the package's own `vncdotool` script is always the command and the
+  extra can only come in through `--with`. Rejected: `--from
+  vncdotool[mcp]` with `vncdo-mcp` as a runtime argument, as some
+  registry entries do; VS Code appends `vncdotool@VERSION` after it and
+  `vncdo-mcp` refuses the stray argument. `publish.yml` stamps the
+  version into the `--with` pin as well as the package's.
 
 ### 5. Screenshot scaling with coordinate mapping (impact high, effort M)
 

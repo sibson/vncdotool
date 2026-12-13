@@ -147,7 +147,7 @@ jobs:
         working-directory: source
         run: |
           version="${GITHUB_REF_NAME#v}"
-          jq --arg v "$version" '.version = $v | .packages[0].version = $v' server.json > server.json.new
+          jq --arg v "$version" '.version = $v | .packages[0].version = $v | .packages[0].runtimeArguments[0].value = "vncdotool[mcp]==\($v)"' server.json > server.json.new
           mv server.json.new server.json
           ../mcp-publisher login github-oidc
           ../mcp-publisher publish
