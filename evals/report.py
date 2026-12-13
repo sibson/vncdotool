@@ -1,10 +1,11 @@
 import argparse
 import json
+import subprocess
 from pathlib import Path
 
 HISTORY = Path(__file__).resolve().parent / "history.jsonl"
 ERRORS = ("usage_errors", "connection_errors", "timeouts", "other_errors")
-LOWER_IS_BETTER = ("turns", "errors", "cost", "secs")
+LOWER_IS_BETTER = ("turns", "errors", "unsettled", "denied", "cost", "secs")
 
 
 def load(path):
@@ -41,9 +42,17 @@ def cell(name, value, before):
     return f"{text} {'▼' if value < before else '▲'}{'' if better else '!'}"
 
 
+def committed_at(commit, cache={}):
+    if commit not in cache:
+        shown = subprocess.run(["git", "show", "-s", "--format=%ct", commit], cwd=HISTORY.parent,
+                               capture_output=True, text=True)
+        cache[commit] = int(shown.stdout.strip() or 2 ** 40)
+    return cache[commit]
+
+
 def grouped(rows, by_task):
     groups = {}
-    for row in sorted(rows, key=lambda r: r["timestamp"]):
+    for row in sorted(rows, key=lambda r: (committed_at(r["commit"]), r["dirty"], r["timestamp"])):
         key = (row["batch"], row["commit"][:7] + ("+" if row["dirty"] else ""),
                f"{row['model']}:{row['surface']}", row["task"] if by_task else "all")
         groups.setdefault(key, []).append(row)

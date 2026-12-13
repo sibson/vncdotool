@@ -233,8 +233,8 @@ def friction(calls):
         if not RUNS_VNCDO.search(command) and not str(call["tool"]).startswith(("mcp__vnc", "vnc_")):
             continue
         counts["vnc_calls"] += 1
-        statuses = [int(s) for s in EXIT_STATUS.findall(call["output"])]
-        statuses += [KIND_STATUS.get(kind, 1) for kind in ERROR_KIND.findall(call["output"])]
+        statuses = {int(s) for s in EXIT_STATUS.findall(call["output"])}
+        statuses |= {KIND_STATUS.get(kind, 1) for kind in ERROR_KIND.findall(call["output"])}
         for status in statuses:
             if status:
                 counts[FRICTION_BY_STATUS.get(status, "other_errors")] += 1
