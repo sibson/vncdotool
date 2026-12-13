@@ -96,17 +96,17 @@ wait, which is left out when the screen never settled. `move`,
 A `type` line carries the text it typed.
 
 `screenshot(save="dialog.png")` writes the PNG it returns as
-`DIR/dialog.png`, a reference image, and answers with the path as seen from
-the server's working directory: `"vdo": "expect flow/dialog.png"` under
-`--output-dir flow`, or `rexpect flow/dialog.png X Y` for a region. A `DIR`
-outside the working directory is named by its absolute path. The file is the screenshot exactly, scaled down and stamped
+`DIR/dialog.png`, a reference image, and answers with its path inside
+`DIR`: `"vdo": "expect dialog.png"`, or `rexpect dialog.png X Y` for a
+region. A script of those lines saved as `DIR/test.vdo` replays with
+`vncdo -C DIR test.vdo`. The file is the screenshot exactly, scaled down and stamped
 with its scale factor, without the pointer, which is what `expect`
-compares. Saving needs `--output-dir DIR` at launch; without it `save` is a
+compares. Saving needs `-C DIR` (`--workdir`) at launch; without it `save` is a
 `USAGE` error, and so is any name that is not a `.png` inside `DIR`. The
 launch command is where a user grants the server somewhere to write.
 
 ```
-claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver --output-dir flow
+claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver -C outputs
 ```
 
 An agent that should leave a replayable test appends each `vdo` once the

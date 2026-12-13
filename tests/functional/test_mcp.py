@@ -77,12 +77,13 @@ class DrivesTheServer:
             reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
             self.assertEqual(reset.returncode, 0, reset.stderr)
             budget = 3 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
-            argv = [*self.mcp_argv(), "--output-dir", "flow"]
+            Path(project, "outputs").mkdir()
+            argv = [*self.mcp_argv(), "-C", "outputs"]
             lines = asyncio.run(asyncio.wait_for(self.record(argv, project), budget))
-            Path(project, "flow", "test.vdo").write_text("\n".join([f"scale-down {SCALE_BOX}", *lines, ""]))
+            Path(project, "outputs", "test.vdo").write_text("\n".join([f"scale-down {SCALE_BOX}", *lines, ""]))
             reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
             self.assertEqual(reset.returncode, 0, reset.stderr)
-            replayed = run_vncdo(self.server, "flow/test.vdo", cwd=project)
+            replayed = run_vncdo(self.server, "test.vdo", options=("-C", "outputs"), cwd=project)
             self.assertEqual(replayed.returncode, 0, f"{self.server.name}: {lines}: {replayed.stderr}")
 
 

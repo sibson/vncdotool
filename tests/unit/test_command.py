@@ -4,7 +4,6 @@ import io
 import json
 import logging
 import os
-import posixpath
 import socket
 import tempfile
 import unittest
@@ -249,14 +248,6 @@ class TestBuildCommandList(unittest.TestCase):
         command.os.path.splitext.return_value = 'capture', '.png'
         self.call_build_commands_list('capture foo.png')
         self.assertEqual(self.added(), [(self.client.captureScreen, 'foo.png', 0)])
-
-    def test_output_dir_holds_relative_captures(self):
-        command.SUPPORTED_FORMATS = ('png',)
-        command.os.path.splitext.return_value = 'capture', '.png'
-        command.os.path.join.side_effect = posixpath.join
-        self.call_build_commands_list('capture foo.png rcapture /tmp/r.png 1 2 3 4', output_dir='out')
-        self.assertEqual(self.added()[0], (self.client.captureScreen, 'out/foo.png', 0))
-        self.assertEqual(self.added()[1], (self.client.captureRegion, '/tmp/r.png', 1, 2, 3, 4))
 
     def test_capture_not_supported(self):
         command.SUPPORTED_FORMATS = ('png',)
@@ -916,7 +907,7 @@ class TestBuildTool(unittest.TestCase):
             address_family=socket.AF_INET,
             timeout=0,
             report=command.Report(),
-            scale_down=None, output_dir=None,
+            scale_down=None, workdir=None,
         )
 
     def test_failure_to_connect_names_the_server(self, reactor, connect) -> None:
@@ -1659,25 +1650,31 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
     def options(self, report) -> mock.Mock:
         return mock.Mock(
             verbose=False, delay=None, warp=1.0, incremental_refreshes=0, host='127.0.0.1',
-            port=5900, address_family=socket.AF_INET, timeout=0, report=report, scale_down=None, output_dir=None,
+            port=5900, address_family=socket.AF_INET, timeout=0, report=report, scale_down=None, workdir=None,
         )
 
-    def test_output_dir_is_created_when_missing(self, reactor, connect) -> None:
+    def test_a_script_is_read_from_the_workdir(self, reactor, connect) -> None:
+        self.addCleanup(os.chdir, os.getcwd())
         with tempfile.TemporaryDirectory() as tmp:
-            options = self.options(command.Report())
-            options.output_dir = os.path.join(tmp, 'flow', 'shots')
-            command.build_tool(options, ['pause', '0'])
-            self.assertTrue(os.path.isdir(options.output_dir))
-
-    def test_an_output_dir_that_cannot_be_made_is_a_usage_error(self, reactor, connect) -> None:
-        with tempfile.NamedTemporaryFile() as blocker:
+            with open(os.path.join(tmp, 'test.vdo'), 'w') as script:
+                script.write('move 3 4\n')
             report = command.JSONReport()
             options = self.options(report)
-            options.output_dir = os.path.join(blocker.name, 'shots')
+            options.workdir = tmp
+            command.build_tool(options, ['test.vdo'])
+            self.assertEqual(os.path.realpath(os.getcwd()), os.path.realpath(tmp))
+        self.assertIsNone(report.error)
+
+    def test_a_missing_workdir_is_a_usage_error(self, reactor, connect) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            report = command.JSONReport()
+            options = self.options(report)
+            options.workdir = os.path.join(tmp, 'absent')
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
                 command.build_tool(options, ['pause', '0'])
+            self.assertFalse(os.path.exists(options.workdir))
         self.assertEqual(report.error['kind'], 'USAGE')
-        self.assertIn('--output-dir', report.error['message'])
+        self.assertIn('--workdir', report.error['message'])
 
     def test_a_failing_command_is_named_as_typed(self, reactor, connect) -> None:
         report = command.JSONReport()
@@ -1820,7 +1817,7 @@ class TestHandshakeTimeout(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.options = mock.Mock(
             verbose=False,
-            output_dir=None,
+            workdir=None,
             delay=None,
             warp=1.0,
             incremental_refreshes=0,

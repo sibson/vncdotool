@@ -430,7 +430,6 @@ def build_command_list(
     incremental_refreshes: bool = False,
     timeout: float | None = None,
     report: Report = Report(),
-    output_dir: str | None = None,
 ) -> None:
     client = factory.protocol
     bound = timeout or None
@@ -492,7 +491,7 @@ def build_command_list(
                 content = f.read().replace("\r\n", "\n")
                 factory.deferred.addCallback(client.paste, content)
         elif cmd == "capture":
-            filename = _in_output_dir(output_dir, args.pop(0))
+            filename = args.pop(0)
             imgformat = os.path.splitext(filename)[1][1:]
             if imgformat not in SUPPORTED_FORMATS:
                 raise CommandParseError(
@@ -508,7 +507,7 @@ def build_command_list(
                 client.expectScreen, filename, _trailing_fuzz(args), timeout=bound
             )
         elif cmd == "rcapture":
-            filename = _in_output_dir(output_dir, args.pop(0))
+            filename = args.pop(0)
             x = int(args.pop(0))
             y = int(args.pop(0))
             w = int(args.pop(0))
@@ -621,11 +620,11 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
 
-    if options.output_dir:
+    if options.workdir:
         try:
-            os.makedirs(options.output_dir, exist_ok=True)
+            os.chdir(options.workdir)
         except OSError as exc:
-            usage_exit(options.report, f"--output-dir {options.output_dir}: {exc.strerror}")
+            usage_exit(options.report, f"--workdir {options.workdir}: {exc.strerror}")
     if options.scale_down is not None:
         apply_scale_down(factory, options.scale_down)
     factory.report = options.report
@@ -646,7 +645,6 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             options.incremental_refreshes,
             options.timeout,
             factory.report,
-            options.output_dir,
         )
     except CommandParseError as exc:
         usage_exit(factory.report, str(exc))
@@ -742,10 +740,6 @@ def setup_logging(options: argparse.Namespace) -> None:
 
 
 AUTO_SCALE_BOX = (1920, 1080)
-
-
-def _in_output_dir(output_dir: str | None, filename: str) -> str:
-    return os.path.join(output_dir, filename) if output_dir else filename
 
 
 def parse_scale_down(text: str) -> ScaleDown:
@@ -1126,10 +1120,11 @@ def vncdo(argv: list[str] | None = None) -> None:
         "captures are stamped with N, and expect compares at its reference's N [VNCDOTOOL_SCALE_DOWN, else off]",
     )
     parser.add_argument(
-        "--output-dir",
+        "-C",
+        "--workdir",
         metavar="DIR",
-        help="write capture and rcapture files given as relative paths into DIR, "
-        "so a script can name them bare and run from DIR [current directory]",
+        help="run from DIR, which must exist: relative script, capture and expect "
+        "paths are read and written there [current directory]",
     )
     parser.add_argument(
         "--json",

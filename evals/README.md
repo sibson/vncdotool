@@ -21,7 +21,7 @@ surfaces is a few tens of cents, a Sonnet run $0.3--1.
 | `orders` | find Order #4127 in a long list and report its total | the stated answer |
 | `slider` | get past a cookie banner, set a range slider to 70 | `/state` |
 | `canvas` | read a code drawn on a `<canvas>` and type it in | `/state` |
-| `script` | submit the form and leave `flow/form.vdo` replaying it | `/state` after a restart and a replay |
+| `script` | submit the form and leave `outputs/form.vdo` replaying it | `/state` after a restart and a replay |
 
 The web app records what was done at `GET /state` (published on host port
 5961) and clears it with `POST /reset`. The harness restarts the container

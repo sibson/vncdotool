@@ -370,8 +370,11 @@ stamped with a different N from a scaled session's is refused, naming both.
 
 A `scale-down` line in a script does the same from that line on, so a
 script written in scaled mode replays with no flag; a `--scale-down` or
-`VNCDOTOOL_SCALE_DOWN` that contradicts it is refused. `--output-dir DIR` writes `capture` and
-`rcapture` files given as relative paths into DIR, creating it if needed.
+`VNCDOTOOL_SCALE_DOWN` that contradicts it is refused. `-C DIR`
+(`--workdir`) runs from DIR, which must exist: a script file and the
+relative paths of `capture`, `rcapture`, `expect` and `rexpect` are read and
+written there, so `vncdo -C outputs test.vdo` replays a script whose lines
+name references bare.
 
 ## Machine-Readable Output
 

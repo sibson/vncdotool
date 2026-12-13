@@ -1,4 +1,4 @@
 `vncdo-mcp` tools that act return `vdo`, the step as a line of a `.vdo` script, and
 `screenshot(save="ref.png")` writes an `expect` reference image under the directory
-given with `--output-dir`, so an agent working over MCP can leave a test that replays
+given with `-C`/`--workdir`, so an agent working over MCP can leave a test that replays
 in CI (@sibson, #614)

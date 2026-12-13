@@ -58,8 +58,8 @@ INSTRUCTIONS = (
 
 DESCRIPTIONS = {
     "screenshot": "The screen, or the [x, y, width, height] region of it, as a PNG, with its size and scale factor. "
-                  "save writes it as a .png reference under the server's --output-dir and returns the expect line, "
-                  "its path relative to the working directory a replay runs from.",
+                  "save writes it as a .png reference under the server's --workdir and returns the expect line, "
+                  "its path relative to that directory.",
     "click": "Click mouse button (1 left, 2 middle, 3 right) count times at x, y.",
     "move": "Move the pointer to x, y without clicking.",
     "drag": "Press button at x1, y1, move to x2, y2 and release it there.",
@@ -90,7 +90,7 @@ class Config:
     tls_insecure_skip_verify: bool = False
     dialect: str = "standard"
     force_caps: bool = False
-    output_dir: str | None = None
+    workdir: str | None = None
 
 
 @dataclass
@@ -233,25 +233,16 @@ class Session:
             client.timeout = self.proxy_timeout(0)
 
     def save_path(self, name: str) -> Path:
-        if self.config.output_dir is None:
-            raise UsageError("save needs vncdo-mcp started with --output-dir DIR")
-        root = Path(self.config.output_dir).resolve()
+        if self.config.workdir is None:
+            raise UsageError("save needs vncdo-mcp started with --workdir DIR")
+        root = Path(self.config.workdir).resolve()
         path = (root / name).resolve()
         if path == root or not path.is_relative_to(root):
-            raise UsageError(f"save takes a path inside --output-dir {self.config.output_dir}, not {name!r}")
+            raise UsageError(f"save takes a path inside --workdir {self.config.workdir}, not {name!r}")
         if path.suffix.lower() != ".png":
             raise UsageError(f"save writes a PNG, the only format that carries the scale factor expect reads; "
                              f"name it .png, not {name!r}")
         return path
-
-    def script_path(self, name: str) -> str:
-        path = Path(os.path.normpath(Path(self.config.output_dir or ".") / name))
-        if not path.is_absolute():
-            return str(path)
-        try:
-            return str(path.resolve().relative_to(Path.cwd().resolve()))
-        except ValueError:
-            return str(path)
 
     def shot(self, region: list[int] | None = None, save: str | None = None) -> Shot:
         check_region(region)
@@ -416,7 +407,7 @@ def build_server(session: Session) -> Any:
     async def screenshot(region: list[int] | None = None, save: str | None = None) -> CallToolResult:
         script = None
         if save is not None:
-            reference = session.script_path(save)
+            reference = os.path.normpath(save)
             script = [["rexpect", reference, *region[:2]] if region else ["expect", reference]]
         arguments = {"region": region} if save is None else {"region": region, "save": save}
         return await call("screenshot", arguments, lambda: session.shot(region, save), script)
@@ -496,11 +487,14 @@ def parse_args(argv: list[str] | None = None) -> Config:
                         help="speak the RFB variant used by this server [%(default)s]")
     parser.add_argument("--force-caps", action="store_true",
                         help="for non-compliant servers, send shift-LETTER, ensures capitalization works")
-    parser.add_argument("--output-dir", metavar="DIR",
-                        help="let screenshot save reference images, at paths inside DIR; without it nothing is written")
+    parser.add_argument("-C", "--workdir", metavar="DIR",
+                        help="let screenshot save reference images, at paths inside DIR, the directory a replay "
+                             "runs from with vncdo -C DIR; without it nothing is written")
     options = parser.parse_args(argv)
     if options.timeout < 0:
         parser.error(f"--timeout takes 0 or more seconds, not {options.timeout:g}")
+    if options.workdir is not None and not os.path.isdir(options.workdir):
+        parser.error(f"--workdir {options.workdir}: no such directory")
     return Config(
         server=options.server,
         password=options.password,
@@ -511,7 +505,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         tls_insecure_skip_verify=options.tls_insecure_skip_verify,
         dialect=options.dialect,
         force_caps=options.force_caps,
-        output_dir=options.output_dir,
+        workdir=options.workdir,
     )
 
 
