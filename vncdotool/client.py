@@ -1129,7 +1129,8 @@ class VNCDoToolFactory(rfb.RFBFactory):
             raise AuthenticationError("password required, but none provided")
 
     def requireCredentials(self) -> None:
-        pass
+        if self.username is None or self.password is None:
+            raise AuthenticationError("username and password required, but not both provided")
 
     protocol = VNCDoToolClient
     shared = True

@@ -31,6 +31,7 @@ from vncdotool.client import (
 from vncdotool.cursor import CursorMode
 from vncdotool.pixelformat import PIXEL_FORMATS
 from vncdotool.keys import Key
+from vncdotool.security import SecurityError
 
 COLOUR_MAPPED = rfb.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0)
 RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
@@ -908,6 +909,47 @@ class TestVNCDoToolFactory(TestCase):
         self.factory.clientConnectionFailed(connector, reason)
 
         deferred.errback.assert_called_once_with(reason)
+
+    def _ardRequestCredentials(self) -> mock.Mock:
+        client = VNCDoToolClient()
+        client.transport = mock.Mock()
+        client.factory = self.factory
+        failed = mock.Mock()
+        self.factory.clientConnectionFailed = failed  # type: ignore[method-assign]
+        with (
+            mock.patch('builtins.input') as input_,
+            mock.patch('getpass.getpass') as getpass_,
+            self.assertRaises(SecurityError),
+        ):
+            client.ardRequestCredentials()
+        input_.assert_not_called()
+        getpass_.assert_not_called()
+        client.transport.loseConnection.assert_called_once_with()
+        return failed
+
+    def test_ardRequestCredentials_without_credentials_fails_without_prompting(self) -> None:
+        failed = self._ardRequestCredentials()
+
+        (_, reason), _ = failed.call_args
+        assert reason.check(AuthenticationError)
+
+    def test_ardRequestCredentials_without_a_password_fails_without_prompting(self) -> None:
+        self.factory.username = 'alice'
+
+        failed = self._ardRequestCredentials()
+
+        (_, reason), _ = failed.call_args
+        assert reason.check(AuthenticationError)
+
+    def test_ardRequestCredentials_given_both_proceeds(self) -> None:
+        client = VNCDoToolClient()
+        client.factory = self.factory
+        self.factory.username = 'alice'
+        self.factory.password = 'secret'
+
+        client.ardRequestCredentials()
+
+        assert (self.factory.username, self.factory.password) == ('alice', 'secret')
 
 
 class TestImageMode(TestCase):
