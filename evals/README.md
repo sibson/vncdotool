@@ -45,6 +45,13 @@ cost and seconds, and summed vncdo errors, `settled: false` screenshots and
 allowlist denials; `ARGS=--by-task` splits it by task. Record from a clean
 tree, so the commit names the code that ran.
 
+The harness measures whichever vncdotool its interpreter imports, with that
+checkout's `docs/llms.txt` and commit, so an older release runs under
+today's harness from a worktree of it:
+
+    git worktree add ../vncdotool-old OLD_COMMIT
+    uv run --project ../vncdotool-old python evals/run.py --record --repeat 2
+
 ## Output
 
 Run directories land outside the repo (`--out`, by default under the

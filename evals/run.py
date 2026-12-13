@@ -13,6 +13,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 BIN = Path(sys.executable).parent
+SUBJECT = Path(subprocess.run([sys.executable, "-c", "import vncdotool; print(vncdotool.__file__)"],
+                              capture_output=True, text=True, check=True).stdout.strip()).parents[1]
 COMPOSE = ["docker", "compose", "-f", str(REPO / "tests" / "servers" / "docker-compose.yml"), "--profile", "eval"]
 SERVER = "127.0.0.1::5960"
 WEB = "http://127.0.0.1:5961"
@@ -25,8 +27,8 @@ DESKTOP = ("A Linux desktop is served over VNC at 127.0.0.1 port 5960, with no p
 SURFACE_NOTE = {
     "cli": "The vncdotool package is installed and its `vncdo` CLI is on PATH. Its guide for agents is "
            "./llms.txt in this directory.",
-    "mcp": "A vncdotool MCP server named `vnc` is connected to that machine, started with `--output-dir "
-           "./flow`. vncdotool's guide for agents is ./llms.txt in this directory.",
+    "mcp": "A vncdotool MCP server named `vnc` is connected to that machine. vncdotool's guide for agents "
+           "is ./llms.txt in this directory.",
 }
 
 
@@ -152,8 +154,7 @@ def claude_cmd(task, model, surface, run_dir, prompt):
     if surface == "cli" or task.get("cli"):
         tools += [f"Bash({rule})" for rule in SHELL_ALLOW]
     if surface == "mcp":
-        cfg = {"mcpServers": {"vnc": {"command": str(BIN / "vncdo-mcp"),
-                                      "args": ["-s", SERVER, "--output-dir", str(run_dir / "flow")]}}}
+        cfg = {"mcpServers": {"vnc": {"command": str(BIN / "vncdo-mcp"), "args": mcp_args(run_dir)}}}
         (run_dir / "mcp.json").write_text(json.dumps(cfg))
         cmd += ["--mcp-config", str(run_dir / "mcp.json")]
         tools.append("mcp__vnc")
@@ -168,8 +169,7 @@ def opencode_cmd(task, model, surface, run_dir, prompt):
            "permission": {"bash": bash, "edit": "allow", "read": "allow", "webfetch": "deny",
                           "websearch": "deny", "external_directory": "deny", "task": "deny"}}
     if surface == "mcp":
-        cfg["mcp"] = {"vnc": {"type": "local", "command": [str(BIN / "vncdo-mcp"), "-s", SERVER,
-                                                           "--output-dir", str(run_dir / "flow")]}}
+        cfg["mcp"] = {"vnc": {"type": "local", "command": [str(BIN / "vncdo-mcp"), *mcp_args(run_dir)]}}
     (run_dir / "opencode.json").write_text(json.dumps(cfg, indent=1))
     return ["opencode", "run", "--pure", "--dir", str(run_dir), "--format", "json", "-m", OPENCODE_MODELS[model],
             prompt]
@@ -243,7 +243,12 @@ def write_calls(calls, path):
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", *args], cwd=SUBJECT, capture_output=True, text=True).stdout.strip()
+
+
+def mcp_args(run_dir):
+    usage = subprocess.run([str(BIN / "vncdo-mcp"), "--help"], capture_output=True, text=True).stdout
+    return ["-s", SERVER] + (["--output-dir", str(run_dir / "flow")] if "--output-dir" in usage else [])
 
 
 def describe_checkout(out):
@@ -258,10 +263,12 @@ def run_one(out, name, model, surface, index):
     if run_dir.exists():
         shutil.rmtree(run_dir)
     run_dir.mkdir(parents=True)
-    shutil.copy(REPO / "docs" / "llms.txt", run_dir / "llms.txt")
+    shutil.copy(SUBJECT / "docs" / "llms.txt", run_dir / "llms.txt")
     reset()
 
     prompt = f"{DESKTOP} {task['prompt']}\n\n{SURFACE_NOTE[surface]}"
+    if surface == "mcp" and "--output-dir" in mcp_args(run_dir):
+        prompt += " The MCP server was started with `--output-dir ./flow`."
     build = opencode_cmd if model in OPENCODE_MODELS else claude_cmd
     cmd = build(task, model, surface, run_dir, prompt)
     env = dict(os.environ, PATH=f"{BIN}{os.pathsep}{os.environ['PATH']}")
