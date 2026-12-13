@@ -164,9 +164,9 @@ motivating case is an agent that believes it. Fail loudly; the recovery is
     VNCDoToolClient.stableRegion(seconds, x, y, w, h, fuzz=None, blur=None, timeout=None) -> Deferred
 
 They fail with `TimeoutError` at `seconds + timeout`; `None`, the default,
-waits forever. A caller through `api.connect()` needs the
-bound on the watch itself: the proxy giving up on a call does not cancel it,
-and every later call queues behind it.
+waits forever. A caller through `api.connect()` can also rely on the proxy's
+`timeout`, which cancels the watch, but that bound covers the whole call
+rather than the time past `seconds`.
 
 Beside `expectScreen`/`expectRegion`, and resolving `fuzz` and `blur` through
 the same `_fuzz`/`_blur`. `stableRegion` calls `_requireOnScreen`,

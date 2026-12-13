@@ -90,8 +90,8 @@ class DesktopResizeError(VNCDoException):
 
 
 class ConnectionLostError(VNCDoException):
-    """The connection dropped while a capture, expect, refresh or stable
-    watch was still waiting on the server"""
+    """The connection dropped before a command was sent, or while it was
+    still waiting on the server"""
 
 
 class _StableWatch:
@@ -122,8 +122,8 @@ class _StableWatch:
     def start(self) -> Deferred:
         if self.client.screen is not None:
             self.baseline = self.render()
-            self._restart()
             self._request(incremental=True)
+            self._restart()
         else:
             # Nothing to compare against yet; ask for the whole screen and
             # start the window once a frame has arrived.
@@ -239,6 +239,20 @@ class _PendingResize:
         self.target: tuple[int, int] | None = target
 
 
+class _ClosedTransport:
+    def __init__(self, transport: Any) -> None:
+        self._transport = transport
+
+    def write(self, data: bytes) -> None:
+        raise ConnectionLostError("connection lost before sending to the server")
+
+    def writeSequence(self, data: Sequence[bytes]) -> None:
+        self.write(b"".join(data))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._transport, name)
+
+
 def _past(window: float, timeout: float | None) -> float | None:
     return None if timeout is None else window + timeout
 
@@ -284,6 +298,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
+        self.transport = _ClosedTransport(self.transport)
         if self._resize is not None:
             self._resizeFailed("connection lost before the server answered")
         if self._refresh is not None:
@@ -416,8 +431,8 @@ class VNCDoToolClient(rfb.RFBClient):
             received = _FullScreenReceived.satisfied()
         else:
             received = _FullScreenReceived.awaiting(self.width, self.height)
-        refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
         self.framebufferUpdateRequest(incremental=incremental)
+        refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
         return refresh.deferred
 
     def _abandonRefresh(self, d: Deferred) -> None:

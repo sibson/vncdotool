@@ -5,7 +5,7 @@ import sys
 import unittest
 
 from PIL import Image, PngImagePlugin
-from twisted.internet.defer import succeed
+from twisted.internet.defer import maybeDeferred, succeed
 from twisted.internet.task import Clock
 
 from vncdotool import decoders, pixelformat, rfb
@@ -1761,9 +1761,58 @@ class ScaledScreen:
             self.assertEqual(client.toScaled(*native), (x, y))  # type: ignore[attr-defined]
 
 
+COMMANDS_AFTER_CONNECTION_LOST = (
+    ("refreshScreen", ()),
+    ("captureScreen", (io.BytesIO(),)),
+    ("expectScreen", ("something.png",)),
+    ("stableScreen", (1.0,)),
+    ("resizeScreen", (640, 480)),
+    ("keyPress", ("a",)),
+    ("keyDown", ("shift",)),
+    ("keyUp", ("shift",)),
+    ("mousePress", (1,)),
+    ("mouseScroll", ("down",)),
+    ("mouseDown", (1,)),
+    ("mouseUp", (1,)),
+    ("mouseMove", (10, 20)),
+    ("mouseDrag", (10, 20)),
+    ("paste", ("text",)),
+)
+
+
+class CommandAfterConnectionLost:
+    command: str
+    args: tuple
+
+    @mock.patch("PIL.Image.open")
+    def test_fails_with_ConnectionLostError_and_sends_nothing(self, image_open) -> None:
+        image_open.return_value.size = (11, 22)
+        client = VNCDoToolClient()
+        transport = client.transport = mock.Mock()
+        client.factory = mock.Mock()
+        client.factory.force_caps = False
+        client._packet = bytearray(TestVNCDoToolClient.MSG_HANDSHAKE)
+        client._handleInitial()
+        client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
+        client.vncConnectionMade()
+        client.connectionLost(mock.Mock())
+        transport.reset_mock()
+
+        failed: list = []
+        maybeDeferred(getattr(client, self.command), *self.args).addErrback(failed.append)
+
+        (failure,) = failed
+        self.assertIsInstance(failure.value, ConnectionLostError)  # type: ignore[attr-defined]
+        transport.write.assert_not_called()
+
+
 def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(tests)
+    for command, args in COMMANDS_AFTER_CONNECTION_LOST:
+        case = type(f"TestAfterConnectionLost_{command}", (CommandAfterConnectionLost, TestCase),
+                    {"command": command, "args": args})
+        suite.addTest(case("test_fails_with_ConnectionLostError_and_sends_nothing"))
     for level in range(len(JPEG_QUALITY_ENCODINGS)):
         name = f"TestJpegQualityLevel_{level}"
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})
