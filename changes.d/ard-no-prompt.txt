@@ -1,0 +1,4 @@
+Fix `api.connect()` prompting on stdin for a username and password when an
+Apple Remote Desktop server (macOS Screen Sharing) asks for them and none were
+given; it now fails with `AuthenticationError`, as it already did for a
+missing VNC password (@sibson)

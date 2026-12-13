@@ -162,3 +162,27 @@ services:
     image: ${FLEET_IMAGE_PREFIX:-vncdotool-test}-libvncserver-example:${FLEET_TAG:-dev}
     ports:
       - "127.0.0.1:5935:5900"
+
+  desktop:
+    profiles: [eval]
+    build:
+      context: ..
+      dockerfile: servers/Dockerfile
+      target: desktop
+      additional_contexts:
+        evals: ../../evals
+    image: ${FLEET_IMAGE_PREFIX:-vncdotool-test}-desktop:${FLEET_TAG:-dev}
+    shm_size: 1gb
+    depends_on:
+      - the-internet
+    ports:
+      - "127.0.0.1:5960:5900"
+      - "127.0.0.1:5961:8000"
+
+  the-internet:
+    profiles: [eval]
+    build:
+      context: https://github.com/saucelabs/the-internet.git#584ffcfa3a9e1bc9925607960948d5c7751eb283
+    image: ${FLEET_IMAGE_PREFIX:-vncdotool-test}-the-internet:${FLEET_TAG:-dev}
+    ports:
+      - "127.0.0.1:5962:5000"

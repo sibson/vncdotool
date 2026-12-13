@@ -338,13 +338,13 @@ class TestRFB(TestCase):
         self.client.vncAuthFailed.assert_called_once_with(b"")
         finish.assert_called_once_with(False)
 
-    def test_ardRequestCredentials_prompts_when_factory_has_no_username(self):
+    def test_requestCredentials_prompts_when_factory_has_no_username(self):
         self.client.factory = rfb.RFBFactory()
         with (
             mock.patch("builtins.input", return_value="alice") as input_,
             mock.patch("getpass.getpass", return_value="secret") as getpass_,
         ):
-            self.client.ardRequestCredentials()
+            self.client.requestCredentials(username=True)
         input_.assert_called_once()
         getpass_.assert_called_once()
         assert self.client.factory.username == "alice"
@@ -514,12 +514,37 @@ class TestVeNCrypt(TestCase):
         self.client.transport.startTLS.assert_called_once()
         self.client.vncProtocolError.assert_not_called()
 
-    def test_a_vnc_subtype_is_refused_when_no_password_was_given(self):
+    def test_a_vnc_subtype_asks_for_the_password_when_none_was_given(self):
         self.client.factory.password = None
+        self.client.vncRequestPassword = mock.Mock()
 
         self.feed(vencrypt_offer(261))
+        self.feed(b"\x01")  # TLS go-ahead
+        self.feed(b"\x00" * 16)  # challenge
 
-        assert "no password given" in self.reason()
+        self.client.vncRequestPassword.assert_called_once_with()
+        self.client.vncProtocolError.assert_not_called()
+
+    def test_a_subtype_needing_no_credentials_is_preferred_to_asking(self):
+        self.client.factory.password = None
+
+        self.feed(vencrypt_offer(261, 260))
+
+        assert self.written().endswith(pack("!I", 260))
+
+    def test_a_plain_subtype_asks_for_credentials_before_sending_them(self):
+        self.client.factory.username = None
+
+        def ask(*, username):
+            self.client.factory.username = "bob"
+
+        self.client.requestCredentials = mock.Mock(side_effect=ask)
+
+        self.feed(vencrypt_offer(262))
+        self.feed(b"\x01")  # TLS go-ahead
+
+        self.client.requestCredentials.assert_called_once_with(username=True)
+        assert self.written().endswith(pack("!II", 3, 6) + b"bobs3kr1t")
 
     def test_only_subtypes_we_do_not_implement_is_a_named_refusal(self):
         self.feed(vencrypt_offer(263, 264, 267))

@@ -22,6 +22,7 @@ nav:
   - Introduction: index.md
   - Installation: install.md
   - Usage: usage.md
+  - AI Agents over MCP: mcp.md
   - Embedding in Python Applications: library.md
   - Command Reference: commands.md
   - Capturing a Session: capture.md

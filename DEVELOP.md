@@ -50,13 +50,18 @@ diff, while a fall in the fleet number can also mean a server container
 did not come up. Nothing is gated -- there is no threshold, and no build
 fails on the number.
 
+The OS-hosted servers (`os-servers.yml`) are a third tier, `os`: code
+only a real Screen Sharing, UltraVNC or KVM server reaches. Each job
+uploads its own report; the workflow is path-filtered, so a commit it
+skips carries the last `os` numbers forward rather than dropping them.
+
 The numbers are at the top of the run's job summary, one line per tier,
 with the per-file tables folded away underneath and `coverage-html` an
 artifact on the same run.
 
 The browsable report is https://app.codecov.io/gh/sibson/vncdotool --
-line-by-line annotation, history, and the `unit` and `fleet` flags
-graphed separately. CI uploads one Cobertura file per tier there.
+line-by-line annotation, history, and the `unit`, `fleet` and `os`
+flags graphed separately. CI uploads one Cobertura file per tier there.
 
 The upload uses the `CODECOV_TOKEN` secret, which a pull request from
 a fork cannot read, so those runs skip it and report through the job

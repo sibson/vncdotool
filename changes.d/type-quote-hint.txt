@@ -1,0 +1,2 @@
+`vncdo` reports an unquoted `type Grace Hopper` as `unknown cmd "Hopper"` together
+with the quoted form, `type "Grace Hopper"` (@sibson)

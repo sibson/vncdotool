@@ -1,14 +1,15 @@
 # issue-triage: vncdotool
 
-Project facts for the shared `issue-triage` skill, vendored from
-sibson/agent-skills into `.claude/skills/issue-triage/`. The skill reads this
-file first. Edit the process there; edit this file here.
+Project facts for the shared `issue-triage` skill, from the `agent-skills`
+plugin (sibson/agent-skills). The skill reads this file first. Edit the
+process in that repo; edit this file here.
 
 ## Repository
 
 - Slug: `sibson/vncdotool` — `OWNER` = `sibson`, `NAME` = `vncdotool`.
 - Maintainer login (`MAINTAINER`): `sibson`.
 - Overdue threshold: **90 days**.
+- Session name: `vncdotool - Triage`.
 - Evals: `.claude/issue-triage-evals/` (fixtures in `fixtures/`). See its
   `README.md`.
 

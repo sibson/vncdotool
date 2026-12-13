@@ -154,11 +154,10 @@ class TestJSON(TestCase):
 
     def test_a_scaled_script_replays_with_no_flag(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            capture = run_vncdo(TIGERVNC, "capture", "ref.png", options=("--scale-down", "2", "--output-dir", tmp))
+            capture = run_vncdo(TIGERVNC, "capture", "ref.png", options=("--scale-down", "2", "-C", tmp))
             self.assertEqual(capture.returncode, 0, capture.stderr)
-            script = Path(tmp) / "test.vdo"
-            script.write_text("scale-down 2\nexpect ref.png 10\n")
-            replay = run_vncdo(TIGERVNC, str(script), cwd=tmp)
+            Path(tmp, "test.vdo").write_text("scale-down 2\nexpect ref.png 10\n")
+            replay = run_vncdo(TIGERVNC, "test.vdo", options=("-C", tmp))
             self.assertEqual(replay.returncode, 0, replay.stderr)
 
     def test_an_unreachable_server_has_no_desktop(self) -> None:

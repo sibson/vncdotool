@@ -1,0 +1,4 @@
+Refuse a pointer position outside 0-65535 or a mouse button outside 1-8 with a
+`ValueError` before changing the client's pointer state, so one bad call in a
+long-lived `api.connect()` session no longer leaves a held button or an
+unsendable position behind (@sibson)

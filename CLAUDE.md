@@ -34,7 +34,9 @@ anything in-process. See `specs/testing-framework.md` and
 A comment carries one fact from outside this file -- a server's behaviour, a
 constraint the language does not express, a bound another system imposes --
 not a pointer to where that fact lives. A doc findable from `specs/` needs no
-signpost in the source.
+signpost in the source. The other direction holds too: specs and docs name
+the function or class (`_expectCompare`, `VNCDoCLIFactory.requirePassword`),
+never a `file.py:NNN` line, which goes stale with the next edit above it.
 Why the design is this rather than something else goes in the commit body.
 Sweep the diff before committing, not the branch before opening a PR.
 
@@ -43,7 +45,7 @@ and asks a subagent to sweep a diff adding more than ten comment lines. Its
 refusals carry their own reasons and escapes.
 
 That is the whole policy at the point of writing one. The
-`writing-code-comments` skill in `.claude/skills/` is the long form, for
+`writing-code-comments` skill from the `agent-skills` plugin is the long form, for
 sweeping and for the CHANGELOG, PR-body and docs cases; invoke it for those.
 What is particular to this repo: `loggingproxy.py` has the shape of a comment
 that earns its place -- "SetEncodings only says what the client asked for, and

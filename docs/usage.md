@@ -63,11 +63,21 @@ cursor pseudo-encoding of RFC 6143, which vncdo always does. Since a pointer
 sits wherever the last `move` left it, leaving it in would make a capture
 depend on something no script controls, and `expect` compare against it.
 
+TigerVNC and its forks, KasmVNC among them, paint the pointer into a
+client's framebuffer until that client sends a pointer event, so a
+connection that has not yet moved, clicked or dragged captures it there.
+Start a script, and any `vncdo` call that captures a reference image, with
+a `move` to where the pointer belongs:
+
+```
+> vncdo move 640 400 capture dialog.png
+```
+
 `--cursor` chooses one of three things instead:
 
 | `--cursor` | capture contains |
 |---|---|
-| `none` (default) | no pointer, on any server |
+| `none` (default) | no pointer, on any server once a `move` has been sent |
 | `server` | whatever the server paints, as before |
 | `local` | the shape the server sends, drawn by vncdo |
 
@@ -169,20 +179,26 @@ does with its arguments and how it fails.
 
 ## Credentials and the Environment
 
-When the server asks for a password and none was given, vncdo prompts for it
-on the terminal. With no terminal to prompt on -- CI, a container, a cron
-job -- it exits 3 at once instead, naming the options it needed. A piped
-script still gets its prompt, since the prompt reads the terminal, not stdin.
+When the server asks for a password, or a username and password, and they
+were not given, vncdo prompts for them on the terminal. With no terminal to
+prompt on -- CI, a container, a cron job -- it exits 3 at once instead,
+naming the options it needed. A piped script still gets its password
+prompt, since that reads the terminal, not stdin; a username is read from
+stdin, so with a piped script vncdo exits 3 asking for `-u` rather than
+take a line of the script. A VeNCrypt server that also offers
+a subtype needing no credentials gets that subtype rather than a prompt.
 
 Each of these environment variables supplies the default for an option, so
 a password set this way stays out of `ps` and out of shell history:
 
-| Variable              | Option             |
-| --------------------- | ------------------ |
-| `VNCDOTOOL_SERVER`    | `-s`/`--server`    |
-| `VNCDOTOOL_USERNAME`  | `-u`/`--username`  |
-| `VNCDOTOOL_PASSWORD`  | `-p`/`--password`  |
-| `VNCDOTOOL_DELAY`     | `--delay`          |
+| Variable               | Option             |
+| ---------------------- | ------------------ |
+| `VNCDOTOOL_SERVER`     | `-s`/`--server`    |
+| `VNCDOTOOL_USERNAME`   | `-u`/`--username`  |
+| `VNCDOTOOL_PASSWORD`   | `-p`/`--password`  |
+| `VNCDOTOOL_DELAY`      | `--delay`          |
+| `VNCDOTOOL_TIMEOUT`    | `-t`/`--timeout`   |
+| `VNCDOTOOL_SCALE_DOWN` | `--scale-down`     |
 
 An option given on the command line wins over the environment:
 
@@ -347,15 +363,28 @@ same point:
 > vncdo --scale-down auto click 1 640 400
 ```
 
+Every invocation of a session has to agree on N, or a click lands at a
+point the model never saw. `VNCDOTOOL_SCALE_DOWN` makes it the default, so
+one left-out flag cannot switch a call back to native pixels:
+
+```
+> export VNCDOTOOL_SCALE_DOWN=auto
+> vncdo capture s.png
+> vncdo click 1 640 400
+```
+
 A scaled-down capture records N in the PNG. `expect` and `rexpect` compare at
 their reference's N, whatever the session's: an unstamped (native) reference
 compares natively, a stamped one shrinks the screen to match. A reference
 stamped with a different N from a scaled session's is refused, naming both.
 
 A `scale-down` line in a script does the same from that line on, so a
-script written in scaled mode replays with no flag; a `--scale-down` that
-contradicts it is refused. `--output-dir DIR` writes `capture` and
-`rcapture` files given as relative paths into DIR, creating it if needed.
+script written in scaled mode replays with no flag; a `--scale-down` or
+`VNCDOTOOL_SCALE_DOWN` that contradicts it is refused. `-C DIR`
+(`--workdir`) runs from DIR, which must exist: a script file and the
+relative paths of `capture`, `rcapture`, `expect` and `rexpect` are read and
+written there, so `vncdo -C outputs test.vdo` replays a script whose lines
+name references bare.
 
 ## Machine-Readable Output
 

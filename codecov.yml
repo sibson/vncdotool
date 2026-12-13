@@ -8,5 +8,7 @@ flags:
     carryforward: true
   fleet:
     carryforward: true
+  os:
+    carryforward: true
 
 comment: false

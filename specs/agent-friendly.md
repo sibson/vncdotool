@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 7, and 5 as `--max-size`, which 5 and 6 as revised replace (`--auth` left out: #568 closed without a report). Exploration of
+Status: design accepted (items 1-7; 8 rejected). Built: 1-7 (`--auth` left out: #568 closed without a report). Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -15,9 +15,9 @@ first, and keep using it once it has.
 | 3 | Pointer and input ergonomics | accepted: additive except `type`, which is #567; `--auth` waits on #568 |
 | 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; settle 0.5 s, no batch call in v1 |
 | 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
-| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `--output-dir` for captures |
+| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `-C`/`--workdir` for paths |
 | 7 | `--json` | accepted; shape in 7, `capture -` rejected |
-| 8 | Skill and plugin | deferred until the others land |
+| 8 | Skill and plugin | rejected: `llms.txt` carries the same contract |
 
 The 2.0.0 milestone (https://github.com/sibson/vncdotool/milestone/5)
 tracks the breaking changes this work found, since they must land in 2.0 or
@@ -27,10 +27,10 @@ wait for 3.0:
   handshake, `expect`/`rexpect`, `stable`/`rstable`, `resize`, `capture`'s
   full-screen wait -- not the whole run. Default 60 s, `VNCDOTOOL_TIMEOUT`
   overrides it, 0 is no limit; expiry exits 40 naming the step. The
-  whole-run limit is dropped. Same meaning as `api.py`'s per-call
-  `client.timeout`. A new `--wait` flag was rejected: "wait" already names
-  an action (`stable`, `pause`, the computer tools' `wait`). `stable` and
-  `rstable` are bounded at SECONDS plus the timeout, since their minimum
+  whole-run limit is dropped. `vncdo` passes it as each client wait's
+  `timeout=`, the bound a library caller uses too. A new `--wait` flag was
+  rejected: "wait" already names an action (`stable`, `pause`, the computer
+  tools' `wait`). `stable` and `rstable` are bounded at SECONDS plus the timeout, since their minimum
   runtime is SECONDS: under the 60 s default, `stable 90` would otherwise
   always fail. PR #571.
 - #566: no password prompt without a controlling terminal (exit 3), plus
@@ -88,8 +88,8 @@ Four channels, in the order an agent meets them:
    description is matched against the task; when "take a screenshot of the
    VM" matches, its body is loaded and the agent follows it. A skill costs
    nothing at runtime, needs no new dependency, and can teach the agent the
-   CLI's sharp edges (move before click, always pass `-t` (is this still needed?), read the exit
-   status). Plugins bundle skills and MCP config together and are installed
+   CLI's sharp edges (a position on every pointer action, `stable` before a
+   capture, read the exit status). Plugins bundle skills and MCP config together and are installed
    from marketplaces (a git repo with a manifest).
 3. **The shell.** An agent with a terminal that already knows vncdotool's
    name runs `vncdo --help` and reads it as its whole manual. Today `--help`
@@ -177,12 +177,12 @@ site root: an H1, an optional blockquote summary, then H2 sections of links.
 | Act, then see the result, in one call | `vncdo move X Y click 1 stable 1 capture s.png` -- one process, works | the agent must then read the file; no stdout image; settle time is a guess unless it uses `stable` |
 | Screenshot sized for the model | full framebuffer, any size | no downscale; a 2560x1440 desktop is sent at full size or the agent resizes it itself |
 | Coordinates in screenshot space | server pixels only | an agent that saw a scaled image clicks in scaled pixels; nothing maps them back |
-| Pointer state across steps | lost per invocation: `self.x, self.y` start at 0 and are only updated by a server that sends the cursor-position pseudo-encoding (`client.py:822`) | `vncdo click 1` after an earlier `vncdo move 100 100` clicks at the origin on most servers -- the single worst trap for a step-per-call agent |
-| Never block on a prompt | `getpass` prompts when the server wants a password and `-p` was not given (`command.py:104`) | an agent shell has no TTY to answer it, and the call hangs |
+| Pointer state across steps | lost per invocation: `self.x, self.y` start at 0 and are only updated by a server that sends the cursor-position pseudo-encoding (`updatePointerPos`) | `vncdo click 1` after an earlier `vncdo move 100 100` clicks at the origin on most servers -- the single worst trap for a step-per-call agent |
+| Never block on a prompt | `getpass` prompts when the server wants a password and `-p` was not given (`VNCDoCLIFactory.requireCredentials`) | an agent shell has no TTY to answer it, and the call hangs |
 | Bounded calls | `--timeout` exists, default unbounded | an `expect` or `stable` that never matches hangs the agent's turn |
 | Machine-readable outcome | exit status grouped by cause (`docs/usage.md`, Exit Status) | stderr is prose; nothing on stdout says screen size, desktop name, where the pointer is, or which file was written |
 | Persistent session | `api.connect()` keeps one, but only from Python | no CLI or tool-protocol surface for it |
-| Typing arbitrary text | `type` maps each character with `ord()` (`client.py:280`) | right for Latin-1; wrong keysym for anything above U+00FF, where the X convention is `0x01000000 + codepoint` (rfbproto defers keysyms to the X Window System); a newline in `type` is not `enter` |
+| Typing arbitrary text | `type` maps each character with `ord()` | right for Latin-1; wrong keysym for anything above U+00FF, where the X convention is `0x01000000 + codepoint` (rfbproto defers keysyms to the X Window System); a newline in `type` is not `enter` |
 | Scrolling | `click 4` / `click 5` (rfbproto: button 4 up, 5 down, 6 left, 7 right) | correct but undiscoverable; no `scroll` verb |
 
 The exit-status design needs no change. Grouping by cause in tens is
@@ -251,7 +251,7 @@ in the 2.0 milestone.
 - `dclick BUTTON [X Y]` -- two presses with no delay between.
 - `pointer` exposes the client's own `x, y` (already tracked, and corrected
   by the cursor-position pseudo-encoding where a server sends it), as
-  `info` and `--json` do below; today no command reports it.
+  `--json` does below; today no command reports it.
 - An auth-type choice (`--auth vnc,none,...`) restricting what the client
   offers, which today takes overwriting `RFBClient.SUPPORTED_AUTHS`. **Wire change: check rfbproto's security-type
   sections and the `screen-sharing` fleet entry before designing it.**
@@ -303,25 +303,41 @@ own daemon thread. Two ways to honour that:
 
 Never `api.shutdown()` until the process exits; a reactor cannot restart.
 
+**Transport: stdio only.** The client that starts the process is the only
+one that can drive the machine.
+
+- Rejected for v1: streamable HTTP. The SDK serves it with one call, but
+  then anything that reaches the port types and clicks on the machine --
+  any local process, and a browser page through DNS rebinding -- so it
+  needs token or OAuth auth and Origin checks. What it buys (an agent in a
+  container or on another host, a session outliving its client, clients
+  sharing a screen and fighting over the pointer) is no use case yet.
+- Rejected: a Unix socket. MCP defines stdio and streamable HTTP only, and
+  clients start a command or open a URL, so a socket needs a bridge in
+  front; a session outliving its client is HTTP's case too.
+
 **Tools.** Names follow the action vocabulary Anthropic's and OpenAI's
 computer tools share (screenshot, click, type, key, scroll, drag, wait), one
 tool per action as Anthropic's newest toolset does, so an agent's prior
-transfers. Beyond the client, this layer must track the pointer,
+transfers. Where `vncdo` has a command for the same action the tool takes
+its name, so an agent that moves between the two reuses one vocabulary:
+`stable`, not `wait`, whose vendor meaning is a fixed sleep. `screenshot`
+keeps the vendor name, since it returns the image where `capture` writes a
+file. Beyond the client, this layer must track the pointer,
 reconnect, scale, settle, and render to memory rather than a temp file
 (`renderScreen()` already does).
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `screenshot` | `region?` | PNG image + `{width, height, scale}` |
+| `screenshot` | `region?` | PNG image + `{width, height, scale_factor}` |
 | `click` | `x, y, button=1, count=1` | screenshot after settle |
 | `move` | `x, y` | `{x, y}` |
 | `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
 | `scroll` | `x, y, direction, amount=3` | screenshot after settle |
-| `type_text` | `text` | screenshot after settle |
+| `type` | `text` | screenshot after settle |
 | `key` | `combo` (vncdo key syntax: `ctrl-alt-del`) | screenshot after settle |
-| `wait_stable` | `seconds=1, region?` | screenshot |
+| `stable` | `seconds=1, region?` | screenshot |
 | `resize` | `width, height` | `{width, height}` |
-| `info` | -- | desktop name, size, pointer, negotiated encoding and pixel format |
 
 Every acting tool takes `screenshot: bool = true` and `settle: float = 0.5`:
 after acting it runs `stable settle` (bounded by the server's timeout) and
@@ -329,7 +345,7 @@ returns the image -- the "one call that acts and returns a fresh
 screenshot". `stable 0.5` waits for half a second without a change, not
 half a second flat, so a slow repaint only takes longer; one that pauses
 mid-way for more than that needs a larger `settle` or an explicit
-`wait_stable`.
+`stable`.
 
 No batch call in v1. An agent batches by passing `screenshot=false` to
 each action and taking one screenshot at the end, which keeps an error
@@ -350,6 +366,58 @@ name (`AUTHENTICATION_FAILED`, `CONNECTION_LOST`, `TIMEOUT`, ...) and
 `command` the tool call, so the MCP surface and the CLI share one
 vocabulary. A lost connection reconnects on the next call rather than
 leaving the process dead.
+
+- As built (`vncdotool/mcp.py`, `docs/mcp.md`): the SDK is pinned
+  `mcp>=2.3,<3`, whose server class is `MCPServer` (1.x called it
+  `FastMCP`). The connection is opened on the first tool call, not at
+  startup, so a client that only lists tools never touches the server.
+  Screenshots ask for a full refresh, bounded by `--timeout` on the
+  reactor like every other wait. An incremental refresh is answered only
+  once something changes, so on a still screen it never returns.
+  `click` takes `count` 1-3. `--scale-down` takes what `vncdo
+  --scale-down` does and defaults to `auto`; `1` is native. Screenshots
+  and `resize` report the `scale_factor`.
+- The session drops its connection and reopens it on the next call in
+  three cases. The first is a call that fails with `CONNECTION_FAILED`,
+  `CONNECTION_LOST`, `AUTHENTICATION_FAILED` or `PROTOCOL_ERROR`. The
+  second is `api.ProxyTimeoutError`: the proxy cancels the call, but a
+  server that left it unanswered for the whole timeout is not trusted
+  with the next one. The third is the server closing the connection,
+  which the session checks for before it hands out the client.
+- A settle that times out is not a tool error: the action was sent, so
+  the result says `"settled": false` rather than inviting a retry. The
+  wait is bounded on the reactor (`stableScreen(timeout=)`), because the
+  proxy queues each call behind the last and an unbounded watch on a busy
+  screen would block every later one.
+- No recording, per item 6: no `checkpoint` or `export_script` tool. An
+  agent's coordinates are `vncdo`'s under the same `--scale-down`, so it
+  writes the script's lines itself.
+- The functional scenario (`tests/functional/test_mcp.py`) drives
+  `vncdo-mcp` over stdio against every scene server at scale factor 2 and
+  compares each screenshot with the scene's oracle shrunk by 2. It opens
+  no second connection while the session is up: the fleet's KasmVNC
+  refuses one, exiting 20, and drops the first. A second scenario moves
+  the pointer on KasmVNC under `--dialect kasmvnc` and takes a
+  screenshot, since a key-only scene passes there with no dialect at all.
+- `publish.yml`'s `publish-to-mcp-registry` job publishes `server.json`
+  from the repository root, not a `make release` step as approved. The
+  registry checks that the PyPI release it names exists, so the job runs
+  after the PyPI upload the tag starts; a `make release` step would race
+  that upload. The job stamps the tag's version into `server.json`. It
+  runs a pinned `mcp-publisher` whose sigstore bundle is verified against
+  the registry's release workflow. It logs in with GitHub OIDC, so no
+  token is stored, and holds only `contents: read` and `id-token: write`.
+- The registry entry launches `vncdo mcp`, not `vncdo-mcp`: `uvx --with
+  vncdotool[mcp]==VERSION vncdotool@VERSION mcp --server HOST`. The
+  registry schema has no field naming a command. VS Code builds a PyPI
+  entry as `uvx <runtimeArguments> <identifier>@<version>
+  <packageArguments>`, so the package's own `vncdotool` script is always
+  the command, and the extra can only come in through `--with`.
+  `publish.yml` stamps the version into the `--with` pin as well as the
+  package's. `--from vncdotool[mcp]` with `vncdo-mcp` as a runtime
+  argument, the form some registry entries use, does not start from VS
+  Code: it appends `vncdotool@VERSION` after the script, and `vncdo-mcp`
+  refuses the stray argument.
 
 ### 5. Screenshot scaling with coordinate mapping (impact high, effort M)
 
@@ -458,11 +526,20 @@ script needs no pruning.
 - Scaled coordinates convert to native exactly (`x * N + N // 2`), so a
   scaled script can always be rewritten as a native one; its stamped
   references stay scaled.
-- `--output-dir DIR` is where `capture` and `rcapture` write, so a script
-  names its references bare (`expect ok.png`) and runs from that
-  directory.
+- `-C DIR` (`--workdir`) runs `vncdo` from an existing DIR, so a script
+  and the references it names bare (`expect ok.png`) are read there:
+  `vncdo -C outputs test.vdo`.
 - Agent think-time is not a `pause`: the agent appends a `stable` after an
   action whose effect a later line depends on.
+- Over MCP the server writes the lines: every acting tool returns `vdo`,
+  its step as one `.vdo` line, ending in `stable S` for a settle that
+  completed. An agent never holds a screenshot's bytes, only the image, so
+  a reference is `screenshot(save="ok.png")`: the server writes the PNG it
+  returned, already scaled and stamped, and returns `expect ok.png` (or
+  `rexpect ok.png X Y` for a region). Saving is off until `vncdo-mcp
+  -C DIR` grants an existing directory at launch, and a name that is not a
+  `.png` inside it is refused: the server writes outside the client's own
+  file permissions, so the launch command is where that write is granted.
 
 ### 7. `--json` for the CLI (impact medium, effort S-M)
 
@@ -508,17 +585,16 @@ Rejected: `capture -`, writing the PNG to stdout. An agent reads a file as
 easily as a pipe, so `capture shot.png` then reading the file does the same
 job, and a second stdout payload would have to be fenced off from `--json`.
 
-### 8. A skill, and a plugin (impact medium, effort S) -- **decision**
+### 8. A skill, and a plugin (impact medium, effort S) -- rejected
 
-A `SKILL.md` ("Drive a VM or remote desktop over VNC: screenshot, click,
-type, wait for the screen, replay as a script") that teaches the CLI's
-contract: move and click in one invocation, always `-t`, `stable` before a
-capture, branch on the exit-status group, `VNCDOTOOL_PASSWORD` rather than
-`-p`. Packaged as a Claude Code plugin alongside the MCP config from 4, in
-this repo (`.claude-plugin/`) or a separate marketplace repo. New shipped
-files and a place to publish them, hence a decision. Deferred until the
-others land, so the skill documents the CLI as it ends up rather than the
-traps it has today.
+A `SKILL.md` teaching the CLI's contract, packaged as a Claude Code plugin
+with the MCP config from 4. Rejected: `docs/llms.txt` carries the same
+contract -- a position on every pointer action, `VNCDOTOOL_PASSWORD`, the
+exit-status groups, `--json`, `--scale-down`, writing the `.vdo` as it
+goes -- and a second copy would drift from it. A skill loads without the
+agent fetching anything, but only once a user installs the plugin, and a
+user who configures that much is better served by the MCP server, whose
+tools carry the settle and scaling rules themselves.
 
 ### Not recommended
 
@@ -539,13 +615,9 @@ traps it has today.
 | 3 | `click X Y`, `scroll`, `dclick`, Unicode `type` | high | S-M | -- |
 | 4 | MCP server as `vncdotool[mcp]` | highest | M | approved |
 | 5 | Scaled screenshots with coordinate mapping | high | M | -- |
-| 6 | Agent-written `.vdo` with a `scale-down` line; `--output-dir` | high | S | -- |
+| 6 | Agent-written `.vdo` with a `scale-down` line; `-C`/`--workdir` | high | S | -- |
 | 7 | `--json` | medium | S-M | -- |
-| 8 | Skill and plugin | medium | S | new shipped files, marketplace |
-
-Suggested order: 1 and 2 first (2 is in flight as #565/#566); 3 once its
-compatibility design settles; then 5, which both the CLI and MCP need; 6
-with 5's revision; then 4; 8 last.
+| 8 | Skill and plugin | medium | S | rejected |
 
 ## Testing
 

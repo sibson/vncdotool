@@ -116,7 +116,37 @@ jobs:
         run: (New-Object -ComObject Shell.Application).MinimizeAll()
 
       - name: Run OS server functional tests
-        run: uv run python -m unittest discover -v -s tests/functional -t . -p 'test_server_compat_native.py'
+        run: uv run coverage run --parallel-mode -m unittest discover -v -s tests/functional -t . -p 'test_server_compat_native.py'
+
+      - name: Combine coverage data
+        if: always()
+        id: coverage
+        shell: bash
+        run: |
+          uv run coverage combine || exit 0
+          uv run coverage xml -o coverage-os.xml
+          uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Look for the Codecov token
+        if: always()
+        id: codecov
+        shell: bash
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: test -z "$CODECOV_TOKEN" || echo "token=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload OS coverage to Codecov
+        if: always() && steps.coverage.outputs.found == 'true' && steps.codecov.outputs.token == 'true'
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          files: coverage-os.xml
+          flags: os
+          name: ${{ matrix.server }}
+          disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
 
       # A measurement, not a diagnostic: the cursor tests write their
       # evidence pass or fail.

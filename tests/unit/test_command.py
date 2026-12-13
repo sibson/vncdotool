@@ -4,7 +4,6 @@ import io
 import json
 import logging
 import os
-import posixpath
 import socket
 import tempfile
 import unittest
@@ -40,8 +39,8 @@ class TestBuildCommandList(unittest.TestCase):
         self.client = command.VNCDoToolClient
         self.deferred = self.factory.deferred
 
-    def assertCalled(self, fn, *args) -> None:
-        self.deferred.addCallback.assert_called_with(fn, *args)
+    def assertCalled(self, fn, *args, **kwargs) -> None:
+        self.deferred.addCallback.assert_called_with(fn, *args, **kwargs)
 
     def call_build_commands_list(self, commands, **kwargs) -> None:
         command.build_command_list(self.factory, commands.split(), **kwargs)
@@ -54,6 +53,26 @@ class TestBuildCommandList(unittest.TestCase):
         self.call_build_commands_list('key ctrl-c')
         self.assertCalled(self.client.keyPress, 'ctrl-c')
 
+    def test_key_count_presses_that_many_times(self) -> None:
+        self.call_build_commands_list('key right 3 key 5 2')
+        self.assertEqual(self.added(), [(self.client.keyPress, 'right')] * 3 + [(self.client.keyPress, '5')] * 2)
+
+    def test_key_count_leaves_the_next_command_alone(self) -> None:
+        self.call_build_commands_list('key a move 1 2')
+        self.assertEqual(self.added(), [(self.client.keyPress, 'a'), (self.client.mouseMove, 1, 2)])
+
+    def test_key_count_of_zero_is_refused(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, 'key takes a count of 1 or more, not 0'):
+            self.call_build_commands_list('key a 0')
+
+    def test_key_count_is_paced_by_delay(self) -> None:
+        self.call_build_commands_list('key a 2', delay=100)
+        self.assertEqual(self.added(), [
+            (self.client.keyPress, 'a'),
+            (self.client.pause, 0.1),
+            (self.client.keyPress, 'a'),
+        ])
+
     def test_keyup(self) -> None:
         self.call_build_commands_list('keyup a')
         self.assertCalled(self.client.keyUp, 'a')
@@ -64,6 +83,18 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_key_missing(self) -> None:
         pass
+
+    def test_x_key_names_are_accepted(self) -> None:
+        self.call_build_commands_list('key Return keydown Control_L keyup ctrl+s')
+        self.assertEqual(self.added(), [
+            (self.client.keyPress, 'Return'),
+            (self.client.keyDown, 'Control_L'),
+            (self.client.keyUp, 'ctrl+s'),
+        ])
+
+    def test_unknown_key_name_is_a_parse_error(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, r'^unknown key "Foo": '):
+            self.call_build_commands_list('kup ctrl-Foo')
 
     def test_move(self) -> None:
         self.call_build_commands_list('move 100 200')
@@ -225,14 +256,6 @@ class TestBuildCommandList(unittest.TestCase):
         self.call_build_commands_list('capture foo.png')
         self.assertEqual(self.added(), [(self.client.captureScreen, 'foo.png', 0)])
 
-    def test_output_dir_holds_relative_captures(self):
-        command.SUPPORTED_FORMATS = ('png',)
-        command.os.path.splitext.return_value = 'capture', '.png'
-        command.os.path.join.side_effect = posixpath.join
-        self.call_build_commands_list('capture foo.png rcapture /tmp/r.png 1 2 3 4', output_dir='out')
-        self.assertEqual(self.added()[0], (self.client.captureScreen, 'out/foo.png', 0))
-        self.assertEqual(self.added()[1], (self.client.captureRegion, '/tmp/r.png', 1, 2, 3, 4))
-
     def test_capture_not_supported(self):
         command.SUPPORTED_FORMATS = ('png',)
         command.os.path.splitext.return_value = 'capture', '.mpeg'
@@ -245,25 +268,25 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_expect(self) -> None:
         self.call_build_commands_list('expect foo.png 10')
-        self.assertCalled(self.client.expectScreen, 'foo.png', 10)
+        self.assertCalled(self.client.expectScreen, 'foo.png', 10, timeout=None)
 
     def test_expect_without_a_fuzz(self) -> None:
         self.call_build_commands_list('expect foo.png')
-        self.assertCalled(self.client.expectScreen, 'foo.png', None)
+        self.assertCalled(self.client.expectScreen, 'foo.png', None, timeout=None)
 
     def test_expect_without_a_fuzz_before_another_command(self) -> None:
         self.call_build_commands_list('expect foo.png key enter')
         call = self.factory.deferred.addCallback
-        call.assert_any_call(self.client.expectScreen, 'foo.png', None)
+        call.assert_any_call(self.client.expectScreen, 'foo.png', None, timeout=None)
         call.assert_any_call(self.client.keyPress, 'enter')
 
     def test_rexpect(self) -> None:
         self.call_build_commands_list('rexpect foo.png 10 20 30')
-        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, 30)
+        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, 30, timeout=None)
 
     def test_rexpect_without_a_fuzz(self) -> None:
         self.call_build_commands_list('rexpect foo.png 10 20')
-        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, None)
+        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, None, timeout=None)
 
     def test_expect_rejects_a_fractional_fuzz(self) -> None:
         with self.assertRaises(command.CommandParseError):
@@ -277,25 +300,37 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_stable(self) -> None:
         self.call_build_commands_list('stable 1.5 10')
-        self.assertCalled(self.client.stableScreen, 1.5, 10)
+        self.assertCalled(self.client.stableScreen, 1.5, 10, timeout=None)
 
     def test_stable_without_a_fuzz(self) -> None:
         self.call_build_commands_list('stable 1.5')
-        self.assertCalled(self.client.stableScreen, 1.5, None)
+        self.assertCalled(self.client.stableScreen, 1.5, None, timeout=None)
 
     def test_stable_without_a_fuzz_before_another_command(self) -> None:
         self.call_build_commands_list('stable 1.5 key enter')
         call = self.factory.deferred.addCallback
-        call.assert_any_call(self.client.stableScreen, 1.5, None)
+        call.assert_any_call(self.client.stableScreen, 1.5, None, timeout=None)
         call.assert_any_call(self.client.keyPress, 'enter')
 
     def test_rstable(self) -> None:
         self.call_build_commands_list('rstable 1.5 100 200 400 250 10')
-        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, 10)
+        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, 10, timeout=None)
 
     def test_rstable_without_a_fuzz(self) -> None:
         self.call_build_commands_list('rstable 1.5 100 200 400 250')
-        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, None)
+        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, None, timeout=None)
+
+    def test_stable_hands_its_timeout_to_the_watch(self) -> None:
+        self.call_build_commands_list('stable 1.5', timeout=60)
+        self.assertCalled(self.client.stableScreen, 1.5, None, timeout=60)
+
+    def test_rstable_hands_its_timeout_to_the_watch(self) -> None:
+        self.call_build_commands_list('rstable 1.5 100 200 400 250', timeout=60)
+        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, None, timeout=60)
+
+    def test_a_zero_timeout_leaves_the_watch_unbounded(self) -> None:
+        self.call_build_commands_list('stable 1.5', timeout=0)
+        self.assertCalled(self.client.stableScreen, 1.5, None, timeout=None)
 
     def test_stable_rejects_a_fuzz_off_the_scale(self) -> None:
         with self.assertRaises(command.CommandParseError):
@@ -320,7 +355,7 @@ class TestBuildCommandList(unittest.TestCase):
         for key in 'username':
             call.assert_any_call(self.client.keyPress, key)
 
-        call.assert_any_call(self.client.expectScreen, 'password.png', 0)
+        call.assert_any_call(self.client.expectScreen, 'password.png', 0, timeout=None)
 
     def test_pause(self) -> None:
         self.call_build_commands_list('pause 0.3')
@@ -354,7 +389,7 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_resize(self) -> None:
         self.call_build_commands_list('resize 800 600')
-        self.assertCalled(self.client.resizeScreen, 800, 600)
+        self.assertCalled(self.client.resizeScreen, 800, 600, timeout=None)
 
     def test_drag_rejects_a_prefix_of_itself(self) -> None:
         with self.assertRaises(command.CommandParseError):
@@ -363,6 +398,44 @@ class TestBuildCommandList(unittest.TestCase):
     def test_drag_rejects_an_infix_of_itself(self) -> None:
         with self.assertRaises(command.CommandParseError):
             self.call_build_commands_list('ra 100 200')
+
+    def test_trailing_option_says_options_go_first(self) -> None:
+        with self.assertRaisesRegex(
+            command.CommandParseError, r'^unknown cmd "--json": options go before the commands$'
+        ):
+            self.call_build_commands_list('capture foo.png --json')
+
+    def test_unknown_word_gets_no_option_hint(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, r'^unknown cmd "json"$'):
+            self.call_build_commands_list('json')
+
+    def test_unknown_word_after_type_says_to_quote_the_text(self) -> None:
+        with self.assertRaisesRegex(
+            command.CommandParseError,
+            r'^unknown cmd "Hopper". Did you mean type "Grace Hopper"$',
+        ):
+            self.call_build_commands_list('type Grace Hopper')
+
+    def test_quote_hint_escapes_what_it_quotes(self) -> None:
+        with self.assertRaises(command.CommandParseError) as raised:
+            command.build_command_list(self.factory, ['type', 'say', '"hi"'])
+        self.assertTrue(str(raised.exception).endswith(r'type "say \"hi\""'))
+
+    def test_unknown_word_after_another_command_gets_no_type_hint(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, r'^unknown cmd "Hopper"$'):
+            self.call_build_commands_list('type Grace key a Hopper')
+
+    def test_unknown_word_in_a_script_after_type_says_to_quote_the_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            script = os.path.join(tmp, 'test.vdo')
+            with open(script, 'w') as f:
+                f.write('type Grace Hopper\n')
+            with self.assertRaisesRegex(command.CommandParseError, 'type "Grace Hopper"'):
+                command.build_command_list(self.factory, [script])
+
+    def test_dash_argument_is_not_an_option(self) -> None:
+        self.call_build_commands_list('key - type --json')
+        self.assertEqual(self.added()[0], (self.client.keyPress, '-'))
 
     def test_insert_delay(self) -> None:
         self.call_build_commands_list('click 1 key a', delay=100)
@@ -526,6 +599,46 @@ class TestFormatAddress(unittest.TestCase):
         assert "secret" not in formatted
         assert formatted == "ws://h:4444/vnc/s?<redacted>"
 
+    def test_ipv6_host_is_bracketed(self) -> None:
+        assert command.format_address("::1", 5933, socket.AF_INET6) == "[::1]:5933"
+
+    def test_unix_socket_is_its_path(self) -> None:
+        assert command.format_address("/tmp/vnc.skt", 5900, getattr(socket, "AF_UNIX", None)) == "/tmp/vnc.skt"
+
+
+class TestConnectFailureMessage(unittest.TestCase):
+
+    def test_refusal_names_the_address_once(self) -> None:
+        message = command.connect_failure_message("127.0.0.1::5933", ConnectionRefusedError(61, "Connection refused"))
+        assert message == "cannot connect to 127.0.0.1:5933: Connection was refused by other side."
+
+    def test_dns_failure_names_the_host_once(self) -> None:
+        message = command.connect_failure_message("nosuch.host", DNSLookupError("no results for hostname lookup: nosuch.host"))
+        assert message == "cannot connect to nosuch.host:5900: DNS lookup failed."
+
+    def test_display_that_looks_like_a_port_suggests_the_port_form(self) -> None:
+        message = command.connect_failure_message("127.0.0.1:5933", ConnectionRefusedError(61, "Connection refused"))
+        assert message == (
+            "cannot connect to 127.0.0.1:11833: Connection was refused by other side."
+            " Did you mean port 5933? If so use 127.0.0.1::5933."
+        )
+
+    def test_hint_keeps_the_host_as_written(self) -> None:
+        message = command.connect_failure_message("[::1]:5933", ConnectionRefusedError())
+        assert message.endswith(" Did you mean port 5933? If so use [::1]::5933.")
+
+    def test_low_display_gets_no_hint(self) -> None:
+        message = command.connect_failure_message("127.0.0.1:99", ConnectionRefusedError())
+        assert message == "cannot connect to 127.0.0.1:5999: Connection was refused by other side."
+
+    def test_explicit_port_gets_no_hint(self) -> None:
+        message = command.connect_failure_message("127.0.0.1::11833", ConnectionRefusedError())
+        assert "Did you mean" not in message
+
+    def test_other_errors_keep_their_own_message(self) -> None:
+        error = AuthenticationError("Authentication failure")
+        assert command.connect_failure_message("127.0.0.1:5933", error) == "Authentication failure"
+
 
 class TestCLICredentials(unittest.TestCase):
 
@@ -555,11 +668,11 @@ class TestCLICredentials(unittest.TestCase):
         client.transport = mock.Mock()
         client.factory.password = None
         client.sendPassword = mock.Mock()
-        client.vncRequestPassword()
+        with self.assertRaises(SecurityError):
+            client.vncRequestPassword()
 
         getpass.assert_not_called()
         client.sendPassword.assert_not_called()
-        client.transport.loseConnection.assert_called_once()
         (_, reason), _ = client.factory.clientConnectionFailed.call_args
         assert reason.check(AuthenticationError)
         assert '-p/--password' in reason.getErrorMessage()
@@ -575,8 +688,10 @@ class TestCLICredentials(unittest.TestCase):
         client.sendPassword.assert_called_once_with('sekrit')
         client.factory.clientConnectionFailed.assert_not_called()
 
+    @mock.patch('sys.stdin')
     @mock.patch('vncdotool.command.has_terminal', return_value=True)
-    def test_ardRequestCredentials_prompts_on_the_terminal(self, has_terminal):
+    def test_requestCredentials_prompts_on_the_terminal(self, has_terminal, stdin):
+        stdin.isatty.return_value = True
         client = self.client
         client.factory.username = None
         client.factory.password = None
@@ -584,38 +699,51 @@ class TestCLICredentials(unittest.TestCase):
             mock.patch('builtins.input', return_value='alice') as input_,
             mock.patch('getpass.getpass', return_value='secret'),
         ):
-            client.ardRequestCredentials()
+            client.requestCredentials(username=True)
 
         input_.assert_called_once()
         assert client.factory.username == 'alice'
         assert client.factory.password == 'secret'
 
-    @mock.patch('vncdotool.command.has_terminal', return_value=False)
-    def test_ardRequestCredentials_without_a_terminal_fails_naming_the_options(self, has_terminal):
+    @mock.patch('sys.stdin', new_callable=lambda: io.StringIO('type script\n'))
+    @mock.patch('vncdotool.command.has_terminal', return_value=True)
+    def test_requestCredentials_never_reads_a_username_from_a_piped_script(self, has_terminal, stdin):
         client = self.client
-        client.transport = mock.Mock()
-        client.factory.username = 'alice'
+        client.factory.username = None
         client.factory.password = None
         with (
-            mock.patch('builtins.input') as input_,
             mock.patch('getpass.getpass') as getpass_,
             self.assertRaises(SecurityError),
         ):
-            client.ardRequestCredentials()
+            client.requestCredentials(username=True)
 
-        input_.assert_not_called()
         getpass_.assert_not_called()
+        assert stdin.read() == 'type script\n'
         (_, reason), _ = client.factory.clientConnectionFailed.call_args
         assert reason.check(AuthenticationError)
         for named in ('-u/--username', '-p/--password', 'VNCDOTOOL_USERNAME', 'VNCDOTOOL_PASSWORD'):
             assert named in reason.getErrorMessage(), named
 
+    @mock.patch('vncdotool.command.has_terminal', return_value=True)
+    def test_requestCredentials_given_a_username_prompts_only_for_the_password(self, has_terminal):
+        client = self.client
+        client.factory.username = 'alice'
+        client.factory.password = None
+        with (
+            mock.patch('builtins.input') as input_,
+            mock.patch('getpass.getpass', return_value='secret'),
+        ):
+            client.requestCredentials(username=True)
+
+        input_.assert_not_called()
+        assert client.factory.password == 'secret'
+
     @mock.patch('vncdotool.command.has_terminal', return_value=False)
-    def test_ardRequestCredentials_given_both_needs_no_terminal(self, has_terminal):
+    def test_requestCredentials_given_both_needs_no_terminal(self, has_terminal):
         client = self.client
         client.factory.username = 'alice'
         client.factory.password = 'secret'
-        client.ardRequestCredentials()
+        client.requestCredentials(username=True)
 
         client.factory.clientConnectionFailed.assert_not_called()
 
@@ -700,7 +828,7 @@ class TestVNCDoCLIFactory(unittest.TestCase):
         assert self.factory.exit_status == command.ExitStatus.COMMAND_FAILED
 
     def test_timeout(self, reactor) -> None:
-        self.factory.error(Failure(command.TimeoutError('TIMEOUT Exceeded (5s)')))
+        self.factory.error(Failure(TimeoutError('TIMEOUT Exceeded (5s)')))
 
         assert self.factory.exit_status == command.ExitStatus.TIMEOUT
 
@@ -714,6 +842,16 @@ class TestVNCDoCLIFactory(unittest.TestCase):
         self.factory.clientConnectionFailed(None, Failure(ConnectionRefusedError()))
 
         self.assertEqual(self.stderr.getvalue().strip(), str(ConnectionRefusedError()))
+
+    def test_failure_to_connect_names_the_server(self, reactor) -> None:
+        self.factory.server = "127.0.0.1:5933"
+        self.factory.clientConnectionFailed(None, Failure(ConnectionRefusedError()))
+
+        self.assertEqual(
+            self.stderr.getvalue().strip(),
+            "cannot connect to 127.0.0.1:11833: Connection was refused by other side."
+            " Did you mean port 5933? If so use 127.0.0.1::5933.",
+        )
 
     def test_failure_traceback_is_a_verbose_diagnostic(self, reactor) -> None:
         with self.assertLogs(command.log, logging.DEBUG) as logged:
@@ -770,12 +908,24 @@ class TestBuildTool(unittest.TestCase):
             delay=None,
             warp=1.0,
             incremental_refreshes=0,
+            server='127.0.0.1',
             host='127.0.0.1',
             port=5900,
             address_family=socket.AF_INET,
             timeout=0,
             report=command.Report(),
-            scale_down=None, output_dir=None,
+            scale_down=None, workdir=None,
+        )
+
+    def test_failure_to_connect_names_the_server(self, reactor, connect) -> None:
+        report = self.options.report = mock.Mock()
+        factory = command.build_tool(self.options, [])
+
+        factory.clientConnectionFailed(None, Failure(ConnectionRefusedError()))
+
+        report.failed.assert_called_once_with(
+            command.ExitStatus.CONNECTION_FAILED,
+            "cannot connect to 127.0.0.1:5900: Connection was refused by other side.",
         )
 
     def test_undecided_exit_status_starts_none(self, reactor, connect) -> None:
@@ -813,6 +963,22 @@ class TestBuildTool(unittest.TestCase):
 
         assert raised.exception.code == command.ExitStatus.USAGE
 
+    def test_a_script_scale_line_must_agree_with_the_session_scale(self, reactor, connect) -> None:
+        self.options.scale_down = command.AUTO_SCALE_BOX
+        command.build_tool(self.options, ['scale-down', 'auto'])
+        self.options.scale_down = command.parse_scale_down('2')
+        with contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as raised:
+            command.build_tool(self.options, ['scale-down', 'auto'])
+        assert raised.exception.code == command.ExitStatus.USAGE
+        assert 'VNCDOTOOL_SCALE_DOWN' in stderr.getvalue()
+
+    def test_unknown_key_exits_usage_before_connecting(self, reactor, connect) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            command.build_tool(self.options, ['key', 'Foo'])
+
+        assert raised.exception.code == command.ExitStatus.USAGE
+        connect.assert_not_called()
+
     def test_invalid_command_argument_exits_usage(self, reactor, connect) -> None:
         with self.assertRaises(SystemExit) as raised:
             command.build_tool(self.options, ['click', 'notabutton'])
@@ -843,6 +1009,13 @@ class TestVncdoArgvParameter(unittest.TestCase):
             command.vncdo([])
 
         assert raised.exception.code == command.ExitStatus.USAGE
+
+    def test_a_leading_mcp_hands_the_rest_to_the_mcp_server(self, reactor, connect) -> None:
+        with mock.patch('vncdotool.mcp.main') as serve:
+            command.vncdo(['mcp', '-s', 'vncserver', '--scale-down', '1'])
+
+        serve.assert_called_once_with(['-s', 'vncserver', '--scale-down', '1'])
+        connect.assert_not_called()
 
 
 @mock.patch('vncdotool.command.factory_connect')
@@ -1157,6 +1330,26 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
         with mock.patch.dict(os.environ, {'VNCDOTOOL_TIMEOUT': '2.5'}):
             options, args = self.parse(['key', 'a'])
         assert options.timeout == 2.5
+
+    def test_the_scale_down_default_comes_from_the_environment(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': 'auto'}):
+            options, args = self.parse(['key', 'a'])
+        assert options.scale_down == command.AUTO_SCALE_BOX
+
+    def test_the_scale_down_flag_beats_the_environment(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': 'auto'}):
+            options, args = self.parse(['--scale-down', '1', 'key', 'a'])
+        assert options.scale_down == 1
+
+    def test_scale_down_is_off_without_flag_or_environment(self) -> None:
+        with mock.patch.dict(os.environ):
+            os.environ.pop('VNCDOTOOL_SCALE_DOWN', None)
+            options, args = self.parse(['key', 'a'])
+        assert options.scale_down is None
+
+    def test_a_bad_scale_down_in_the_environment_is_a_usage_error(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': '1.5'}):
+            assert 'scale-down' in self.usage_error(['key', 'a'])
 
     def test_a_zero_timeout_is_accepted(self) -> None:
         options, args = self.parse(['-t', '0', 'key', 'a'])
@@ -1475,25 +1668,31 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
     def options(self, report) -> mock.Mock:
         return mock.Mock(
             verbose=False, delay=None, warp=1.0, incremental_refreshes=0, host='127.0.0.1',
-            port=5900, address_family=socket.AF_INET, timeout=0, report=report, scale_down=None, output_dir=None,
+            port=5900, address_family=socket.AF_INET, timeout=0, report=report, scale_down=None, workdir=None,
         )
 
-    def test_output_dir_is_created_when_missing(self, reactor, connect) -> None:
+    def test_a_script_is_read_from_the_workdir(self, reactor, connect) -> None:
+        self.addCleanup(os.chdir, os.getcwd())
         with tempfile.TemporaryDirectory() as tmp:
-            options = self.options(command.Report())
-            options.output_dir = os.path.join(tmp, 'flow', 'shots')
-            command.build_tool(options, ['pause', '0'])
-            self.assertTrue(os.path.isdir(options.output_dir))
-
-    def test_an_output_dir_that_cannot_be_made_is_a_usage_error(self, reactor, connect) -> None:
-        with tempfile.NamedTemporaryFile() as blocker:
+            with open(os.path.join(tmp, 'test.vdo'), 'w') as script:
+                script.write('move 3 4\n')
             report = command.JSONReport()
             options = self.options(report)
-            options.output_dir = os.path.join(blocker.name, 'shots')
+            options.workdir = tmp
+            command.build_tool(options, ['test.vdo'])
+            self.assertEqual(os.path.realpath(os.getcwd()), os.path.realpath(tmp))
+        self.assertIsNone(report.error)
+
+    def test_a_missing_workdir_is_a_usage_error(self, reactor, connect) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            report = command.JSONReport()
+            options = self.options(report)
+            options.workdir = os.path.join(tmp, 'absent')
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
                 command.build_tool(options, ['pause', '0'])
+            self.assertFalse(os.path.exists(options.workdir))
         self.assertEqual(report.error['kind'], 'USAGE')
-        self.assertIn('--output-dir', report.error['message'])
+        self.assertIn('--workdir', report.error['message'])
 
     def test_a_failing_command_is_named_as_typed(self, reactor, connect) -> None:
         report = command.JSONReport()
@@ -1573,76 +1772,57 @@ class TestPerWaitTimeout(unittest.TestCase):
         self.factory = command.VNCDoCLIFactory()
         self.client = mock.Mock()
         self.waits: list[Deferred] = []
+        self.timeouts: dict[str, object] = {}
 
-    def pending(self, *args) -> Deferred:
-        d: Deferred = Deferred()
-        self.waits.append(d)
-        return d
+    def pending(self, name):
+        def wait(*args, **kwargs) -> Deferred:
+            self.timeouts[name] = kwargs.get('timeout', 'unbounded')
+            d: Deferred = Deferred()
+            self.waits.append(d)
+            return d
+        return wait
 
     def build(self, args, timeout=60) -> None:
-        with mock.patch.object(command.VNCDoToolClient, 'expectScreen', self.pending), \
-                mock.patch.object(command.VNCDoToolClient, 'stableScreen', self.pending), \
-                mock.patch.object(command.VNCDoToolClient, 'resizeScreen', self.pending), \
-                mock.patch.object(command.VNCDoToolClient, 'captureScreen', self.pending), \
-                mock.patch.object(command.VNCDoToolClient, 'pause', self.pending):
+        waits = ('expectScreen', 'expectRegion', 'stableScreen', 'stableRegion',
+                 'resizeScreen', 'captureScreen', 'captureRegion', 'pause')
+        self.factory = command.VNCDoCLIFactory()
+        with contextlib.ExitStack() as stack:
+            for name in waits:
+                stack.enter_context(mock.patch.object(command.VNCDoToolClient, name, self.pending(name)))
             command.build_command_list(self.factory, args, timeout=timeout)
+        self.factory.deferred.addErrback(self.factory.error)
         self.factory.deferred.callback(self.client)
 
-    def test_a_wait_that_never_finishes_exits_timeout_naming_the_step(self) -> None:
+    def test_every_wait_on_the_server_is_handed_the_timeout(self) -> None:
+        for args, name in (
+            (['expect', 'a.png'], 'expectScreen'),
+            (['rexpect', 'a.png', '1', '2'], 'expectRegion'),
+            (['stable', '1'], 'stableScreen'),
+            (['rstable', '1', '1', '2', '3', '4'], 'stableRegion'),
+            (['resize', '800', '600'], 'resizeScreen'),
+            (['capture', 'a.png'], 'captureScreen'),
+            (['rcapture', 'a.png', '1', '2', '3', '4'], 'captureRegion'),
+        ):
+            self.build(args)
+            assert self.timeouts[name] == 60, name
+
+    def test_a_wait_that_times_out_exits_timeout_naming_the_step(self) -> None:
         self.build(['expect', 'login.png'])
 
-        self.reactor.advance(60)
+        self.waits[0].errback(TimeoutError('expect login.png: no match within 60s'))
 
         assert self.factory.exit_status == command.ExitStatus.TIMEOUT
         assert 'expect login.png: no match within 60s' in self.stderr.getvalue()
 
-    def assertTimesOut(self, args, step, after=60) -> None:
-        self.build(args)
-        self.reactor.advance(after)
-        assert self.factory.exit_status == command.ExitStatus.TIMEOUT
-        assert f'{step} within {after}s' in self.stderr.getvalue()
-
-    def test_a_stable_that_never_settles_times_out_past_its_window(self) -> None:
-        self.assertTimesOut(['stable', '90'], 'stable 90: screen never settled', after=150)
-
-    def test_a_stable_window_longer_than_the_timeout_is_waited_out(self) -> None:
-        self.build(['stable', '90'])
-
-        self.reactor.advance(149)
-
-        assert self.factory.exit_status is None
-
-    def test_a_resize_never_answered_times_out(self) -> None:
-        self.assertTimesOut(['resize', '800', '600'], 'resize 800 600: no answer')
-
-    def test_a_capture_never_updated_times_out(self) -> None:
-        self.assertTimesOut(['capture', 'shot.png'], 'capture shot.png: no screen update')
-
-    def test_waits_that_each_finish_in_time_never_add_up_to_a_timeout(self) -> None:
-        self.build(['expect', 'a.png', 'expect', 'b.png'])
-
-        self.reactor.advance(40)
-        self.waits[0].callback(self.client)
-        self.reactor.advance(40)
-        self.waits[1].callback(self.client)
-        self.reactor.advance(60)
-
-        assert self.factory.exit_status is None
-        assert not self.reactor.getDelayedCalls()
-
     def test_a_pause_is_not_bounded(self) -> None:
         self.build(['pause', '120'])
 
-        self.reactor.advance(121)
-
-        assert self.factory.exit_status is None
+        assert self.timeouts['pause'] == 'unbounded'
 
     def test_a_zero_timeout_bounds_nothing(self) -> None:
         self.build(['expect', 'login.png'], timeout=0)
 
-        self.reactor.advance(3600)
-
-        assert self.factory.exit_status is None
+        assert self.timeouts['expectScreen'] is None
 
 
 @mock.patch('vncdotool.command.factory_connect')
@@ -1670,6 +1850,7 @@ class TestScreenSharingInputWait(unittest.TestCase):
             address_family=socket.AF_INET,
             timeout=60,
             scale_down=None,
+            workdir=None,
             report=command.Report(),
         )
 
@@ -1715,7 +1896,7 @@ class TestHandshakeTimeout(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.options = mock.Mock(
             verbose=False,
-            output_dir=None,
+            workdir=None,
             delay=None,
             warp=1.0,
             incremental_refreshes=0,

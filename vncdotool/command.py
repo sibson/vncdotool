@@ -50,6 +50,7 @@ from .client import (
     apply_scale_down,
     factory_connect,
 )
+from .keys import UnknownKeyError, decode_key
 from .loggingproxy import VNCLoggingServerFactory
 from .replay import Capture
 
@@ -60,10 +61,6 @@ SUPPORTED_FORMATS = ("png", "jpg", "jpeg", "gif", "bmp")
 # A JPEG frame is further from its target than any per-pixel bound can
 # separate from a wrong screen; asking for a quality level asks for this too.
 LOSSY_BLUR = 2
-
-
-class TimeoutError(RuntimeError):
-    pass
 
 
 class ExitStatus(enum.IntEnum):
@@ -120,27 +117,29 @@ def has_terminal() -> bool:
 
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
+    server: str | None = None
 
     def __init__(self) -> None:
         super().__init__()
         self.report: Report = Report()
 
-    def requirePassword(self) -> None:
-        if self.password is None:
-            if not has_terminal():
-                raise AuthenticationError(
-                    "the server wants a password and there is no terminal to ask "
-                    "for one on: pass -p/--password or set VNCDOTOOL_PASSWORD"
-                )
-            self.password = getpass.getpass("VNC password:")
-
-    def requireCredentials(self) -> None:
-        if (self.username is None or self.password is None) and not has_terminal():
+    def requireCredentials(self, *, username: bool) -> None:
+        ask_username = username and self.username is None
+        if ask_username and not (sys.stdin and sys.stdin.isatty()):
             raise AuthenticationError(
-                "the server wants a username and password and there is no terminal "
-                "to ask for them on: pass -u/--username and -p/--password, or set "
+                "the server wants a username and password, and stdin is not a terminal "
+                "to ask on: pass -u/--username and -p/--password, or set "
                 "VNCDOTOOL_USERNAME and VNCDOTOOL_PASSWORD"
             )
+        if self.password is None and not has_terminal():
+            raise AuthenticationError(
+                "the server wants a password and there is no terminal to ask "
+                "for one on: pass -p/--password or set VNCDOTOOL_PASSWORD"
+            )
+        if ask_username:
+            self.username = input("username: ")
+        if self.password is None:
+            self.password = getpass.getpass("VNC password:")
 
     def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:
         # losing the connection is never itself a success: the command chain
@@ -149,15 +148,16 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         self.error(reason, ExitStatus.CONNECTION_LOST)
 
     def clientConnectionFailed(self, connector: IConnector | None, reason: Failure) -> None:
-        self.error(reason, ExitStatus.CONNECTION_FAILED)
+        message = None if self.server is None else connect_failure_message(self.server, reason.value)
+        self.error(reason, ExitStatus.CONNECTION_FAILED, message)
 
     def error(
-        self, reason: Failure, default: ExitStatus = ExitStatus.COMMAND_FAILED
+        self, reason: Failure, default: ExitStatus = ExitStatus.COMMAND_FAILED, message: str | None = None
     ) -> None:
         if self.exit_status is not None:
             return
         status = self.status_for(reason, default)
-        self.report.failed(status, reason.getErrorMessage())
+        self.report.failed(status, message or reason.getErrorMessage())
         log.debug(reason.getTraceback())
         self.done(status)
 
@@ -277,7 +277,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
         result += (
             "\n"
             "Common Commands (CMD):\n"
-            "  key KEY\t\tsend KEY to server, alphanumeric or keysym: ctrl-c, del\n"
+            "  key KEY [N]\t\tpress KEY N times, alphanumeric or keysym: ctrl-c, del\n"
             "  type TEXT\t\tsend alphanumeric string of TEXT\n"
             "  typefile FILENAME\t\ttype out the contents of FILENAME\n"
             "  move X Y\t\tmove the mouse cursor to position X,Y\n"
@@ -296,7 +296,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  mousemove X Y\t\talias for move\n"
             "  mouseup BUTTON [X Y]\tsend BUTTON up\n"
             "  pointer\t\tprint where this client last put or saw the pointer, as X Y\n"
-            "  drag X Y\t\tmove the mouse to X,Y in small steps\n"
+            "  drag X Y\t\tmove the mouse to X,Y in steps, so a held button drags\n"
             "  resize W H\t\task the server for a W x H desktop\n"
             "  scale-down auto|WxH|N\tfrom here on, work as --scale-down does\n"
             "  rcapture FILE X Y W H\tcapture a region of the screen\n"
@@ -386,6 +386,15 @@ BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
 }
 
 
+KEY_ACTIONS: dict[str, Callable[..., object]] = {
+    "key": VNCDoToolClient.keyPress,
+    "kdown": VNCDoToolClient.keyDown,
+    "keydown": VNCDoToolClient.keyDown,
+    "kup": VNCDoToolClient.keyUp,
+    "keyup": VNCDoToolClient.keyUp,
+}
+
+
 TYPED_KEY_NAMES = {"\n": "enter", "\t": "tab", "-": "minus"}
 
 
@@ -414,28 +423,6 @@ def _disarm_timeouts(result: object, timers: list[IDelayedCall]) -> object:
     return result
 
 
-def _bounded(
-    factory: VNCDoCLIFactory,
-    timeout: float | None,
-    step: str,
-    callback: Callable[..., object],
-    *args: object,
-) -> None:
-    if not timeout:
-        factory.deferred.addCallback(callback, *args)
-        return
-
-    timers: list[IDelayedCall] = []
-
-    def arm(client: object) -> object:
-        timers.append(_arm_timeout(factory, timeout, step))
-        return client
-
-    factory.deferred.addCallback(arm)
-    factory.deferred.addCallback(callback, *args)
-    factory.deferred.addBoth(_disarm_timeouts, timers)
-
-
 def build_command_list(
     factory: VNCDoCLIFactory,
     args: list[str],
@@ -444,27 +431,32 @@ def build_command_list(
     incremental_refreshes: bool = False,
     timeout: float | None = None,
     report: Report = Report(),
-    output_dir: str | None = None,
 ) -> None:
     client = factory.protocol
+    bound = timeout or None
 
     if delay:
         delay = float(delay) / 1000.0
 
+    typed_text: str | None = None
     while args:
         unparsed = list(args)
         label: list[str] = []
         factory.deferred.addCallback(report.running, label)
         cmd = args.pop(0)
-        if cmd == "key":
+        if cmd in KEY_ACTIONS:
             key = args.pop(0)
-            factory.deferred.addCallback(client.keyPress, key)
-        elif cmd in ("kdown", "keydown"):
-            key = args.pop(0)
-            factory.deferred.addCallback(client.keyDown, key)
-        elif cmd in ("kup", "keyup"):
-            key = args.pop(0)
-            factory.deferred.addCallback(client.keyUp, key)
+            try:
+                decode_key(key)
+            except UnknownKeyError as exc:
+                raise CommandParseError(str(exc)) from exc
+            count = (_leading_ints(args, 1) or [1]) if cmd == "key" else [1]
+            if count[0] < 1:
+                raise CommandParseError(f"key takes a count of 1 or more, not {count[0]}")
+            for press in range(count[0]):
+                if press and delay:
+                    factory.deferred.addCallback(client.pause, delay)
+                factory.deferred.addCallback(KEY_ACTIONS[cmd], key)
         elif cmd in ("move", "mousemove"):
             x, y = int(args.pop(0)), int(args.pop(0))
             factory.deferred.addCallback(client.mouseMove, x, y)
@@ -500,25 +492,23 @@ def build_command_list(
                 content = f.read().replace("\r\n", "\n")
                 factory.deferred.addCallback(client.paste, content)
         elif cmd == "capture":
-            filename = _in_output_dir(output_dir, args.pop(0))
+            filename = args.pop(0)
             imgformat = os.path.splitext(filename)[1][1:]
             if imgformat not in SUPPORTED_FORMATS:
                 raise CommandParseError(
                     f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
                 )
-            _bounded(
-                factory, timeout, f"capture {filename}: no screen update",
-                client.captureScreen, filename, int(incremental_refreshes),
+            factory.deferred.addCallback(
+                client.captureScreen, filename, int(incremental_refreshes), timeout=bound
             )
             factory.deferred.addCallback(report.captured, filename)
         elif cmd == "expect":
             filename = args.pop(0)
-            _bounded(
-                factory, timeout, f"expect {filename}: no match",
-                client.expectScreen, filename, _trailing_fuzz(args),
+            factory.deferred.addCallback(
+                client.expectScreen, filename, _trailing_fuzz(args), timeout=bound
             )
         elif cmd == "rcapture":
-            filename = _in_output_dir(output_dir, args.pop(0))
+            filename = args.pop(0)
             x = int(args.pop(0))
             y = int(args.pop(0))
             w = int(args.pop(0))
@@ -528,25 +518,19 @@ def build_command_list(
                 raise CommandParseError(
                     f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
                 )
-            _bounded(
-                factory, timeout, f"rcapture {filename}: no screen update",
-                client.captureRegion, filename, x, y, w, h,
-            )
+            factory.deferred.addCallback(client.captureRegion, filename, x, y, w, h, timeout=bound)
             factory.deferred.addCallback(report.captured, filename)
         elif cmd == "rexpect":
             filename = args.pop(0)
             x = int(args.pop(0))
             y = int(args.pop(0))
-            _bounded(
-                factory, timeout, f"rexpect {filename}: no match",
-                client.expectRegion, filename, x, y, _trailing_fuzz(args),
+            factory.deferred.addCallback(
+                client.expectRegion, filename, x, y, _trailing_fuzz(args), timeout=bound
             )
         elif cmd == "stable":
             seconds = float(args.pop(0))
-            _bounded(
-                factory, timeout and seconds + timeout,
-                f"stable {seconds:g}: screen never settled",
-                client.stableScreen, seconds, _trailing_fuzz(args, cmd),
+            factory.deferred.addCallback(
+                client.stableScreen, seconds, _trailing_fuzz(args, cmd), timeout=bound
             )
         elif cmd == "rstable":
             seconds = float(args.pop(0))
@@ -554,30 +538,34 @@ def build_command_list(
             y = int(args.pop(0))
             w = int(args.pop(0))
             h = int(args.pop(0))
-            _bounded(
-                factory, timeout and seconds + timeout,
-                f"rstable {seconds:g}: region never settled",
-                client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd),
+            factory.deferred.addCallback(
+                client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd), timeout=bound
             )
         elif cmd in ("pause", "sleep"):
             duration = float(args.pop(0)) / warp
             factory.deferred.addCallback(client.pause, duration)
         elif cmd == "resize":
             width, height = int(args.pop(0)), int(args.pop(0))
-            _bounded(
-                factory, timeout, f"resize {width} {height}: no answer",
-                client.resizeScreen, width, height,
-            )
+            factory.deferred.addCallback(client.resizeScreen, width, height, timeout=bound)
         elif cmd == "drag":
             x, y = int(args.pop(0)), int(args.pop(0))
             factory.deferred.addCallback(client.mouseDrag, x, y)
         elif os.path.isfile(cmd):
-            lex = shlex.shlex(open(cmd), posix=True)
-            lex.whitespace_split = True
-            args = list(lex) + args
+            with open(cmd) as script:
+                lex = shlex.shlex(script, posix=True)
+                lex.whitespace_split = True
+                args = list(lex) + args
             unparsed = [cmd] + args
+        elif cmd.startswith("-"):
+            raise CommandParseError(f'unknown cmd "{cmd}": options go before the commands')
+        elif typed_text is not None:
+            quoted = f"{typed_text} {cmd}".replace("\\", "\\\\").replace('"', '\\"')
+            raise CommandParseError(
+                f'unknown cmd "{cmd}". Did you mean type "{quoted}"'
+            )
         else:
             raise CommandParseError('unknown cmd "%s"' % cmd)
+        typed_text = unparsed[1] if cmd == "type" else None
         typed = unparsed[: len(unparsed) - len(args)]
         if cmd == "type":
             typed = [cmd, f"<{len(typed[1])} characters>"]
@@ -626,21 +614,22 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory.tls_allow_unverified = options.tls_insecure_skip_verify
 
     if options.timeout:
-        where = format_address(options.host, options.port)
+        where = format_address(options.host, options.port, options.address_family)
         handshake = [_arm_timeout(factory, options.timeout, f"connect to {where}: no handshake")]
         factory.deferred.addBoth(_disarm_timeouts, handshake)
 
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
 
-    if options.output_dir:
+    if options.workdir:
         try:
-            os.makedirs(options.output_dir, exist_ok=True)
+            os.chdir(options.workdir)
         except OSError as exc:
-            usage_exit(options.report, f"--output-dir {options.output_dir}: {exc.strerror}")
+            usage_exit(options.report, f"--workdir {options.workdir}: {exc.strerror}")
     if options.scale_down is not None:
         apply_scale_down(factory, options.scale_down)
     factory.report = options.report
+    factory.server = options.server
     factory.deferred.addCallback(factory.report.connected)
 
     if args == ["-"]:
@@ -657,7 +646,6 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             options.incremental_refreshes,
             options.timeout,
             factory.report,
-            options.output_dir,
         )
     except CommandParseError as exc:
         usage_exit(factory.report, str(exc))
@@ -755,10 +743,6 @@ def setup_logging(options: argparse.Namespace) -> None:
 AUTO_SCALE_BOX = (1920, 1080)
 
 
-def _in_output_dir(output_dir: str | None, filename: str) -> str:
-    return os.path.join(output_dir, filename) if output_dir else filename
-
-
 def parse_scale_down(text: str) -> ScaleDown:
     text = text.lower()
     if text == "auto":
@@ -779,15 +763,46 @@ def _parse_scale_down_command(text: str, client: type[VNCDoToolClient]) -> Scale
     except argparse.ArgumentTypeError as exc:
         raise CommandParseError(f"scale-down {exc}") from exc
     if issubclass(client, VNCDoToolScaledClient) and client.scale_down not in (None, scale_down):
-        raise CommandParseError(f"the script says scale-down {text}, but --scale-down says otherwise")
+        raise CommandParseError(f"the script says scale-down {text}, but --scale-down or VNCDOTOOL_SCALE_DOWN says otherwise")
     return scale_down
 
 
-def format_address(host: str, port: int) -> str:
+DISPLAY_BASE_PORT = 5900
+PORT_LIKE_DISPLAY = 100
+
+
+def format_address(host: str, port: int, family: websocket.AddressFamily | None = None) -> str:
     """Render a parsed address for a log line, with any URL credentials removed."""
     if websocket.is_websocket_url(host):
         return websocket.redact(host)
+    if family is not None and family == getattr(socket, "AF_UNIX", None):
+        return host
+    if family == socket.AF_INET6:
+        return f"[{host}]:{port}"
     return f"{host}:{port}"
+
+
+def connect_failure_message(server: str, error: BaseException) -> str:
+    if isinstance(error, DNSLookupError):
+        cause = "DNS lookup failed."
+    elif isinstance(error, ConnectError) and type(error) is not ConnectError:
+        cause = f"{error.MESSAGE}."
+    elif isinstance(error, ConnectError):
+        cause = str(error)
+    else:
+        return str(error)
+
+    family, host, port = parse_server(server)
+    message = f"cannot connect to {format_address(host, port, family)}: {cause}"
+    display = str(port - DISPLAY_BASE_PORT)
+    if (
+        family is not websocket.WEBSOCKET
+        and port - DISPLAY_BASE_PORT >= PORT_LIKE_DISPLAY
+        and server.endswith(f":{display}")
+        and not server.endswith(f"::{display}")
+    ):
+        message += f" Did you mean port {display}? If so use {server[:-len(display)]}:{display}."
+    return message
 
 
 def parse_server(server: str) -> tuple[websocket.AddressFamily, str, int]:
@@ -956,6 +971,14 @@ def vnclog() -> None:
 def vncdo(argv: list[str] | None = None) -> None:
     from vncdotool import __version__
 
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv[:1] == ["mcp"]:
+        from . import mcp
+
+        mcp.main(argv[1:])
+        return
+
     usage = "%(prog)s [options] CMD CMDARGS|-|filename"
     description = "Command line control of a VNC server"
 
@@ -1099,17 +1122,19 @@ def vncdo(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--scale-down",
         type=parse_scale_down,
+        default=os.environ.get("VNCDOTOOL_SCALE_DOWN"),
         metavar="auto|WxH|N",
         help="work in a shrunk copy of the screen: captures are reduced by a whole "
         "scale factor N, the smallest that fits W x H (auto is 1920x1080) or the one given, "
         "and every coordinate, the pointer, and expect are in that image's pixels; "
-        "captures are stamped with N, and expect compares at its reference's N [off]",
+        "captures are stamped with N, and expect compares at its reference's N [VNCDOTOOL_SCALE_DOWN, else off]",
     )
     parser.add_argument(
-        "--output-dir",
+        "-C",
+        "--workdir",
         metavar="DIR",
-        help="write capture and rcapture files given as relative paths into DIR, "
-        "so a script can name them bare and run from DIR [current directory]",
+        help="run from DIR, which must exist: relative script, capture and expect "
+        "paths are read and written there [current directory]",
     )
     parser.add_argument(
         "--json",
@@ -1133,7 +1158,7 @@ def vncdo(argv: list[str] | None = None) -> None:
     if options.quirk_apple_input_wait < 0:
         parser.error(f"--quirk-apple-input-wait takes 0 or more seconds, not {options.quirk_apple_input_wait:g}")
 
-    log.info("connecting to %s", format_address(options.host, options.port))
+    log.info("connecting to %s", format_address(options.host, options.port, options.address_family))
 
     factory = build_tool(options, args)
     factory.username = options.username

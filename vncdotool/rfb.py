@@ -254,8 +254,8 @@ class RFBClient(Protocol):
         reason = block.decode("utf-8", "replace")
         self.abortConnection(f"the server refused the connection: {reason}")
 
-    def ardRequestCredentials(self) -> None:
-        if self.factory.username is None:
+    def requestCredentials(self, *, username: bool) -> None:
+        if username and self.factory.username is None:
             self.factory.username = input("username: ")
         if self.factory.password is None:
             self.factory.password = getpass.getpass("password:")

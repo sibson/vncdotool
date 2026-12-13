@@ -1,11 +1,13 @@
 from unittest import TestCase, mock
 import io
 import struct
+import sys
 import unittest
 
 from PIL import Image, PngImagePlugin
-from twisted.internet.defer import succeed
+from twisted.internet.defer import maybeDeferred, succeed
 from twisted.internet.task import Clock
+from twisted.python.failure import Failure
 
 from vncdotool import decoders, pixelformat, rfb
 from vncdotool.client import (
@@ -13,6 +15,8 @@ from vncdotool.client import (
     AuthenticationError,
     ConnectionLostError,
     DesktopResizeError,
+    DRAG_STEP_PAUSE,
+    DRAG_STEPS,
     JPEG_QUALITY_ENCODINGS,
     KasmVNCClient,
     KasmVNCDialect,
@@ -30,7 +34,7 @@ from vncdotool.client import (
 )
 from vncdotool.cursor import CursorMode
 from vncdotool.pixelformat import PIXEL_FORMATS
-from vncdotool.keys import Key
+from vncdotool.keys import Key, UnknownKeyError, decode_key
 
 COLOUR_MAPPED = rfb.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0)
 RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
@@ -76,6 +80,86 @@ class TestVNCDoToolClient(TestCase):
                 1 << (button - 1),
                 direction,
             )
+
+    def test_mouseMove_refuses_a_position_the_wire_cannot_carry_and_keeps_the_last_one(self) -> None:
+        self.client.mouseMove(7, 8)
+        self.client.pointerEvent.reset_mock()
+
+        for x, y in ((-1, 8), (7, -1), (65536, 8), (7, 65536)):
+            with self.subTest(x=x, y=y), self.assertRaises(ValueError):
+                self.client.mouseMove(x, y)
+
+        self.assertEqual(self.client.pointer, (7, 8))
+        self.client.pointerEvent.assert_not_called()
+        self.client.mouseMove(65535, 0)
+        self.client.pointerEvent.assert_called_once_with(65535, 0, 0)
+
+    def test_mouseDown_refuses_a_button_outside_1_to_8_and_holds_nothing(self) -> None:
+        for button in (0, 9, -1):
+            with self.subTest(button=button), self.assertRaises(ValueError):
+                self.client.mouseDown(button)
+
+        self.assertEqual(self.client.buttons, 0)
+        self.client.pointerEvent.assert_not_called()
+        self.client.mouseDown(8)
+        self.assertEqual(self.client.pointerEvent.call_args.kwargs["buttonmask"], 0x80)
+
+    def test_mouseUp_refuses_a_button_outside_1_to_8_and_releases_nothing(self) -> None:
+        self.client.mouseDown(1)
+        self.client.pointerEvent.reset_mock()
+
+        for button in (0, 9):
+            with self.subTest(button=button), self.assertRaises(ValueError):
+                self.client.mouseUp(button)
+
+        self.assertEqual(self.client.buttons, 1)
+        self.client.pointerEvent.assert_not_called()
+
+    def test_mouseDrag_refuses_an_unreachable_target_before_moving(self) -> None:
+        self.client.mouseMove(7, 8)
+        self.client.mouseDown(1)
+        self.client.pointerEvent.reset_mock()
+
+        failures: list = []
+        self.client.mouseDrag(-5, 8).addErrback(failures.append)
+
+        self.assertEqual([f.type for f in failures], [ValueError])
+        self.assertEqual(self.client.pointer, (7, 8))
+        self.client.pointerEvent.assert_not_called()
+
+    def drag_events(self, x: int, y: int, *step: int) -> tuple[list[tuple[int, int]], list[float]]:
+        pauses: list[float] = []
+
+        def pause(duration: float):
+            pauses.append(duration)
+            return succeed(self.client)
+
+        self.client.pause = pause
+        self.client.mouseMove(0, 0)
+        self.client.pointerEvent.reset_mock()
+        self.client.mouseDrag(x, y, *step)
+        return [c.args[:2] for c in self.client.pointerEvent.call_args_list], pauses
+
+    def test_mouseDrag_crosses_a_long_distance_in_even_steps(self) -> None:
+        events, pauses = self.drag_events(400, 200)
+        self.assertEqual(events, [(40 * s, 20 * s) for s in range(1, DRAG_STEPS + 1)])
+        self.assertEqual(pauses, [DRAG_STEP_PAUSE] * DRAG_STEPS)
+
+    def test_mouseDrag_takes_as_many_steps_over_a_short_distance(self) -> None:
+        events, pauses = self.drag_events(3, 0)
+        self.assertEqual((events[-1], len(events), len(pauses)), ((3, 0), DRAG_STEPS, DRAG_STEPS))
+
+    def test_mouseDrag_still_sends_a_drag_that_goes_nowhere(self) -> None:
+        self.assertEqual(self.drag_events(0, 0), ([(0, 0)] * DRAG_STEPS, [DRAG_STEP_PAUSE] * DRAG_STEPS))
+
+    def test_mouseDrag_step_sets_the_number_of_steps(self) -> None:
+        self.assertEqual(self.drag_events(250, 0, 3), ([(83, 0), (166, 0), (250, 0)], [DRAG_STEP_PAUSE] * 3))
+
+    def test_mouseDrag_refuses_fewer_than_one_step_before_moving(self) -> None:
+        failures: list = []
+        self.client.mouseDrag(5, 5, 0).addErrback(failures.append)
+        self.assertEqual([f.type for f in failures], [ValueError])
+        self.client.pointerEvent.assert_not_called()
 
     def test_connectionLost_accepts_twisted_calling_it_with_no_reason(self):
         self.client.connectionLost()
@@ -128,7 +212,7 @@ class TestVNCDoToolClient(TestCase):
 
         self.client.connectionLost(mock.Mock())
 
-        assert self.client.deferred is None
+        assert self.client._refresh is None
 
     def test_vncConnectionMade(self):
         client = self.client
@@ -289,6 +373,23 @@ class TestVNCDoToolClient(TestCase):
         client.keyEvent.assert_any_call(Key.ControlLeft, down=1)
         client.keyEvent.assert_any_call(0x1000436, down=1)
 
+    def test_keyPress_unknown_name_raises_and_sends_nothing(self):
+        with self.assertRaisesRegex(UnknownKeyError, r'^unknown key "Foo": '):
+            self.client.keyPress('ctrl-Foo')
+        self.client.keyEvent.assert_not_called()
+
+    def test_force_caps_leaves_a_capitalised_name_alone(self):
+        self.client.factory.force_caps = True
+        self.client.keyPress('ESC')
+        self.client.keyEvent.assert_any_call(Key.Escape, down=1)
+        self.client.keyEvent.assert_any_call(Key.Escape, down=0)
+
+    def test_force_caps_shifts_a_capital(self):
+        self.client.factory.force_caps = True
+        self.client.keyPress('A')
+        self.assertEqual(self.client.keyEvent.call_args_list[:2],
+                         [mock.call(Key.ShiftLeft, down=True), mock.call(ord('A'), down=True)])
+
     @mock.patch('vncdotool.client.Deferred')
     def test_captureScreen(self, Deferred):
         client = self.client
@@ -346,7 +447,7 @@ class TestVNCDoToolClient(TestCase):
 
     def _comparing(self, target, screen):
         client = self.client
-        client.deferred = mock.Mock()
+        client._refresh = mock.Mock()
         client.framebufferUpdateRequest = mock.Mock()
         client.expected_image = target
         client.screen = screen
@@ -372,11 +473,11 @@ class TestVNCDoToolClient(TestCase):
         result = client._expectCompare(client, (0, 0, 1, 1), 0, 0)
 
         assert result != client
-        assert result == client.deferred
-        assert not client.deferred.callback.called
+        assert result == client._refresh.deferred
+        assert not client._refresh.deferred.callback.called
 
         client.framebufferUpdateRequest.assert_called_once_with(incremental=1)
-        client.deferred.addCallback.assert_called_once_with(client._expectCompare, (0, 0, 1, 1), 0, 0, 1)
+        client._refresh.deferred.addCallback.assert_called_once_with(client._expectCompare, (0, 0, 1, 1), 0, 0, 1)
 
     @mock.patch('vncdotool.client.Deferred')
     def test_expectCompareMismatch(self, Deferred):
@@ -388,8 +489,8 @@ class TestVNCDoToolClient(TestCase):
         result = client._expectCompare(client, (0, 0, 1, 1), 255, 0)
 
         assert result != client
-        assert result == client.deferred
-        assert not client.deferred.callback.called
+        assert result == client._refresh.deferred
+        assert not client._refresh.deferred.callback.called
 
         client.framebufferUpdateRequest.assert_called_once_with(incremental=1)
 
@@ -397,8 +498,8 @@ class TestVNCDoToolClient(TestCase):
         target = self._swatch((0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A))
         screen = self._swatch((0x2A, 0x2A, 0x2A), (0x6A, 0x6A, 0x6A), (0x2A, 0x2A, 0x2A))
         client = self._comparing(target, screen)
-        assert client._expectCompare(client, (0, 0, 3, 1), 20, 0) == client.deferred
-        client.deferred = mock.Mock()
+        assert client._expectCompare(client, (0, 0, 3, 1), 20, 0) == client._refresh.deferred
+        client._refresh = mock.Mock()
         assert client._expectCompare(client, (0, 0, 3, 1), 20, 2) == client
 
     def _expectAgainst(self, pixel_format, target, screen):
@@ -425,13 +526,13 @@ class TestVNCDoToolClient(TestCase):
         target = self._swatch((0xB4, 0x28, 0x28))
         screen = self._swatch((0x28, 0x28, 0xB4))
         result = self._expectAgainst(PIXEL_FORMATS["rgb565"], target, screen)
-        assert result == self.client.deferred
+        assert result == self.client._refresh.deferred
 
     def test_expectCompareTolerates_nothing_at_8_bits_per_channel(self):
         target = self._swatch((0x2A, 0x2A, 0x2A))
         screen = self._swatch((0x2B, 0x2A, 0x2A))
         result = self._expectAgainst(PIXEL_FORMATS["bgrx8888"], target, screen)
-        assert result == self.client.deferred
+        assert result == self.client._refresh.deferred
 
     def _screenOf(self, size):
         client = self.client
@@ -552,7 +653,7 @@ class TestVNCDoToolClient(TestCase):
     def test_commitUpdate(self) -> None:
         rects = mock.Mock()
         self.deferred = mock.Mock()
-        self.client.deferred = self.deferred
+        self.client._refresh = mock.Mock(deferred=self.deferred)
         self.client.screen = Image.new("RGB", (100, 100))
         self.client.commitUpdate(rects)
 
@@ -804,7 +905,7 @@ class TestScale(TestCase):
         client = self.client(2000, 1000, 2)
         with mock.patch.object(VNCDoToolClient, "stableRegion") as stable:
             client.stableRegion(1.0, 10, 20, 30, 40)
-        stable.assert_called_once_with(1.0, 20, 40, 60, 80, None, None)
+        stable.assert_called_once_with(1.0, 20, 40, 60, 80, None, None, None)
 
     def test_scale_mixes_into_the_factorys_protocol(self) -> None:
         factory = KasmVNCFactory()
@@ -840,21 +941,26 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         out.seek(0)
         return out
 
+    def assertMatched(self, d, client) -> None:
+        fired: list = []
+        d.addBoth(fired.append)
+        self.assertEqual(fired, [client])
+
     def test_an_unstamped_reference_compares_natively(self) -> None:
         client = self.client()
-        self.assertIs(client.expectScreen(self.reference((40, 20)), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((40, 20)), 0), client)
 
     def test_a_stamped_reference_compares_shrunk_in_a_native_session(self) -> None:
         client = self.client()
-        self.assertIs(client.expectScreen(self.reference((20, 10), 2), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((20, 10), 2), 0), client)
 
     def test_a_stamped_reference_compares_in_its_own_scaled_session(self) -> None:
         client = self.client(2)
-        self.assertIs(client.expectScreen(self.reference((20, 10), 2), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((20, 10), 2), 0), client)
 
     def test_an_unstamped_reference_still_compares_natively_in_a_scaled_session(self) -> None:
         client = self.client(2)
-        self.assertIs(client.expectScreen(self.reference((40, 20)), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((40, 20)), 0), client)
 
     def test_a_reference_at_another_scale_factor_is_refused_naming_both(self) -> None:
         client = self.client(2)
@@ -869,7 +975,7 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         info.add_text("vncdotool-scale-factor", "2")
         reference.save(out, format="PNG", pnginfo=info)
         out.seek(0)
-        self.assertIs(client.expectRegion(out, 10, 0, 0), client)
+        self.assertMatched(client.expectRegion(out, 10, 0, 0), client)
 
 
 def client_box(client: VNCDoToolScaledClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
@@ -903,6 +1009,63 @@ class TestVNCDoToolFactory(TestCase):
         self.factory.clientConnectionFailed(connector, reason)
 
         deferred.errback.assert_called_once_with(reason)
+
+    def test_clientConnectionFailed_after_the_outcome_is_ignored(self) -> None:
+        self.factory.clientConnectionFailed(None, Failure(AuthenticationError('first')))
+        self.factory.clientConnectionFailed(None, Failure(ProtocolError('second')))
+
+        failures: list = []
+        self.factory.deferred.addErrback(failures.append)
+        (failure,) = failures
+        assert failure.check(AuthenticationError)
+
+    def _refused(self, security_type: bytes, *server: bytes) -> Failure:
+        client = VNCDoToolClient()
+        client.transport = mock.Mock()
+        client.factory = self.factory
+        client.connectionMade()
+        with (
+            mock.patch('builtins.input') as input_,
+            mock.patch('getpass.getpass') as getpass_,
+        ):
+            for chunk in (b'RFB 003.008\n', b'\x01' + security_type, *server):
+                client.dataReceived(chunk)
+        input_.assert_not_called()
+        getpass_.assert_not_called()
+        client.transport.loseConnection.assert_called_with()
+        failures: list = []
+        self.factory.deferred.addErrback(failures.append)
+        (failure,) = failures
+        return failure
+
+    def test_ard_without_credentials_is_refused_without_prompting(self) -> None:
+        failure = self._refused(b'\x1e', struct.pack('!HH', 2, 1) + b'\x05' + b'\x03')
+
+        assert failure.check(AuthenticationError)
+        assert 'username and password' in failure.getErrorMessage()
+
+    def test_ard_without_a_password_is_refused_without_prompting(self) -> None:
+        self.factory.username = 'alice'
+
+        failure = self._refused(b'\x1e', struct.pack('!HH', 2, 1) + b'\x05' + b'\x03')
+
+        assert failure.check(AuthenticationError)
+
+    def test_vnc_auth_without_a_password_is_refused_without_prompting(self) -> None:
+        failure = self._refused(b'\x02', b'\x00' * 16)
+
+        assert failure.check(AuthenticationError)
+        assert 'password=' in failure.getErrorMessage()
+
+    def test_requestCredentials_given_both_proceeds(self) -> None:
+        client = VNCDoToolClient()
+        client.factory = self.factory
+        self.factory.username = 'alice'
+        self.factory.password = 'secret'
+
+        client.requestCredentials(username=True)
+
+        assert not self.factory.deferred.called
 
 
 class TestImageMode(TestCase):
@@ -1371,6 +1534,34 @@ class TestStableScreen(TestCase):
 
         assert settled == [self.client]
 
+    def test_a_screen_that_never_settles_fails_at_the_timeout(self) -> None:
+        failed: list = []
+        self.client.stableScreen(1.0, 0, timeout=1.5).addErrback(failed.append)
+
+        for colour in ("white", "black", "white", "black"):
+            self.clock.advance(0.5)
+            self.paint(colour)
+        assert failed == []
+
+        self.clock.advance(0.6)
+        assert len(failed) == 1 and failed[0].check(TimeoutError)
+        assert not self.clock.getDelayedCalls()
+
+    def test_a_screen_that_settles_cancels_its_timeout(self) -> None:
+        settled: list = []
+        self.client.stableScreen(1.0, 0, timeout=5.0).addCallback(settled.append)
+
+        self.clock.advance(1.1)
+        assert settled == [self.client]
+        assert not self.clock.getDelayedCalls()
+
+    def test_a_window_longer_than_the_timeout_is_waited_out(self) -> None:
+        settled: list = []
+        self.client.stableScreen(5.0, 0, timeout=1.0).addCallback(settled.append)
+
+        self.clock.advance(5.1)
+        assert settled == [self.client]
+
     def test_keeps_a_request_outstanding_while_it_waits(self) -> None:
         self.waitStable(1.0, 0)
         self.client.framebufferUpdateRequest.reset_mock()
@@ -1440,6 +1631,89 @@ class TestStableScreen(TestCase):
         assert len(fired) == 1
 
 
+class TestWaitTimeout(TestCase):
+
+    def setUp(self) -> None:
+        self.clock = Clock()
+        patcher = mock.patch("vncdotool.client.reactor", self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        self.client = VNCDoToolClient()
+        self.client.transport = mock.Mock()
+        self.client.factory = mock.Mock()
+        self.client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
+        self.client.screen = Image.new("RGB", (4, 4), "black")
+
+    def outcome(self, d):
+        fired: list = []
+        d.addBoth(fired.append)
+        return fired
+
+    def repaint(self) -> None:
+        self.client.commitUpdate([(0, 0, 4, 4)])
+
+    def assertTimedOut(self, fired, message) -> None:
+        assert len(fired) == 1 and fired[0].check(TimeoutError), fired
+        self.assertEqual(fired[0].getErrorMessage(), message)
+        assert self.client._refresh is None
+        self.assertEqual(self.clock.getDelayedCalls(), [])
+
+    @mock.patch("vncdotool.client.Image.open")
+    def test_an_expect_that_never_matches_times_out_and_stops_waiting(self, image_open) -> None:
+        image_open.return_value = Image.new("RGB", (4, 4), "white")
+        fired = self.outcome(self.client.expectScreen("white.png", 0, timeout=2))
+
+        self.clock.advance(1)
+        self.repaint()
+        assert fired == []
+
+        self.clock.advance(1)
+        self.assertTimedOut(fired, "expect white.png: no match within 2s")
+
+    @mock.patch("vncdotool.client.Image.open")
+    def test_an_expect_through_more_rounds_than_the_recursion_limit_still_times_out(self, image_open) -> None:
+        image_open.return_value = Image.new("RGB", (4, 4), "white")
+        fired = self.outcome(self.client.expectScreen("white.png", 0, timeout=2))
+
+        for _ in range(sys.getrecursionlimit() * 2):
+            self.repaint()
+        self.clock.advance(2)
+
+        self.assertTimedOut(fired, "expect white.png: no match within 2s")
+
+    @mock.patch("vncdotool.client.Image.open")
+    def test_an_expect_that_matches_cancels_its_timeout(self, image_open) -> None:
+        image_open.return_value = Image.new("RGB", (4, 4), "white")
+        fired = self.outcome(self.client.expectScreen("white.png", 0, timeout=2))
+
+        assert self.client.screen is not None
+        self.client.screen.paste(Image.new("RGB", (4, 4), "white"))
+        self.repaint()
+
+        self.assertEqual(fired, [self.client])
+        self.assertEqual(self.clock.getDelayedCalls(), [])
+
+    def test_a_capture_that_gets_no_update_times_out(self) -> None:
+        fired = self.outcome(self.client.captureScreen("shot.png", timeout=2))
+
+        self.clock.advance(2)
+
+        self.assertTimedOut(fired, "capture shot.png: no screen update within 2s")
+
+    def test_a_region_that_never_settles_names_rstable(self) -> None:
+        fired = self.outcome(self.client.stableRegion(1.0, 0, 0, 2, 2, 0, timeout=1.0))
+
+        for colour in ("white", "black", "white"):
+            self.clock.advance(0.6)
+            assert self.client.screen is not None
+            self.client.screen.paste(Image.new("RGB", (2, 2), colour))
+            self.repaint()
+
+        self.clock.advance(0.3)
+        self.assertTimedOut(fired, "rstable 1: never settled within 2s")
+
+
 class TestResize(TestCase):
     """`resize` sends SetDesktopSize and reports what the server answered.
 
@@ -1480,6 +1754,26 @@ class TestResize(TestCase):
         fired: list = []
         d.addBoth(fired.append)
         return fired
+
+    def test_an_unanswered_resize_times_out_and_drops_the_connection(self) -> None:
+        self.advertise()
+        fired = self.outcome(self.client.resizeScreen(320, 240, timeout=5))
+
+        self.clock.advance(5)
+
+        assert len(fired) == 1 and fired[0].check(TimeoutError)
+        self.assertEqual(fired[0].getErrorMessage(), "resize 320 240: no answer within 5s")
+        self.assertEqual(self.clock.getDelayedCalls(), [])
+        self.client.transport.loseConnection.assert_called_once_with()
+
+    def test_an_answered_resize_keeps_the_connection(self) -> None:
+        self.advertise()
+        self.outcome(self.client.resizeScreen(320, 240, timeout=5))
+
+        self.answer(rfb.DesktopSizeResult.SUCCESS)
+        self.clock.advance(5)
+
+        self.client.transport.loseConnection.assert_not_called()
 
     def test_a_granted_resize_fires_the_result(self) -> None:
         self.advertise()
@@ -1611,6 +1905,36 @@ class JpegQualityLevel:
         assert offered[-1] == -32 + self.level  # type: ignore[attr-defined]
 
 
+DECODED_KEYS = {
+    "lowercase_name": ("return", [Key.Return]),
+    "x_Return": ("Return", [Key.Return]),
+    "x_BackSpace": ("BackSpace", [Key.BackSpace]),
+    "x_Escape": ("Escape", [Key.Escape]),
+    "x_Page_Down": ("Page_Down", [Key.PageDown]),
+    "x_Prior": ("Prior", [Key.PageUp]),
+    "x_KP_Enter": ("KP_Enter", [Key.KP_Enter]),
+    "x_Control_R": ("Control_R", [Key.ControlRight]),
+    "super": ("super", [Key.Super_L]),
+    "plus_combo": ("ctrl+s", [Key.ControlLeft, ord('s')]),
+    "plus_combo_mixed_case": ("ctrl+Shift+T", [Key.ControlLeft, Key.ShiftLeft, ord('T')]),
+    "dash_combo": ("ctrl-alt-del", [Key.ControlLeft, Key.AltLeft, Key.Delete]),
+    "literal_minus_in_combo": ("ctrl--", [Key.ControlLeft, ord('-')]),
+    "literal_plus_in_combo": ("shift-+", [Key.ShiftLeft, ord('+')]),
+    "plus_name": ("ctrl+plus", [Key.ControlLeft, ord('+')]),
+    "lone_minus": ("-", [ord('-')]),
+    "lone_plus": ("+", [ord('+')]),
+    "capital_letter": ("A", [ord('A')]),
+}
+
+
+class DecodesKey:
+    combo: str
+    keysyms: list[int]
+
+    def test_decodes_to_its_keysyms(self) -> None:
+        self.assertEqual(decode_key(self.combo), self.keysyms)  # type: ignore[attr-defined]
+
+
 SCALED_SCREENS = (
     ((3440, 1440), (1024, 768)),
     ((1600, 1200), (333, 333)),
@@ -1641,9 +1965,61 @@ class ScaledScreen:
             self.assertEqual(client.toScaled(*native), (x, y))  # type: ignore[attr-defined]
 
 
+COMMANDS_AFTER_CONNECTION_LOST = (
+    ("refreshScreen", ()),
+    ("captureScreen", (io.BytesIO(),)),
+    ("expectScreen", ("something.png",)),
+    ("stableScreen", (1.0,)),
+    ("resizeScreen", (640, 480)),
+    ("keyPress", ("a",)),
+    ("keyDown", ("shift",)),
+    ("keyUp", ("shift",)),
+    ("mousePress", (1,)),
+    ("mouseScroll", ("down",)),
+    ("mouseDown", (1,)),
+    ("mouseUp", (1,)),
+    ("mouseMove", (10, 20)),
+    ("mouseDrag", (10, 20)),
+    ("paste", ("text",)),
+)
+
+
+class CommandAfterConnectionLost:
+    command: str
+    args: tuple
+
+    @mock.patch("PIL.Image.open")
+    def test_fails_with_ConnectionLostError_and_sends_nothing(self, image_open) -> None:
+        image_open.return_value.size = (11, 22)
+        client = VNCDoToolClient()
+        transport = client.transport = mock.Mock()
+        client.factory = mock.Mock()
+        client.factory.force_caps = False
+        client._packet = bytearray(TestVNCDoToolClient.MSG_HANDSHAKE)
+        client._handleInitial()
+        client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
+        client.vncConnectionMade()
+        client.connectionLost(mock.Mock())
+        transport.reset_mock()
+
+        failed: list = []
+        maybeDeferred(getattr(client, self.command), *self.args).addErrback(failed.append)
+
+        (failure,) = failed
+        self.assertIsInstance(failure.value, ConnectionLostError)  # type: ignore[attr-defined]
+        transport.write.assert_not_called()
+
+
 def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(tests)
+    for command, args in COMMANDS_AFTER_CONNECTION_LOST:
+        case = type(f"TestAfterConnectionLost_{command}", (CommandAfterConnectionLost, TestCase),
+                    {"command": command, "args": args})
+        suite.addTest(case("test_fails_with_ConnectionLostError_and_sends_nothing"))
+    for name, (combo, keysyms) in DECODED_KEYS.items():
+        case = type(f"TestDecodesKey_{name}", (DecodesKey, TestCase), {"combo": combo, "keysyms": keysyms})
+        suite.addTest(case("test_decodes_to_its_keysyms"))
     for level in range(len(JPEG_QUALITY_ENCODINGS)):
         name = f"TestJpegQualityLevel_{level}"
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})
