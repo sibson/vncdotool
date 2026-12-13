@@ -37,7 +37,7 @@ from .cursor import CursorMode
 from .client import (
     DIALECTS,
     JPEG_QUALITY_ENCODINGS,
-    APPLE_SCREEN_SHARING_WAIT,
+    APPLE_INPUT_WAIT,
     SCROLL_BUTTONS,
     AuthenticationError,
     ProtocolError,
@@ -1018,13 +1018,13 @@ def vncdo(argv: list[str] | None = None) -> None:
         "that waits longer than SECONDS; 0 waits forever [%(default)ss]",
     )
     parser.add_argument(
-        "--apple-screen-sharing-wait",
+        "--quirk-apple-input-wait",
         type=float,
         metavar="SECONDS",
-        default=APPLE_SCREEN_SHARING_WAIT,
-        help="against macOS Screen Sharing, hold the first input until SECONDS "
-        "after connecting, since it drops input while it starts sending the "
-        "screen; 0 sends at once [%(default)ss]",
+        default=APPLE_INPUT_WAIT,
+        help="against macOS Screen Sharing, wait SECONDS after connecting before "
+        "running any command, since it drops input while it starts sending the "
+        "screen; 0 runs at once [%(default)ss]",
     )
     parser.add_argument(
         "-w",
@@ -1130,15 +1130,15 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     if options.timeout < 0:
         parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
-    if options.apple_screen_sharing_wait < 0:
-        parser.error(f"--apple-screen-sharing-wait takes 0 or more seconds, not {options.apple_screen_sharing_wait:g}")
+    if options.quirk_apple_input_wait < 0:
+        parser.error(f"--quirk-apple-input-wait takes 0 or more seconds, not {options.quirk_apple_input_wait:g}")
 
     log.info("connecting to %s", format_address(options.host, options.port))
 
     factory = build_tool(options, args)
     factory.username = options.username
     factory.password = options.password
-    factory.apple_screen_sharing_wait = options.apple_screen_sharing_wait
+    factory.apple_input_wait = options.quirk_apple_input_wait
 
     apply_dialect(factory, options.dialect)
 

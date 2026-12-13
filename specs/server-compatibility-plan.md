@@ -478,9 +478,10 @@ description, round trip and screenshot gallery as Tier 1 via
   for a connection is discarded inside ScreensharingAgent, with nothing on
   the wire to say when it ends (#593). Monitoring starts on the first
   FramebufferUpdateRequest, or on a SetEncodings preferring ZRLE, so the
-  client requests the screen at connect, and an input command run before
-  `--apple-screen-sharing-wait` seconds have passed waits out the rest
-  before sending; commands after it wait on it in turn. Fence is not
+  a client that sees 003.889 in the handshake requests the screen at once
+  and reports the connection made only after `--quirk-apple-input-wait`
+  seconds (3 by default), so every session against it starts that much
+  later, captures included. Fence is not
   supported: a ClientFence makes it drop all later input.
 
 *Graduation into Phase 0 proper:* both jobs run under the preceding

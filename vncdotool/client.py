@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import socket
 import time
-from functools import partial, wraps
+from functools import partial
 from pathlib import Path
 from struct import pack
 from typing import IO, Any, Callable, Generator, Sequence, TypeVar, Union, cast
@@ -58,7 +58,7 @@ UNICODE_KEYSYM_OFFSET = 0x01000000
 SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
 
 SCREEN_SHARING_VERSION = (3, 889)
-APPLE_SCREEN_SHARING_WAIT = 3.0
+APPLE_INPUT_WAIT = 3.0
 
 
 def _char_keysym(char: str) -> int:
@@ -224,23 +224,6 @@ class _FullScreenReceived:
         )
 
 
-_F = TypeVar("_F", bound=Callable[..., Any])
-
-
-def _afterInputHold(method: _F) -> _F:
-    @wraps(method)
-    def held(self: VNCDoToolClient, *args: Any, **kwargs: Any) -> Any:
-        wait = self._takeInputHold()
-        if wait <= 0:
-            return method(self, *args, **kwargs)
-        log.info("macOS Screen Sharing drops input as it starts sending the screen; holding input %.1fs", wait)
-        d = self._input_hold = Deferred()
-        self._input_timer = reactor.callLater(wait, self._releaseInput)
-        return d.addCallback(lambda _: method(self, *args, **kwargs))
-
-    return cast(_F, held)
-
-
 class _PendingResize:
     """Bookkeeping for one in-flight `resizeScreen` call.
 
@@ -285,9 +268,7 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
-    _input_ready_at: float | None = None
-    _input_hold: Deferred | None = None
-    _input_timer: IDelayedCall | None = None
+    _connect_timer: IDelayedCall | None = None
 
     def __init__(self) -> None:
         super().__init__()
@@ -301,11 +282,8 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
-        if self._input_hold is not None:
-            assert self._input_timer is not None
-            self._input_timer.cancel()
-            d, self._input_hold = self._input_hold, None
-            d.errback(Failure(ConnectionLostError("connection lost while holding input for macOS Screen Sharing")))
+        if self._connect_timer is not None and self._connect_timer.active():
+            self._connect_timer.cancel()
         if self._resize is not None:
             self._resizeFailed("connection lost before the server answered")
         if self.deferred is not None:
@@ -330,7 +308,6 @@ class VNCDoToolClient(rfb.RFBClient):
         reactor.callLater(duration, d.callback, self)
         return d
 
-    @_afterInputHold
     def keyPress(self: TClient, key: str) -> TClient:
         """Send a key press to the server
 
@@ -345,7 +322,6 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return self
 
-    @_afterInputHold
     def keyDown(self: TClient, key: str) -> TClient:
         keys = self._decodeKey(key)
         log.debug("keyDown %s", keys)
@@ -354,7 +330,6 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return self
 
-    @_afterInputHold
     def keyUp(self: TClient, key: str) -> TClient:
         keys = self._decodeKey(key)
         log.debug("keyUp %s", keys)
@@ -363,7 +338,6 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return self
 
-    @_afterInputHold
     def mousePress(self: TClient, button: int) -> TClient:
         """Send a mouse click at the last set position
 
@@ -375,7 +349,6 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return self
 
-    @_afterInputHold
     def mouseScroll(self: TClient, direction: str, amount: int = 1) -> TClient:
         log.debug("mouseScroll %s %d", direction, amount)
         button = SCROLL_BUTTONS[direction]
@@ -384,7 +357,6 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return self
 
-    @_afterInputHold
     def mouseDown(self: TClient, button: int) -> TClient:
         """Send a mouse button down at the last set position
 
@@ -396,7 +368,6 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return self
 
-    @_afterInputHold
     def mouseUp(self: TClient, button: int) -> TClient:
         """Send mouse button released at the last set position
 
@@ -656,7 +627,6 @@ class VNCDoToolClient(rfb.RFBClient):
     def pointer(self) -> tuple[int, int]:
         return self.x, self.y
 
-    @_afterInputHold
     def mouseMove(self: TClient, x: int, y: int) -> TClient:
         """Move the mouse pointer to position (x, y)"""
         log.debug("mouseMove %d,%d", x, y)
@@ -668,7 +638,6 @@ class VNCDoToolClient(rfb.RFBClient):
         self._moved_at = time.monotonic()
         self.pointerEvent(x, y, self.buttons)
 
-    @_afterInputHold
     @inlineCallbacks
     def mouseDrag(self, x: int, y: int, step: int = 1) -> Generator[Deferred, Any, None]:
         """Move the mouse point to position (x, y) in increments of step"""
@@ -831,21 +800,13 @@ class VNCDoToolClient(rfb.RFBClient):
         if self.requested_jpeg_quality is not None:
             encodings.append(JPEG_QUALITY_ENCODINGS[self.requested_jpeg_quality])
         self.setEncodings(encodings)
-        if self._version_server == SCREEN_SHARING_VERSION and self.factory.apple_screen_sharing_wait > 0:
+        wait = getattr(self.factory, "apple_input_wait", 0)
+        if self._version_server == SCREEN_SHARING_VERSION and wait > 0:
+            log.info("macOS Screen Sharing drops input as it starts sending the screen; waiting %gs", wait)
             self.framebufferUpdateRequest(incremental=False)
-            self._input_ready_at = reactor.seconds() + self.factory.apple_screen_sharing_wait
-        self.factory.clientConnectionMade(self)
-
-    def _takeInputHold(self) -> float:
-        ready_at, self._input_ready_at = self._input_ready_at, None
-        if ready_at is None:
-            return 0
-        return ready_at - reactor.seconds()
-
-    def _releaseInput(self) -> None:
-        d, self._input_hold = self._input_hold, None
-        assert d is not None
-        d.callback(None)
+            self._connect_timer = reactor.callLater(wait, self.factory.clientConnectionMade, self)
+        else:
+            self.factory.clientConnectionMade(self)
 
     def bell(self) -> None:
         log.info("ding")
@@ -853,7 +814,6 @@ class VNCDoToolClient(rfb.RFBClient):
     def copy_text(self, text: str) -> None:
         log.info(f"clipboard copy {text!r}")
 
-    @_afterInputHold
     def paste(self: TClient, message: str) -> TClient:
         self.clientCutText(message)
         return self
@@ -1156,7 +1116,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
     jpeg_quality: int | None = None
     fuzz: int | None = None
     blur: int = 0
-    apple_screen_sharing_wait: float = APPLE_SCREEN_SHARING_WAIT
+    apple_input_wait: float = APPLE_INPUT_WAIT
 
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()

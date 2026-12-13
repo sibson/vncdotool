@@ -1,4 +1,4 @@
 Fix macOS Screen Sharing silently dropping the first seconds of input: against
-an RFB 003.889 server `vncdo` now asks for the screen at connect and holds the
-first input until `--apple-screen-sharing-wait` seconds (3 by default; 0 turns
-it off) after connecting; captures are not delayed (@sibson, #593)
+an RFB 003.889 server `vncdo` now asks for the screen at connect and waits
+`--quirk-apple-input-wait` seconds (3 by default; 0 skips it) before running
+any command (@sibson, #593)
