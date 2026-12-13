@@ -99,9 +99,11 @@ def order_page(number):
 SETTINGS_SCRIPT = """
 const slider = document.getElementById('brightness');
 const shown = document.getElementById('value');
+let posted = Promise.resolve();
 slider.addEventListener('input', () => {
-  shown.textContent = slider.value;
-  fetch('/api/slider', {method: 'POST', body: slider.value});
+  const value = slider.value;
+  shown.textContent = value;
+  posted = posted.then(() => fetch('/api/slider', {method: 'POST', body: value}));
 });
 for (const button of document.querySelectorAll('#banner button')) {
   button.addEventListener('click', () => {
