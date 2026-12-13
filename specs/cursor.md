@@ -187,7 +187,7 @@ followed it, which is what TigerVNC's `pointerEventTime` comparison
 A report that agrees with the move is discarded along with the rest, and
 costs nothing: `self.x`/`self.y` already holds that position. What the window
 does give up is a genuine third-party move inside it, and a script moving the
-pointer continuously — `mouseDrag` steps every 0.2s — restamps the window
+pointer continuously — `mouseDrag` steps every 0.02s — restamps the window
 faster than it expires, so `-232` is suppressed for the whole drag. A script
 issuing a move every 0.2s has its own answer for where the pointer is.
 
