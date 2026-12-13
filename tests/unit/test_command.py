@@ -414,7 +414,7 @@ class TestBuildCommandList(unittest.TestCase):
     def test_unknown_word_after_type_says_to_quote_the_text(self) -> None:
         with self.assertRaisesRegex(
             command.CommandParseError,
-            r'^unknown cmd "Hopper": type takes one argument, so quote text with spaces: type "Grace Hopper"$',
+            r'^unknown cmd "Hopper". Did you mean type "Grace Hopper"$',
         ):
             self.call_build_commands_list('type Grace Hopper')
 

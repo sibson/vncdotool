@@ -561,7 +561,7 @@ def build_command_list(
         elif typed_text is not None:
             quoted = f"{typed_text} {cmd}".replace("\\", "\\\\").replace('"', '\\"')
             raise CommandParseError(
-                f'unknown cmd "{cmd}": type takes one argument, so quote text with spaces: type "{quoted}"'
+                f'unknown cmd "{cmd}". Did you mean type "{quoted}"'
             )
         else:
             raise CommandParseError('unknown cmd "%s"' % cmd)
