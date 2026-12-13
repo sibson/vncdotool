@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 7, and 5 as `--max-size`, which 5 and 6 as revised replace (`--auth` left out: #568 closed without a report). Exploration of
+Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 4, 5, 6, 7 (`--auth` left out: #568 closed without a report). Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -303,6 +303,19 @@ own daemon thread. Two ways to honour that:
 
 Never `api.shutdown()` until the process exits; a reactor cannot restart.
 
+**Transport: stdio only.** The client that starts the process is the only
+one that can drive the machine.
+
+- Rejected for v1: streamable HTTP. The SDK serves it with one call, but
+  then anything that reaches the port types and clicks on the machine --
+  any local process, and a browser page through DNS rebinding -- so it
+  needs token or OAuth auth and Origin checks. What it buys (an agent in a
+  container or on another host, a session outliving its client, clients
+  sharing a screen and fighting over the pointer) is no use case yet.
+- Rejected: a Unix socket. MCP defines stdio and streamable HTTP only, and
+  clients start a command or open a URL, so a socket needs a bridge in
+  front; a session outliving its client is HTTP's case too.
+
 **Tools.** Names follow the action vocabulary Anthropic's and OpenAI's
 computer tools share (screenshot, click, type, key, scroll, drag, wait), one
 tool per action as Anthropic's newest toolset does, so an agent's prior
@@ -312,7 +325,7 @@ reconnect, scale, settle, and render to memory rather than a temp file
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `screenshot` | `region?` | PNG image + `{width, height, scale}` |
+| `screenshot` | `region?` | PNG image + `{width, height, scale_factor}` |
 | `click` | `x, y, button=1, count=1` | screenshot after settle |
 | `move` | `x, y` | `{x, y}` |
 | `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
@@ -350,6 +363,58 @@ name (`AUTHENTICATION_FAILED`, `CONNECTION_LOST`, `TIMEOUT`, ...) and
 `command` the tool call, so the MCP surface and the CLI share one
 vocabulary. A lost connection reconnects on the next call rather than
 leaving the process dead.
+
+- As built (`vncdotool/mcp.py`, `docs/mcp.md`): the SDK is pinned
+  `mcp>=2.3,<3`, whose server class is `MCPServer` (1.x called it
+  `FastMCP`). The connection is opened on the first tool call, not at
+  startup, so a client that only lists tools never touches the server.
+  Screenshots ask for a full refresh, bounded by `--timeout` on the
+  reactor like every other wait. An incremental refresh is answered only
+  once something changes, so on a still screen it never returns.
+  `click` takes `count` 1-3. `--scale-down` takes what `vncdo
+  --scale-down` does and defaults to `auto`; `1` is native. Screenshots,
+  `resize` and `info` report the `scale_factor`.
+- The session drops its connection and reopens it on the next call in
+  three cases. The first is a call that fails with `CONNECTION_FAILED`,
+  `CONNECTION_LOST`, `AUTHENTICATION_FAILED` or `PROTOCOL_ERROR`. The
+  second is `api.ProxyTimeoutError`: the proxy cancels the call, but a
+  server that left it unanswered for the whole timeout is not trusted
+  with the next one. The third is the server closing the connection,
+  which the session checks for before it hands out the client.
+- A settle that times out is not a tool error: the action was sent, so
+  the result says `"settled": false` rather than inviting a retry. The
+  wait is bounded on the reactor (`stableScreen(timeout=)`), because the
+  proxy queues each call behind the last and an unbounded watch on a busy
+  screen would block every later one.
+- No recording, per item 6: no `checkpoint` or `export_script` tool. An
+  agent's coordinates are `vncdo`'s under the same `--scale-down`, so it
+  writes the script's lines itself.
+- The functional scenario (`tests/functional/test_mcp.py`) drives
+  `vncdo-mcp` over stdio against every scene server at scale factor 2 and
+  compares each screenshot with the scene's oracle shrunk by 2. It opens
+  no second connection while the session is up: the fleet's KasmVNC
+  refuses one, exiting 20, and drops the first. A second scenario moves
+  the pointer on KasmVNC under `--dialect kasmvnc` and takes a
+  screenshot, since a key-only scene passes there with no dialect at all.
+- `publish.yml`'s `publish-to-mcp-registry` job publishes `server.json`
+  from the repository root, not a `make release` step as approved. The
+  registry checks that the PyPI release it names exists, so the job runs
+  after the PyPI upload the tag starts; a `make release` step would race
+  that upload. The job stamps the tag's version into `server.json`. It
+  runs a pinned `mcp-publisher` whose sigstore bundle is verified against
+  the registry's release workflow. It logs in with GitHub OIDC, so no
+  token is stored, and holds only `contents: read` and `id-token: write`.
+- The registry entry launches `vncdo mcp`, not `vncdo-mcp`: `uvx --with
+  vncdotool[mcp]==VERSION vncdotool@VERSION mcp --server HOST`. The
+  registry schema has no field naming a command. VS Code builds a PyPI
+  entry as `uvx <runtimeArguments> <identifier>@<version>
+  <packageArguments>`, so the package's own `vncdotool` script is always
+  the command, and the extra can only come in through `--with`.
+  `publish.yml` stamps the version into the `--with` pin as well as the
+  package's. `--from vncdotool[mcp]` with `vncdo-mcp` as a runtime
+  argument, the form some registry entries use, does not start from VS
+  Code: it appends `vncdotool@VERSION` after the script, and `vncdo-mcp`
+  refuses the stray argument.
 
 ### 5. Screenshot scaling with coordinate mapping (impact high, effort M)
 

@@ -864,6 +864,13 @@ class TestVncdoArgvParameter(unittest.TestCase):
 
         assert raised.exception.code == command.ExitStatus.USAGE
 
+    def test_a_leading_mcp_hands_the_rest_to_the_mcp_server(self, reactor, connect) -> None:
+        with mock.patch('vncdotool.mcp.main') as serve:
+            command.vncdo(['mcp', '-s', 'vncserver', '--scale-down', '1'])
+
+        serve.assert_called_once_with(['-s', 'vncserver', '--scale-down', '1'])
+        connect.assert_not_called()
+
 
 @mock.patch('vncdotool.command.factory_connect')
 @mock.patch('vncdotool.command.reactor', new_callable=mock.MagicMock)

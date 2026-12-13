@@ -918,6 +918,14 @@ def vnclog() -> None:
 def vncdo(argv: list[str] | None = None) -> None:
     from vncdotool import __version__
 
+    if argv is None:
+        argv = sys.argv[1:]
+    if argv[:1] == ["mcp"]:
+        from . import mcp
+
+        mcp.main(argv[1:])
+        return
+
     usage = "%(prog)s [options] CMD CMDARGS|-|filename"
     description = "Command line control of a VNC server"
 

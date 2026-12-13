@@ -1065,7 +1065,7 @@ class VNCDoToolScaledClient(VNCDoToolClient):
         return stamped
 
 
-def apply_scale_down(factory: VNCDoToolFactory, scale_down: ScaleDown | None) -> None:
+def apply_scale_down(factory: VNCDoToolFactory | type[VNCDoToolFactory], scale_down: ScaleDown | None) -> None:
     _mixInto(factory, VNCDoToolScaledClient, scale_down=scale_down)
 
 
@@ -1122,7 +1122,7 @@ DIALECTS: dict[str, type | None] = {
 }
 
 
-def apply_dialect(factory: VNCDoToolFactory, name: str) -> None:
+def apply_dialect(factory: VNCDoToolFactory | type[VNCDoToolFactory], name: str) -> None:
     dialect = DIALECTS[name]
     if dialect is not None:
         _mixInto(factory, dialect)
