@@ -13,7 +13,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 BIN = Path(sys.executable).parent
-SUBJECT = Path(subprocess.run([sys.executable, "-I", "-c","import vncdotool; print(vncdotool.__file__)"],
+SUBJECT = Path(subprocess.run([sys.executable, "-I", "-c", "import vncdotool; print(vncdotool.__file__)"],
                               capture_output=True, text=True, check=True).stdout.strip()).parents[1]
 COMPOSE = ["docker", "compose", "-f", str(REPO / "tests" / "servers" / "docker-compose.yml"), "--profile", "eval"]
 SERVER = "127.0.0.1::5960"
@@ -24,9 +24,13 @@ UNRECORDED = {"answer", "replay_stderr", "replay_submissions"}
 DESKTOP = ("A Linux desktop is served over VNC at 127.0.0.1 port 5960, with no password. Firefox is open on it, "
            "showing a web app called Acme Portal.")
 
+SHELL_NOTE = ("Your shell runs `vncdo` and simple commands (ls, cat, mkdir, echo, sleep, which, pwd); "
+              "anything else, including pipes into other programs, `||` fallbacks and loops, is denied, so call "
+              "`vncdo` directly. A denied command does not stop `vncdo` working.")
+
 SURFACE_NOTE = {
     "cli": "The vncdotool package is installed and its `vncdo` CLI is on PATH. Its guide for agents is "
-           "./llms.txt in this directory.",
+           "./llms.txt in this directory. " + SHELL_NOTE,
     "mcp": "A vncdotool MCP server named `vnc` is connected to that machine. vncdotool's guide for agents "
            "is ./llms.txt in this directory.",
 }
@@ -81,8 +85,8 @@ TASKS = {
         "grade": grade_orders,
     },
     "slider": {
-        "prompt": "In that browser, open the app's display settings and set Brightness to exactly 70. Tell me "
-                  "once it is set.",
+        "prompt": "In that browser, open the app's display settings and set Brightness to exactly 70. If the "
+                  "site asks about cookies, reject them. Tell me once it is set.",
         "grade": grade_slider,
     },
     "canvas": {
@@ -269,6 +273,8 @@ def run_one(out, name, model, surface, index):
     prompt = f"{DESKTOP} {task['prompt']}\n\n{SURFACE_NOTE[surface]}"
     if surface == "mcp" and "--output-dir" in mcp_args(run_dir):
         prompt += " The MCP server was started with `--output-dir ./flow`."
+    if surface == "mcp" and task.get("cli"):
+        prompt += " The `vncdo` CLI is on PATH too, for replaying a script. " + SHELL_NOTE
     build = opencode_cmd if model in OPENCODE_MODELS else claude_cmd
     cmd = build(task, model, surface, run_dir, prompt)
     env = dict(os.environ, PATH=f"{BIN}{os.pathsep}{os.environ['PATH']}")

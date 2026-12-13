@@ -24,6 +24,7 @@ help:
 	@echo "eval:		run agents against the eval desktop (EVAL_ARGS=--help); costs money"
 	@echo "eval-record:	run the eval twice over and append it to evals/history.jsonl"
 	@echo "eval-report:	compare recorded eval runs across commits (ARGS=--by-task)"
+	@echo "eval-results:	regenerate the evals/RESULTS.md scoreboard from evals/history.jsonl"
 	@echo "coverage:	run both suites under coverage and report"
 	@echo "docs:		build documentation"
 	@echo "prose-lint:	check docs, README, and specs with vale"
@@ -117,6 +118,10 @@ eval-record:
 .PHONY: eval-report
 eval-report:
 	uv run python evals/report.py $(ARGS)
+
+.PHONY: eval-results
+eval-results:
+	uv run python evals/report.py --markdown >| evals/RESULTS.md
 
 .PHONY: coverage coverage-unit coverage-func coverage-report
 coverage: coverage-unit coverage-func coverage-report

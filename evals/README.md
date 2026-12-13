@@ -39,11 +39,16 @@ as `opencode run`. `SURFACE` is `cli` (`vncdo` allowed in Bash) or `mcp`
 `make eval-record` runs every task twice per condition and appends each
 graded run, minus the agent's answer, to `evals/history.jsonl` with the
 commit, branch, whether the tree was dirty and the installed vncdotool
-version. Commit the new lines with the change they measure. `make
-eval-report` prints a row per batch and condition: goals met, mean turns,
-cost and seconds, and summed vncdo errors, `settled: false` screenshots and
-allowlist denials; `ARGS=--by-task` splits it by task. Record from a clean
-tree, so the commit names the code that ran.
+version. A batch is named by its `--out` directory, so give one a name
+worth reading (`--out /tmp/evals/fixes`). Record from a clean tree, so the
+commit names the code that ran.
+
+`make eval-results` turns the history into `RESULTS.md`, the scoreboard to
+read and to paste into a pull request: a row per batch and condition, then
+per task, with goals met, and per-run means of turns, vncdo errors,
+`settled: false` screenshots, allowlist denials, cost and seconds, each
+marked with its change from the batch before. Commit it with the history.
+`make eval-report` prints the same comparison in the terminal.
 
 The harness measures whichever vncdotool its interpreter imports, with that
 checkout's `docs/llms.txt` and commit, so an older release runs under
