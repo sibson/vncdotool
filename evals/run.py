@@ -13,7 +13,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 BIN = Path(sys.executable).parent
-SUBJECT = Path(subprocess.run([sys.executable, "-c", "import vncdotool; print(vncdotool.__file__)"],
+SUBJECT = Path(subprocess.run([sys.executable, "-I", "-c","import vncdotool; print(vncdotool.__file__)"],
                               capture_output=True, text=True, check=True).stdout.strip()).parents[1]
 COMPOSE = ["docker", "compose", "-f", str(REPO / "tests" / "servers" / "docker-compose.yml"), "--profile", "eval"]
 SERVER = "127.0.0.1::5960"
