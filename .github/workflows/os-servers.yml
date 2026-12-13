@@ -47,7 +47,6 @@ permissions:
 
 env:
   VNCDOTOOL_SCREENSHOT_DIR: screenshots
-  CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
 jobs:
   os-server:
@@ -129,8 +128,16 @@ jobs:
           uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
           echo "found=true" >> "$GITHUB_OUTPUT"
 
+      - name: Look for the Codecov token
+        if: always()
+        id: codecov
+        shell: bash
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: test -z "$CODECOV_TOKEN" || echo "token=true" >> "$GITHUB_OUTPUT"
+
       - name: Upload OS coverage to Codecov
-        if: always() && steps.coverage.outputs.found == 'true' && env.CODECOV_TOKEN != ''
+        if: always() && steps.coverage.outputs.found == 'true' && steps.codecov.outputs.token == 'true'
         continue-on-error: true
         uses: codecov/codecov-action@v7
         with:
