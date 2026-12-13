@@ -17,7 +17,14 @@ from twisted.internet.defer import Deferred
 from twisted.internet.interfaces import IReactorThreads
 
 from . import api
-from .client import SCROLL_BUTTONS, ConnectionLostError, ScaleDown, VNCDoToolFactory, VNCDoToolScaledClient
+from .client import (
+    DIALECTS,
+    SCROLL_BUTTONS,
+    ConnectionLostError,
+    ScaleDown,
+    VNCDoToolFactory,
+    VNCDoToolScaledClient,
+)
 from .command import AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, TYPED_KEY_NAMES, ExitStatus, parse_scale_down
 from .cursor import CursorMode
 
@@ -76,6 +83,7 @@ class Config:
     scale_down: ScaleDown = AUTO_SCALE_BOX
     tls_ca_cert: str | None = None
     tls_insecure_skip_verify: bool = False
+    dialect: str = "standard"
 
 
 @dataclass
@@ -152,8 +160,10 @@ class Session:
 
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
+        dialect = DIALECTS[config.dialect]
+        bases = (MCPClient,) if dialect is None else (dialect, MCPClient)
         return type("MCPSessionFactory", (MCPFactory,), {
-            "protocol": type("MCPSessionClient", (MCPClient,), {"scale_down": config.scale_down}),
+            "protocol": type("MCPSessionClient", bases, {"scale_down": config.scale_down}),
             "tls_ca_certs": config.tls_ca_cert,
             "tls_allow_unverified": config.tls_insecure_skip_verify,
         })
@@ -396,6 +406,8 @@ def parse_args(argv: list[str] | None = None) -> Config:
                         "1 is native [auto]")
     parser.add_argument("--tls-ca-cert", metavar="FILE")
     parser.add_argument("--tls-insecure-skip-verify", action="store_true")
+    parser.add_argument("--dialect", choices=sorted(DIALECTS), default="standard",
+                        help="speak the RFB variant used by this server [%(default)s]")
     options = parser.parse_args(argv)
     if options.timeout < 0:
         parser.error(f"--timeout takes 0 or more seconds, not {options.timeout:g}")
@@ -407,6 +419,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         scale_down=options.scale_down,
         tls_ca_cert=options.tls_ca_cert,
         tls_insecure_skip_verify=options.tls_insecure_skip_verify,
+        dialect=options.dialect,
     )
 
 

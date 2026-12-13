@@ -12,7 +12,7 @@ from twisted.internet.error import ConnectionRefusedError
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
-from vncdotool.client import AuthenticationError, ConnectionLostError
+from vncdotool.client import AuthenticationError, ConnectionLostError, KasmVNCDialect
 from vncdotool.command import AUTO_SCALE_BOX, ExitStatus
 from vncdotool.mcp import (
     PROXY_MARGIN,
@@ -203,8 +203,15 @@ class TestParseArgs(unittest.TestCase):
         self.assertEqual(parse_args(["--scale-down", "800x600"]).scale_down, (800, 600))
         self.assertEqual(parse_args(["--scale-down", "1"]).scale_down, 1)
 
+    def test_a_dialect_is_spoken_by_the_session_client(self) -> None:
+        config = parse_args(["--dialect", "kasmvnc"])
+        protocol = Session(config).factory_class().protocol
+        self.assertTrue(issubclass(protocol, KasmVNCDialect))
+        self.assertTrue(issubclass(protocol, MCPClient))
+        self.assertIs(Session(Config()).factory_class().protocol.pointerEvent, MCPClient.pointerEvent)
+
     def test_bad_values_are_refused(self) -> None:
-        for argv in (["--timeout", "-1"], ["--scale-down", "1.5"]):
+        for argv in (["--timeout", "-1"], ["--scale-down", "1.5"], ["--dialect", "rdp"]):
             with self.subTest(argv=argv), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
                 parse_args(argv)
 

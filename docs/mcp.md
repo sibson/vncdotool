@@ -36,7 +36,9 @@ and for a client configured with JSON:
 The machine is chosen when the server starts, never by a tool call: `-s`
 takes any address `vncdo -s` does, and the password, username, server and
 timeout also come from `VNCDOTOOL_PASSWORD`, `VNCDOTOOL_USERNAME`,
-`VNCDOTOOL_SERVER` and `VNCDOTOOL_TIMEOUT`. The TLS options are `vncdo`'s.
+`VNCDOTOOL_SERVER` and `VNCDOTOOL_TIMEOUT`. The TLS options and
+`--dialect` are `vncdo`'s; a KasmVNC or VMware server needs its
+`--dialect` for any pointer tool to work.
 A second machine is a second configured server.
 
 ## Tools

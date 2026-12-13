@@ -15,6 +15,7 @@ from vncdotool.client import VNCDoToolClient
 
 from .imagediff import assert_images_match
 from .utils import (
+    KASMVNC,
     SCENE_SERVERS,
     SCENES_DIR,
     SUBPROCESS_TIMEOUT_HEADROOM,
@@ -57,6 +58,23 @@ class DrivesTheServer:
         assert_images_match(self, image, expected, f"{self.server.name}-mcp-{self.scene}")
 
 
+class TestMCPKasmVNCPointer(FleetTestCase):
+    server = KASMVNC
+    dialect = "kasmvnc"
+
+    async def move_then_screenshot(self) -> Any:
+        options = ("--timeout", "5", "--dialect", self.dialect)
+        argv = [VNCDO_MCP, *vncdo_argv(self.server, options=options)[1:]]
+        async with Client(StdioServerParameters(command=argv[0], args=argv[1:])) as client:
+            moved = await client.call_tool("move", {"x": 10, "y": 10})
+            self.assertFalse(moved.is_error, f"{self.server.name}: move: {moved.content}")
+            return await client.call_tool("screenshot", {})
+
+    def test_a_pointer_event_in_the_kasmvnc_dialect_leaves_the_session_answering(self) -> None:
+        shot = asyncio.run(asyncio.wait_for(self.move_then_screenshot(), 10 + SUBPROCESS_TIMEOUT_HEADROOM))
+        self.assertFalse(shot.is_error, f"{self.server.name}: screenshot after move: {shot.content}")
+
+
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     suite = unittest.TestSuite()
     for server in SCENE_SERVERS:
@@ -64,4 +82,5 @@ def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: 
             name = f"TestMCP_{server.name.replace('-', '_')}_{scene}"
             case = type(name, (DrivesTheServer, FleetTestCase), {"server": server, "scene": scene})
             suite.addTests(loader.loadTestsFromTestCase(case))
+    suite.addTests(loader.loadTestsFromTestCase(TestMCPKasmVNCPointer))
     return suite

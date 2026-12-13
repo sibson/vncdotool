@@ -392,7 +392,9 @@ leaving the process dead.
   `vncdo-mcp` over stdio against every scene server at scale factor 2 and
   compares each screenshot with the scene's oracle shrunk by 2. It opens
   no second connection while the session is up: the fleet's KasmVNC
-  refuses one, exiting 20, and drops the first.
+  refuses one, exiting 20, and drops the first. A second scenario moves
+  the pointer on KasmVNC under `--dialect kasmvnc` and takes a
+  screenshot, since a key-only scene passes there with no dialect at all.
 - `server.json` is at the repository root, and `publish.yml`'s
   `publish-to-mcp-registry` job publishes it, with only `contents: read`
   and `id-token: write`, not `make release` as approved: the registry
