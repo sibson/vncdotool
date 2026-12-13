@@ -34,7 +34,7 @@ and for a client configured with JSON:
 ```
 
 The machine is chosen when the server starts, never by a tool call: `-s`
-takes any address `vncdo -s` does, and the password, username, server and
+takes any [address `vncdo -s` does](usage.md#server-addresses), and the password, username, server and
 timeout also come from `VNCDOTOOL_PASSWORD`, `VNCDOTOOL_USERNAME`,
 `VNCDOTOOL_SERVER` and `VNCDOTOOL_TIMEOUT`. The TLS options,
 `--dialect` and `--force-caps` are `vncdo`'s. A KasmVNC or VMware server
@@ -63,21 +63,23 @@ that never goes quiet (video, a spinner) is not an error: once the timeout
 passes the tool returns the screenshot with `"settled": false`, since the
 action was already sent; do not repeat it.
 
-The server runs as `vncdo --scale-down auto` does (see
-[Usage](usage.md#screenshots-for-a-model)): screenshots are shrunk by the
-smallest whole scale factor that fits 1920x1080, and coordinates, regions
-and the pointer are in the screenshot's pixels. Pass `--scale-down WxH` to
-fit your model's limit, `--scale-down N` for a fixed factor, or
-`--scale-down 1` for the server's own pixels. `VNCDOTOOL_SCALE_DOWN`, when
-set, replaces `auto` as the default, as it does for `vncdo`.
+Screenshots are shrunk as `vncdo --scale-down auto` shrinks captures, unless
+`--scale-down` at launch or `VNCDOTOOL_SCALE_DOWN` says otherwise. Regions
+are in the screenshot's pixels too.
+
+--8<-- "docs/snippets/scale-down.md"
 
 ## Errors
 
 A failed tool returns an error result whose text is
-`{"kind": ..., "message": ..., "command": ...}`: `kind` is the name of the
-`vncdo` exit status (`TIMEOUT`, `AUTHENTICATION_FAILED`,
-`CONNECTION_LOST`, `USAGE`, ...) and `command` the tool call, with
-`type`'s text left out. After a connection failure, or once the
+`{"kind": ..., "message": ..., "command": ...}`, the `error` object of
+[`vncdo --json`](usage.md#machine-readable-output): `kind` is the name of
+the exit status `vncdo` would give, and `command` the tool call, with
+`type`'s text left out.
+
+--8<-- "docs/snippets/exit-status.md"
+
+After a connection failure, or once the
 server closes the connection, the next call connects again.
 
 The server never prompts, since stdin carries MCP. A server that asks for

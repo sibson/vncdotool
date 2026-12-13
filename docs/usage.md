@@ -209,25 +209,17 @@ An option given on the command line wins over the environment:
 
 ## Server Addresses
 
-`-s`/`--server` takes a TCP address as `HOST`, `HOST:DISPLAY` or
-`HOST::PORT`, an IPv6 address in brackets, or the path of a Unix socket:
+`-s`/`--server` takes the address of the server.
+
+--8<-- "docs/snippets/server-address.md"
+
+Quote a URL, since its query holds shell characters:
 
 ```
 > vncdo -s 10.11.12.13::5901 capture screen.png
+> vncdo -s '[::1]:3' capture screen.png
 > vncdo -s /run/user/1000/vnc.sock capture screen.png
-```
-
-It also takes a `ws://` or `wss://` URL, as QEMU, Selenoid, noVNC and Proxmox
-publish one. Quote it, and keep any path and query -- they name the session:
-
-```
 > vncdo -s 'ws://localhost:4444/vnc/c2ec57a?password=selenoid' capture screen.png
-```
-
-`wss://` always verifies the certificate. Point `SSL_CERT_FILE` at a private
-CA to trust one:
-
-```
 > SSL_CERT_FILE=/etc/ssl/my-ca.pem vncdo -s wss://vnc.example.com/websockify capture screen.png
 ```
 
@@ -306,19 +298,9 @@ a script can tell a server that is down from one that rejected the password:
 > esac
 ```
 
-| Code | Meaning |
-| ---- | ------- |
-| 0    | all actions completed |
-| 1    | unexpected error |
-| 2    | bad command line or unknown action |
-| 3    | authentication failed, usually a wrong password |
-| 10   | could not connect: refused, unreachable, or name lookup failed |
-| 11   | connection closed before the actions finished |
-| 20   | server spoke something vncdo could not understand |
-| 30   | an action failed, such as writing a capture to an unwritable path |
-| 40   | connecting, or one `expect`, `stable`, `capture` or `resize`, waited longer than `--timeout` |
+--8<-- "docs/snippets/exit-status.md"
 
-Single digits are for things you supplied: the command line and the
+The name is the `kind` that `--json` and the MCP server report. Single digits are for things you supplied: the command line and the
 credentials. Failures out on the wire are grouped in tens by cause, so
 new codes can be added to a group later. Match on the group when you
 only care about the category.
@@ -342,21 +324,14 @@ whole job, use your CI job's timeout or `timeout(1)`.
 
 A computer-use model is given screenshots within a pixel budget and answers
 in that screenshot's coordinates. `--scale-down` runs the whole session on
-a copy of the screen shrunk by a whole scale factor N:
+a shrunk copy of the screen.
 
-- `--scale-down WxH` picks the smallest N that fits the screen inside W by
-  H; `--scale-down auto` is `--scale-down 1920x1080`. A desktop already
-  inside the box is left alone.
-- `--scale-down N` uses N as given: each side becomes 1/N of the
-  screen's, so `--scale-down 2` halves it. Fractions, such as `1.5`, are
-  refused.
+--8<-- "docs/snippets/scale-down.md"
 
-Every `capture` and `rcapture` is shrunk by N, and every coordinate you give
+Every `capture` and `rcapture` is shrunk by N; the coordinates are those
 `move`, `click`, `dclick`, `mousedown`, `mouseup`, `drag`, `scroll`,
-`rcapture`, `rstable` and `rexpect` is in that shrunk image's pixels. A
-point maps to the centre of its N by N block on the server, so a click lands
-where the model saw it, and `pointer` and `--json` report it back as the
-same point:
+`rcapture`, `rstable` and `rexpect` take, and `pointer` and `--json` report
+the pointer back as the same point:
 
 ```
 > vncdo --scale-down auto capture s.png
@@ -405,8 +380,7 @@ stderr:
 status. `desktop` is null when the connection never completed, and
 `pointer` with it. `captures` lists every file written, with the size
 written. On failure `error` is `{"kind", "message", "command"}`: `kind` is
-the name of the exit status (`TIMEOUT`, `CONNECTION_FAILED`,
-`AUTHENTICATION_FAILED`, ...), `message` what stderr says, and `command` the
+the exit status's name from [the table](#exit-status), `message` what stderr says, and `command` the
 command that failed as typed (`expect done.png 5`), or null when none had
 started. A failing `type` gives the length of its text rather than the
 text, which may be a password. With `--json` the `pointer` command prints nothing of its own; its

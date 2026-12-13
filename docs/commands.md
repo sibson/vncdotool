@@ -175,10 +175,8 @@ the clock or the blinking cursor, and the rest of the screen can settle.
 
 ## scale-down auto|WxH|N
 
-From this line on, work as `--scale-down` does: captures are shrunk by the
-whole scale factor N, the smallest that fits the screen inside W by H
-(`auto` is 1920x1080) or the N given, and coordinates and the pointer are in
-the shrunk image's pixels. A script written in that mode starts with it, so
+From this line on, work as `--scale-down` does (see
+[Screenshots for a Model](usage.md#screenshots-for-a-model)). A script written in that mode starts with it, so
 it replays with no flag. One that contradicts `--scale-down` is a usage
 error.
 

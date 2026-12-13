@@ -23,14 +23,12 @@ The 2.0.0 milestone (https://github.com/sibson/vncdotool/milestone/5)
 tracks the breaking changes this work found, since they must land in 2.0 or
 wait for 3.0:
 
-- #565: `-t/--timeout` now limits **each blocking wait** -- connect and
-  handshake, `expect`/`rexpect`, `stable`/`rstable`, `resize`, `capture`'s
-  full-screen wait -- not the whole run. Default 60 s, `VNCDOTOOL_TIMEOUT`
-  overrides it, 0 is no limit; expiry exits 40 naming the step. The
-  whole-run limit is dropped. `vncdo` passes it as each client wait's
-  `timeout=`, the bound a library caller uses too. A new `--wait` flag was
-  rejected: "wait" already names an action (`stable`, `pause`, the computer
-  tools' `wait`). `stable` and `rstable` are bounded at SECONDS plus the timeout, since their minimum
+- #565: `-t/--timeout` limits **each blocking wait**, with a default, not
+  the whole run; `docs/usage.md` (Exit Status) says what it bounds. `vncdo`
+  passes it as each client wait's `timeout=`, the bound a library caller
+  uses too. A new `--wait` flag was rejected: "wait" already names an
+  action (`stable`, `pause`, the computer tools' `wait`). `stable` and
+  `rstable` are bounded at SECONDS plus the timeout, since their minimum
   runtime is SECONDS: under the 60 s default, `stable 90` would otherwise
   always fail. PR #571.
 - #566: no password prompt without a controlling terminal (exit 3), plus
@@ -143,12 +141,8 @@ with a side clipboard service for Unicode text. A VNC client is what lets
 any of these act on a machine they cannot install `xdotool` on -- a Windows
 or macOS VM, a device, a hypervisor console.
 
-**Screenshot size.** Anthropic's guidance: display 1024x768 to 1366x768,
-nothing above 1920x1080; the API rejects rather than resizes an oversized
-image. Long-edge limit 1568 px and about 1.15 MP for earlier models, 2576 px
-and about 3.75 MP for the newest; the documented scale factor is
-`min(1, 1568/long_edge, sqrt(1.15e6/pixels))`, and the model answers in the
-screenshot's pixel space.
+**Screenshot size.** Vendor limits, and the box chosen from them, are under
+item 5.
 
 **Discovery.** No single catalog is the source of truth for clients. The
 official MCP registry (`registry.modelcontextprotocol.io`, run by the MCP
@@ -325,27 +319,14 @@ its name, so an agent that moves between the two reuses one vocabulary:
 keeps the vendor name, since it returns the image where `capture` writes a
 file. Beyond the client, this layer must track the pointer,
 reconnect, scale, settle, and render to memory rather than a temp file
-(`renderScreen()` already does).
+(`renderScreen()` already does). The tools, their arguments and what each
+returns are in `docs/mcp.md`.
 
-| Tool | Arguments | Returns |
-|---|---|---|
-| `screenshot` | `region?` | PNG image + `{width, height, scale_factor}` |
-| `click` | `x, y, button=1, count=1` | screenshot after settle |
-| `move` | `x, y` | `{x, y}` |
-| `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
-| `scroll` | `x, y, direction, amount=3` | screenshot after settle |
-| `type` | `text` | screenshot after settle |
-| `key` | `combo` (vncdo key syntax: `ctrl-alt-del`) | screenshot after settle |
-| `stable` | `seconds=1, region?` | screenshot |
-| `resize` | `width, height` | `{width, height}` |
-
-Every acting tool takes `screenshot: bool = true` and `settle: float = 0.5`:
-after acting it runs `stable settle` (bounded by the server's timeout) and
-returns the image -- the "one call that acts and returns a fresh
-screenshot". `stable 0.5` waits for half a second without a change, not
-half a second flat, so a slow repaint only takes longer; one that pauses
-mid-way for more than that needs a larger `settle` or an explicit
-`stable`.
+Every acting tool settles and then returns a screenshot, so one call acts
+and returns a fresh screenshot. The settle is a `stable`, not a
+fixed sleep: it waits for a quiet window, so a slow repaint only takes
+longer; one that pauses mid-way for longer than the window needs a larger
+`settle` or an explicit `stable`.
 
 No batch call in v1. An agent batches by passing `screenshot=false` to
 each action and taking one screenshot at the end, which keeps an error
@@ -360,12 +341,10 @@ variables, never from a tool call. A model should not choose which host to
 open, and credentials in tool arguments land in transcripts. One server per
 MCP process; a second machine is a second configured server.
 
-**Errors.** A failed tool returns `isError` with `{kind, message,
-command}`, the `--json` error object of item 7: `kind` is the `ExitStatus`
-name (`AUTHENTICATION_FAILED`, `CONNECTION_LOST`, `TIMEOUT`, ...) and
-`command` the tool call, so the MCP surface and the CLI share one
-vocabulary. A lost connection reconnects on the next call rather than
-leaving the process dead.
+**Errors.** A failed tool returns `isError` with the `--json` error object
+of item 7, so the MCP surface and the CLI share one vocabulary. A lost
+connection reconnects on the next call rather than leaving the process
+dead.
 
 - As built (`vncdotool/mcp.py`, `docs/mcp.md`): the SDK is pinned
   `mcp>=2.3,<3`, whose server class is `MCPServer` (1.x called it
@@ -374,9 +353,6 @@ leaving the process dead.
   Screenshots ask for a full refresh, bounded by `--timeout` on the
   reactor like every other wait. An incremental refresh is answered only
   once something changes, so on a still screen it never returns.
-  `click` takes `count` 1-3. `--scale-down` takes what `vncdo
-  --scale-down` does and defaults to `auto`; `1` is native. Screenshots
-  and `resize` report the `scale_factor`.
 - The session drops its connection and reopens it on the next call in
   three cases. The first is a call that fails with `CONNECTION_FAILED`,
   `CONNECTION_LOST`, `AUTHENTICATION_FAILED` or `PROTOCOL_ERROR`. The
@@ -385,7 +361,7 @@ leaving the process dead.
   with the next one. The third is the server closing the connection,
   which the session checks for before it hands out the client.
 - A settle that times out is not a tool error: the action was sent, so
-  the result says `"settled": false` rather than inviting a retry. The
+  the result reports it unsettled rather than inviting a retry. The
   wait is bounded on the reactor (`stableScreen(timeout=)`), because the
   proxy queues each call behind the last and an unbounded watch on a busy
   screen would block every later one.
@@ -445,8 +421,8 @@ agent does this itself.
   oversized images itself, except past a 30,000-patch limit, which it
   rejects. Coordinates come back in the screenshot's space and must be
   mapped back if it was scaled.
-- `--scale-down auto` fits a 1920x1080 box, and the MCP server defaults to it,
-  since an MCP server cannot tell which model is calling it.
+- `--scale-down auto` is a 1920x1080 box, and the MCP server defaults to
+  it, since an MCP server cannot tell which model is calling it.
   Most desktops then go unscaled, as OpenAI prefers; it is the ceiling
   Anthropic's page recommends; and it is inside every Claude 5.x model's
   limit (2691 visual tokens of 4784). It is over the pre-4.7 Claude limit,
@@ -455,17 +431,13 @@ agent does this itself.
   about a third of the tokens per screenshot but discards detail on the
   common 1920x1080 desktop with no evidence it clicks better; and
   1280x800, safe for every documented model, at more cost in detail.
-- `--scale-down` (CLI, off by default; the MCP server's launch option of the
-  same name defaults to `auto`) puts a session in one of two modes,
-  **native** or **scaled**, for its whole length. There is no per-command
-  choice: two capture commands, one for the model and one for references,
-  were rejected, since every caller would have to know which to use when.
-  - `--scale-down N`: a fixed whole scale factor; `2` halves each side.
-  - `--scale-down WxH`: the smallest whole scale factor that fits the screen inside
-    that box. `--scale-down auto` is `--scale-down 1920x1080`, below.
-  - No flag: native, as before. Fractions (`1.5`) are refused.
-  - Rejected spellings: `--scale 1/N`, awkward to type and read; and
-    `--scale 2`, which reads as enlarging.
+- `--scale-down` (CLI, off by default) puts a session in one of two modes,
+  **native** or **scaled**, for its whole length; `docs/usage.md`
+  (Screenshots for a Model) gives its values and what they scale. There is
+  no per-command choice: two capture commands, one for the model and one
+  for references, were rejected, since every caller would have to know
+  which to use when. Rejected spellings: `--scale 1/N`, awkward to type
+  and read; and `--scale 2`, which reads as enlarging.
 - Whole scale factors because the mapping is then exact: a scaled pixel is an
   N x N block of native pixels, a scaled point maps to native
   `x * N + N // 2`, the block's centre, and the pointer maps back to the
@@ -474,17 +446,14 @@ agent does this itself.
   by one; the first build (`--max-size`, an exact fit) needed a clamp for
   it. The cost is a smaller image: 3440x1440 in 1280x800 becomes scale factor 3,
   1147x480, where an exact fit gives 1280x536.
-- In scaled mode everything is in the scaled space: `capture` and
-  `rcapture` write shrunk images (box-filtered, aspect kept), every
-  coordinate a command takes -- `move`, `click`, `drag`, `scroll`,
-  `rcapture`, `rstable`, `rexpect` -- is scaled, and so are `pointer` and
-  `--json`'s `pointer`. `--json`'s `desktop` keeps the native size beside
-  the scale factor.
-- A capture is stamped with its scale factor in the PNG's metadata. `expect`
-  and `rexpect` compare at the reference's scale factor, shrinking the live
-  screen by it, whatever mode the session is in: an unstamped reference
-  compares natively, a stamped one at its own scale. A reference taken
-  under one scale factor is never silently compared at another.
+- In scaled mode everything is in the scaled space, coordinates and
+  pointer included, so an agent never converts. Captures are
+  box-filtered, aspect kept. `--json`'s `desktop` keeps the native size
+  beside the scale factor.
+- A capture is stamped with its scale factor, and `expect` compares at the
+  reference's scale factor whatever mode the session is in, so a
+  reference taken under one scale factor is never silently compared at
+  another.
 - As built: a screen that N does not divide loses its last partial row
   and column of blocks (under N pixels) from a full capture, so every
   scaled pixel is a whole block and every scaled point lands on the
@@ -531,52 +500,30 @@ script needs no pruning.
   `vncdo -C outputs test.vdo`.
 - Agent think-time is not a `pause`: the agent appends a `stable` after an
   action whose effect a later line depends on.
-- Over MCP the server writes the lines: every acting tool returns `vdo`,
-  its step as one `.vdo` line, ending in `stable S` for a settle that
-  completed. An agent never holds a screenshot's bytes, only the image, so
-  a reference is `screenshot(save="ok.png")`: the server writes the PNG it
-  returned, already scaled and stamped, and returns `expect ok.png` (or
-  `rexpect ok.png X Y` for a region). Saving is off until `vncdo-mcp
-  -C DIR` grants an existing directory at launch, and a name that is not a
-  `.png` inside it is refused: the server writes outside the client's own
-  file permissions, so the launch command is where that write is granted.
+- Over MCP the server writes the lines (`docs/mcp.md`, Leaving a Script
+  Behind). An agent never holds a screenshot's bytes, only the image, so
+  the server saves a reference for it. Saving is off until `-C DIR` at
+  launch: the server writes outside the client's own file permissions, so
+  the launch command is where that write is granted.
 
 ### 7. `--json` for the CLI (impact medium, effort S-M)
 
-One JSON object on stdout when the run ends, success or failure:
+One JSON object on stdout when the run ends, success or failure; its
+fields are in `docs/usage.md` (Machine-Readable Output). Its `error` is the
+shape the MCP server's errors take (item 4), so an agent parses one format
+whichever front end it uses. The exit status is unchanged; a separate
+`status` string was dropped as a restatement of it.
 
-    {"exit_status": 0,
-     "desktop": {"name": "...", "width": 1280, "height": 800, "scale_factor": 1},
-     "pointer": {"x": 640, "y": 400},
-     "captures": [{"path": "s.png", "width": 1280, "height": 800}],
-     "error": null}
-
-On failure `error` is `{kind, message, command}`: `kind` is the
-`ExitStatus` name (`TIMEOUT`, `CONNECTION_FAILED`, ...), `command` the
-failing command as typed (`expect done.png 5`), or null before the first
-one ran. This is the shape the MCP server's errors take (item 4), so an
-agent parses one format whichever front end it uses. The exit status is
-unchanged; a separate `status` string was dropped as a restatement of it.
-
-- `desktop` is null when the connection never completed.
-- `scale_factor` is 1 unless `--scale-down` (item 5) shrank the captures;
-  `captures[].width/height` are the sizes written, so an agent can map a
+- `captures[].width/height` are the sizes written, so an agent can map a
   coordinate back without opening the file.
-- `pointer` is the client's own position (item 3). The `pointer` command
-  prints `X Y` to stdout without `--json`; with it, the value lands only in
-  the object.
-- Today `vncdo` writes nothing to stdout (diagnostics go to stderr), so the
-  object is the whole of stdout and needs no framing.
+- `vncdo` wrote nothing to stdout but `pointer`'s answer (diagnostics go
+  to stderr), so the object is the whole of stdout and needs no framing.
 - It is opt-in, not switched on when stdout is not a terminal: a script
   piping `vncdo` today must not start receiving JSON.
-- As built: a usage error found once options are parsed (a bad command, an
-  out-of-range `--timeout`) still prints the object, `kind` `USAGE`; one
-  argparse raises while parsing them (an unknown option, a non-number
-  `--delay`) cannot, since `--json` is not known yet, and exits 2 with
-  stdout empty. `command` is the command as `shlex.join` writes it back,
-  except that `type` shows the length of its text (`type '<7 characters>'`)
-  rather than the text: what an agent types is often a password, and the
-  object lands in its transcript.
+- An error argparse raises while parsing options (an unknown option, a
+  non-number `--delay`) prints no object, since `--json` is not known yet.
+- `type`'s text is replaced by its length in `command`: what an agent
+  types is often a password, and the object lands in its transcript.
 
 This is what lets a shell-only agent (no MCP) parse an outcome instead of
 reading prose, and gives it the screen size without a capture.
