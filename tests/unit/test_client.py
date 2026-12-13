@@ -5,7 +5,7 @@ import sys
 import unittest
 
 from PIL import Image, PngImagePlugin
-from twisted.internet.defer import succeed
+from twisted.internet.defer import Deferred, succeed
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
@@ -1814,9 +1814,48 @@ class ScaledScreen:
             self.assertEqual(client.toScaled(*native), (x, y))  # type: ignore[attr-defined]
 
 
+INPUT_COMMANDS = (
+    ("keyPress", ("a",)),
+    ("keyDown", ("shift",)),
+    ("keyUp", ("shift",)),
+    ("mousePress", (1,)),
+    ("mouseScroll", ("down",)),
+    ("mouseDown", (1,)),
+    ("mouseUp", (1,)),
+    ("mouseMove", (10, 20)),
+    ("mouseDrag", (10, 20)),
+    ("paste", ("text",)),
+)
+
+
+class InputAfterConnectionLost:
+    command: str
+    args: tuple
+
+    def test_raises_ConnectionLostError_and_sends_nothing(self) -> None:
+        client = VNCDoToolClient()
+        client.transport = mock.Mock()
+        client.factory = mock.Mock()
+        client.factory.force_caps = False
+        client.connectionLost(mock.Mock())
+
+        with self.assertRaises(ConnectionLostError):  # type: ignore[attr-defined]
+            result = getattr(client, self.command)(*self.args)
+            if isinstance(result, Deferred):
+                failed: list = []
+                result.addErrback(failed.append)
+                failed[0].raiseException()
+
+        client.transport.write.assert_not_called()
+
+
 def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(tests)
+    for command, args in INPUT_COMMANDS:
+        case = type(f"TestInputAfterConnectionLost_{command}", (InputAfterConnectionLost, TestCase),
+                    {"command": command, "args": args})
+        suite.addTest(case("test_raises_ConnectionLostError_and_sends_nothing"))
     for level in range(len(JPEG_QUALITY_ENCODINGS)):
         name = f"TestJpegQualityLevel_{level}"
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})

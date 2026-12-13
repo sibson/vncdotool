@@ -88,9 +88,9 @@ except TimeoutError as e:
     print(e)  # expect login.png: no match within 30s
 ```
 
-Once the connection has dropped, every wait on the server raises
-`vncdotool.client.ConnectionLostError`, whether it was already waiting or
-asked for afterwards.
+Once the connection has dropped, every wait on the server and every key,
+pointer or paste command raises `vncdotool.client.ConnectionLostError`,
+including a wait already in progress.
 
 The `vncdotool.client.VNCDoToolClient` supports the context manager protocol.
 

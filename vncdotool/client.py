@@ -293,6 +293,10 @@ class VNCDoToolClient(rfb.RFBClient):
             refresh.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
         self.factory.clientConnectionLost(self, reason)
 
+    def _requireConnected(self, command: str) -> None:
+        if self._lost:
+            raise ConnectionLostError(f"connection lost before {command}")
+
     def _decodeKey(self, key: str) -> list[int]:
         if self.factory.force_caps:
             if key.isupper() or key in self.SPECIAL_KEYS_US:
@@ -315,6 +319,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
         :param key: either [a-z] or a from :const:`KEYMAP`.
         """
+        self._requireConnected(f"keyPress {key}")
         keys = self._decodeKey(key)
         log.debug("keyPress %s", keys)
         for k in keys:
@@ -325,6 +330,7 @@ class VNCDoToolClient(rfb.RFBClient):
         return self
 
     def keyDown(self: TClient, key: str) -> TClient:
+        self._requireConnected(f"keyDown {key}")
         keys = self._decodeKey(key)
         log.debug("keyDown %s", keys)
         for k in keys:
@@ -333,6 +339,7 @@ class VNCDoToolClient(rfb.RFBClient):
         return self
 
     def keyUp(self: TClient, key: str) -> TClient:
+        self._requireConnected(f"keyUp {key}")
         keys = self._decodeKey(key)
         log.debug("keyUp %s", keys)
         for k in keys:
@@ -365,6 +372,7 @@ class VNCDoToolClient(rfb.RFBClient):
         :param button: [1-n]
         """
         log.debug("mouseDown %s", button)
+        self._requireConnected(f"mouseDown {button}")
         self.buttons |= self._buttonBit(button)
         self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
 
@@ -376,6 +384,7 @@ class VNCDoToolClient(rfb.RFBClient):
         :param button: [1-n]
         """
         log.debug("mouseUp %s", button)
+        self._requireConnected(f"mouseUp {button}")
         self.buttons &= ~self._buttonBit(button)
         self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
 
@@ -673,6 +682,7 @@ class VNCDoToolClient(rfb.RFBClient):
         return self
 
     def _movePointer(self, x: int, y: int) -> None:
+        self._requireConnected(f"move {x} {y}")
         self._checkPosition(x, y)
         self.x, self.y = x, y
         self._moved_at = time.monotonic()
@@ -861,6 +871,7 @@ class VNCDoToolClient(rfb.RFBClient):
         log.info(f"clipboard copy {text!r}")
 
     def paste(self: TClient, message: str) -> TClient:
+        self._requireConnected("paste")
         self.clientCutText(message)
         return self
 
