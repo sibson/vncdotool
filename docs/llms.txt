@@ -2,7 +2,9 @@
 
 > VNC client, CLI (`vncdo`) and Python library for automation, testing and AI computer-use agents. It sees and drives any machine with a VNC server: screenshots without a stray pointer, keyboard and mouse input, waiting for the screen to match an image or stop changing, and `.vdo` scripts that replay in CI. Exit statuses are grouped by cause. For an agent, `vncdo-mcp` (the `vncdotool[mcp]` extra) is an MCP server that holds one session open and returns a screenshot after each action.
 
-Each `vncdo` invocation is a new connection that forgets where the pointer was, so put `move` and `click` in the same invocation: `vncdo -s HOST move 100 100 click 1 stable 1 capture shot.png`. Pass credentials in `VNCDOTOOL_PASSWORD` rather than `-p`; with no terminal, a server that wants a password and gets none exits 3 instead of prompting. Every wait on the server is bounded by `--timeout` (60 s by default) and exits 40 when it expires.
+Each `vncdo` invocation is a new connection that forgets where the pointer was, so give each pointer action its position: `vncdo -s HOST click 1 100 100 stable 1 capture shot.png`. `dclick 1 X Y` double-clicks and `scroll down 3 X Y` turns the wheel three notches. Pass credentials in `VNCDOTOOL_PASSWORD` rather than `-p`; with no terminal, a server that wants a password and gets none exits 3 instead of prompting. Every wait on the server is bounded by `--timeout` (60 s by default) and exits 40 when it expires.
+
+Branch on the exit status's group: single digits are your input (2 a bad command line, 3 authentication), 1x the connection (10 cannot connect, 11 closed early), 20 a protocol error, 30 a failed action, 40 a timeout. `--json` prints one object on stdout when the run ends: `exit_status`, `desktop` (name, size, `scale_factor`), `pointer`, `captures` (each path and size written) and `error` (`kind`, the exit status's name such as `TIMEOUT`; `message`; and the failing `command`).
 
 For a model's screenshot budget, `--scale-down auto` shrinks captures to 1/N of the screen, N the smallest whole number that fits 1920x1080, and every coordinate and the pointer are then in the shrunk image's pixels.
 

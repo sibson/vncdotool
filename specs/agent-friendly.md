@@ -1,6 +1,6 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 deferred). Built: 1, 3, 4, 5, 6, 7 (`--auth` left out: #568 closed without a report). Exploration of
+Status: design accepted (items 1-7; 8 rejected). Built: 1-7 (`--auth` left out: #568 closed without a report). Exploration of
 what would make an AI agent that has to see and drive another machine -- a
 VM, a remote desktop, a device with a VNC server -- reach for vncdotool
 first, and keep using it once it has.
@@ -17,7 +17,7 @@ first, and keep using it once it has.
 | 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
 | 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `--output-dir` for captures |
 | 7 | `--json` | accepted; shape in 7, `capture -` rejected |
-| 8 | Skill and plugin | deferred until the others land |
+| 8 | Skill and plugin | rejected: `llms.txt` carries the same contract |
 
 The 2.0.0 milestone (https://github.com/sibson/vncdotool/milestone/5)
 tracks the breaking changes this work found, since they must land in 2.0 or
@@ -88,8 +88,8 @@ Four channels, in the order an agent meets them:
    description is matched against the task; when "take a screenshot of the
    VM" matches, its body is loaded and the agent follows it. A skill costs
    nothing at runtime, needs no new dependency, and can teach the agent the
-   CLI's sharp edges (move before click, always pass `-t` (is this still needed?), read the exit
-   status). Plugins bundle skills and MCP config together and are installed
+   CLI's sharp edges (a position on every pointer action, `stable` before a
+   capture, read the exit status). Plugins bundle skills and MCP config together and are installed
    from marketplaces (a git repo with a manifest).
 3. **The shell.** An agent with a terminal that already knows vncdotool's
    name runs `vncdo --help` and reads it as its whole manual. Today `--help`
@@ -573,17 +573,16 @@ Rejected: `capture -`, writing the PNG to stdout. An agent reads a file as
 easily as a pipe, so `capture shot.png` then reading the file does the same
 job, and a second stdout payload would have to be fenced off from `--json`.
 
-### 8. A skill, and a plugin (impact medium, effort S) -- **decision**
+### 8. A skill, and a plugin (impact medium, effort S) -- rejected
 
-A `SKILL.md` ("Drive a VM or remote desktop over VNC: screenshot, click,
-type, wait for the screen, replay as a script") that teaches the CLI's
-contract: move and click in one invocation, always `-t`, `stable` before a
-capture, branch on the exit-status group, `VNCDOTOOL_PASSWORD` rather than
-`-p`. Packaged as a Claude Code plugin alongside the MCP config from 4, in
-this repo (`.claude-plugin/`) or a separate marketplace repo. New shipped
-files and a place to publish them, hence a decision. Deferred until the
-others land, so the skill documents the CLI as it ends up rather than the
-traps it has today.
+A `SKILL.md` teaching the CLI's contract, packaged as a Claude Code plugin
+with the MCP config from 4. Rejected: `docs/llms.txt` carries the same
+contract -- a position on every pointer action, `VNCDOTOOL_PASSWORD`, the
+exit-status groups, `--json`, `--scale-down`, writing the `.vdo` as it
+goes -- and a second copy would drift from it. A skill loads without the
+agent fetching anything, but only once a user installs the plugin, and a
+user who configures that much is better served by the MCP server, whose
+tools carry the settle and scaling rules themselves.
 
 ### Not recommended
 
@@ -606,11 +605,7 @@ traps it has today.
 | 5 | Scaled screenshots with coordinate mapping | high | M | -- |
 | 6 | Agent-written `.vdo` with a `scale-down` line; `--output-dir` | high | S | -- |
 | 7 | `--json` | medium | S-M | -- |
-| 8 | Skill and plugin | medium | S | new shipped files, marketplace |
-
-Suggested order: 1 and 2 first (2 is in flight as #565/#566); 3 once its
-compatibility design settles; then 5, which both the CLI and MCP need; 6
-with 5's revision; then 4; 8 last.
+| 8 | Skill and plugin | medium | S | rejected |
 
 ## Testing
 
