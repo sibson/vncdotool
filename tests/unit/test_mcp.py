@@ -1,9 +1,10 @@
 import asyncio
 import json
 import queue
+import threading
 import unittest
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Callable
 from unittest import mock
 
 from mcp import Client
@@ -144,17 +145,6 @@ class TestSession(unittest.TestCase):
         presses = [call[1] for call in self.fake.calls if call[0] == "keyPress"]
         self.assertEqual(presses, ["a", "minus", "enter"])
 
-    def test_bad_arguments_raise_usage_errors(self) -> None:
-        for attempt in (
-            lambda: self.session.scroll(1, 1, "sideways", 1, 0, False),
-            lambda: self.session.scroll(1, 1, "up", 0, 0, False),
-            lambda: self.session.click(1, 1, 1, 4, 0, False),
-            lambda: self.session.shot([1, 2, 3]),
-            lambda: self.session.wait_stable(1.0, [1, 2, 3]),
-        ):
-            with self.subTest(attempt=attempt), self.assertRaises(UsageError):
-                attempt()
-
     def test_a_region_shot_is_scaled_back(self) -> None:
         shot = self.session.shot([0, 0, 10, 8])
         self.assertEqual((shot.width, shot.height), (10, 8))
@@ -175,19 +165,63 @@ class TestSession(unittest.TestCase):
         self.assertEqual((info["name"], info["width"], info["scale_factor"]), ("desk", 256, 2))
 
 
-class TestErrors(unittest.TestCase):
-    def test_error_kinds(self) -> None:
-        for exc, kind in (
-            (UsageError("x"), ExitStatus.USAGE),
-            (TimeoutError(), ExitStatus.TIMEOUT),
-            (ConnectionLostError("x"), ExitStatus.CONNECTION_LOST),
-            (AuthenticationError("x"), ExitStatus.AUTHENTICATION_FAILED),
-            (ConnectionRefusedError(), ExitStatus.CONNECTION_FAILED),
-            (KeyError("x"), ExitStatus.COMMAND_FAILED),
-        ):
-            with self.subTest(exc=exc):
-                self.assertEqual(error_kind(exc), kind)
+BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
+    "scroll_sideways": lambda session: session.scroll(1, 1, "sideways", 1, 0, False),
+    "scroll_no_notches": lambda session: session.scroll(1, 1, "up", 0, 0, False),
+    "click_four_times": lambda session: session.click(1, 1, 1, 4, 0, False),
+    "click_button_zero": lambda session: session.click(1, 1, 0, 1, 0, False),
+    "click_wheel_button": lambda session: session.click(1, 1, 4, 1, 0, False),
+    "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0, 0, False),
+    "shot_three_numbers": lambda session: session.shot([1, 2, 3]),
+    "wait_stable_three_numbers": lambda session: session.wait_stable(1.0, [1, 2, 3]),
+}
 
+
+class RefusesBadArguments:
+    attempt: Callable[[Session], Any]
+
+    def test_raises_a_usage_error_and_sends_nothing(self) -> None:
+        fake = FakeClient()
+        with self.assertRaises(UsageError):
+            self.attempt(session_for(fake))
+        self.assertEqual(fake.calls, [])
+
+
+ERROR_KINDS: dict[str, tuple[BaseException, ExitStatus]] = {
+    "usage": (UsageError("x"), ExitStatus.USAGE),
+    "timeout": (TimeoutError(), ExitStatus.TIMEOUT),
+    "connection_lost": (ConnectionLostError("x"), ExitStatus.CONNECTION_LOST),
+    "authentication": (AuthenticationError("x"), ExitStatus.AUTHENTICATION_FAILED),
+    "connection_refused": (ConnectionRefusedError(), ExitStatus.CONNECTION_FAILED),
+    "anything_else": (KeyError("x"), ExitStatus.COMMAND_FAILED),
+}
+
+
+class NamesItsErrorKind:
+    error: BaseException
+    kind: ExitStatus
+
+    def test_maps_to_its_exit_status(self) -> None:
+        self.assertEqual(error_kind(self.error), self.kind)
+
+
+REFUSED_ARGV: dict[str, list[str]] = {
+    "negative_timeout": ["--timeout", "-1"],
+    "fractional_scale_factor": ["--scale-down", "1.5"],
+    "unknown_dialect": ["--dialect", "rdp"],
+}
+
+
+class RefusesBadOptions:
+    argv: list[str]
+
+    def test_exits_with_a_usage_error(self) -> None:
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit) as raised:
+            parse_args(self.argv)
+        self.assertEqual(raised.exception.code, 2)
+
+
+class TestErrors(unittest.TestCase):
     def test_typed_text_stays_out_of_the_described_call(self) -> None:
         self.assertEqual(describe_call("type_text", {"text": "hunter2"}), "type_text(text='<7 characters>')")
         self.assertEqual(describe_call("key", {"combo": "a"}), "key(combo='a')")
@@ -209,11 +243,6 @@ class TestParseArgs(unittest.TestCase):
         self.assertTrue(issubclass(protocol, KasmVNCDialect))
         self.assertTrue(issubclass(protocol, MCPClient))
         self.assertIs(Session(Config()).factory_class().protocol.pointerEvent, MCPClient.pointerEvent)
-
-    def test_bad_values_are_refused(self) -> None:
-        for argv in (["--timeout", "-1"], ["--scale-down", "1.5"], ["--dialect", "rdp"]):
-            with self.subTest(argv=argv), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
-                parse_args(argv)
 
     def test_the_timeout_comes_from_the_environment_and_is_checked_there_too(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "7"}, clear=True):
@@ -279,6 +308,16 @@ class TestServer(unittest.TestCase):
         self.assertEqual(json.loads(lost.content[0].text)["kind"], "CONNECTION_LOST")
         drop.assert_called_once_with(first)
         self.assertFalse(worked.is_error)
+
+    def test_a_lost_connection_is_forgotten_on_the_worker_before_the_next_call_runs(self) -> None:
+        first = FakeClient()
+        first.keyPress = mock.Mock(side_effect=ConnectionLostError("gone"))
+        clients = [first, FakeClient()]
+        threads: list[str] = []
+        with mock.patch("vncdotool.mcp.drop", side_effect=lambda proxy: threads.append(threading.current_thread().name)):
+            call_tools(Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}))
+        self.assertEqual(len(threads), 1)
+        self.assertTrue(threads[0].startswith("vncdo-mcp"), threads)
 
     def test_a_first_refresh_that_fails_still_leaves_its_connection_to_close(self) -> None:
         fake = FakeClient()
@@ -371,6 +410,19 @@ class TestDrop(unittest.TestCase):
         protocol = mock.Mock()
         self.assertIs(lose(protocol), protocol)
         protocol.transport.loseConnection.assert_called_once_with()
+
+
+def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
+    for name, attempt in BAD_ARGUMENTS.items():
+        case = type(f"TestRefuses_{name}", (RefusesBadArguments, unittest.TestCase), {"attempt": staticmethod(attempt)})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    for name, (error, kind) in ERROR_KINDS.items():
+        case = type(f"TestErrorKind_{name}", (NamesItsErrorKind, unittest.TestCase), {"error": error, "kind": kind})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    for name, argv in REFUSED_ARGV.items():
+        case = type(f"TestRefusesOption_{name}", (RefusesBadOptions, unittest.TestCase), {"argv": argv})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    return tests
 
 
 if __name__ == "__main__":

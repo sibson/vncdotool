@@ -121,6 +121,11 @@ def check_region(region: list[int] | None) -> None:
         raise UsageError(f"region takes [x, y, width, height], not {region}")
 
 
+def check_button(button: int) -> None:
+    if button not in (1, 2, 3):
+        raise UsageError(f"button takes 1 (left), 2 (middle) or 3 (right), not {button}; scroll turns the wheel")
+
+
 def proxy_gave_up(exc: BaseException) -> bool:
     return isinstance(exc, TimeoutError) and isinstance(exc.__context__, queue.Empty)
 
@@ -236,6 +241,7 @@ class Session:
         return {"x": sx, "y": sy}
 
     def click(self, x: int, y: int, button: int, count: int, settle: float, screenshot: bool) -> Acted:
+        check_button(button)
         if count not in (1, 2, 3):
             raise UsageError(f"count takes 1, 2 or 3 clicks, not {count}")
         client = self.client()
@@ -245,6 +251,7 @@ class Session:
         return self.after_action(settle, screenshot)
 
     def drag(self, x1: int, y1: int, x2: int, y2: int, button: int, settle: float, screenshot: bool) -> Acted:
+        check_button(button)
         client = self.client()
         client.mouseMove(x1, y1)
         client.mouseDown(button)
@@ -321,12 +328,18 @@ def build_server(session: Session) -> Any:
         return CallToolResult(content=content)
 
     async def call(tool: str, arguments: dict[str, Any], fn: Callable[[], Any]) -> CallToolResult:
+        def run() -> Any:
+            try:
+                return fn()
+            except Exception as exc:
+                if error_kind(exc) in RECONNECT_AFTER or proxy_gave_up(exc):
+                    session.forget()
+                raise
+
         try:
-            value = await asyncio.get_running_loop().run_in_executor(worker, fn)
+            value = await asyncio.get_running_loop().run_in_executor(worker, run)
         except Exception as exc:
             kind = error_kind(exc)
-            if kind in RECONNECT_AFTER or proxy_gave_up(exc):
-                session.forget()
             error = {"kind": kind.name, "message": str(exc) or type(exc).__name__,
                      "command": describe_call(tool, arguments)}
             return CallToolResult(content=[TextContent(type="text", text=json.dumps(error))], is_error=True)
