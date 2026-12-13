@@ -236,7 +236,7 @@ class TestDiffieHellmanHandler(TestCase):
     def test_credentials_decrypt_with_the_shared_secret(self):
         exchange = ard_exchange(self.client)
         assert exchange.outcome is True
-        self.client.ardRequestCredentials.assert_called_once_with()
+        self.client.requestCredentials.assert_called_once_with(username=True)
 
         assert len(exchange.sent) == 128 + ARD_KEY_LEN
         assert exchange.plaintext[:64].startswith(b"alice\0")
@@ -249,7 +249,7 @@ class TestDiffieHellmanHandler(TestCase):
         assert first[70:128] != second[70:128]
 
     def test_credentials_are_requested_before_anything_is_sent(self):
-        self.client.ardRequestCredentials.side_effect = AssertionError("asked late")
+        self.client.requestCredentials.side_effect = AssertionError("asked late")
         generator = self.handler.handle(self.client)
         generator.send(None)
         generator.send(pack("!HH", 2, 4))

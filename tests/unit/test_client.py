@@ -7,6 +7,7 @@ import unittest
 from PIL import Image, PngImagePlugin
 from twisted.internet.defer import succeed
 from twisted.internet.task import Clock
+from twisted.python.failure import Failure
 
 from vncdotool import decoders, pixelformat, rfb
 from vncdotool.client import (
@@ -31,7 +32,6 @@ from vncdotool.client import (
 from vncdotool.cursor import CursorMode
 from vncdotool.pixelformat import PIXEL_FORMATS
 from vncdotool.keys import Key
-from vncdotool.security import SecurityError
 
 COLOUR_MAPPED = rfb.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0)
 RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
@@ -910,46 +910,62 @@ class TestVNCDoToolFactory(TestCase):
 
         deferred.errback.assert_called_once_with(reason)
 
-    def _ardRequestCredentials(self) -> mock.Mock:
+    def test_clientConnectionFailed_after_the_outcome_is_ignored(self) -> None:
+        self.factory.clientConnectionFailed(None, Failure(AuthenticationError('first')))
+        self.factory.clientConnectionFailed(None, Failure(ProtocolError('second')))
+
+        failures: list = []
+        self.factory.deferred.addErrback(failures.append)
+        (failure,) = failures
+        assert failure.check(AuthenticationError)
+
+    def _refused(self, security_type: bytes, *server: bytes) -> Failure:
         client = VNCDoToolClient()
         client.transport = mock.Mock()
         client.factory = self.factory
-        failed = mock.Mock()
-        self.factory.clientConnectionFailed = failed  # type: ignore[method-assign]
+        client.connectionMade()
         with (
             mock.patch('builtins.input') as input_,
             mock.patch('getpass.getpass') as getpass_,
-            self.assertRaises(SecurityError),
         ):
-            client.ardRequestCredentials()
+            for chunk in (b'RFB 003.008\n', b'\x01' + security_type, *server):
+                client.dataReceived(chunk)
         input_.assert_not_called()
         getpass_.assert_not_called()
-        client.transport.loseConnection.assert_called_once_with()
-        return failed
+        client.transport.loseConnection.assert_called_with()
+        failures: list = []
+        self.factory.deferred.addErrback(failures.append)
+        (failure,) = failures
+        return failure
 
-    def test_ardRequestCredentials_without_credentials_fails_without_prompting(self) -> None:
-        failed = self._ardRequestCredentials()
+    def test_ard_without_credentials_is_refused_without_prompting(self) -> None:
+        failure = self._refused(b'\x1e', struct.pack('!HH', 2, 1) + b'\x05' + b'\x03')
 
-        (_, reason), _ = failed.call_args
-        assert reason.check(AuthenticationError)
+        assert failure.check(AuthenticationError)
+        assert 'username and password' in failure.getErrorMessage()
 
-    def test_ardRequestCredentials_without_a_password_fails_without_prompting(self) -> None:
+    def test_ard_without_a_password_is_refused_without_prompting(self) -> None:
         self.factory.username = 'alice'
 
-        failed = self._ardRequestCredentials()
+        failure = self._refused(b'\x1e', struct.pack('!HH', 2, 1) + b'\x05' + b'\x03')
 
-        (_, reason), _ = failed.call_args
-        assert reason.check(AuthenticationError)
+        assert failure.check(AuthenticationError)
 
-    def test_ardRequestCredentials_given_both_proceeds(self) -> None:
+    def test_vnc_auth_without_a_password_is_refused_without_prompting(self) -> None:
+        failure = self._refused(b'\x02', b'\x00' * 16)
+
+        assert failure.check(AuthenticationError)
+        assert 'password=' in failure.getErrorMessage()
+
+    def test_requestCredentials_given_both_proceeds(self) -> None:
         client = VNCDoToolClient()
         client.factory = self.factory
         self.factory.username = 'alice'
         self.factory.password = 'secret'
 
-        client.ardRequestCredentials()
+        client.requestCredentials(username=True)
 
-        assert (self.factory.username, self.factory.password) == ('alice', 'secret')
+        assert not self.factory.deferred.called
 
 
 class TestImageMode(TestCase):

@@ -61,7 +61,7 @@ straight to waiting for the next read. Whenever `sendPassword` fires, it
 writes; the generator neither knows nor cares.
 
 **Do not change that contract in this migration.** `vncRequestPassword`,
-`sendPassword`, `ardRequestCredentials` and `vncAuthFailed` keep their present
+`sendPassword`, `requestCredentials` and `vncAuthFailed` keep their present
 signatures and semantics. They are published, and `docs/library.rst` documents
 subclassing.
 
@@ -133,7 +133,7 @@ Out of scope, deliberately:
   `_doClientInitialization`, `_handleServerInit`. Version negotiation and
   ClientInit are not security types.
 - `_usableAuths` and the `max(valid_types)` choice. Selection policy stays put.
-- The `input()`/`getpass()` calls in `ardRequestCredentials`, which block the
+- The `input()`/`getpass()` calls in `requestCredentials`, which block the
   reactor. Real, pre-existing, and not this change.
 - The `AuthTypes.INVALID` / `_handleConnFailed` path from the RFB 3.3
   `_handleAuth`, which is a connection failure rather than a security type.

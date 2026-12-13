@@ -103,7 +103,6 @@ def log_connected(pcol: TClient) -> TClient:
 
 
 TERMINAL = "CONIN$" if os.name == "nt" else "/dev/tty"
-TERMINAL_OUT = "CONOUT$" if os.name == "nt" else "/dev/tty"
 
 
 def has_terminal() -> bool:
@@ -114,19 +113,6 @@ def has_terminal() -> bool:
         return False
 
 
-def read_terminal(prompt: str) -> str:
-    with open(TERMINAL_OUT, "w") as out, open(TERMINAL) as tty:
-        out.write(prompt)
-        out.flush()
-        return tty.readline().rstrip("\r\n")
-
-
-_CREDENTIAL_SOURCES = {
-    "username": ("-u/--username", "VNCDOTOOL_USERNAME"),
-    "password": ("-p/--password", "VNCDOTOOL_PASSWORD"),
-}
-
-
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
 
@@ -135,17 +121,21 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         self.report: Report = Report()
 
     def requireCredentials(self, *, username: bool) -> None:
-        missing = self.missingCredentials(username=username)
-        if missing and not has_terminal():
-            flags = " and ".join(_CREDENTIAL_SOURCES[name][0] for name in missing)
-            env = " and ".join(_CREDENTIAL_SOURCES[name][1] for name in missing)
+        ask_username = username and self.username is None
+        if ask_username and not (sys.stdin and sys.stdin.isatty()):
             raise AuthenticationError(
-                f"the server wants a {' and '.join(missing)} and there is no terminal "
-                f"to ask on: pass {flags}, or set {env}"
+                "the server wants a username and password, and stdin is not a terminal "
+                "to ask on: pass -u/--username and -p/--password, or set "
+                "VNCDOTOOL_USERNAME and VNCDOTOOL_PASSWORD"
             )
-        if "username" in missing:
-            self.username = read_terminal("username: ")
-        if "password" in missing:
+        if self.password is None and not has_terminal():
+            raise AuthenticationError(
+                "the server wants a password and there is no terminal to ask "
+                "for one on: pass -p/--password or set VNCDOTOOL_PASSWORD"
+            )
+        if ask_username:
+            self.username = input("username: ")
+        if self.password is None:
             self.password = getpass.getpass("VNC password:")
 
     def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:

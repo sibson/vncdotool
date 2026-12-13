@@ -25,7 +25,7 @@ class DiffieHellmanHandler(SecurityHandler):
         modulus = yield key_len
         server_key = yield key_len
 
-        client.ardRequestCredentials()
+        client.requestCredentials(username=True)
 
         client.transport.write(
             _encrypt(client, generator, key_len, modulus, server_key)

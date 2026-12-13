@@ -73,7 +73,7 @@ class VeNCryptHandler(SecurityHandler):
             client._challenge = yield 16
             client.vncRequestPassword()
         elif chosen in vencrypt.PLAIN_AUTH_SUBTYPES:
-            client.ardRequestCredentials()
+            client.requestCredentials(username=True)
             _send_plain(client)
 
         return (yield from security_result(client))
