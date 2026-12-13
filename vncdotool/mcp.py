@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import contextlib
 import io
 import json
 import os
@@ -20,6 +21,7 @@ from . import api
 from .client import (
     DIALECTS,
     SCROLL_BUTTONS,
+    AuthenticationError,
     ConnectionLostError,
     ScaleDown,
     VNCDoToolFactory,
@@ -44,7 +46,6 @@ RECONNECT_AFTER = frozenset({
     ExitStatus.CONNECTION_LOST,
     ExitStatus.AUTHENTICATION_FAILED,
     ExitStatus.PROTOCOL_ERROR,
-    ExitStatus.ERROR,
 })
 
 INSTRUCTIONS = (
@@ -84,6 +85,7 @@ class Config:
     tls_ca_cert: str | None = None
     tls_insecure_skip_verify: bool = False
     dialect: str = "standard"
+    force_caps: bool = False
 
 
 @dataclass
@@ -145,6 +147,13 @@ class MCPFactory(VNCDoToolFactory):
         self.lost = True
         super().clientConnectionLost(connector, reason)
 
+    def requireCredentials(self) -> None:
+        if self.username is None or self.password is None:
+            raise AuthenticationError(
+                "the server wants a username and password: pass -u/--username and -p/--password, "
+                "or set VNCDOTOOL_USERNAME and VNCDOTOOL_PASSWORD"
+            )
+
 
 def drop(proxy: Any) -> None:
     def lose(protocol: Any) -> Any:
@@ -171,6 +180,7 @@ class Session:
             "protocol": type("MCPSessionClient", bases, {"scale_down": config.scale_down}),
             "tls_ca_certs": config.tls_ca_cert,
             "tls_allow_unverified": config.tls_insecure_skip_verify,
+            "force_caps": config.force_caps,
         })
 
     def client(self) -> Any:
@@ -234,8 +244,16 @@ class Session:
             return shot
         return None if settled else {"settled": False}
 
+    def on_screen(self, client: Any, *points: tuple[int, int]) -> None:
+        width = client.protocol.width // client.scale_factor
+        height = client.protocol.height // client.scale_factor
+        for x, y in points:
+            if not (0 <= x < width and 0 <= y < height):
+                raise UsageError(f"({x}, {y}) is not on the {width}x{height} screen")
+
     def move(self, x: int, y: int) -> dict[str, int]:
         client = self.client()
+        self.on_screen(client, (x, y))
         client.mouseMove(x, y)
         sx, sy = client.pointer
         return {"x": sx, "y": sy}
@@ -245,6 +263,7 @@ class Session:
         if count not in (1, 2, 3):
             raise UsageError(f"count takes 1, 2 or 3 clicks, not {count}")
         client = self.client()
+        self.on_screen(client, (x, y))
         client.mouseMove(x, y)
         for _ in range(count):
             client.mousePress(button)
@@ -253,11 +272,17 @@ class Session:
     def drag(self, x1: int, y1: int, x2: int, y2: int, button: int, settle: float, screenshot: bool) -> Acted:
         check_button(button)
         client = self.client()
+        self.on_screen(client, (x1, y1), (x2, y2))
         client.mouseMove(x1, y1)
         client.mouseDown(button)
-        for step in range(1, DRAG_STEPS + 1):
-            client.pause(DRAG_STEP_PAUSE)
-            client.mouseMove(x1 + (x2 - x1) * step // DRAG_STEPS, y1 + (y2 - y1) * step // DRAG_STEPS)
+        try:
+            for step in range(1, DRAG_STEPS + 1):
+                client.pause(DRAG_STEP_PAUSE)
+                client.mouseMove(x1 + (x2 - x1) * step // DRAG_STEPS, y1 + (y2 - y1) * step // DRAG_STEPS)
+        except Exception:
+            with contextlib.suppress(Exception):
+                client.mouseUp(button)
+            raise
         client.mouseUp(button)
         return self.after_action(settle, screenshot)
 
@@ -267,6 +292,7 @@ class Session:
         if amount < 1:
             raise UsageError(f"amount takes 1 or more notches, not {amount}")
         client = self.client()
+        self.on_screen(client, (x, y))
         client.mouseMove(x, y)
         client.mouseScroll(direction, amount)
         return self.after_action(settle, screenshot)
@@ -421,6 +447,8 @@ def parse_args(argv: list[str] | None = None) -> Config:
     parser.add_argument("--tls-insecure-skip-verify", action="store_true")
     parser.add_argument("--dialect", choices=sorted(DIALECTS), default="standard",
                         help="speak the RFB variant used by this server [%(default)s]")
+    parser.add_argument("--force-caps", action="store_true",
+                        help="for non-compliant servers, send shift-LETTER, ensures capitalization works")
     options = parser.parse_args(argv)
     if options.timeout < 0:
         parser.error(f"--timeout takes 0 or more seconds, not {options.timeout:g}")
@@ -433,6 +461,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         tls_ca_cert=options.tls_ca_cert,
         tls_insecure_skip_verify=options.tls_insecure_skip_verify,
         dialect=options.dialect,
+        force_caps=options.force_caps,
     )
 
 

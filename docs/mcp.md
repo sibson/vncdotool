@@ -36,9 +36,12 @@ and for a client configured with JSON:
 The machine is chosen when the server starts, never by a tool call: `-s`
 takes any address `vncdo -s` does, and the password, username, server and
 timeout also come from `VNCDOTOOL_PASSWORD`, `VNCDOTOOL_USERNAME`,
-`VNCDOTOOL_SERVER` and `VNCDOTOOL_TIMEOUT`. The TLS options and
-`--dialect` are `vncdo`'s; a KasmVNC or VMware server needs its
-`--dialect` for any pointer tool to work.
+`VNCDOTOOL_SERVER` and `VNCDOTOOL_TIMEOUT`. The TLS options,
+`--dialect` and `--force-caps` are `vncdo`'s; a KasmVNC or VMware server
+needs its `--dialect` for any pointer tool to work. The server never
+prompts: one that asks for a credential the configuration lacks, such as
+macOS Screen Sharing's username, fails the call with
+`AUTHENTICATION_FAILED`. A point off the screen is a `USAGE` error.
 A second machine is a second configured server.
 
 ## Tools

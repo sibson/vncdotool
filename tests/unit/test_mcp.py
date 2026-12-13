@@ -140,6 +140,13 @@ class TestSession(unittest.TestCase):
         self.assertEqual((moves[0], moves[-1], len(moves)), ((1, 2), (11, 12), 11))
         self.assertEqual(self.fake.calls[-1], ("mouseUp", 1))
 
+    def test_a_drag_that_fails_midway_still_releases_its_button(self) -> None:
+        moves = mock.Mock(side_effect=[None, ConnectionLostError("gone")])
+        self.fake.mouseMove = moves
+        with self.assertRaises(ConnectionLostError):
+            self.session.drag(1, 2, 11, 12, 1, 0, False)
+        self.assertEqual(self.fake.calls[-1], ("mouseUp", 1))
+
     def test_typed_text_presses_named_keys_for_newline_and_minus(self) -> None:
         self.session.type_text("a-\n", 0, False)
         presses = [call[1] for call in self.fake.calls if call[0] == "keyPress"]
@@ -174,6 +181,10 @@ BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
     "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0, 0, False),
     "shot_three_numbers": lambda session: session.shot([1, 2, 3]),
     "wait_stable_three_numbers": lambda session: session.wait_stable(1.0, [1, 2, 3]),
+    "move_negative": lambda session: session.move(-1, 5),
+    "click_past_the_right_edge": lambda session: session.click(128, 5, 1, 1, 0, False),
+    "drag_ending_below_the_screen": lambda session: session.drag(1, 1, 5, 96, 1, 0, False),
+    "scroll_negative": lambda session: session.scroll(5, -3, "up", 1, 0, False),
 }
 
 
@@ -184,7 +195,7 @@ class RefusesBadArguments:
         fake = FakeClient()
         with self.assertRaises(UsageError):
             self.attempt(session_for(fake))
-        self.assertEqual(fake.calls, [])
+        self.assertEqual([call for call in fake.calls if call[0] != "refreshWithin"], [])
 
 
 ERROR_KINDS: dict[str, tuple[BaseException, ExitStatus]] = {
@@ -243,6 +254,11 @@ class TestParseArgs(unittest.TestCase):
         self.assertTrue(issubclass(protocol, KasmVNCDialect))
         self.assertTrue(issubclass(protocol, MCPClient))
         self.assertIs(Session(Config()).factory_class().protocol.pointerEvent, MCPClient.pointerEvent)
+
+    def test_force_caps_reaches_the_factory(self) -> None:
+        config = parse_args(["--force-caps"])
+        self.assertTrue(Session(config).factory_class().force_caps)
+        self.assertFalse(Session(Config()).factory_class().force_caps)
 
     def test_the_timeout_comes_from_the_environment_and_is_checked_there_too(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "7"}, clear=True):
@@ -372,6 +388,14 @@ class TestLostConnection(unittest.TestCase):
         self.client = MCPClient()
         self.client.transport = mock.Mock()
         self.client.factory = self.factory
+
+    def test_a_missing_credential_is_refused_rather_than_prompted_for(self) -> None:
+        self.factory.password = "pw"
+        with mock.patch("builtins.input") as prompt, self.assertRaises(AuthenticationError):
+            self.factory.requireCredentials()
+        prompt.assert_not_called()
+        self.factory.username = "me"
+        self.factory.requireCredentials()
 
     def test_the_factory_marks_a_lost_connection(self) -> None:
         self.factory.clientConnectionLost(self.client, Failure(ConnectionLostError("gone")))

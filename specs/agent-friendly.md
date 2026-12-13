@@ -375,7 +375,7 @@ leaving the process dead.
   --scale-down` does and defaults to `auto`; `1` is native. Screenshots,
   `resize` and `info` report the `scale_factor`. A connection is dropped
   and reopened on the next call after any of `CONNECTION_FAILED`,
-  `CONNECTION_LOST`, `AUTHENTICATION_FAILED`, `PROTOCOL_ERROR` or `ERROR`;
+  `CONNECTION_LOST`, `AUTHENTICATION_FAILED` or `PROTOCOL_ERROR`;
   after the proxy itself stops waiting for an answer, since the call it
   gave up on still blocks every later one; and once the server closes it,
   which the session notices before the next action rather than sending
