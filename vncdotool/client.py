@@ -18,7 +18,7 @@ from typing import IO, Any, Callable, Generator, Sequence, TypeVar, Union, cast
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred, inlineCallbacks, returnValue
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
-from twisted.internet.interfaces import IAddress, IConnector, IDelayedCall, ITCPTransport
+from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport
 from twisted.internet.protocol import connectionDone
 from twisted.python.failure import Failure
 
@@ -57,8 +57,8 @@ UNICODE_KEYSYM_OFFSET = 0x01000000
 
 SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
 
-SCREEN_SHARING_VERSION = (3, 889)
-APPLE_INPUT_WAIT = 3.0
+APPLE_SCREEN_SHARING_VERSION = (3, 889)
+APPLE_INPUT_WAIT_SECONDS = 3.0
 
 
 def _char_keysym(char: str) -> int:
@@ -268,7 +268,6 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
-    _connect_timer: IDelayedCall | None = None
 
     def __init__(self) -> None:
         super().__init__()
@@ -282,8 +281,6 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
-        if self._connect_timer is not None and self._connect_timer.active():
-            self._connect_timer.cancel()
         if self._resize is not None:
             self._resizeFailed("connection lost before the server answered")
         if self.deferred is not None:
@@ -800,13 +797,7 @@ class VNCDoToolClient(rfb.RFBClient):
         if self.requested_jpeg_quality is not None:
             encodings.append(JPEG_QUALITY_ENCODINGS[self.requested_jpeg_quality])
         self.setEncodings(encodings)
-        wait = getattr(self.factory, "apple_input_wait", 0)
-        if self._version_server == SCREEN_SHARING_VERSION and wait > 0:
-            log.info("macOS Screen Sharing drops input as it starts sending the screen; waiting %gs", wait)
-            self.framebufferUpdateRequest(incremental=False)
-            self._connect_timer = reactor.callLater(wait, self.factory.clientConnectionMade, self)
-        else:
-            self.factory.clientConnectionMade(self)
+        self.factory.clientConnectionMade(self)
 
     def bell(self) -> None:
         log.info("ding")
@@ -1116,11 +1107,19 @@ class VNCDoToolFactory(rfb.RFBFactory):
     jpeg_quality: int | None = None
     fuzz: int | None = None
     blur: int = 0
-    apple_input_wait: float = APPLE_INPUT_WAIT
+    apple_input_wait: float = APPLE_INPUT_WAIT_SECONDS
 
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()
+        self.deferred.addCallback(self._waitForAppleInput)
         self._disconnect_callbacks: list[Callable[[Failure], None]] = []
+
+    def _waitForAppleInput(self, protocol: VNCDoToolClient) -> VNCDoToolClient | Deferred:
+        if protocol._version_server != APPLE_SCREEN_SHARING_VERSION or self.apple_input_wait <= 0:
+            return protocol
+        log.info("macOS Screen Sharing drops input as it starts sending the screen; waiting %gs", self.apple_input_wait)
+        protocol.framebufferUpdateRequest(incremental=False)
+        return protocol.pause(self.apple_input_wait)
 
     def buildProtocol(self, addr: IAddress | None) -> VNCDoToolClient:
         protocol = cast("VNCDoToolClient", super().buildProtocol(addr))

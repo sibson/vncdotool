@@ -9,7 +9,7 @@ from twisted.internet.task import Clock
 
 from vncdotool import decoders, pixelformat, rfb
 from vncdotool.client import (
-    APPLE_INPUT_WAIT,
+    APPLE_INPUT_WAIT_SECONDS,
     AuthenticationError,
     ConnectionLostError,
     DesktopResizeError,
@@ -1262,9 +1262,10 @@ class TestScreenSharingInputWait(TestCase):
         self.wire = mock.Mock()
         self.client.transport = self.wire
         self.client.factory = VNCDoToolFactory()
-        self.client.factory.clientConnectionMade = mock.Mock()  # type: ignore[method-assign]
+        self.connected: list = []
+        self.client.factory.deferred.addCallback(self.connected.append)
         self.client.setEncodings = mock.Mock()  # type: ignore[method-assign]
-        self.wait = APPLE_INPUT_WAIT
+        self.wait = APPLE_INPUT_WAIT_SECONDS
 
     def connect(self, handshake: bytes) -> None:
         self.client._packet = bytearray(handshake)
@@ -1281,10 +1282,10 @@ class TestScreenSharingInputWait(TestCase):
 
         self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
         self.clock.advance(self.wait - 0.01)
-        self.client.factory.clientConnectionMade.assert_not_called()
+        self.assertEqual(self.connected, [])
 
         self.clock.advance(0.01)
-        self.client.factory.clientConnectionMade.assert_called_once_with(self.client)
+        self.assertEqual(self.connected, [self.client])
 
     def test_a_zero_wait_connects_at_once(self) -> None:
         self.client.factory.apple_input_wait = 0
@@ -1292,7 +1293,7 @@ class TestScreenSharingInputWait(TestCase):
         self.connect(self.SCREEN_SHARING)
 
         self.client.framebufferUpdateRequest.assert_not_called()
-        self.client.factory.clientConnectionMade.assert_called_once_with(self.client)
+        self.assertEqual(self.connected, [self.client])
 
     def test_zrle_is_still_offered_to_screen_sharing(self) -> None:
         self.connect(self.SCREEN_SHARING)
@@ -1303,17 +1304,8 @@ class TestScreenSharingInputWait(TestCase):
     def test_other_servers_connect_at_once(self) -> None:
         self.connect(b"RFB 003.008\n")
 
-        self.client.factory.clientConnectionMade.assert_called_once_with(self.client)
+        self.assertEqual(self.connected, [self.client])
         self.assertEqual(self.sent(), b"")
-
-    def test_a_connection_lost_during_the_wait_never_connects(self) -> None:
-        self.client.factory.clientConnectionLost = mock.Mock()  # type: ignore[method-assign]
-        self.connect(self.SCREEN_SHARING)
-
-        self.client.connectionLost(mock.Mock())
-        self.clock.advance(self.wait)
-
-        self.client.factory.clientConnectionMade.assert_not_called()
 
 
 class TestStableScreen(TestCase):

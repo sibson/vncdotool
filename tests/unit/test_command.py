@@ -18,7 +18,7 @@ from twisted.python.failure import Failure
 
 from vncdotool import command, pixelformat, websocket
 from vncdotool.client import (
-    APPLE_INPUT_WAIT,
+    APPLE_INPUT_WAIT_SECONDS,
     AuthenticationError,
     ProtocolError,
     RegionError,
@@ -1171,7 +1171,7 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
 
     def test_the_apple_input_wait_defaults_to_the_client_wait(self) -> None:
         options, args = self.parse(['key', 'a'])
-        assert options.quirk_apple_input_wait == APPLE_INPUT_WAIT
+        assert options.quirk_apple_input_wait == APPLE_INPUT_WAIT_SECONDS
 
     def test_a_negative_apple_input_wait_is_a_usage_error(self) -> None:
         assert '--quirk-apple-input-wait' in self.usage_error(['--quirk-apple-input-wait', '-1', 'key', 'a'])
@@ -1686,7 +1686,7 @@ class TestScreenSharingInputWait(unittest.TestCase):
     def test_a_key_is_sent_before_the_run_closes(self, connect) -> None:
         factory, client = self.connect(['key', 'a'])
 
-        self.reactor.advance(APPLE_INPUT_WAIT - 0.01)
+        self.reactor.advance(APPLE_INPUT_WAIT_SECONDS - 0.01)
         assert client.transport.method_calls == []
         assert factory.exit_status is None
 
@@ -1699,7 +1699,7 @@ class TestScreenSharingInputWait(unittest.TestCase):
         client.commitUpdate([(0, 0, 800, 600)])
         assert client.transport.method_calls == []
 
-        self.reactor.advance(APPLE_INPUT_WAIT)
+        self.reactor.advance(APPLE_INPUT_WAIT_SECONDS)
 
         written = [c.args[0] for c in client.transport.write.call_args_list]
         assert [w[0] for w in written] == [4, 4, 3]

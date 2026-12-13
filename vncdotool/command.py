@@ -37,7 +37,7 @@ from .cursor import CursorMode
 from .client import (
     DIALECTS,
     JPEG_QUALITY_ENCODINGS,
-    APPLE_INPUT_WAIT,
+    APPLE_INPUT_WAIT_SECONDS,
     SCROLL_BUTTONS,
     AuthenticationError,
     ProtocolError,
@@ -1021,7 +1021,7 @@ def vncdo(argv: list[str] | None = None) -> None:
         "--quirk-apple-input-wait",
         type=float,
         metavar="SECONDS",
-        default=APPLE_INPUT_WAIT,
+        default=APPLE_INPUT_WAIT_SECONDS,
         help="against macOS Screen Sharing, wait SECONDS after connecting before "
         "running any command, since it drops input while it starts sending the "
         "screen; 0 runs at once [%(default)ss]",
