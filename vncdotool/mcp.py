@@ -25,7 +25,9 @@ from .client import (
     apply_dialect,
     apply_scale_down,
 )
-from .command import AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, TYPED_KEY_NAMES, ExitStatus, parse_scale_down
+from .command import (
+    AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, TYPED_KEY_NAMES, ExitStatus, connect_failure_message, parse_scale_down,
+)
 from .cursor import CursorMode
 
 try:
@@ -342,7 +344,8 @@ def build_server(session: Session) -> Any:
             value = await asyncio.get_running_loop().run_in_executor(worker, run)
         except Exception as exc:
             kind = error_kind(exc)
-            error = {"kind": kind.name, "message": str(exc) or type(exc).__name__,
+            message = connect_failure_message(session.config.server, exc)
+            error = {"kind": kind.name, "message": message or type(exc).__name__,
                      "command": describe_call(tool, arguments)}
             return CallToolResult(content=[TextContent(type="text", text=json.dumps(error))], is_error=True)
         return result(value)

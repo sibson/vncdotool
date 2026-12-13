@@ -545,6 +545,46 @@ class TestFormatAddress(unittest.TestCase):
         assert "secret" not in formatted
         assert formatted == "ws://h:4444/vnc/s?<redacted>"
 
+    def test_ipv6_host_is_bracketed(self) -> None:
+        assert command.format_address("::1", 5933, socket.AF_INET6) == "[::1]:5933"
+
+    def test_unix_socket_is_its_path(self) -> None:
+        assert command.format_address("/tmp/vnc.skt", 5900, getattr(socket, "AF_UNIX", None)) == "/tmp/vnc.skt"
+
+
+class TestConnectFailureMessage(unittest.TestCase):
+
+    def test_refusal_names_the_address_once(self) -> None:
+        message = command.connect_failure_message("127.0.0.1::5933", ConnectionRefusedError(61, "Connection refused"))
+        assert message == "cannot connect to 127.0.0.1:5933: Connection was refused by other side."
+
+    def test_dns_failure_names_the_host_once(self) -> None:
+        message = command.connect_failure_message("nosuch.host", DNSLookupError("no results for hostname lookup: nosuch.host"))
+        assert message == "cannot connect to nosuch.host:5900: DNS lookup failed."
+
+    def test_display_that_looks_like_a_port_suggests_the_port_form(self) -> None:
+        message = command.connect_failure_message("127.0.0.1:5933", ConnectionRefusedError(61, "Connection refused"))
+        assert message == (
+            "cannot connect to 127.0.0.1:11833: Connection was refused by other side."
+            " Did you mean port 5933? If so use 127.0.0.1::5933."
+        )
+
+    def test_hint_keeps_the_host_as_written(self) -> None:
+        message = command.connect_failure_message("[::1]:5933", ConnectionRefusedError())
+        assert message.endswith(" Did you mean port 5933? If so use [::1]::5933.")
+
+    def test_low_display_gets_no_hint(self) -> None:
+        message = command.connect_failure_message("127.0.0.1:99", ConnectionRefusedError())
+        assert message == "cannot connect to 127.0.0.1:5999: Connection was refused by other side."
+
+    def test_explicit_port_gets_no_hint(self) -> None:
+        message = command.connect_failure_message("127.0.0.1::11833", ConnectionRefusedError())
+        assert "Did you mean" not in message
+
+    def test_other_errors_keep_their_own_message(self) -> None:
+        error = AuthenticationError("Authentication failure")
+        assert command.connect_failure_message("127.0.0.1:5933", error) == "Authentication failure"
+
 
 class TestCLICredentials(unittest.TestCase):
 
@@ -749,6 +789,16 @@ class TestVNCDoCLIFactory(unittest.TestCase):
 
         self.assertEqual(self.stderr.getvalue().strip(), str(ConnectionRefusedError()))
 
+    def test_failure_to_connect_names_the_server(self, reactor) -> None:
+        self.factory.server = "127.0.0.1:5933"
+        self.factory.clientConnectionFailed(None, Failure(ConnectionRefusedError()))
+
+        self.assertEqual(
+            self.stderr.getvalue().strip(),
+            "cannot connect to 127.0.0.1:11833: Connection was refused by other side."
+            " Did you mean port 5933? If so use 127.0.0.1::5933.",
+        )
+
     def test_failure_traceback_is_a_verbose_diagnostic(self, reactor) -> None:
         with self.assertLogs(command.log, logging.DEBUG) as logged:
             self.factory.error(Failure(IOError('cannot write capture')))
@@ -804,12 +854,24 @@ class TestBuildTool(unittest.TestCase):
             delay=None,
             warp=1.0,
             incremental_refreshes=0,
+            server='127.0.0.1',
             host='127.0.0.1',
             port=5900,
             address_family=socket.AF_INET,
             timeout=0,
             report=command.Report(),
             scale_down=None, output_dir=None,
+        )
+
+    def test_failure_to_connect_names_the_server(self, reactor, connect) -> None:
+        report = self.options.report = mock.Mock()
+        factory = command.build_tool(self.options, [])
+
+        factory.clientConnectionFailed(None, Failure(ConnectionRefusedError()))
+
+        report.failed.assert_called_once_with(
+            command.ExitStatus.CONNECTION_FAILED,
+            "cannot connect to 127.0.0.1:5900: Connection was refused by other side.",
         )
 
     def test_undecided_exit_status_starts_none(self, reactor, connect) -> None:

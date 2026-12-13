@@ -115,6 +115,7 @@ def has_terminal() -> bool:
 
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
+    server: str | None = None
 
     def __init__(self) -> None:
         super().__init__()
@@ -145,15 +146,16 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         self.error(reason, ExitStatus.CONNECTION_LOST)
 
     def clientConnectionFailed(self, connector: IConnector | None, reason: Failure) -> None:
-        self.error(reason, ExitStatus.CONNECTION_FAILED)
+        message = None if self.server is None else connect_failure_message(self.server, reason.value)
+        self.error(reason, ExitStatus.CONNECTION_FAILED, message)
 
     def error(
-        self, reason: Failure, default: ExitStatus = ExitStatus.COMMAND_FAILED
+        self, reason: Failure, default: ExitStatus = ExitStatus.COMMAND_FAILED, message: str | None = None
     ) -> None:
         if self.exit_status is not None:
             return
         status = self.status_for(reason, default)
-        self.report.failed(status, reason.getErrorMessage())
+        self.report.failed(status, message or reason.getErrorMessage())
         log.debug(reason.getTraceback())
         self.done(status)
 
@@ -590,7 +592,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory.tls_allow_unverified = options.tls_insecure_skip_verify
 
     if options.timeout:
-        where = format_address(options.host, options.port)
+        where = format_address(options.host, options.port, options.address_family)
         handshake = [_arm_timeout(factory, options.timeout, f"connect to {where}: no handshake")]
         factory.deferred.addBoth(_disarm_timeouts, handshake)
 
@@ -605,6 +607,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     if options.scale_down is not None:
         apply_scale_down(factory, options.scale_down)
     factory.report = options.report
+    factory.server = options.server
     factory.deferred.addCallback(factory.report.connected)
 
     if args == ["-"]:
@@ -747,11 +750,42 @@ def _parse_scale_down_command(text: str, client: type[VNCDoToolClient]) -> Scale
     return scale_down
 
 
-def format_address(host: str, port: int) -> str:
+DISPLAY_BASE_PORT = 5900
+PORT_LIKE_DISPLAY = 100
+
+
+def format_address(host: str, port: int, family: websocket.AddressFamily | None = None) -> str:
     """Render a parsed address for a log line, with any URL credentials removed."""
     if websocket.is_websocket_url(host):
         return websocket.redact(host)
+    if family is not None and family == getattr(socket, "AF_UNIX", None):
+        return host
+    if family == socket.AF_INET6:
+        return f"[{host}]:{port}"
     return f"{host}:{port}"
+
+
+def connect_failure_message(server: str, error: BaseException) -> str:
+    if isinstance(error, DNSLookupError):
+        cause = "DNS lookup failed."
+    elif isinstance(error, ConnectError) and type(error) is not ConnectError:
+        cause = f"{error.MESSAGE}."
+    elif isinstance(error, ConnectError):
+        cause = str(error)
+    else:
+        return str(error)
+
+    family, host, port = parse_server(server)
+    message = f"cannot connect to {format_address(host, port, family)}: {cause}"
+    display = str(port - DISPLAY_BASE_PORT)
+    if (
+        family is not websocket.WEBSOCKET
+        and port - DISPLAY_BASE_PORT >= PORT_LIKE_DISPLAY
+        and server.endswith(f":{display}")
+        and not server.endswith(f"::{display}")
+    ):
+        message += f" Did you mean port {display}? If so use {server[:-len(display)]}:{display}."
+    return message
 
 
 def parse_server(server: str) -> tuple[websocket.AddressFamily, str, int]:
@@ -1094,7 +1128,7 @@ def vncdo(argv: list[str] | None = None) -> None:
     if options.timeout < 0:
         parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
 
-    log.info("connecting to %s", format_address(options.host, options.port))
+    log.info("connecting to %s", format_address(options.host, options.port, options.address_family))
 
     factory = build_tool(options, args)
     factory.username = options.username
