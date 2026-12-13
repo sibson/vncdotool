@@ -95,9 +95,11 @@ wait, which is left out when the screen never settled. `move`,
 `stable` and `resize` return theirs too; a plain `screenshot` has none.
 A `type` line carries the text it typed.
 
-`screenshot(save="dialog.png")` writes the PNG it returns as a reference
-image and answers `"vdo": "expect dialog.png"`, or `rexpect dialog.png X Y`
-for a region. The file is the screenshot exactly, scaled down and stamped
+`screenshot(save="dialog.png")` writes the PNG it returns as
+`DIR/dialog.png`, a reference image, and answers with the path as seen from
+the server's working directory: `"vdo": "expect flow/dialog.png"` under
+`--output-dir flow`, or `rexpect flow/dialog.png X Y` for a region. A `DIR`
+outside the working directory is named by its absolute path. The file is the screenshot exactly, scaled down and stamped
 with its scale factor, without the pointer, which is what `expect`
 compares. Saving needs `--output-dir DIR` at launch; without it `save` is a
 `USAGE` error, and so is any name that is not a `.png` inside `DIR`. The
@@ -110,4 +112,6 @@ claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver -
 An agent that should leave a replayable test appends each `vdo` once the
 step has worked to `DIR/test.vdo`, under a `scale-down` line giving the
 server's `--scale-down` value (`scale-down auto` by default), and
-`cd DIR && vncdo test.vdo` replays it with no model in the loop.
+`vncdo DIR/test.vdo`, run from the directory the server ran in, replays it
+with no model in the loop. `vncdo` reads every path from its working
+directory, not from the script's.

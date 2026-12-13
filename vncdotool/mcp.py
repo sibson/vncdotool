@@ -58,7 +58,8 @@ INSTRUCTIONS = (
 
 DESCRIPTIONS = {
     "screenshot": "The screen, or the [x, y, width, height] region of it, as a PNG, with its size and scale factor. "
-                  "save writes it as a .png reference under the server's --output-dir and returns the expect line.",
+                  "save writes it as a .png reference under the server's --output-dir and returns the expect line, "
+                  "its path relative to the working directory a replay runs from.",
     "click": "Click mouse button (1 left, 2 middle, 3 right) count times at x, y.",
     "move": "Move the pointer to x, y without clicking.",
     "drag": "Press button at x1, y1, move to x2, y2 and release it there.",
@@ -243,6 +244,15 @@ class Session:
                              f"name it .png, not {name!r}")
         return path
 
+    def script_path(self, name: str) -> str:
+        path = Path(os.path.normpath(Path(self.config.output_dir or ".") / name))
+        if not path.is_absolute():
+            return str(path)
+        try:
+            return str(path.resolve().relative_to(Path.cwd().resolve()))
+        except ValueError:
+            return str(path)
+
     def shot(self, region: list[int] | None = None, save: str | None = None) -> Shot:
         check_region(region)
         path = None if save is None else self.save_path(save)
@@ -406,7 +416,8 @@ def build_server(session: Session) -> Any:
     async def screenshot(region: list[int] | None = None, save: str | None = None) -> CallToolResult:
         script = None
         if save is not None:
-            script = [["rexpect", save, *region[:2]] if region else ["expect", save]]
+            reference = session.script_path(save)
+            script = [["rexpect", reference, *region[:2]] if region else ["expect", reference]]
         arguments = {"region": region} if save is None else {"region": region, "save": save}
         return await call("screenshot", arguments, lambda: session.shot(region, save), script)
 

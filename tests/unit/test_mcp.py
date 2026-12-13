@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import shlex
 import tempfile
@@ -360,16 +361,27 @@ class TestServer(unittest.TestCase):
         _, shot = call_tools(session_for(FakeClient()), ("screenshot", {"region": [0, 0, 4, 4]}))
         self.assertNotIn("vdo", json.loads(shot.content[1].text))
 
-    def test_a_saved_screenshot_returns_the_expect_line_for_it(self) -> None:
-        with tempfile.TemporaryDirectory() as root:
+    def test_a_saved_screenshot_returns_the_expect_line_for_it_from_the_working_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as cwd, contextlib.chdir(cwd):
             _, whole, part = call_tools(
-                session_for(FakeClient(), output_dir=root),
+                session_for(FakeClient(), output_dir="flow"),
                 ("screenshot", {"save": "whole.png"}),
-                ("screenshot", {"region": [3, 4, 8, 8], "save": "part.png"}),
+                ("screenshot", {"region": [3, 4, 8, 8], "save": "shots/part.png"}),
             )
-        self.assertEqual(json.loads(whole.content[1].text)["vdo"], "expect whole.png")
-        self.assertEqual(json.loads(whole.content[1].text)["saved"], str(Path(root).resolve() / "whole.png"))
-        self.assertEqual(json.loads(part.content[1].text)["vdo"], "rexpect part.png 3 4")
+            self.assertEqual(json.loads(whole.content[1].text)["vdo"], "expect flow/whole.png")
+            self.assertEqual(json.loads(whole.content[1].text)["saved"], str(Path(cwd).resolve() / "flow" / "whole.png"))
+            self.assertEqual(json.loads(part.content[1].text)["vdo"], "rexpect flow/shots/part.png 3 4")
+
+    def test_an_absolute_output_dir_under_the_working_directory_gives_a_relative_line(self) -> None:
+        with tempfile.TemporaryDirectory() as cwd, contextlib.chdir(cwd):
+            _, whole = call_tools(session_for(FakeClient(), output_dir=str(Path(cwd) / "flow")),
+                                  ("screenshot", {"save": "whole.png"}))
+        self.assertEqual(json.loads(whole.content[1].text)["vdo"], "expect flow/whole.png")
+
+    def test_an_output_dir_outside_the_working_directory_gives_an_absolute_line(self) -> None:
+        with tempfile.TemporaryDirectory() as cwd, tempfile.TemporaryDirectory() as root, contextlib.chdir(cwd):
+            _, whole = call_tools(session_for(FakeClient(), output_dir=root), ("screenshot", {"save": "whole.png"}))
+        self.assertEqual(json.loads(whole.content[1].text)["vdo"], f"expect {Path(root) / 'whole.png'}")
 
     def test_a_refused_save_names_it_in_the_error(self) -> None:
         _, refused = call_tools(session_for(FakeClient()), ("screenshot", {"save": "ref.png"}))

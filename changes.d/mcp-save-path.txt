@@ -1,0 +1,3 @@
+`vncdo-mcp`'s `screenshot(save=...)` returns its `expect` line with the reference's path
+from the working directory (`expect flow/dialog.png` under `--output-dir flow`), so a
+script it builds replays with `vncdo flow/test.vdo` and no `cd` (@sibson)
