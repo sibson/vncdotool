@@ -1,0 +1,6 @@
+Fix an `api.connect` client stalling for good after one call outlasted
+`client.timeout`: the call is now cancelled in the reactor and raises
+`api.ProxyTimeoutError`, a `TimeoutError`, so the next call runs. A capture,
+expect, refresh, stable watch or resize asked for after the connection dropped
+now fails at once with `ConnectionLostError` instead of never answering
+(@sibson)

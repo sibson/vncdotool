@@ -36,11 +36,15 @@ else:
 V = TypeVar("V")
 TProxy = TypeVar("TProxy", bound="ThreadedVNCClientProxy")
 
-__all__ = ["shutdown", "connect"]
+__all__ = ["shutdown", "connect", "ProxyTimeoutError"]
 
 log = logging.getLogger(__name__)
 
 _THREAD: threading.Thread | None = None
+
+
+class ProxyTimeoutError(TimeoutError):
+    pass
 
 
 def shutdown() -> None:
@@ -105,15 +109,27 @@ class ThreadedVNCClientProxy:
 
         def callable_threaded_proxy(*args: Any, **kwargs: Any) -> Any:
             results: queue.Queue[Any] = queue.Queue()
+            running: list[Deferred] = []
+            abandoned = False
 
             def threaded_call(
                 protocol: VNCDoToolClient, *args: Any, **kwargs: Any
-            ) -> Deferred:
+            ) -> Deferred | VNCDoToolClient:
                 def deliver(result: Any) -> VNCDoToolClient:
                     results.put(result)
                     return protocol
 
-                return maybeDeferred(method, protocol, *args, **kwargs).addBoth(deliver)
+                if abandoned:
+                    return protocol
+                d = maybeDeferred(method, protocol, *args, **kwargs).addBoth(deliver)
+                running.append(d)
+                return d
+
+            def abandon() -> None:
+                nonlocal abandoned
+                abandoned = True
+                for d in running:
+                    d.cancel()
 
             def errback_not_connected(
                 reason: Failure, *args: Any, **kwargs: Any
@@ -131,7 +147,8 @@ class ThreadedVNCClientProxy:
             try:
                 result = results.get(timeout=self.timeout)
             except queue.Empty:
-                raise TimeoutError("Timeout while waiting for client response")
+                IReactorThreads(reactor).callFromThread(abandon)
+                raise ProxyTimeoutError(f"{attr}: no response within {self.timeout:g}s; the call was cancelled")
 
             if isinstance(result, Failure):
                 result.raiseException()

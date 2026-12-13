@@ -75,6 +75,36 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
         self.assertIs(client.whoami(), protocol)
 
+    def test_a_timeout_is_a_ProxyTimeoutError(self) -> None:
+        protocol = _Protocol()
+        client = api.ThreadedVNCClientProxy(_Factory(protocol), timeout=0.01)
+
+        with self.assertRaises(api.ProxyTimeoutError):
+            client.slow()
+
+    def test_a_timed_out_call_is_cancelled_so_the_next_call_runs(self) -> None:
+        protocol = _Protocol()
+        client = api.ThreadedVNCClientProxy(_Factory(protocol), timeout=0.01)
+
+        with self.assertRaises(TimeoutError):
+            client.slow()
+
+        self.assertTrue(protocol.pending[0].called)
+        self.assertEqual(client.fast(), "fast")
+
+    def test_a_call_that_timed_out_before_the_connection_never_runs(self) -> None:
+        protocol = _Protocol()
+        factory = _Factory(protocol)
+        factory.deferred = Deferred()
+        client = api.ThreadedVNCClientProxy(factory, timeout=0.01)
+
+        with self.assertRaises(TimeoutError):
+            client.slow()
+        factory.deferred.callback(protocol)
+
+        self.assertEqual(protocol.pending, [])
+        self.assertEqual(client.fast(), "fast")
+
     def test_every_call_raises_when_the_connection_failed(self) -> None:
         factory = _Factory(_Protocol())
         factory.deferred = fail(ConnectionRefusedError("refused"))

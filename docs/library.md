@@ -70,8 +70,9 @@ except TimeoutError:
     print('Timeout when capturing screen')
 ```
 
-`client.timeout` only stops your thread waiting: the call keeps running in the
-reactor, and every later call queues behind it. A wait on the server --
+A call that outlasts `client.timeout` raises `vncdotool.api.ProxyTimeoutError`,
+a `TimeoutError`, and is cancelled in the reactor so the next call can run;
+cancelling a `resizeScreen` closes the connection. A wait on the server --
 `expectScreen`, `expectRegion`, `captureScreen`, `captureRegion`,
 `stableScreen`, `stableRegion`, `resizeScreen` -- takes its own `timeout=`,
 which abandons the wait and frees the connection for the next call. For
@@ -86,6 +87,10 @@ try:
 except TimeoutError as e:
     print(e)  # expect login.png: no match within 30s
 ```
+
+Once the connection has dropped, every wait on the server raises
+`vncdotool.client.ConnectionLostError`, whether it was already waiting or
+asked for afterwards.
 
 The `vncdotool.client.VNCDoToolClient` supports the context manager protocol.
 

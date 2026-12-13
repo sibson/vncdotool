@@ -16,7 +16,7 @@ from struct import pack
 from typing import IO, Any, Callable, Generator, NoReturn, Sequence, TypeVar, Union, cast
 
 from twisted.internet import reactor
-from twisted.internet.defer import Deferred, inlineCallbacks, returnValue, succeed
+from twisted.internet.defer import Deferred, fail, inlineCallbacks, returnValue, succeed
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
 from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport
 from twisted.internet.protocol import connectionDone
@@ -90,8 +90,8 @@ class DesktopResizeError(VNCDoException):
 
 
 class ConnectionLostError(VNCDoException):
-    """The connection dropped while a capture, expect, refresh or stable
-    watch was still waiting on the server"""
+    """The connection dropped before or while a capture, expect, refresh,
+    resize or stable watch was waiting on the server"""
 
 
 class _StableWatch:
@@ -257,6 +257,7 @@ class VNCDoToolClient(rfb.RFBClient):
     _raw_mode_format: rfb.PixelFormat | None = None
     _raw_mode = ""
     _refresh: _PendingRefresh | None = None
+    _lost = False
 
     cursor: Image.Image | None = None
     cmask: Image.Image | None = None
@@ -284,6 +285,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
+        self._lost = True
         if self._resize is not None:
             self._resizeFailed("connection lost before the server answered")
         if self._refresh is not None:
@@ -412,6 +414,8 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._withTimeout(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred:
+        if self._lost:
+            return fail(ConnectionLostError("connection lost before asking for a screen update"))
         if incremental:
             received = _FullScreenReceived.satisfied()
         else:
@@ -702,6 +706,8 @@ class VNCDoToolClient(rfb.RFBClient):
             raise ValueError((width, height))
         if self._resize is not None:
             raise DesktopResizeError("a resize is already in flight")
+        if self._lost:
+            return fail(ConnectionLostError("connection lost before asking for a resize"))
 
         pending = self._resize = _PendingResize((width, height), self._abandonResize)
         if rfb.Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE in self.negotiated_encodings:
