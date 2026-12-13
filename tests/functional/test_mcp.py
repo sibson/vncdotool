@@ -58,14 +58,14 @@ class DrivesTheServer:
             expected = VNCDoToolClient._shrink(oracle.convert("RGB"), 2)
         assert_images_match(self, image, expected, f"{self.server.name}-mcp-{self.scene}")
 
-    async def record(self, argv: list[str]) -> list[str]:
+    async def record(self, argv: list[str], cwd: str) -> list[str]:
         steps = (
             ("key", {"combo": self.scene, "screenshot": False}),
             ("stable", {"seconds": 1.0}),
             ("screenshot", {"save": f"{self.scene}.png"}),
         )
         lines = []
-        async with Client(StdioServerParameters(command=argv[0], args=argv[1:])) as client:
+        async with Client(StdioServerParameters(command=argv[0], args=argv[1:], cwd=cwd)) as client:
             for tool, arguments in steps:
                 called = await client.call_tool(tool, arguments)
                 self.assertFalse(called.is_error, f"{self.server.name}: {tool}: {called.content}")
@@ -73,15 +73,17 @@ class DrivesTheServer:
         return lines
 
     def test_the_vdo_lines_and_saved_reference_replay_through_vncdo(self) -> None:
-        with tempfile.TemporaryDirectory() as flow:
+        with tempfile.TemporaryDirectory() as project:
             reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
             self.assertEqual(reset.returncode, 0, reset.stderr)
             budget = 3 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
-            lines = asyncio.run(asyncio.wait_for(self.record([*self.mcp_argv(), "--output-dir", flow]), budget))
-            Path(flow, "test.vdo").write_text("\n".join([f"scale-down {SCALE_BOX}", *lines, ""]))
+            Path(project, "outputs").mkdir()
+            argv = [*self.mcp_argv(), "-C", "outputs"]
+            lines = asyncio.run(asyncio.wait_for(self.record(argv, project), budget))
+            Path(project, "outputs", "test.vdo").write_text("\n".join([f"scale-down {SCALE_BOX}", *lines, ""]))
             reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
             self.assertEqual(reset.returncode, 0, reset.stderr)
-            replayed = run_vncdo(self.server, "test.vdo", cwd=flow)
+            replayed = run_vncdo(self.server, "test.vdo", options=("-C", "outputs"), cwd=project)
             self.assertEqual(replayed.returncode, 0, f"{self.server.name}: {lines}: {replayed.stderr}")
 
 

@@ -25,7 +25,7 @@ from twisted.python.failure import Failure
 from . import decoders, pixelformat, rfb, websocket
 from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
-from .keys import KEYMAP
+from .keys import decode_key
 from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
@@ -53,18 +53,9 @@ except ImportError:
     PngImagePlugin = _RuntimeImportError()  # type: ignore[assignment]
     PIL = _RuntimeImportError()
 
-UNICODE_KEYSYM_OFFSET = 0x01000000
-
 SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
 DRAG_STEPS = 10
 DRAG_STEP_PAUSE = 0.02
-
-
-def _char_keysym(char: str) -> int:
-    codepoint = ord(char)
-    if codepoint <= 0xFF:
-        return codepoint
-    return UNICODE_KEYSYM_OFFSET + codepoint
 
 
 class VNCDoException(Exception):
@@ -309,16 +300,10 @@ class VNCDoToolClient(rfb.RFBClient):
         self.factory.clientConnectionLost(self, reason)
 
     def _decodeKey(self, key: str) -> list[int]:
-        if self.factory.force_caps:
+        if self.factory.force_caps and len(key) == 1:
             if key.isupper() or key in self.SPECIAL_KEYS_US:
-                key = "shift-%c" % key
-
-        if len(key) == 1:
-            keys = [key]
-        else:
-            keys = key.split("-")
-
-        return [KEYMAP.get(k) or _char_keysym(k) for k in keys]
+                key = "shift-" + key
+        return decode_key(key)
 
     def pause(self, duration: float) -> Deferred:
         d: Deferred = Deferred()
@@ -328,7 +313,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def keyPress(self: TClient, key: str) -> TClient:
         """Send a key press to the server
 
-        :param key: either [a-z] or a from :const:`KEYMAP`.
+        :param key: a character, a name from :const:`KEY_NAMES`, or several joined by - or +.
         """
         keys = self._decodeKey(key)
         log.debug("keyPress %s", keys)

@@ -1,0 +1,4 @@
+`vncdo -C DIR` (`--workdir`) runs from an existing DIR, so a script and its `expect`
+references are read there and name each other bare: `vncdo -C outputs test.vdo`.
+`vncdo-mcp -C DIR` is where `screenshot(save=...)` writes, and the `expect` line it
+returns names the reference relative to DIR (@sibson)

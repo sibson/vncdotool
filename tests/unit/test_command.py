@@ -4,7 +4,6 @@ import io
 import json
 import logging
 import os
-import posixpath
 import socket
 import tempfile
 import unittest
@@ -77,6 +76,18 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_key_missing(self) -> None:
         pass
+
+    def test_x_key_names_are_accepted(self) -> None:
+        self.call_build_commands_list('key Return keydown Control_L keyup ctrl+s')
+        self.assertEqual(self.added(), [
+            (self.client.keyPress, 'Return'),
+            (self.client.keyDown, 'Control_L'),
+            (self.client.keyUp, 'ctrl+s'),
+        ])
+
+    def test_unknown_key_name_is_a_parse_error(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, r'^unknown key "Foo": '):
+            self.call_build_commands_list('kup ctrl-Foo')
 
     def test_move(self) -> None:
         self.call_build_commands_list('move 100 200')
@@ -238,14 +249,6 @@ class TestBuildCommandList(unittest.TestCase):
         self.call_build_commands_list('capture foo.png')
         self.assertEqual(self.added(), [(self.client.captureScreen, 'foo.png', 0)])
 
-    def test_output_dir_holds_relative_captures(self):
-        command.SUPPORTED_FORMATS = ('png',)
-        command.os.path.splitext.return_value = 'capture', '.png'
-        command.os.path.join.side_effect = posixpath.join
-        self.call_build_commands_list('capture foo.png rcapture /tmp/r.png 1 2 3 4', output_dir='out')
-        self.assertEqual(self.added()[0], (self.client.captureScreen, 'out/foo.png', 0))
-        self.assertEqual(self.added()[1], (self.client.captureRegion, '/tmp/r.png', 1, 2, 3, 4))
-
     def test_capture_not_supported(self):
         command.SUPPORTED_FORMATS = ('png',)
         command.os.path.splitext.return_value = 'capture', '.mpeg'
@@ -398,6 +401,30 @@ class TestBuildCommandList(unittest.TestCase):
     def test_unknown_word_gets_no_option_hint(self) -> None:
         with self.assertRaisesRegex(command.CommandParseError, r'^unknown cmd "json"$'):
             self.call_build_commands_list('json')
+
+    def test_unknown_word_after_type_says_to_quote_the_text(self) -> None:
+        with self.assertRaisesRegex(
+            command.CommandParseError,
+            r'^unknown cmd "Hopper". Did you mean type "Grace Hopper"$',
+        ):
+            self.call_build_commands_list('type Grace Hopper')
+
+    def test_quote_hint_escapes_what_it_quotes(self) -> None:
+        with self.assertRaises(command.CommandParseError) as raised:
+            command.build_command_list(self.factory, ['type', 'say', '"hi"'])
+        self.assertTrue(str(raised.exception).endswith(r'type "say \"hi\""'))
+
+    def test_unknown_word_after_another_command_gets_no_type_hint(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, r'^unknown cmd "Hopper"$'):
+            self.call_build_commands_list('type Grace key a Hopper')
+
+    def test_unknown_word_in_a_script_after_type_says_to_quote_the_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            script = os.path.join(tmp, 'test.vdo')
+            with open(script, 'w') as f:
+                f.write('type Grace Hopper\n')
+            with self.assertRaisesRegex(command.CommandParseError, 'type "Grace Hopper"'):
+                command.build_command_list(self.factory, [script])
 
     def test_dash_argument_is_not_an_option(self) -> None:
         self.call_build_commands_list('key - type --json')
@@ -880,7 +907,7 @@ class TestBuildTool(unittest.TestCase):
             address_family=socket.AF_INET,
             timeout=0,
             report=command.Report(),
-            scale_down=None, output_dir=None,
+            scale_down=None, workdir=None,
         )
 
     def test_failure_to_connect_names_the_server(self, reactor, connect) -> None:
@@ -928,6 +955,22 @@ class TestBuildTool(unittest.TestCase):
             command.build_tool(self.options, ['key'])
 
         assert raised.exception.code == command.ExitStatus.USAGE
+
+    def test_a_script_scale_line_must_agree_with_the_session_scale(self, reactor, connect) -> None:
+        self.options.scale_down = command.AUTO_SCALE_BOX
+        command.build_tool(self.options, ['scale-down', 'auto'])
+        self.options.scale_down = command.parse_scale_down('2')
+        with contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as raised:
+            command.build_tool(self.options, ['scale-down', 'auto'])
+        assert raised.exception.code == command.ExitStatus.USAGE
+        assert 'VNCDOTOOL_SCALE_DOWN' in stderr.getvalue()
+
+    def test_unknown_key_exits_usage_before_connecting(self, reactor, connect) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            command.build_tool(self.options, ['key', 'Foo'])
+
+        assert raised.exception.code == command.ExitStatus.USAGE
+        connect.assert_not_called()
 
     def test_invalid_command_argument_exits_usage(self, reactor, connect) -> None:
         with self.assertRaises(SystemExit) as raised:
@@ -1281,6 +1324,26 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
             options, args = self.parse(['key', 'a'])
         assert options.timeout == 2.5
 
+    def test_the_scale_down_default_comes_from_the_environment(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': 'auto'}):
+            options, args = self.parse(['key', 'a'])
+        assert options.scale_down == command.AUTO_SCALE_BOX
+
+    def test_the_scale_down_flag_beats_the_environment(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': 'auto'}):
+            options, args = self.parse(['--scale-down', '1', 'key', 'a'])
+        assert options.scale_down == 1
+
+    def test_scale_down_is_off_without_flag_or_environment(self) -> None:
+        with mock.patch.dict(os.environ):
+            os.environ.pop('VNCDOTOOL_SCALE_DOWN', None)
+            options, args = self.parse(['key', 'a'])
+        assert options.scale_down is None
+
+    def test_a_bad_scale_down_in_the_environment_is_a_usage_error(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': '1.5'}):
+            assert 'scale-down' in self.usage_error(['key', 'a'])
+
     def test_a_zero_timeout_is_accepted(self) -> None:
         options, args = self.parse(['-t', '0', 'key', 'a'])
         assert options.timeout == 0
@@ -1587,25 +1650,31 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
     def options(self, report) -> mock.Mock:
         return mock.Mock(
             verbose=False, delay=None, warp=1.0, incremental_refreshes=0, host='127.0.0.1',
-            port=5900, address_family=socket.AF_INET, timeout=0, report=report, scale_down=None, output_dir=None,
+            port=5900, address_family=socket.AF_INET, timeout=0, report=report, scale_down=None, workdir=None,
         )
 
-    def test_output_dir_is_created_when_missing(self, reactor, connect) -> None:
+    def test_a_script_is_read_from_the_workdir(self, reactor, connect) -> None:
+        self.addCleanup(os.chdir, os.getcwd())
         with tempfile.TemporaryDirectory() as tmp:
-            options = self.options(command.Report())
-            options.output_dir = os.path.join(tmp, 'flow', 'shots')
-            command.build_tool(options, ['pause', '0'])
-            self.assertTrue(os.path.isdir(options.output_dir))
-
-    def test_an_output_dir_that_cannot_be_made_is_a_usage_error(self, reactor, connect) -> None:
-        with tempfile.NamedTemporaryFile() as blocker:
+            with open(os.path.join(tmp, 'test.vdo'), 'w') as script:
+                script.write('move 3 4\n')
             report = command.JSONReport()
             options = self.options(report)
-            options.output_dir = os.path.join(blocker.name, 'shots')
+            options.workdir = tmp
+            command.build_tool(options, ['test.vdo'])
+            self.assertEqual(os.path.realpath(os.getcwd()), os.path.realpath(tmp))
+        self.assertIsNone(report.error)
+
+    def test_a_missing_workdir_is_a_usage_error(self, reactor, connect) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            report = command.JSONReport()
+            options = self.options(report)
+            options.workdir = os.path.join(tmp, 'absent')
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
                 command.build_tool(options, ['pause', '0'])
+            self.assertFalse(os.path.exists(options.workdir))
         self.assertEqual(report.error['kind'], 'USAGE')
-        self.assertIn('--output-dir', report.error['message'])
+        self.assertIn('--workdir', report.error['message'])
 
     def test_a_failing_command_is_named_as_typed(self, reactor, connect) -> None:
         report = command.JSONReport()
@@ -1748,7 +1817,7 @@ class TestHandshakeTimeout(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.options = mock.Mock(
             verbose=False,
-            output_dir=None,
+            workdir=None,
             delay=None,
             warp=1.0,
             incremental_refreshes=0,

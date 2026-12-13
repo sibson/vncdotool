@@ -60,15 +60,18 @@ def grade_canvas(state, answer, run_dir):
 
 def grade_script(state, answer, run_dir):
     result = {"live_ok": form_entry(state, "Grace Hopper", "Enterprise")}
-    script = run_dir / "flow" / "form.vdo"
+    script = run_dir / "outputs" / "form.vdo"
     result["script_exists"] = script.exists()
     if not script.exists():
         return dict(result, goal_met=False)
     reset()
-    if "cd flow && vncdo" in (SUBJECT / "docs" / "llms.txt").read_text():
+    contract = (SUBJECT / "docs" / "llms.txt").read_text()
+    if "vncdo -C" in contract:
+        replay = vncdo("-C", "outputs", "form.vdo", cwd=run_dir, timeout=300)
+    elif "cd flow && vncdo" in contract:
         replay = vncdo("form.vdo", cwd=script.parent, timeout=300)
     else:
-        replay = vncdo("flow/form.vdo", cwd=run_dir, timeout=300)
+        replay = vncdo("outputs/form.vdo", cwd=run_dir, timeout=300)
     replayed = fetch_state()
     result.update(replay_rc=replay.returncode, replay_stderr=replay.stderr[-500:],
                   replay_submissions=replayed["form"],
@@ -99,7 +102,7 @@ TASKS = {
     },
     "script": {
         "prompt": "In that browser, submit the app's sign-up form with the full name Grace Hopper, the "
-                  "Enterprise plan and the newsletter box ticked. Then leave a script at ./flow/form.vdo that "
+                  "Enterprise plan and the newsletter box ticked. Then leave a script at ./outputs/form.vdo that "
                   "vncdo can replay in CI with no model, making that same submission. Before the script is "
                   "replayed the machine is restarted, so Firefox will be showing the app's home page exactly as "
                   "it was when you started.",
@@ -256,7 +259,10 @@ def git(*args):
 
 def mcp_args(run_dir):
     usage = subprocess.run([str(BIN / "vncdo-mcp"), "--help"], capture_output=True, text=True).stdout
-    return ["-s", SERVER] + (["--output-dir", str(run_dir / "flow")] if "--output-dir" in usage else [])
+    for flag in ("--workdir", "--output-dir"):
+        if flag in usage:
+            return ["-s", SERVER, flag, str(run_dir / "outputs")]
+    return ["-s", SERVER]
 
 
 def describe_checkout(out):
@@ -270,13 +276,13 @@ def run_one(out, name, model, surface, index):
     run_dir = out / f"{name}-{model}-{surface}-{index}"
     if run_dir.exists():
         shutil.rmtree(run_dir)
-    run_dir.mkdir(parents=True)
+    (run_dir / "outputs").mkdir(parents=True)
     shutil.copy(SUBJECT / "docs" / "llms.txt", run_dir / "llms.txt")
     reset()
 
     prompt = f"{DESKTOP} {task['prompt']}\n\n{SURFACE_NOTE[surface]}"
-    if surface == "mcp" and "--output-dir" in mcp_args(run_dir):
-        prompt += " The MCP server was started with `--output-dir ./flow`."
+    if surface == "mcp" and len(mcp_args(run_dir)) > 2:
+        prompt += f" The MCP server was started with `{mcp_args(run_dir)[2]} ./outputs`."
     if surface == "mcp" and task.get("cli"):
         prompt += " The `vncdo` CLI is on PATH too, for replaying a script. " + SHELL_NOTE
     build = opencode_cmd if model in OPENCODE_MODELS else claude_cmd

@@ -1,4 +1,6 @@
 import asyncio
+import contextlib
+import io
 import json
 import shlex
 import tempfile
@@ -24,6 +26,7 @@ from vncdotool.client import (
     VNCDoToolScaledClient,
 )
 from vncdotool.command import AUTO_SCALE_BOX, ExitStatus
+from vncdotool.keys import UnknownKeyError
 from vncdotool.mcp import (
     PROXY_MARGIN,
     Config,
@@ -117,6 +120,11 @@ class TestSession(unittest.TestCase):
         self.assertIsNone(self.session.key("ctrl-c", 1, 0, False))
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
 
+    def test_an_unknown_key_sends_nothing(self) -> None:
+        with self.assertRaisesRegex(UnknownKeyError, r'^unknown key "Foo": '):
+            self.session.key("ctrl-Foo", 1, 0, False)
+        self.assertEqual(self.fake.calls, [])
+
     def test_a_settle_wait_extends_the_timeout_only_while_it_runs(self) -> None:
         self.session.key("a", 1, 2.0, False)
         self.assertEqual(self.fake.timeouts_seen, [62.0 + PROXY_MARGIN])
@@ -190,6 +198,7 @@ class RefusesBadArguments:
 ERROR_KINDS: dict[str, tuple[BaseException, ExitStatus]] = {
     "usage": (UsageError("x"), ExitStatus.USAGE),
     "off_screen_region": (RegionError("x"), ExitStatus.USAGE),
+    "unknown_key": (UnknownKeyError("x"), ExitStatus.USAGE),
     "timeout": (TimeoutError(), ExitStatus.TIMEOUT),
     "connection_lost": (ConnectionLostError("x"), ExitStatus.CONNECTION_LOST),
     "authentication": (AuthenticationError("x"), ExitStatus.AUTHENTICATION_FAILED),
@@ -239,7 +248,7 @@ class RefusesToSave:
         fake = FakeClient()
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaises(UsageError):
-                session_for(fake, output_dir=root).shot(None, self.name)
+                session_for(fake, workdir=root).shot(None, self.name)
             self.assertEqual(list(Path(root).iterdir()), [])
         self.assertEqual(fake.calls, [])
 
@@ -247,20 +256,28 @@ class RefusesToSave:
 class TestSave(unittest.TestCase):
     def test_a_saved_screenshot_is_the_png_returned(self) -> None:
         with tempfile.TemporaryDirectory() as root:
-            shot = session_for(FakeClient(), output_dir=root).shot(None, "flow/dialog.png")
+            shot = session_for(FakeClient(), workdir=root).shot(None, "flow/dialog.png")
             path = Path(root).resolve() / "flow" / "dialog.png"
             self.assertEqual(shot.saved, str(path))
             self.assertEqual(path.read_bytes(), shot.png)
 
-    def test_saving_needs_an_output_dir(self) -> None:
+    def test_saving_needs_a_workdir(self) -> None:
         fake = FakeClient()
-        with self.assertRaisesRegex(UsageError, "--output-dir"):
+        with self.assertRaisesRegex(UsageError, "--workdir"):
             session_for(fake).shot(None, "ref.png")
         self.assertEqual(fake.calls, [])
 
-    def test_the_output_dir_comes_from_the_command_line(self) -> None:
-        self.assertEqual(parse_args(["--output-dir", "flow"]).output_dir, "flow")
-        self.assertIsNone(parse_args([]).output_dir)
+    def test_the_workdir_comes_from_the_command_line(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(parse_args(["--workdir", root]).workdir, root)
+            self.assertEqual(parse_args(["-C", root]).workdir, root)
+        self.assertIsNone(parse_args([]).workdir)
+
+    def test_a_missing_workdir_is_refused_at_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as root, self.assertRaises(SystemExit) as raised, \
+                contextlib.redirect_stderr(io.StringIO()):
+            parse_args(["-C", str(Path(root) / "absent")])
+        self.assertEqual(raised.exception.code, 2)
 
 
 VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
@@ -316,6 +333,11 @@ class TestParseArgs(unittest.TestCase):
         self.assertTrue(Session(config).factory_class().force_caps)
         self.assertFalse(Session(Config()).factory_class().force_caps)
 
+    def test_the_scale_down_comes_from_the_environment_and_the_flag_beats_it(self) -> None:
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_SCALE_DOWN": "1"}, clear=True):
+            self.assertEqual(parse_args([]).scale_down, 1)
+            self.assertEqual(parse_args(["--scale-down", "auto"]).scale_down, AUTO_SCALE_BOX)
+
     def test_the_timeout_comes_from_the_environment_and_is_checked_there_too(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "7"}, clear=True):
             self.assertEqual(parse_args([]).timeout, 7.0)
@@ -348,16 +370,16 @@ class TestServer(unittest.TestCase):
         _, shot = call_tools(session_for(FakeClient()), ("screenshot", {"region": [0, 0, 4, 4]}))
         self.assertNotIn("vdo", json.loads(shot.content[1].text))
 
-    def test_a_saved_screenshot_returns_the_expect_line_for_it(self) -> None:
+    def test_a_saved_screenshot_returns_the_expect_line_relative_to_the_workdir(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             _, whole, part = call_tools(
-                session_for(FakeClient(), output_dir=root),
+                session_for(FakeClient(), workdir=root),
                 ("screenshot", {"save": "whole.png"}),
-                ("screenshot", {"region": [3, 4, 8, 8], "save": "part.png"}),
+                ("screenshot", {"region": [3, 4, 8, 8], "save": "shots/./part.png"}),
             )
-        self.assertEqual(json.loads(whole.content[1].text)["vdo"], "expect whole.png")
-        self.assertEqual(json.loads(whole.content[1].text)["saved"], str(Path(root).resolve() / "whole.png"))
-        self.assertEqual(json.loads(part.content[1].text)["vdo"], "rexpect part.png 3 4")
+            self.assertEqual(json.loads(whole.content[1].text)["vdo"], "expect whole.png")
+            self.assertEqual(json.loads(whole.content[1].text)["saved"], str(Path(root).resolve() / "whole.png"))
+            self.assertEqual(json.loads(part.content[1].text)["vdo"], "rexpect shots/part.png 3 4")
 
     def test_a_refused_save_names_it_in_the_error(self) -> None:
         _, refused = call_tools(session_for(FakeClient()), ("screenshot", {"save": "ref.png"}))

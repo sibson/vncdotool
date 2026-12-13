@@ -33,7 +33,7 @@ from vncdotool.client import (
 )
 from vncdotool.cursor import CursorMode
 from vncdotool.pixelformat import PIXEL_FORMATS
-from vncdotool.keys import Key
+from vncdotool.keys import Key, UnknownKeyError, decode_key
 
 COLOUR_MAPPED = rfb.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0)
 RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
@@ -364,6 +364,23 @@ class TestVNCDoToolClient(TestCase):
         client.keyPress('ctrl-ж')
         client.keyEvent.assert_any_call(Key.ControlLeft, down=1)
         client.keyEvent.assert_any_call(0x1000436, down=1)
+
+    def test_keyPress_unknown_name_raises_and_sends_nothing(self):
+        with self.assertRaisesRegex(UnknownKeyError, r'^unknown key "Foo": '):
+            self.client.keyPress('ctrl-Foo')
+        self.client.keyEvent.assert_not_called()
+
+    def test_force_caps_leaves_a_capitalised_name_alone(self):
+        self.client.factory.force_caps = True
+        self.client.keyPress('ESC')
+        self.client.keyEvent.assert_any_call(Key.Escape, down=1)
+        self.client.keyEvent.assert_any_call(Key.Escape, down=0)
+
+    def test_force_caps_shifts_a_capital(self):
+        self.client.factory.force_caps = True
+        self.client.keyPress('A')
+        self.assertEqual(self.client.keyEvent.call_args_list[:2],
+                         [mock.call(Key.ShiftLeft, down=True), mock.call(ord('A'), down=True)])
 
     @mock.patch('vncdotool.client.Deferred')
     def test_captureScreen(self, Deferred):
@@ -1818,6 +1835,36 @@ class JpegQualityLevel:
         assert offered[-1] == -32 + self.level  # type: ignore[attr-defined]
 
 
+DECODED_KEYS = {
+    "lowercase_name": ("return", [Key.Return]),
+    "x_Return": ("Return", [Key.Return]),
+    "x_BackSpace": ("BackSpace", [Key.BackSpace]),
+    "x_Escape": ("Escape", [Key.Escape]),
+    "x_Page_Down": ("Page_Down", [Key.PageDown]),
+    "x_Prior": ("Prior", [Key.PageUp]),
+    "x_KP_Enter": ("KP_Enter", [Key.KP_Enter]),
+    "x_Control_R": ("Control_R", [Key.ControlRight]),
+    "super": ("super", [Key.Super_L]),
+    "plus_combo": ("ctrl+s", [Key.ControlLeft, ord('s')]),
+    "plus_combo_mixed_case": ("ctrl+Shift+T", [Key.ControlLeft, Key.ShiftLeft, ord('T')]),
+    "dash_combo": ("ctrl-alt-del", [Key.ControlLeft, Key.AltLeft, Key.Delete]),
+    "literal_minus_in_combo": ("ctrl--", [Key.ControlLeft, ord('-')]),
+    "literal_plus_in_combo": ("shift-+", [Key.ShiftLeft, ord('+')]),
+    "plus_name": ("ctrl+plus", [Key.ControlLeft, ord('+')]),
+    "lone_minus": ("-", [ord('-')]),
+    "lone_plus": ("+", [ord('+')]),
+    "capital_letter": ("A", [ord('A')]),
+}
+
+
+class DecodesKey:
+    combo: str
+    keysyms: list[int]
+
+    def test_decodes_to_its_keysyms(self) -> None:
+        self.assertEqual(decode_key(self.combo), self.keysyms)  # type: ignore[attr-defined]
+
+
 SCALED_SCREENS = (
     ((3440, 1440), (1024, 768)),
     ((1600, 1200), (333, 333)),
@@ -1900,6 +1947,9 @@ def load_tests(loader, tests, pattern):
         case = type(f"TestAfterConnectionLost_{command}", (CommandAfterConnectionLost, TestCase),
                     {"command": command, "args": args})
         suite.addTest(case("test_fails_with_ConnectionLostError_and_sends_nothing"))
+    for name, (combo, keysyms) in DECODED_KEYS.items():
+        case = type(f"TestDecodesKey_{name}", (DecodesKey, TestCase), {"combo": combo, "keysyms": keysyms})
+        suite.addTest(case("test_decodes_to_its_keysyms"))
     for level in range(len(JPEG_QUALITY_ENCODINGS)):
         name = f"TestJpegQualityLevel_{level}"
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})

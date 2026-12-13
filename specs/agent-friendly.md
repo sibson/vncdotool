@@ -15,7 +15,7 @@ first, and keep using it once it has.
 | 3 | Pointer and input ergonomics | accepted: additive except `type`, which is #567; `--auth` waits on #568 |
 | 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; settle 0.5 s, no batch call in v1 |
 | 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
-| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `--output-dir` for captures |
+| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `-C`/`--workdir` for paths |
 | 7 | `--json` | accepted; shape in 7, `capture -` rejected |
 | 8 | Skill and plugin | rejected: `llms.txt` carries the same contract |
 
@@ -526,9 +526,9 @@ script needs no pruning.
 - Scaled coordinates convert to native exactly (`x * N + N // 2`), so a
   scaled script can always be rewritten as a native one; its stamped
   references stay scaled.
-- `--output-dir DIR` is where `capture` and `rcapture` write, so a script
-  names its references bare (`expect ok.png`) and runs from that
-  directory.
+- `-C DIR` (`--workdir`) runs `vncdo` from an existing DIR, so a script
+  and the references it names bare (`expect ok.png`) are read there:
+  `vncdo -C outputs test.vdo`.
 - Agent think-time is not a `pause`: the agent appends a `stable` after an
   action whose effect a later line depends on.
 - Over MCP the server writes the lines: every acting tool returns `vdo`,
@@ -537,7 +537,7 @@ script needs no pruning.
   a reference is `screenshot(save="ok.png")`: the server writes the PNG it
   returned, already scaled and stamped, and returns `expect ok.png` (or
   `rexpect ok.png X Y` for a region). Saving is off until `vncdo-mcp
-  --output-dir DIR` grants a directory at launch, and a name that is not a
+  -C DIR` grants an existing directory at launch, and a name that is not a
   `.png` inside it is refused: the server writes outside the client's own
   file permissions, so the launch command is where that write is granted.
 
@@ -615,7 +615,7 @@ tools carry the settle and scaling rules themselves.
 | 3 | `click X Y`, `scroll`, `dclick`, Unicode `type` | high | S-M | -- |
 | 4 | MCP server as `vncdotool[mcp]` | highest | M | approved |
 | 5 | Scaled screenshots with coordinate mapping | high | M | -- |
-| 6 | Agent-written `.vdo` with a `scale-down` line; `--output-dir` | high | S | -- |
+| 6 | Agent-written `.vdo` with a `scale-down` line; `-C`/`--workdir` | high | S | -- |
 | 7 | `--json` | medium | S-M | -- |
 | 8 | Skill and plugin | medium | S | rejected |
 
