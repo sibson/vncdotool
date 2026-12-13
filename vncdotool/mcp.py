@@ -58,9 +58,9 @@ DESCRIPTIONS = {
     "move": "Move the pointer to x, y without clicking.",
     "drag": "Press button at x1, y1, move to x2, y2 and release it there.",
     "scroll": "Turn the mouse wheel amount notches up, down, left or right at x, y.",
-    "type_text": "Type text as keypresses; a newline presses Enter and a tab Tab.",
+    "type": "Type text as keypresses; a newline presses Enter and a tab Tab.",
     "key": "Press a key or combination: enter, tab, esc, f5, ctrl-c, ctrl-alt-del.",
-    "wait_stable": "Wait until the screen, or the region, has gone seconds without changing; then screenshot it.",
+    "stable": "Wait until the screen, or the region, has gone seconds without changing; then screenshot it.",
     "resize": "Ask the server to make its desktop width x height, in its own pixels.",
     "info": "Desktop name, native size, screenshot scale factor, pointer position, encodings and pixel format.",
 }
@@ -110,7 +110,7 @@ def error_kind(exc: BaseException) -> ExitStatus:
 
 def describe_call(tool: str, arguments: dict[str, Any]) -> str:
     shown = {
-        name: f"<{len(value)} characters>" if tool == "type_text" and name == "text" else value
+        name: f"<{len(value)} characters>" if tool == "type" and name == "text" else value
         for name, value in arguments.items()
     }
     return f"{tool}({', '.join(f'{name}={value!r}' for name, value in shown.items())})"
@@ -273,7 +273,7 @@ class Session:
         client.mouseScroll(direction, amount)
         return self.after_action(settle, screenshot)
 
-    def type_text(self, text: str, settle: float, screenshot: bool) -> Acted:
+    def type_(self, text: str, settle: float, screenshot: bool) -> Acted:
         client = self.client()
         for char in text:
             if char != "\r":
@@ -284,7 +284,7 @@ class Session:
         self.client().keyPress(combo)
         return self.after_action(settle, screenshot)
 
-    def wait_stable(self, seconds: float, region: list[int] | None) -> Shot:
+    def stable(self, seconds: float, region: list[int] | None) -> Shot:
         self.wait_for_quiet(seconds, region)
         return self.shot(region)
 
@@ -348,7 +348,8 @@ def build_server(session: Session) -> Any:
         return result(value)
 
     def tool(fn: Callable[..., Any]) -> Callable[..., Any]:
-        return server.tool(description=DESCRIPTIONS[fn.__name__], structured_output=False)(fn)
+        name = fn.__name__.rstrip("_")
+        return server.tool(name=name, description=DESCRIPTIONS[name], structured_output=False)(fn)
 
     @tool
     async def screenshot(region: list[int] | None = None) -> CallToolResult:
@@ -380,17 +381,16 @@ def build_server(session: Session) -> Any:
                           lambda: session.scroll(x, y, direction, amount, settle, screenshot))
 
     @tool
-    async def type_text(text: str, screenshot: bool = True, settle: float = SETTLE) -> CallToolResult:
-        return await call("type_text", {"text": text}, lambda: session.type_text(text, settle, screenshot))
+    async def type_(text: str, screenshot: bool = True, settle: float = SETTLE) -> CallToolResult:
+        return await call("type", {"text": text}, lambda: session.type_(text, settle, screenshot))
 
     @tool
     async def key(combo: str, screenshot: bool = True, settle: float = SETTLE) -> CallToolResult:
         return await call("key", {"combo": combo}, lambda: session.key(combo, settle, screenshot))
 
     @tool
-    async def wait_stable(seconds: float = 1.0, region: list[int] | None = None) -> CallToolResult:
-        return await call("wait_stable", {"seconds": seconds, "region": region},
-                          lambda: session.wait_stable(seconds, region))
+    async def stable(seconds: float = 1.0, region: list[int] | None = None) -> CallToolResult:
+        return await call("stable", {"seconds": seconds, "region": region}, lambda: session.stable(seconds, region))
 
     @tool
     async def resize(width: int, height: int) -> CallToolResult:

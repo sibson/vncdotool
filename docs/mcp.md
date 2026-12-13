@@ -50,9 +50,9 @@ second configured server.
 | `move` | `x, y` | `{x, y}` |
 | `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
 | `scroll` | `x, y, direction, amount=3` | screenshot after settle |
-| `type_text` | `text` | screenshot after settle |
+| `type` | `text` | screenshot after settle |
 | `key` | `combo` (`enter`, `ctrl-c`, `ctrl-alt-del`) | screenshot after settle |
-| `wait_stable` | `seconds=1, region?` | screenshot |
+| `stable` | `seconds=1, region?` | screenshot |
 | `resize` | `width, height` | `{width, height, scale_factor}` |
 | `info` | -- | desktop name, native size, scale factor, pointer, encodings, pixel format |
 
@@ -77,7 +77,7 @@ A failed tool returns an error result whose text is
 `{"kind": ..., "message": ..., "command": ...}`: `kind` is the name of the
 `vncdo` exit status (`TIMEOUT`, `AUTHENTICATION_FAILED`,
 `CONNECTION_LOST`, `USAGE`, ...) and `command` the tool call, with
-`type_text`'s text left out. After a connection failure, or once the
+`type`'s text left out. After a connection failure, or once the
 server closes the connection, the next call connects again.
 
 The server never prompts, since stdin carries MCP. A server that asks for

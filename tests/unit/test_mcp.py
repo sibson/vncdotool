@@ -137,7 +137,7 @@ class TestSession(unittest.TestCase):
         self.assertEqual(self.fake.calls[-1], ("mouseUp", 1))
 
     def test_typed_text_presses_named_keys_for_newline_and_minus(self) -> None:
-        self.session.type_text("a-\n", 0, False)
+        self.session.type_("a-\n", 0, False)
         presses = [call[1] for call in self.fake.calls if call[0] == "keyPress"]
         self.assertEqual(presses, ["a", "minus", "enter"])
 
@@ -145,8 +145,8 @@ class TestSession(unittest.TestCase):
         shot = self.session.shot([0, 0, 10, 8])
         self.assertEqual((shot.width, shot.height), (10, 8))
 
-    def test_wait_stable_passes_the_scaled_region_through(self) -> None:
-        self.session.wait_stable(1.0, [1, 1, 4, 4])
+    def test_stable_passes_the_scaled_region_through(self) -> None:
+        self.session.stable(1.0, [1, 1, 4, 4])
         self.assertIn(("stableRegion", 1.0, 1, 1, 4, 4, 60.0), self.fake.calls)
 
     def test_a_resize_gives_up_before_the_proxy_does(self) -> None:
@@ -169,7 +169,7 @@ BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
     "click_wheel_button": lambda session: session.click(1, 1, 4, 1, 0, False),
     "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0, 0, False),
     "shot_three_numbers": lambda session: session.shot([1, 2, 3]),
-    "wait_stable_three_numbers": lambda session: session.wait_stable(1.0, [1, 2, 3]),
+    "stable_three_numbers": lambda session: session.stable(1.0, [1, 2, 3]),
     "move_negative": lambda session: session.move(-1, 5),
     "click_past_the_right_edge": lambda session: session.click(128, 5, 1, 1, 0, False),
     "drag_ending_below_the_screen": lambda session: session.drag(1, 1, 5, 96, 1, 0, False),
@@ -224,7 +224,7 @@ class RefusesBadOptions:
 
 class TestErrors(unittest.TestCase):
     def test_typed_text_stays_out_of_the_described_call(self) -> None:
-        self.assertEqual(describe_call("type_text", {"text": "hunter2"}), "type_text(text='<7 characters>')")
+        self.assertEqual(describe_call("type", {"text": "hunter2"}), "type(text='<7 characters>')")
         self.assertEqual(describe_call("key", {"combo": "a"}), "key(combo='a')")
 
 
@@ -270,7 +270,10 @@ def call_tools(session: Session, *calls: tuple[str, dict[str, Any]]) -> list[Any
 class TestServer(unittest.TestCase):
     def test_tools_answer_with_an_image_and_its_size(self) -> None:
         listed, shot = call_tools(session_for(FakeClient()), ("screenshot", {}))
-        self.assertEqual(len(listed.tools), 10)
+        self.assertEqual(
+            sorted(tool.name for tool in listed.tools),
+            ["click", "drag", "info", "key", "move", "resize", "screenshot", "scroll", "stable", "type"],
+        )
         self.assertFalse(shot.is_error)
         self.assertEqual([content.type for content in shot.content], ["image", "text"])
         self.assertEqual(json.loads(shot.content[1].text), {"width": 128, "height": 96, "scale_factor": 2})

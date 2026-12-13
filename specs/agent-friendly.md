@@ -319,7 +319,11 @@ one that can drive the machine.
 **Tools.** Names follow the action vocabulary Anthropic's and OpenAI's
 computer tools share (screenshot, click, type, key, scroll, drag, wait), one
 tool per action as Anthropic's newest toolset does, so an agent's prior
-transfers. Beyond the client, this layer must track the pointer,
+transfers. Where `vncdo` has a command for the same action the tool takes
+its name, so an agent that moves between the two reuses one vocabulary:
+`stable`, not `wait`, whose vendor meaning is a fixed sleep. `screenshot`
+keeps the vendor name, since it returns the image where `capture` writes a
+file. Beyond the client, this layer must track the pointer,
 reconnect, scale, settle, and render to memory rather than a temp file
 (`renderScreen()` already does).
 
@@ -330,9 +334,9 @@ reconnect, scale, settle, and render to memory rather than a temp file
 | `move` | `x, y` | `{x, y}` |
 | `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
 | `scroll` | `x, y, direction, amount=3` | screenshot after settle |
-| `type_text` | `text` | screenshot after settle |
+| `type` | `text` | screenshot after settle |
 | `key` | `combo` (vncdo key syntax: `ctrl-alt-del`) | screenshot after settle |
-| `wait_stable` | `seconds=1, region?` | screenshot |
+| `stable` | `seconds=1, region?` | screenshot |
 | `resize` | `width, height` | `{width, height}` |
 | `info` | -- | desktop name, size, pointer, negotiated encoding and pixel format |
 
@@ -342,7 +346,7 @@ returns the image -- the "one call that acts and returns a fresh
 screenshot". `stable 0.5` waits for half a second without a change, not
 half a second flat, so a slow repaint only takes longer; one that pauses
 mid-way for more than that needs a larger `settle` or an explicit
-`wait_stable`.
+`stable`.
 
 No batch call in v1. An agent batches by passing `screenshot=false` to
 each action and taking one screenshot at the end, which keeps an error
