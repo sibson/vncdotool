@@ -41,6 +41,17 @@ server on 5900 inside the same container) the mapping says so.
 | 5951 | 5900 | `tigervnc-vencrypt-anon` | #498 | anonymous TLS |
 | 5952 | 5900 | `wayvnc` | #498 | X509, with a username |
 
+## 596x -- the agent eval desktop
+
+Behind the compose `eval` profile, so `make servers-up` and CI never start
+it; `make eval` does. 5961 is HTTP, not RFB: the desktop's web app, which
+the harness reads to grade a run.
+
+| Host | Container | Service | Claimed by |
+|------|-----------|---------|------------|
+| 5960 | 5900 | `desktop` | #621 |
+| 5961 | 8000 | `desktop` | #621 |
+
 ## 599x -- vnclog proxies the harness starts
 
 Not fleet services: a test that records a session starts its own `vnclog` on
