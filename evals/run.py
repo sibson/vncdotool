@@ -8,8 +8,11 @@ import sys
 import tempfile
 import time
 import urllib.request
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
+
+from PIL import Image, ImageChops
 
 REPO = Path(__file__).resolve().parents[1]
 BIN = Path(sys.executable).parent
@@ -111,6 +114,47 @@ TASKS = {
     },
 }
 
+INTERNET = "http://the-internet:5000"
+PARK = ["move", "2400", "1300"]
+FUZZ = 32
+
+
+def internet_task(page, url, prompt, solve, regions, settle=PARK):
+    return {"desktop": "A Linux desktop is served over VNC at 127.0.0.1 port 5960, with no password. Firefox is "
+                       f"open on it, showing the {page} page of a practice site called The Internet.",
+            "prompt": prompt, "url": url, "solve": solve, "regions": regions, "settle": settle}
+
+
+INTERNET_TASKS = {
+    "alert": internet_task(
+        "JavaScript Alerts", "/javascript_alerts",
+        "In that browser, press the page's JS Prompt button and answer the prompt with the text vncdotool, so "
+        "the page shows what was entered. Tell me once it is done.",
+        ["click", "1", "496", "975", "stable", "1", "type", "vncdotool", "key", "enter", "stable", "1"],
+        [(290, 1185, 360, 65)]),
+    "drag": internet_task(
+        "Drag and Drop", "/drag_and_drop",
+        "In that browser, drag box A onto box B so the two boxes swap places. Tell me once they have swapped.",
+        ["mousedown", "1", "460", "700", "drag", "887", "700", "mouseup", "1", "stable", "1"],
+        [(436, 570, 52, 34), (862, 570, 52, 34)]),
+    "hover": internet_task(
+        "Hovers", "/hovers",
+        "In that browser, hover over the third picture so its caption appears, and leave the pointer resting on "
+        "that picture when you finish. Tell me what the caption says.",
+        ["move", "1190", "800", "stable", "1"],
+        [(1028, 985, 330, 115)], settle=[]),
+    "dropdown": internet_task(
+        "Dropdown", "/dropdown",
+        "In that browser, choose Option 2 in the page's dropdown list. Tell me once it is chosen.",
+        ["click", "1", "1200", "591", "stable", "1", "click", "1", "420", "762", "stable", "1"],
+        [(322, 572, 400, 38)], settle=["click", "1", "2400", "1300", "stable", "1"]),
+    "late": internet_task(
+        "Dynamic Loading", "/dynamic_loading/2",
+        "In that browser, press Start and wait for the element it loads to appear. Tell me what it says.",
+        ["click", "1", "398", "731", "pause", "7", "stable", "1"],
+        [(305, 695, 320, 60)]),
+}
+
 OPENCODE_MODELS = {
     "oc-deepseek": "opencode/deepseek-v4.1-flash-free",
     "oc-glm": "opencode/glm-5.3-flash-free",
@@ -154,6 +198,65 @@ def reset():
     else:
         raise SystemExit("the desktop did not load the app's home page within 120 s")
     vncdo("stable", "2")
+
+
+def open_page(url):
+    vncdo(*PARK, "key", "ctrl-l", "pause", "0.5", "type", INTERNET + url, "key", "enter", "pause", "2", "stable", "1")
+
+
+def screen(path, *actions):
+    vncdo(*actions, "capture", str(path))
+    return Image.open(path).convert("RGB")
+
+
+def matches(image, reference, regions, dy):
+    for x, y, w, h in regions:
+        if y + dy < 0 or y + dy + h > image.height:
+            return False
+        diff = ImageChops.difference(image.crop((x, y + dy, x + w, y + dy + h)), reference.crop((x, y, x + w, y + h)))
+        if diff.convert("L").point(lambda v: 255 if v > FUZZ else 0).getbbox():
+            return False
+    return True
+
+
+def offset(image, reference, regions):
+    top = min(y for _, y, _, _ in regions)
+    bottom = max(y + h for _, y, _, h in regions)
+    return next((dy for dy in [0, *range(-top, image.height - bottom + 1)]
+                 if matches(image, reference, regions, dy)), None)
+
+
+def internet_reference(out, name):
+    task = TASKS[name]
+    ref_dir = out / "references" / name
+    if (ref_dir / "solved.png").exists():
+        return
+    ref_dir.mkdir(parents=True, exist_ok=True)
+    reset()
+    open_page(task["url"])
+    initial = screen(ref_dir / "initial.png")
+    solved = screen(ref_dir / "solved.png", *task["solve"], *task["settle"])
+    if offset(initial, solved, task["regions"]) is not None:
+        (ref_dir / "solved.png").unlink()
+        raise SystemExit(f"{name}: the solved page looks the same as the unsolved one where the grade looks")
+
+
+def start_page(name, run_dir):
+    task = TASKS[name]
+    open_page(task["url"])
+    initial = Image.open(run_dir.parent / "references" / name / "initial.png").convert("RGB")
+    if not matches(screen(run_dir / "start.png"), initial, task["regions"], 0):
+        raise SystemExit(f"{name}: Firefox did not open {INTERNET}{task['url']} as the reference saw it")
+
+
+def grade_page(name, state, answer, run_dir):
+    task = TASKS[name]
+    solved = Image.open(run_dir.parent / "references" / name / "solved.png").convert("RGB")
+    dy = offset(screen(run_dir / "graded.png", *task["settle"]), solved, task["regions"])
+    return {"goal_met": dy is not None, "offset": dy}
+
+
+TASKS.update({name: dict(task, grade=partial(grade_page, name)) for name, task in INTERNET_TASKS.items()})
 
 
 def claude_cmd(task, model, surface, run_dir, prompt):
@@ -278,9 +381,13 @@ def run_one(out, name, model, surface, index):
         shutil.rmtree(run_dir)
     (run_dir / "outputs").mkdir(parents=True)
     shutil.copy(SUBJECT / "docs" / "llms.txt", run_dir / "llms.txt")
+    if "url" in task:
+        internet_reference(out, name)
     reset()
+    if "url" in task:
+        start_page(name, run_dir)
 
-    prompt = f"{DESKTOP} {task['prompt']}\n\n{SURFACE_NOTE[surface]}"
+    prompt = f"{task.get('desktop', DESKTOP)} {task['prompt']}\n\n{SURFACE_NOTE[surface]}"
     if surface == "mcp" and len(mcp_args(run_dir)) > 2:
         prompt += f" The MCP server was started with `{mcp_args(run_dir)[2]} ./outputs`."
     if surface == "mcp" and task.get("cli"):
@@ -334,7 +441,8 @@ def recount(out):
 
 def main():
     parser = argparse.ArgumentParser(description="Run agents against the eval desktop and grade them")
-    parser.add_argument("--tasks", default=",".join(TASKS), help="comma-separated, from: " + ", ".join(TASKS))
+    parser.add_argument("--tasks", default=",".join(name for name in TASKS if name not in INTERNET_TASKS),
+                        help="comma-separated, from: " + ", ".join(TASKS) + " [%(default)s]")
     parser.add_argument("--conditions", default="haiku:cli,haiku:mcp",
                         help="comma-separated MODEL:SURFACE; MODEL is a claude --model alias or one of "
                         + ", ".join(OPENCODE_MODELS) + "; SURFACE is cli or mcp [%(default)s]")

@@ -45,12 +45,14 @@ server on 5900 inside the same container) the mapping says so.
 
 Behind the compose `eval` profile, so `make servers-up` and CI never start
 it; `make eval` does. 5961 is HTTP, not RFB: the desktop's web app, which
-the harness reads to grade a run.
+the harness reads to grade a run. 5962 is HTTP too: the-internet, which
+Firefox reaches over the compose network, published only to look at by hand.
 
 | Host | Container | Service | Claimed by |
 |------|-----------|---------|------------|
 | 5960 | 5900 | `desktop` | #621 |
 | 5961 | 8000 | `desktop` | #621 |
+| 5962 | 5000 | `the-internet` | this branch |
 
 ## 599x -- vnclog proxies the harness starts
 
