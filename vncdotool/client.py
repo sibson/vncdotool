@@ -57,6 +57,9 @@ SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
 DRAG_STEPS = 10
 DRAG_STEP_PAUSE = 0.02
 
+APPLE_SCREEN_SHARING_VERSION = (3, 889)
+APPLE_INPUT_WAIT_SECONDS = 3.0
+
 
 class VNCDoException(Exception):
     pass
@@ -1151,10 +1154,19 @@ class VNCDoToolFactory(rfb.RFBFactory):
     jpeg_quality: int | None = None
     fuzz: int | None = None
     blur: int = 0
+    apple_input_wait: float = APPLE_INPUT_WAIT_SECONDS
 
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()
+        self.deferred.addCallback(self._waitForAppleInput)
         self._disconnect_callbacks: list[Callable[[Failure], None]] = []
+
+    def _waitForAppleInput(self, protocol: VNCDoToolClient) -> VNCDoToolClient | Deferred:
+        if protocol._version_server != APPLE_SCREEN_SHARING_VERSION or self.apple_input_wait <= 0:
+            return protocol
+        log.info("macOS Screen Sharing drops input as it starts sending the screen; waiting %gs", self.apple_input_wait)
+        protocol.framebufferUpdateRequest(incremental=False)
+        return protocol.pause(self.apple_input_wait)
 
     def buildProtocol(self, addr: IAddress | None) -> VNCDoToolClient:
         protocol = cast("VNCDoToolClient", super().buildProtocol(addr))

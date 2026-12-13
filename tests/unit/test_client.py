@@ -11,6 +11,7 @@ from twisted.python.failure import Failure
 
 from vncdotool import decoders, pixelformat, rfb
 from vncdotool.client import (
+    APPLE_INPUT_WAIT_SECONDS,
     AuthenticationError,
     ConnectionLostError,
     DesktopResizeError,
@@ -1406,6 +1407,68 @@ class TestFullScreenRefresh(TestCase):
 
         self.assertEqual(outcome, [self.client])
         warned.assert_not_called()
+
+
+class TestScreenSharingInputWait(TestCase):
+    SCREEN_SHARING = b"RFB 003.889\n"
+
+    def setUp(self) -> None:
+        self.clock = Clock()
+        patcher = mock.patch("vncdotool.client.reactor", self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        self.client = VNCDoToolClient()
+        self.setClient()
+
+    def setClient(self) -> None:
+        self.wire = mock.Mock()
+        self.client.transport = self.wire
+        self.client.factory = VNCDoToolFactory()
+        self.connected: list = []
+        self.client.factory.deferred.addCallback(self.connected.append)
+        self.client.setEncodings = mock.Mock()  # type: ignore[method-assign]
+        self.wait = APPLE_INPUT_WAIT_SECONDS
+
+    def connect(self, handshake: bytes) -> None:
+        self.client._packet = bytearray(handshake)
+        self.client._handleInitial()
+        self.client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
+        self.wire.reset_mock()
+
+    def sent(self) -> bytes:
+        return b"".join(c.args[0] for c in self.wire.write.call_args_list)
+
+    def test_screen_sharing_is_asked_for_the_screen_and_connects_after_the_wait(self) -> None:
+        self.client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
+        self.connect(self.SCREEN_SHARING)
+
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+        self.clock.advance(self.wait - 0.01)
+        self.assertEqual(self.connected, [])
+
+        self.clock.advance(0.01)
+        self.assertEqual(self.connected, [self.client])
+
+    def test_a_zero_wait_connects_at_once(self) -> None:
+        self.client.factory.apple_input_wait = 0
+        self.client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
+        self.connect(self.SCREEN_SHARING)
+
+        self.client.framebufferUpdateRequest.assert_not_called()
+        self.assertEqual(self.connected, [self.client])
+
+    def test_zrle_is_still_offered_to_screen_sharing(self) -> None:
+        self.connect(self.SCREEN_SHARING)
+
+        (offered,) = self.client.setEncodings.call_args[0]
+        self.assertIn(rfb.Encoding.ZRLE, offered)
+
+    def test_other_servers_connect_at_once(self) -> None:
+        self.connect(b"RFB 003.008\n")
+
+        self.assertEqual(self.connected, [self.client])
+        self.assertEqual(self.sent(), b"")
 
 
 class TestStableScreen(TestCase):
