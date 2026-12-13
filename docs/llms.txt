@@ -2,13 +2,19 @@
 
 > VNC client, CLI (`vncdo`) and Python library for automation, testing and AI computer-use agents. It sees and drives any machine with a VNC server: screenshots without a stray pointer, keyboard and mouse input, waiting for the screen to match an image or stop changing, and `.vdo` scripts that replay in CI. Exit statuses are grouped by cause. For an agent, `vncdo-mcp` (the `vncdotool[mcp]` extra) is an MCP server that holds one session open and returns a screenshot after each action.
 
-Each `vncdo` invocation is a new connection that forgets where the pointer was, so give each pointer action its position: `vncdo -s HOST click 1 100 100 stable 1 capture shot.png`. `dclick 1 X Y` double-clicks and `scroll down 3 X Y` turns the wheel three notches. Pass credentials in `VNCDOTOOL_PASSWORD` rather than `-p`; with no terminal, a server that wants a password and gets none exits 3 instead of prompting. Every wait on the server is bounded by `--timeout` (60 s by default) and exits 40 when it expires.
+Prefer `vncdo-mcp` when MCP servers can be configured; it keeps the connection and the pointer between calls, which the CLI cannot. It speaks MCP on stdio, and the machine is fixed at launch, never chosen by a tool call:
+
+    claude mcp add vncdotool -e VNCDOTOOL_PASSWORD=secret -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s HOST
+
+Its tools are `screenshot`, `click`, `move`, `drag`, `scroll`, `type_text`, `key` (`ctrl-alt-del`), `wait_stable`, `resize` and `info`. Each acting tool waits until the screen has gone `settle` (0.5) seconds without changing, then returns a screenshot; pass `screenshot=false` to batch actions and call `screenshot` at the end. `"settled": false` means the screen never went quiet but the action was sent: do not repeat it. Screenshots are shrunk to fit 1920x1080 by a whole scale factor (`--scale-down` at launch changes it), and every coordinate is in the screenshot's pixels. A failed tool returns `{kind, message, command}`, `kind` naming the `vncdo` exit status (`TIMEOUT`, `AUTHENTICATION_FAILED`, ...); after a lost connection the next call reconnects. A KasmVNC or VMware server needs `--dialect` at launch before pointer tools work.
+
+From a shell, use `vncdo`. Each `vncdo` invocation is a new connection that forgets where the pointer was, so give each pointer action its position: `vncdo -s HOST click 1 100 100 stable 1 capture shot.png`. `dclick 1 X Y` double-clicks and `scroll down 3 X Y` turns the wheel three notches. Pass credentials in `VNCDOTOOL_PASSWORD` rather than `-p`; with no terminal, a server that wants a password and gets none exits 3 instead of prompting. Every wait on the server is bounded by `--timeout` (60 s by default) and exits 40 when it expires.
 
 Branch on the exit status's group: single digits are your input (2 a bad command line, 3 authentication), 1x the connection (10 cannot connect, 11 closed early), 20 a protocol error, 30 a failed action, 40 a timeout. `--json` prints one object on stdout when the run ends: `exit_status`, `desktop` (name, size, `scale_factor`), `pointer`, `captures` (each path and size written) and `error` (`kind`, the exit status's name such as `TIMEOUT`; `message`; and the failing `command`).
 
 For a model's screenshot budget, `--scale-down auto` shrinks captures to 1/N of the screen, N the smallest whole number that fits 1920x1080, and every coordinate and the pointer are then in the shrunk image's pixels.
 
-To leave a test behind, write the script as you go: every command you run is already a line of a `.vdo` script, so append each step once it has worked, and leave wrong turns out. Capture each screen you want checked and add an `expect` for it:
+To leave a test behind, write the script as you go: every `vncdo` command is already a line of a `.vdo` script, and an MCP call maps to one under the same scale (`click(x=640, y=400)` is `click 1 640 400`), so append each step once it has worked, and leave wrong turns out. Capture each screen you want checked and add an `expect` for it:
 
     vncdo --scale-down auto --output-dir flow click 1 640 400
     vncdo --scale-down auto --output-dir flow capture dialog.png
@@ -24,8 +30,8 @@ The `scale-down` line makes the script replay in the same mode with no flag, and
 
 ## Docs
 
-- [Usage](https://vncdotool.readthedocs.io/en/latest/usage/): commands by example, credentials and environment variables, server addresses, encodings, TLS, the exit-status table, scripts
 - [AI Agents over MCP](https://vncdotool.readthedocs.io/en/latest/mcp/): `vncdo-mcp`, an MCP server holding one session open, with screenshot-returning actions
+- [Usage](https://vncdotool.readthedocs.io/en/latest/usage/): commands by example, credentials and environment variables, server addresses, encodings, TLS, the exit-status table, scripts
 - [Command Reference](https://vncdotool.readthedocs.io/en/latest/commands/): every `vncdo` command, its arguments, and how it fails
 - [Embedding in Python Applications](https://vncdotool.readthedocs.io/en/latest/library/): `api.connect()`, a persistent session from Python
 
