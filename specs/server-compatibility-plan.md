@@ -477,7 +477,7 @@ description, round trip and screenshot gallery as Tier 1 via
 - Input sent in the ~2 s after Screen Sharing starts monitoring the screen
   for a connection is discarded inside ScreensharingAgent, with nothing on
   the wire to say when it ends (#593). Monitoring starts on the first
-  FramebufferUpdateRequest, or on a SetEncodings preferring ZRLE, so the
+  FramebufferUpdateRequest, or on a SetEncodings preferring ZRLE, so
   a client that sees 003.889 in the handshake requests the screen at once
   and reports the connection made only after `--quirk-apple-input-wait`
   seconds (3 by default), so every session against it starts that much
