@@ -103,7 +103,8 @@ OPENCODE_MODELS = {
     "oc-nemotron": "opencode/nemotron-3.5-super-vl-free",
 }
 
-SHELL_ALLOW = ["vncdo *", "VNCDOTOOL_PASSWORD=* vncdo *", "ls *", "cd *", "mkdir *", "cat *", "which *"]
+SHELL_ALLOW = ["vncdo *", "VNCDOTOOL_PASSWORD=* vncdo *", "ls *", "cd *", "mkdir *", "cat *", "which *",
+               "echo *", "sleep *", "pwd"]
 
 FRICTION = {
     "usage_errors": re.compile(r'Exit code 2\b|"exit_status": 2\b|"kind": "USAGE"'),
@@ -170,12 +171,18 @@ def opencode_cmd(task, model, surface, run_dir, prompt):
 
 def tool_calls(transcript):
     calls, pending = [], {}
-    result = {}
+    result = {"denied": 0}
     for line in transcript.open():
         try:
             msg = json.loads(line)
         except ValueError:
             continue
+        if not isinstance(msg, dict):
+            continue
+        if msg.get("subtype") == "permission_denied":
+            result["denied"] += 1
+        if not isinstance(msg.get("message"), dict):
+            msg.pop("message", None)
         if msg.get("type") == "result":
             result.update(cost_usd=msg.get("total_cost_usd"), turns=msg.get("num_turns"),
                           answer=msg.get("result") or "")
@@ -252,7 +259,8 @@ def run_one(out, name, model, surface):
     write_calls(calls, run_dir / "calls.txt")
     answer = outcome.pop("answer", "")
     record = {"task": name, "model": model, "surface": surface, "rc": rc, "seconds": seconds,
-              "turns": outcome.get("turns"), "cost_usd": round(outcome.get("cost_usd") or 0, 4)}
+              "turns": outcome.get("turns"), "cost_usd": round(outcome.get("cost_usd") or 0, 4),
+              "denied": outcome["denied"]}
     record.update(task["grade"](state, answer, run_dir))
     record.update(friction(calls))
     record["answer"] = answer[-400:]
@@ -262,7 +270,7 @@ def run_one(out, name, model, surface):
 
 def table(records):
     cols = ["task", "model", "surface", "goal_met", "turns", "cost_usd", "seconds", "vnc_calls",
-            "usage_errors", "connection_errors", "timeouts", "unsettled"]
+            "usage_errors", "connection_errors", "timeouts", "unsettled", "denied"]
     rows = [cols] + [[str(r.get(c)) for c in cols] for r in records]
     widths = [max(len(row[i]) for row in rows) for i in range(len(cols))]
     return "\n".join("  ".join(cell.ljust(w) for cell, w in zip(row, widths)) for row in rows)
