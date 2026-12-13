@@ -323,6 +323,11 @@ class TestParseArgs(unittest.TestCase):
         self.assertTrue(Session(config).factory_class().force_caps)
         self.assertFalse(Session(Config()).factory_class().force_caps)
 
+    def test_the_scale_down_comes_from_the_environment_and_the_flag_beats_it(self) -> None:
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_SCALE_DOWN": "1"}, clear=True):
+            self.assertEqual(parse_args([]).scale_down, 1)
+            self.assertEqual(parse_args(["--scale-down", "auto"]).scale_down, AUTO_SCALE_BOX)
+
     def test_the_timeout_comes_from_the_environment_and_is_checked_there_too(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "7"}, clear=True):
             self.assertEqual(parse_args([]).timeout, 7.0)

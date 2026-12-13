@@ -965,6 +965,15 @@ class TestBuildTool(unittest.TestCase):
 
         assert raised.exception.code == command.ExitStatus.USAGE
 
+    def test_a_script_scale_line_must_agree_with_the_session_scale(self, reactor, connect) -> None:
+        self.options.scale_down = command.AUTO_SCALE_BOX
+        command.build_tool(self.options, ['scale-down', 'auto'])
+        self.options.scale_down = command.parse_scale_down('2')
+        with contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as raised:
+            command.build_tool(self.options, ['scale-down', 'auto'])
+        assert raised.exception.code == command.ExitStatus.USAGE
+        assert 'VNCDOTOOL_SCALE_DOWN' in stderr.getvalue()
+
     def test_unknown_key_exits_usage_before_connecting(self, reactor, connect) -> None:
         with self.assertRaises(SystemExit) as raised:
             command.build_tool(self.options, ['key', 'Foo'])
@@ -1323,6 +1332,26 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
         with mock.patch.dict(os.environ, {'VNCDOTOOL_TIMEOUT': '2.5'}):
             options, args = self.parse(['key', 'a'])
         assert options.timeout == 2.5
+
+    def test_the_scale_down_default_comes_from_the_environment(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': 'auto'}):
+            options, args = self.parse(['key', 'a'])
+        assert options.scale_down == command.AUTO_SCALE_BOX
+
+    def test_the_scale_down_flag_beats_the_environment(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': 'auto'}):
+            options, args = self.parse(['--scale-down', '1', 'key', 'a'])
+        assert options.scale_down == 1
+
+    def test_scale_down_is_off_without_flag_or_environment(self) -> None:
+        with mock.patch.dict(os.environ):
+            os.environ.pop('VNCDOTOOL_SCALE_DOWN', None)
+            options, args = self.parse(['key', 'a'])
+        assert options.scale_down is None
+
+    def test_a_bad_scale_down_in_the_environment_is_a_usage_error(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': '1.5'}):
+            assert 'scale-down' in self.usage_error(['key', 'a'])
 
     def test_a_zero_timeout_is_accepted(self) -> None:
         options, args = self.parse(['-t', '0', 'key', 'a'])

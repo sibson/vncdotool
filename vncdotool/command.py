@@ -768,7 +768,7 @@ def _parse_scale_down_command(text: str, client: type[VNCDoToolClient]) -> Scale
     except argparse.ArgumentTypeError as exc:
         raise CommandParseError(f"scale-down {exc}") from exc
     if issubclass(client, VNCDoToolScaledClient) and client.scale_down not in (None, scale_down):
-        raise CommandParseError(f"the script says scale-down {text}, but --scale-down says otherwise")
+        raise CommandParseError(f"the script says scale-down {text}, but --scale-down or VNCDOTOOL_SCALE_DOWN says otherwise")
     return scale_down
 
 
@@ -1118,11 +1118,12 @@ def vncdo(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--scale-down",
         type=parse_scale_down,
+        default=os.environ.get("VNCDOTOOL_SCALE_DOWN"),
         metavar="auto|WxH|N",
         help="work in a shrunk copy of the screen: captures are reduced by a whole "
         "scale factor N, the smallest that fits W x H (auto is 1920x1080) or the one given, "
         "and every coordinate, the pointer, and expect are in that image's pixels; "
-        "captures are stamped with N, and expect compares at its reference's N [off]",
+        "captures are stamped with N, and expect compares at its reference's N [VNCDOTOOL_SCALE_DOWN, else off]",
     )
     parser.add_argument(
         "--output-dir",

@@ -181,12 +181,14 @@ a subtype needing no credentials gets that subtype rather than a prompt.
 Each of these environment variables supplies the default for an option, so
 a password set this way stays out of `ps` and out of shell history:
 
-| Variable              | Option             |
-| --------------------- | ------------------ |
-| `VNCDOTOOL_SERVER`    | `-s`/`--server`    |
-| `VNCDOTOOL_USERNAME`  | `-u`/`--username`  |
-| `VNCDOTOOL_PASSWORD`  | `-p`/`--password`  |
-| `VNCDOTOOL_DELAY`     | `--delay`          |
+| Variable               | Option             |
+| ---------------------- | ------------------ |
+| `VNCDOTOOL_SERVER`     | `-s`/`--server`    |
+| `VNCDOTOOL_USERNAME`   | `-u`/`--username`  |
+| `VNCDOTOOL_PASSWORD`   | `-p`/`--password`  |
+| `VNCDOTOOL_DELAY`      | `--delay`          |
+| `VNCDOTOOL_TIMEOUT`    | `-t`/`--timeout`   |
+| `VNCDOTOOL_SCALE_DOWN` | `--scale-down`     |
 
 An option given on the command line wins over the environment:
 
@@ -351,14 +353,24 @@ same point:
 > vncdo --scale-down auto click 1 640 400
 ```
 
+Every invocation of a session has to agree on N, or a click lands at a
+point the model never saw. `VNCDOTOOL_SCALE_DOWN` makes it the default, so
+one left-out flag cannot switch a call back to native pixels:
+
+```
+> export VNCDOTOOL_SCALE_DOWN=auto
+> vncdo capture s.png
+> vncdo click 1 640 400
+```
+
 A scaled-down capture records N in the PNG. `expect` and `rexpect` compare at
 their reference's N, whatever the session's: an unstamped (native) reference
 compares natively, a stamped one shrinks the screen to match. A reference
 stamped with a different N from a scaled session's is refused, naming both.
 
 A `scale-down` line in a script does the same from that line on, so a
-script written in scaled mode replays with no flag; a `--scale-down` that
-contradicts it is refused. `--output-dir DIR` writes `capture` and
+script written in scaled mode replays with no flag; a `--scale-down` or
+`VNCDOTOOL_SCALE_DOWN` that contradicts it is refused. `--output-dir DIR` writes `capture` and
 `rcapture` files given as relative paths into DIR, creating it if needed.
 
 ## Machine-Readable Output

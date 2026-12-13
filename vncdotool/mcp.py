@@ -474,10 +474,11 @@ def parse_args(argv: list[str] | None = None) -> Config:
     parser.add_argument("-u", "--username", default=os.environ.get("VNCDOTOOL_USERNAME"))
     parser.add_argument("-t", "--timeout", type=float, default=os.environ.get("VNCDOTOOL_TIMEOUT", "60"),
                         help="give up on any one wait on the server after SECONDS; 0 waits forever [%(default)s]")
-    parser.add_argument("--scale-down", type=parse_scale_down, default=AUTO_SCALE_BOX, metavar="auto|WxH|N",
+    parser.add_argument("--scale-down", type=parse_scale_down, default=os.environ.get("VNCDOTOOL_SCALE_DOWN", "auto"),
+                        metavar="auto|WxH|N",
                         help="shrink screenshots by a whole scale factor N, the smallest that fits W x H "
                         "(auto is 1920x1080) or the one given, and read coordinates in that space; "
-                        "1 is native [auto]")
+                        "1 is native [%(default)s]")
     parser.add_argument("--tls-ca-cert", metavar="FILE")
     parser.add_argument("--tls-insecure-skip-verify", action="store_true")
     parser.add_argument("--dialect", choices=sorted(DIALECTS), default="standard",

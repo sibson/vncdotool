@@ -68,7 +68,8 @@ The server runs as `vncdo --scale-down auto` does (see
 smallest whole scale factor that fits 1920x1080, and coordinates, regions
 and the pointer are in the screenshot's pixels. Pass `--scale-down WxH` to
 fit your model's limit, `--scale-down N` for a fixed factor, or
-`--scale-down 1` for the server's own pixels.
+`--scale-down 1` for the server's own pixels. `VNCDOTOOL_SCALE_DOWN`, when
+set, replaces `auto` as the default, as it does for `vncdo`.
 
 ## Errors
 

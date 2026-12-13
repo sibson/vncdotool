@@ -8,7 +8,7 @@ From a shell, use `vncdo`. If you can configure MCP servers before your session 
 
 Branch on the exit status's group: single digits are your input (2 a bad command line, 3 authentication), 1x the connection (10 cannot connect, 11 closed early), 20 a protocol error, 30 a failed action, 40 a timeout. `--json` prints one object on stdout when the run ends: `exit_status`, `desktop` (name, size, `scale_factor`), `pointer`, `captures` (each path and size written) and `error` (`kind`, the exit status's name such as `TIMEOUT`; `message`; and the failing `command`).
 
-For a model's screenshot budget, `--scale-down auto` shrinks captures to 1/N of the screen, N the smallest whole number that fits 1920x1080, and every coordinate and the pointer are then in the shrunk image's pixels.
+For a model's screenshot budget, `--scale-down auto` shrinks captures to 1/N of the screen, N the smallest whole number that fits 1920x1080, and every coordinate and the pointer are then in the shrunk image's pixels. Every call has to use the same mode: one call without the flag works in native pixels and clicks the wrong place. With `VNCDOTOOL_SCALE_DOWN=auto` in the environment, `vncdo` and `vncdo-mcp` default to it.
 
 `vncdo-mcp` speaks MCP on stdio, and the machine is fixed at launch, never chosen by a tool call:
 
