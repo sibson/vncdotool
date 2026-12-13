@@ -27,10 +27,10 @@ wait for 3.0:
   handshake, `expect`/`rexpect`, `stable`/`rstable`, `resize`, `capture`'s
   full-screen wait -- not the whole run. Default 60 s, `VNCDOTOOL_TIMEOUT`
   overrides it, 0 is no limit; expiry exits 40 naming the step. The
-  whole-run limit is dropped. Same meaning as `api.py`'s per-call
-  `client.timeout`. A new `--wait` flag was rejected: "wait" already names
-  an action (`stable`, `pause`, the computer tools' `wait`). `stable` and
-  `rstable` are bounded at SECONDS plus the timeout, since their minimum
+  whole-run limit is dropped. `vncdo` passes it as each client wait's
+  `timeout=`, the bound a library caller uses too. A new `--wait` flag was
+  rejected: "wait" already names an action (`stable`, `pause`, the computer
+  tools' `wait`). `stable` and `rstable` are bounded at SECONDS plus the timeout, since their minimum
   runtime is SECONDS: under the 60 s default, `stable 90` would otherwise
   always fail. PR #571.
 - #566: no password prompt without a controlling terminal (exit 3), plus
@@ -177,12 +177,12 @@ site root: an H1, an optional blockquote summary, then H2 sections of links.
 | Act, then see the result, in one call | `vncdo move X Y click 1 stable 1 capture s.png` -- one process, works | the agent must then read the file; no stdout image; settle time is a guess unless it uses `stable` |
 | Screenshot sized for the model | full framebuffer, any size | no downscale; a 2560x1440 desktop is sent at full size or the agent resizes it itself |
 | Coordinates in screenshot space | server pixels only | an agent that saw a scaled image clicks in scaled pixels; nothing maps them back |
-| Pointer state across steps | lost per invocation: `self.x, self.y` start at 0 and are only updated by a server that sends the cursor-position pseudo-encoding (`client.py:822`) | `vncdo click 1` after an earlier `vncdo move 100 100` clicks at the origin on most servers -- the single worst trap for a step-per-call agent |
-| Never block on a prompt | `getpass` prompts when the server wants a password and `-p` was not given (`command.py:104`) | an agent shell has no TTY to answer it, and the call hangs |
+| Pointer state across steps | lost per invocation: `self.x, self.y` start at 0 and are only updated by a server that sends the cursor-position pseudo-encoding (`updatePointerPos`) | `vncdo click 1` after an earlier `vncdo move 100 100` clicks at the origin on most servers -- the single worst trap for a step-per-call agent |
+| Never block on a prompt | `getpass` prompts when the server wants a password and `-p` was not given (`VNCDoCLIFactory.requirePassword`) | an agent shell has no TTY to answer it, and the call hangs |
 | Bounded calls | `--timeout` exists, default unbounded | an `expect` or `stable` that never matches hangs the agent's turn |
 | Machine-readable outcome | exit status grouped by cause (`docs/usage.md`, Exit Status) | stderr is prose; nothing on stdout says screen size, desktop name, where the pointer is, or which file was written |
 | Persistent session | `api.connect()` keeps one, but only from Python | no CLI or tool-protocol surface for it |
-| Typing arbitrary text | `type` maps each character with `ord()` (`client.py:280`) | right for Latin-1; wrong keysym for anything above U+00FF, where the X convention is `0x01000000 + codepoint` (rfbproto defers keysyms to the X Window System); a newline in `type` is not `enter` |
+| Typing arbitrary text | `type` maps each character with `ord()` | right for Latin-1; wrong keysym for anything above U+00FF, where the X convention is `0x01000000 + codepoint` (rfbproto defers keysyms to the X Window System); a newline in `type` is not `enter` |
 | Scrolling | `click 4` / `click 5` (rfbproto: button 4 up, 5 down, 6 left, 7 right) | correct but undiscoverable; no `scroll` verb |
 
 The exit-status design needs no change. Grouping by cause in tens is

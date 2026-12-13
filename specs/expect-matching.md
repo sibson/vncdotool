@@ -254,8 +254,8 @@ validated (fuzz 0..255, blur non-negative), onto the factory. `expect` and
 `rexpect` take their trailing number only when the next token parses as one,
 which incidentally fixes a live bug: `docs/usage.rst` documents `expect
 password_prompt.png` with no number, and today that spelling dies on an
-unhandled `IndexError` from `float(args.pop(0))`. Help text at
-`command.py:161` and `:172`, the `docs/usage.rst` prose, and cases in
+unhandled `IndexError` from `float(args.pop(0))`. The `expect` and `rexpect`
+help text in `command.py`, the `docs/usage.rst` prose, and cases in
 `tests/unit/test_command.py`.
 
 **4. The goldens.** `conditions.json` grows a shape per tolerance kind: a
