@@ -37,8 +37,7 @@ given, as for `click`.
 
 ## drag X Y
 
-Move the pointer to X,Y in ten steps (one pixel each for a shorter move),
-pausing 0.02 seconds after each, so a server sees a drag rather than a jump
+Move the pointer to X,Y in ten steps, whatever the distance, pausing 0.02 seconds after each, so a server sees a drag rather than a jump
 and a drag of any length takes 0.2 seconds. `drag` presses no button: hold
 one around it, `mousedown 1 X1 Y1 drag X2 Y2 mouseup 1`. The pauses are not
 scaled by `--warp`.

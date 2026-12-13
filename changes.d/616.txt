@@ -1,0 +1,1 @@
+`VNCDoToolClient.mouseDrag`'s `step` is now the number of steps, default 10, rather than pixels per step, and a drag shorter than ten pixels takes ten steps too (@sibson, #616)
