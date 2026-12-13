@@ -303,6 +303,17 @@ class TestServer(unittest.TestCase):
         self.assertEqual(json.loads(failed.content[0].text)["kind"], "CONNECTION_FAILED")
         self.assertFalse(worked.is_error)
 
+    def test_a_failed_connection_names_the_server(self) -> None:
+        def connect(*args: Any, **kwargs: Any) -> FakeClient:
+            raise ConnectionRefusedError(61, "Connection refused")
+
+        _, failed = call_tools(Session(Config(server="127.0.0.1:5933"), connect=connect), ("info", {}))
+        self.assertEqual(
+            json.loads(failed.content[0].text)["message"],
+            "cannot connect to 127.0.0.1:11833: Connection was refused by other side."
+            " Did you mean port 5933? If so use 127.0.0.1::5933.",
+        )
+
     def test_a_lost_connection_is_closed_before_the_next_one_opens(self) -> None:
         first, second = FakeClient(), FakeClient()
         first.keyPress = mock.Mock(side_effect=ConnectionLostError("gone"))
