@@ -169,10 +169,12 @@ does with its arguments and how it fails.
 
 ## Credentials and the Environment
 
-When the server asks for a password and none was given, vncdo prompts for it
-on the terminal. With no terminal to prompt on -- CI, a container, a cron
-job -- it exits 3 at once instead, naming the options it needed. A piped
-script still gets its prompt, since the prompt reads the terminal, not stdin.
+When the server asks for a password, or a username and password, and they
+were not given, vncdo prompts for them on the terminal. With no terminal to
+prompt on -- CI, a container, a cron job -- it exits 3 at once instead,
+naming the options it needed. A piped script still gets its prompt, since
+the prompt reads the terminal, not stdin. A VeNCrypt server that also offers
+a subtype needing no credentials gets that subtype rather than a prompt.
 
 Each of these environment variables supplies the default for an option, so
 a password set this way stays out of `ps` and out of shell history:

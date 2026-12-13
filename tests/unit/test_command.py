@@ -580,18 +580,34 @@ class TestCLICredentials(unittest.TestCase):
         client.sendPassword.assert_called_once_with('sekrit')
         client.factory.clientConnectionFailed.assert_not_called()
 
+    @mock.patch('sys.stdin', new_callable=lambda: io.StringIO('type script\n'))
+    def test_read_terminal_reads_the_terminal_not_stdin(self, stdin):
+        out = io.StringIO()
+        out.close = mock.Mock()  # type: ignore[method-assign]
+        tty = io.StringIO('alice\n')
+
+        def fake_open(path, mode='r'):
+            assert path in (command.TERMINAL, command.TERMINAL_OUT)
+            return out if mode == 'w' else tty
+
+        with mock.patch('builtins.open', side_effect=fake_open):
+            assert command.read_terminal('username: ') == 'alice'
+
+        assert out.getvalue() == 'username: '
+        assert stdin.read() == 'type script\n'
+
     @mock.patch('vncdotool.command.has_terminal', return_value=True)
     def test_ardRequestCredentials_prompts_on_the_terminal(self, has_terminal):
         client = self.client
         client.factory.username = None
         client.factory.password = None
         with (
-            mock.patch('builtins.input', return_value='alice') as input_,
+            mock.patch('vncdotool.command.read_terminal', return_value='alice') as read_terminal,
             mock.patch('getpass.getpass', return_value='secret'),
         ):
             client.ardRequestCredentials()
 
-        input_.assert_called_once()
+        read_terminal.assert_called_once()
         assert client.factory.username == 'alice'
         assert client.factory.password == 'secret'
 
@@ -602,13 +618,13 @@ class TestCLICredentials(unittest.TestCase):
         client.factory.username = None
         client.factory.password = None
         with (
-            mock.patch('builtins.input') as input_,
+            mock.patch('vncdotool.command.read_terminal') as read_terminal,
             mock.patch('getpass.getpass') as getpass_,
             self.assertRaises(SecurityError),
         ):
             client.ardRequestCredentials()
 
-        input_.assert_not_called()
+        read_terminal.assert_not_called()
         getpass_.assert_not_called()
         (_, reason), _ = client.factory.clientConnectionFailed.call_args
         assert reason.check(AuthenticationError)
@@ -621,12 +637,12 @@ class TestCLICredentials(unittest.TestCase):
         client.factory.username = 'alice'
         client.factory.password = None
         with (
-            mock.patch('builtins.input') as input_,
+            mock.patch('vncdotool.command.read_terminal') as read_terminal,
             mock.patch('getpass.getpass', return_value='secret'),
         ):
             client.ardRequestCredentials()
 
-        input_.assert_not_called()
+        read_terminal.assert_not_called()
         assert client.factory.password == 'secret'
 
     @mock.patch('vncdotool.command.has_terminal', return_value=False)

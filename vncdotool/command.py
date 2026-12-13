@@ -103,6 +103,7 @@ def log_connected(pcol: TClient) -> TClient:
 
 
 TERMINAL = "CONIN$" if os.name == "nt" else "/dev/tty"
+TERMINAL_OUT = "CONOUT$" if os.name == "nt" else "/dev/tty"
 
 
 def has_terminal() -> bool:
@@ -111,6 +112,13 @@ def has_terminal() -> bool:
             return True
     except OSError:
         return False
+
+
+def read_terminal(prompt: str) -> str:
+    with open(TERMINAL_OUT, "w") as out, open(TERMINAL) as tty:
+        out.write(prompt)
+        out.flush()
+        return tty.readline().rstrip("\r\n")
 
 
 _CREDENTIAL_SOURCES = {
@@ -136,7 +144,7 @@ class VNCDoCLIFactory(VNCDoToolFactory):
                 f"to ask on: pass {flags}, or set {env}"
             )
         if "username" in missing:
-            self.username = input("username: ")
+            self.username = read_terminal("username: ")
         if "password" in missing:
             self.password = getpass.getpass("VNC password:")
 

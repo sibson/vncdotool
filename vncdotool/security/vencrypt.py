@@ -12,6 +12,9 @@ from .base import SecurityHandler, security_result
 from .errors import SecurityError
 
 
+_ASKABLE = vencrypt.Credentials(username="", password="")
+
+
 class VeNCryptHandler(SecurityHandler):
     SECURITY_TYPE = AuthTypes.VENCRYPT
 
@@ -38,7 +41,9 @@ class VeNCryptHandler(SecurityHandler):
 
         policy = _policy(client)
         credentials = _credentials(client)
-        chosen = vencrypt.choose(subtypes, policy, credentials)
+        chosen = vencrypt.choose(subtypes, policy, credentials) or vencrypt.choose(
+            subtypes, policy, _ASKABLE
+        )
         if chosen is None:
             raise SecurityError(vencrypt.refusal(subtypes, policy, credentials))
 
@@ -68,6 +73,7 @@ class VeNCryptHandler(SecurityHandler):
             client._challenge = yield 16
             client.vncRequestPassword()
         elif chosen in vencrypt.PLAIN_AUTH_SUBTYPES:
+            client.ardRequestCredentials()
             _send_plain(client)
 
         return (yield from security_result(client))
@@ -88,7 +94,7 @@ def _credentials(client: Any) -> vencrypt.Credentials:
 
 
 def _send_plain(client: Any) -> None:
-    username = (client.factory.username or "").encode("utf-8")
-    password = (client.factory.password or "").encode("utf-8")
+    username = client.factory.username.encode("utf-8")
+    password = client.factory.password.encode("utf-8")
     client.transport.write(pack("!II", len(username), len(password)))
     client.transport.write(username + password)
