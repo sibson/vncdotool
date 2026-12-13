@@ -62,6 +62,7 @@ for _ in $(seq 30); do
     sleep 0.5
 done
 
+trap "" PIPE
 wayvnc \
     --config=/home/vnc/.config/wayvnc/config \
     0.0.0.0 5900 &

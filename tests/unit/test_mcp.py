@@ -1,7 +1,10 @@
 import asyncio
 import json
+import shlex
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
 from unittest import mock
@@ -44,9 +47,6 @@ class FakeProtocol:
     y = 0
     width = 256
     height = 192
-    name = b"desk"
-    negotiated_encodings: list[Any] = []
-    pixel_format = "rgbx8888"
 
 
 class FakeClient:
@@ -137,7 +137,7 @@ class TestSession(unittest.TestCase):
         self.assertEqual(self.fake.calls[-1], ("mouseUp", 1))
 
     def test_typed_text_presses_named_keys_for_newline_and_minus(self) -> None:
-        self.session.type_text("a-\n", 0, False)
+        self.session.type_("a-\n", 0, False)
         presses = [call[1] for call in self.fake.calls if call[0] == "keyPress"]
         self.assertEqual(presses, ["a", "minus", "enter"])
 
@@ -145,20 +145,14 @@ class TestSession(unittest.TestCase):
         shot = self.session.shot([0, 0, 10, 8])
         self.assertEqual((shot.width, shot.height), (10, 8))
 
-    def test_wait_stable_passes_the_scaled_region_through(self) -> None:
-        self.session.wait_stable(1.0, [1, 1, 4, 4])
+    def test_stable_passes_the_scaled_region_through(self) -> None:
+        self.session.stable(1.0, [1, 1, 4, 4])
         self.assertIn(("stableRegion", 1.0, 1, 1, 4, 4, 60.0), self.fake.calls)
 
     def test_a_resize_gives_up_before_the_proxy_does(self) -> None:
         self.session.resize(800, 600)
         self.assertIn(("resizeScreen", 800, 600, 60.0), self.fake.calls)
         self.assertEqual(self.session.proxy_timeout(0), 60.0 + PROXY_MARGIN)
-
-    def test_info_reports_the_scaled_pointer(self) -> None:
-        self.fake.protocol.x, self.fake.protocol.y = 100, 50
-        info = self.session.info()
-        self.assertEqual(info["pointer"], {"x": 50, "y": 25})
-        self.assertEqual((info["name"], info["width"], info["scale_factor"]), ("desk", 256, 2))
 
 
 BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
@@ -169,7 +163,7 @@ BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
     "click_wheel_button": lambda session: session.click(1, 1, 4, 1, 0, False),
     "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0, 0, False),
     "shot_three_numbers": lambda session: session.shot([1, 2, 3]),
-    "wait_stable_three_numbers": lambda session: session.wait_stable(1.0, [1, 2, 3]),
+    "stable_three_numbers": lambda session: session.stable(1.0, [1, 2, 3]),
     "move_negative": lambda session: session.move(-1, 5),
     "click_past_the_right_edge": lambda session: session.click(128, 5, 1, 1, 0, False),
     "drag_ending_below_the_screen": lambda session: session.drag(1, 1, 5, 96, 1, 0, False),
@@ -222,9 +216,75 @@ class RefusesBadOptions:
         self.assertEqual(raised.exception.code, 2)
 
 
+REFUSED_SAVES: dict[str, str] = {
+    "absolute": "/tmp/ref.png",
+    "parent": "../ref.png",
+    "nested_parent": "flow/../../ref.png",
+    "the_directory_itself": ".",
+    "jpeg": "ref.jpg",
+    "no_extension": "ref",
+}
+
+
+class RefusesToSave:
+    name: str
+
+    def test_raises_a_usage_error_and_captures_nothing(self) -> None:
+        fake = FakeClient()
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaises(UsageError):
+                session_for(fake, output_dir=root).shot(None, self.name)
+            self.assertEqual(list(Path(root).iterdir()), [])
+        self.assertEqual(fake.calls, [])
+
+
+class TestSave(unittest.TestCase):
+    def test_a_saved_screenshot_is_the_png_returned(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            shot = session_for(FakeClient(), output_dir=root).shot(None, "flow/dialog.png")
+            path = Path(root).resolve() / "flow" / "dialog.png"
+            self.assertEqual(shot.saved, str(path))
+            self.assertEqual(path.read_bytes(), shot.png)
+
+    def test_saving_needs_an_output_dir(self) -> None:
+        fake = FakeClient()
+        with self.assertRaisesRegex(UsageError, "--output-dir"):
+            session_for(fake).shot(None, "ref.png")
+        self.assertEqual(fake.calls, [])
+
+    def test_the_output_dir_comes_from_the_command_line(self) -> None:
+        self.assertEqual(parse_args(["--output-dir", "flow"]).output_dir, "flow")
+        self.assertIsNone(parse_args([]).output_dir)
+
+
+VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
+    "click": ("click", {"x": 64, "y": 40}, "click 1 64 40 stable 0.5"),
+    "double_click": ("click", {"x": 5, "y": 6, "button": 3, "count": 2}, "dclick 3 5 6 stable 0.5"),
+    "triple_click": ("click", {"x": 5, "y": 6, "count": 3, "settle": 0}, "dclick 1 5 6 click 1"),
+    "move": ("move", {"x": 7, "y": 8}, "move 7 8"),
+    "scroll": ("scroll", {"x": 1, "y": 2, "direction": "down"}, "scroll down 3 1 2 stable 0.5"),
+    "key": ("key", {"combo": "ctrl-c", "settle": 1.5}, "key ctrl-c stable 1.5"),
+    "type": ("type", {"text": "it's #1\r\n", "settle": 0}, "type 'it'\"'\"'s #1\n'"),
+    "stable": ("stable", {"seconds": 2.0}, "stable 2"),
+    "stable_region": ("stable", {"seconds": 1.0, "region": [1, 2, 3, 4]}, "rstable 1 1 2 3 4"),
+    "resize": ("resize", {"width": 800, "height": 600}, "resize 800 600"),
+}
+
+
+class ReturnsItsVdoLine:
+    tool: str
+    arguments: dict[str, Any]
+    line: str
+
+    def test_the_summary_carries_the_script_line(self) -> None:
+        _, called = call_tools(session_for(FakeClient()), (self.tool, self.arguments))
+        self.assertFalse(called.is_error, called.content)
+        self.assertEqual(json.loads(called.content[-1].text)["vdo"], self.line)
+
+
 class TestErrors(unittest.TestCase):
     def test_typed_text_stays_out_of_the_described_call(self) -> None:
-        self.assertEqual(describe_call("type_text", {"text": "hunter2"}), "type_text(text='<7 characters>')")
+        self.assertEqual(describe_call("type", {"text": "hunter2"}), "type(text='<7 characters>')")
         self.assertEqual(describe_call("key", {"combo": "a"}), "key(combo='a')")
 
 
@@ -270,10 +330,56 @@ def call_tools(session: Session, *calls: tuple[str, dict[str, Any]]) -> list[Any
 class TestServer(unittest.TestCase):
     def test_tools_answer_with_an_image_and_its_size(self) -> None:
         listed, shot = call_tools(session_for(FakeClient()), ("screenshot", {}))
-        self.assertEqual(len(listed.tools), 10)
+        self.assertEqual(
+            sorted(tool.name for tool in listed.tools),
+            ["click", "drag", "key", "move", "resize", "screenshot", "scroll", "stable", "type"],
+        )
         self.assertFalse(shot.is_error)
         self.assertEqual([content.type for content in shot.content], ["image", "text"])
         self.assertEqual(json.loads(shot.content[1].text), {"width": 128, "height": 96, "scale_factor": 2})
+
+    def test_a_plain_screenshot_has_no_script_line(self) -> None:
+        _, shot = call_tools(session_for(FakeClient()), ("screenshot", {"region": [0, 0, 4, 4]}))
+        self.assertNotIn("vdo", json.loads(shot.content[1].text))
+
+    def test_a_saved_screenshot_returns_the_expect_line_for_it(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            _, whole, part = call_tools(
+                session_for(FakeClient(), output_dir=root),
+                ("screenshot", {"save": "whole.png"}),
+                ("screenshot", {"region": [3, 4, 8, 8], "save": "part.png"}),
+            )
+        self.assertEqual(json.loads(whole.content[1].text)["vdo"], "expect whole.png")
+        self.assertEqual(json.loads(whole.content[1].text)["saved"], str(Path(root).resolve() / "whole.png"))
+        self.assertEqual(json.loads(part.content[1].text)["vdo"], "rexpect part.png 3 4")
+
+    def test_a_refused_save_names_it_in_the_error(self) -> None:
+        _, refused = call_tools(session_for(FakeClient()), ("screenshot", {"save": "ref.png"}))
+        self.assertTrue(refused.is_error)
+        error = json.loads(refused.content[0].text)
+        self.assertEqual(error["kind"], "USAGE")
+        self.assertEqual(error["command"], "screenshot(region=None, save='ref.png')")
+
+    def test_an_unsettled_action_leaves_the_stable_wait_out_of_its_line(self) -> None:
+        fake = FakeClient()
+        fake.never_settles = True
+        _, clicked = call_tools(session_for(fake), ("key", {"combo": "a", "screenshot": False}))
+        self.assertEqual(json.loads(clicked.content[0].text), {"settled": False, "vdo": "key a"})
+
+    def test_a_drag_line_moves_in_the_same_steps_as_the_drag(self) -> None:
+        fake = FakeClient()
+        _, dragged = call_tools(session_for(fake), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12, "settle": 0}))
+        words = shlex.split(json.loads(dragged.content[-1].text)["vdo"])
+        moves = [(int(words[i + 1]), int(words[i + 2])) for i, word in enumerate(words) if word == "move"]
+        self.assertEqual(moves, [call[1:] for call in fake.calls if call[0] == "mouseMove"])
+        self.assertEqual((words[3:5], words[-2:]), (["mousedown", "1"], ["mouseup", "1"]))
+
+    def test_a_typed_line_reads_back_as_the_text_through_the_script_lexer(self) -> None:
+        text = "it's #1\n\"quoted\"\ttab"
+        _, typed = call_tools(session_for(FakeClient()), ("type", {"text": text, "settle": 0}))
+        lex = shlex.shlex(json.loads(typed.content[-1].text)["vdo"], posix=True)
+        lex.whitespace_split = True
+        self.assertEqual(list(lex), ["type", text])
 
     def test_an_unsettled_action_is_not_a_tool_error(self) -> None:
         fake = FakeClient()
@@ -299,9 +405,20 @@ class TestServer(unittest.TestCase):
                 raise outcome
             return outcome
 
-        _, failed, worked = call_tools(Session(Config(), connect=connect), ("info", {}), ("info", {}))
+        _, failed, worked = call_tools(Session(Config(), connect=connect), ("key", {"combo": "a"}), ("key", {"combo": "a"}))
         self.assertEqual(json.loads(failed.content[0].text)["kind"], "CONNECTION_FAILED")
         self.assertFalse(worked.is_error)
+
+    def test_a_failed_connection_names_the_server(self) -> None:
+        def connect(*args: Any, **kwargs: Any) -> FakeClient:
+            raise ConnectionRefusedError(61, "Connection refused")
+
+        _, failed = call_tools(Session(Config(server="127.0.0.1:5933"), connect=connect), ("screenshot", {}))
+        self.assertEqual(
+            json.loads(failed.content[0].text)["message"],
+            "cannot connect to 127.0.0.1:11833: Connection was refused by other side."
+            " Did you mean port 5933? If so use 127.0.0.1::5933.",
+        )
 
     def test_a_lost_connection_is_closed_before_the_next_one_opens(self) -> None:
         first, second = FakeClient(), FakeClient()
@@ -309,7 +426,7 @@ class TestServer(unittest.TestCase):
         clients = [first, second]
         with mock.patch("vncdotool.mcp.drop") as drop:
             _, lost, worked = call_tools(
-                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("info", {})
+                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("screenshot", {})
             )
         self.assertEqual(json.loads(lost.content[0].text)["kind"], "CONNECTION_LOST")
         drop.assert_called_once_with(first)
@@ -339,7 +456,7 @@ class TestServer(unittest.TestCase):
         first, second = FakeClient(), FakeClient()
         clients = [first, second]
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
-        session.info()
+        session.client()
         first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop") as drop:
             session.key("a", 0, False)
@@ -353,7 +470,7 @@ class TestServer(unittest.TestCase):
         clients = [first, second]
         with mock.patch("vncdotool.mcp.drop") as drop:
             _, timed_out, worked = call_tools(
-                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("info", {})
+                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("screenshot", {})
             )
         self.assertEqual(json.loads(timed_out.content[0].text)["kind"], "TIMEOUT")
         drop.assert_called_once_with(first)
@@ -402,6 +519,13 @@ def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: 
         tests.addTests(loader.loadTestsFromTestCase(case))
     for name, argv in REFUSED_ARGV.items():
         case = type(f"TestRefusesOption_{name}", (RefusesBadOptions, unittest.TestCase), {"argv": argv})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    for name, saved in REFUSED_SAVES.items():
+        case = type(f"TestRefusesToSave_{name}", (RefusesToSave, unittest.TestCase), {"name": saved})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    for name, (tool, arguments, line) in VDO_LINES.items():
+        case = type(f"TestVdoLine_{name}", (ReturnsItsVdoLine, unittest.TestCase),
+                    {"tool": tool, "arguments": arguments, "line": line})
         tests.addTests(loader.loadTestsFromTestCase(case))
     return tests
 

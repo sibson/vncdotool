@@ -1,0 +1,3 @@
+A failed connection names the address it dialled, once; `-s HOST:5933`, a
+display number that looks like a port, adds "Did you mean port 5933? If so use
+HOST::5933." in `vncdo`, `--json` and `vncdo-mcp` alike (@sibson)
