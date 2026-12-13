@@ -49,8 +49,8 @@ the harness reads to grade a run.
 
 | Host | Container | Service | Claimed by |
 |------|-----------|---------|------------|
-| 5960 | 5900 | `desktop` | this branch |
-| 5961 | 8000 | `desktop` | this branch |
+| 5960 | 5900 | `desktop` | #621 |
+| 5961 | 8000 | `desktop` | #621 |
 
 ## 599x -- vnclog proxies the harness starts
 
