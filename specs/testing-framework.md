@@ -209,7 +209,7 @@ There is no security-type divergence check: a stripped archive offers
 `none` and cannot diverge, and an unsafe one is served as-is and left to
 desync if the live client chose differently. Rationale for the handshake
 pacing, the framebuffer-hold behaviour, and the client-mode wrapper is in
-`docs/capture.rst`.
+`docs/capture.md`.
 
 No recorded capture is ever replayed in CI. One inline-bytes end-to-end
 test, `tests/functional/test_replay.py`, does run in CI to guard the

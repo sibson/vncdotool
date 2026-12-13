@@ -47,7 +47,15 @@ For example:
 ```python
 client.captureScreen('screenshot.png')
 client.keyPress('enter')
-client.expectScreen('login_success.png', maxrms=10)
+client.expectScreen('login_success.png', fuzz=16)
+```
+
+`cursor` takes the values of [`vncdo --cursor`](usage.md) as a `CursorMode`:
+
+```python
+from vncdotool.cursor import CursorMode
+
+client = api.connect('vncserver', cursor=CursorMode.LOCAL)
 ```
 
 After connecting, `client.name` holds the desktop name the server declared

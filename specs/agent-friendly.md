@@ -250,9 +250,10 @@ in the 2.0 milestone.
   offers, which today takes overwriting `RFBClient.SUPPORTED_AUTHS`. **Wire change: check rfbproto's security-type
   sections and the `screen-sharing` fleet entry before designing it.**
 - `type` sends `enter` for `\n` and `tab` for `\t` (as `typefile` does), and
-  a keysym of `0x01000000 + codepoint` above U+00FF. **Needs checking
-  against the fleet** -- which servers honour Unicode keysyms is exactly the
-  kind of thing that works on one server and no other. `pastefile` /
+  a keysym of `0x01000000 + codepoint` above U+00FF. Which servers honour
+  Unicode keysyms was checked against the fleet, since it is exactly the
+  kind of thing that works on one server and no other; `docs/commands.md`
+  (`type`) gives the answer. `pastefile` /
   `paste` (ClientCutText) remain the fallback for large or exotic text.
 
 ### 4. An MCP server, as an optional extra (impact highest, effort M) -- **decision**

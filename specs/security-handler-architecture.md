@@ -121,11 +121,9 @@ Migrate **None, VNC Authentication (2), and ARD Diffie-Hellman (30)**, plus
 the shared SecurityResult tail. This is pre-existing debt being paid before
 new code lands on top of it.
 
-VeNCrypt (19) is not here because it is not on `main` yet; #498 adds it, on its
-own `expect` chain. `_handleSecurityTypes` dispatches per security type, so a
-registry handler and a leftover chain coexist without either knowing about the
-other, and VeNCrypt migrates onto this contract inside #498 rather than being
-rewritten twice.
+VeNCrypt (19) was not part of the first pass, and now runs under this
+contract as `VeNCryptHandler`. `_handleSecurityTypes` dispatches per security type, so a registry handler
+and a leftover chain coexist without either knowing about the other.
 
 Out of scope, deliberately:
 

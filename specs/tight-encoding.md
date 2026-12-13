@@ -217,7 +217,7 @@ which is invisible until a fixture is narrower than four bytes: the rgb565
 fixture desynchronized, aborted, and reported 112 us as if it were a win.
 
 **Stage 7: docs, CHANGELOG, and the R1 check. Done.** `--encodings tight` and
-`--jpeg-quality` are documented under Encodings in `docs/usage.rst`, beside the
+`--jpeg-quality` are documented under Encodings in `docs/usage.md`, beside the
 other flags; the CHANGELOG entries the stages wrote independently are
 consolidated.
 

@@ -1,19 +1,14 @@
 # The mouse pointer in a capture
 
 `vncdo --cursor` chooses one of three things a capture can do about the mouse
-pointer. The default omits it, which is a change: captures used to contain
-whatever the server painted, at whatever position the last `move` left it.
+pointer; `docs/usage.md` says what each captures. The default omits it, which
+is a change: captures used to contain whatever the server painted, at
+whatever position the last `move` left it. `none` and `local` offer `-239`
+and `-232`; `server` offers neither.
 
-| `--cursor` | offers | capture contains |
-|---|---|---|
-| `none` (default) | `-239`, `-232` | no pointer, on any server |
-| `server` | neither | whatever the server paints |
-| `local` | `-239`, `-232` | the shape the server sent, drawn by us |
-
-`--localcursor` and `--nocursor` still work, as aliases for `local` and
-`none`. They are in users' scripts, and turning a working script into a usage
-error is a worse trade than carrying two aliases. `api.connect(cursor=...)`
-takes the same three values.
+`--localcursor` and `--nocursor` stay as aliases because they are in users'
+scripts, and turning a working script into a usage error is a worse trade
+than carrying two aliases.
 
 ## Two pseudo-encodings, two halves of one job
 
@@ -58,7 +53,7 @@ differs per server.
 
 | server | paints the pointer | stops when offered `-239` |
 |---|---|---|
-| tigervnc, +auth/vencrypt variants | no | n/a, answers 0x0 |
+| tigervnc, +auth/vencrypt variants | until this client's first pointer event | n/a, answers 0x0 |
 | qemu, qemu-tls | no | n/a, answers nothing |
 | wayvnc | for the first ~70ms after a move, then removes it | n/a, answers nothing |
 | selenoid | no | n/a, answers 0x0 |

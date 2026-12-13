@@ -50,8 +50,7 @@ first one left the pointer:
 > vncdo scroll down 3 400 300
 ```
 
-If you have the Python Imaging Library ([Pillow](http://www.pythonware.com/products/pil)) installed you can also
-make screen captures of the session:
+You can also make screen captures of the session:
 
 ```
 > vncdo capture screenshot.png
@@ -89,29 +88,13 @@ On x11vnc and libvncserver `local` is pixel for pixel what `server` captures.
 `--localcursor` and `--nocursor` are still accepted, as aliases for
 `--cursor local` and `--cursor none`.
 
-`api.connect()` takes the same three values, which is the only way a library
-caller can set them:
-
-```python
-from vncdotool import api
-from vncdotool.cursor import CursorMode
-
-client = api.connect('vncserver', cursor=CursorMode.LOCAL)
-```
-
-With [Pillow](http://www.pythonware.com/products/pil) installed, you can wait for the screen to match a known image:
+You can wait for the screen to match a known image, allowing each pixel a
+bound from 0 (exact) to 255; [`expect`](commands.md#expect-filename-fuzz)
+says what the bound measures and what it is when left out. 16 is a
+reasonable place to start:
 
 ```
 > vncdo expect somescreen.png
-```
-
-Every pixel has to be within a bound of the target, a whole number from 0
-(identical) to 255. Left out, the bound is whatever the pixel format cannot
-express, so a 5-bit-red server does not poll forever waiting to reproduce an
-8-bit value. To allow more, write it after the filename or pass
-`--fuzz`:
-
-```
 > vncdo expect somescreen.png 16
 > vncdo --fuzz 16 expect somescreen.png
 ```
@@ -124,16 +107,6 @@ screen. `--blur RADIUS` sets that radius, or `0` turns it off:
 > vncdo --jpeg-quality 5 --fuzz 64 expect somescreen.png
 ```
 
-Before 2.0 the number after the filename was the root-mean-square difference
-between the two images' histograms, a different measurement on a different
-scale, so an old one cannot be converted and has to be picked again.
-`expect somescreen.png 0` still means exact and needs no change; a fuzz of
-16 is a reasonable place to start for anything else.
-
-Expect the new bound to be stricter than the old number suggests. A 2x2 patch
-of the screen changing color scores 126, where the old measurement scored
-0.4 -- histograms record that colors moved, not where or how far.
-
 Putting it all together you can specify multiple actions on a single
 command line. You could automate a login with the following:
 
@@ -145,21 +118,12 @@ command line. You could automate a login with the following:
 When you have no reference image -- because you do not yet know what the
 screen looks like -- wait for the screen to stop changing instead.
 `stable` takes the length of the quiet window, and returns once the screen
-has gone that long without changing by more than the fuzz:
+has gone that long without changing; [`stable`](commands.md#stable-seconds-fuzz)
+says how long that can take:
 
 ```
 > vncdo key f5 stable 1.5 capture loaded.png
 ```
-
-The fuzz is the one `expect` takes, on the same scale and with the same
-default, because it is the same comparison run against the previous frame
-rather than against a file.
-
-It always takes at least the window you ask for, since there is no way to
-observe the absence of a change early, and longer whenever a late update
-restarts the window. A screen that never goes quiet -- a clock, a blinking
-cursor -- never satisfies it, and gives up `--timeout` seconds after the
-window, exit 40.
 
 Sometimes you only care about a portion of the screen, in which case you can
 use rcapture, rexpect, and rstable. For instance, if your login window appears
@@ -170,9 +134,6 @@ at x=100, y=200 and is 400 pixels wide by 250 high you could do:
 > vncdo rexpect region.png 100 200
 > vncdo rstable 1.5 100 200 400 250
 ```
-
-`rstable` is also the way past a server that never goes quiet: wait on a
-region that excludes whatever is animating.
 
 The region has to lie on the screen; [commands](commands.md) says what each command
 does with its arguments and how it fails.
@@ -225,8 +186,8 @@ Quote a URL, since its query holds shell characters:
 
 ## Encodings
 
-By default vncdo offers the lossless encodings it decodes, most compact
-first; `vncdo --help` lists them. `--encodings` replaces that list, most
+By default vncdo offers `tight`, `zrle`, `hextile` and `raw`, all lossless,
+most compact first. `--encodings` replaces that list, most
 preferred first, and the server picks from what you offered:
 
 ```
@@ -317,8 +278,7 @@ needs. `VNCDOTOOL_TIMEOUT` sets a different default, and `0` waits forever:
 > VNCDOTOOL_TIMEOUT=0 vncdo expect eventually.png
 ```
 
-Before 2.0 `--timeout` had no default and bounded the whole run. To cap a
-whole job, use your CI job's timeout or `timeout(1)`.
+To cap a whole job, use your CI job's timeout or `timeout(1)`.
 
 ## Screenshots for a Model
 
