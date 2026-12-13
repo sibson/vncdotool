@@ -37,12 +37,9 @@ The machine is chosen when the server starts, never by a tool call: `-s`
 takes any address `vncdo -s` does, and the password, username, server and
 timeout also come from `VNCDOTOOL_PASSWORD`, `VNCDOTOOL_USERNAME`,
 `VNCDOTOOL_SERVER` and `VNCDOTOOL_TIMEOUT`. The TLS options,
-`--dialect` and `--force-caps` are `vncdo`'s; a KasmVNC or VMware server
-needs its `--dialect` for any pointer tool to work. The server never
-prompts: one that asks for a credential the configuration lacks, such as
-macOS Screen Sharing's username, fails the call with
-`AUTHENTICATION_FAILED`. A point off the screen is a `USAGE` error.
-A second machine is a second configured server.
+`--dialect` and `--force-caps` are `vncdo`'s. A KasmVNC or VMware server
+needs its `--dialect` before any pointer tool works. A second machine is a
+second configured server.
 
 ## Tools
 
@@ -82,6 +79,12 @@ A failed tool returns an error result whose text is
 `CONNECTION_LOST`, `USAGE`, ...) and `command` the tool call, with
 `type_text`'s text left out. After a connection failure, or once the
 server closes the connection, the next call connects again.
+
+The server never prompts, since stdin carries MCP. A server that asks for
+a credential the configuration lacks, such as the username macOS Screen
+Sharing wants, fails the call with `AUTHENTICATION_FAILED`. A point off
+the screen, or a button other than 1-3, is a `USAGE` error and sends
+nothing.
 
 ## Leaving a Script Behind
 

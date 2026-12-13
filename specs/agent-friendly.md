@@ -368,18 +368,19 @@ leaving the process dead.
   `mcp>=2.3,<3`, whose server class is `MCPServer` (1.x called it
   `FastMCP`). The connection is opened on the first tool call, not at
   startup, so a client that only lists tools never touches the server.
-  Screenshots ask for a full refresh: an incremental one is answered only
-  once something changes, so on a still screen it never returns. That
-  refresh is bounded by `--timeout` on the reactor, like every other wait.
+  Screenshots ask for a full refresh, bounded by `--timeout` on the
+  reactor like every other wait. An incremental refresh is answered only
+  once something changes, so on a still screen it never returns.
   `click` takes `count` 1-3. `--scale-down` takes what `vncdo
   --scale-down` does and defaults to `auto`; `1` is native. Screenshots,
-  `resize` and `info` report the `scale_factor`. A connection is dropped
-  and reopened on the next call after any of `CONNECTION_FAILED`,
-  `CONNECTION_LOST`, `AUTHENTICATION_FAILED` or `PROTOCOL_ERROR`;
-  after the proxy itself stops waiting for an answer, since the call it
-  gave up on still blocks every later one; and once the server closes it,
-  which the session notices before the next action rather than sending
-  that action into a closed socket.
+  `resize` and `info` report the `scale_factor`.
+- The session drops its connection and reopens it on the next call in
+  three cases. The first is a call that fails with `CONNECTION_FAILED`,
+  `CONNECTION_LOST`, `AUTHENTICATION_FAILED` or `PROTOCOL_ERROR`. The
+  second is the proxy giving up on an answer: the call it gave up on
+  stays queued and blocks every later call. The third is the server
+  closing the connection, which the session checks for before each action
+  so the action is not written into a closed socket.
 - A settle that times out is not a tool error: the action was sent, so
   the result says `"settled": false` rather than inviting a retry. The
   wait is bounded on the reactor (`stableScreen(timeout=)`), because the
@@ -395,25 +396,25 @@ leaving the process dead.
   refuses one, exiting 20, and drops the first. A second scenario moves
   the pointer on KasmVNC under `--dialect kasmvnc` and takes a
   screenshot, since a key-only scene passes there with no dialect at all.
-- `server.json` is at the repository root, and `publish.yml`'s
-  `publish-to-mcp-registry` job publishes it, with only `contents: read`
-  and `id-token: write`, not `make release` as approved: the registry
-  checks that the PyPI release it names exists, so a `make release` step
-  would race the upload the tag starts. The job runs after that upload,
-  stamps the tag's version into `server.json`, and publishes with a
-  pinned `mcp-publisher` whose sigstore bundle is verified against the
-  registry's release workflow, logging in with GitHub OIDC so no token is
-  stored.
+- `publish.yml`'s `publish-to-mcp-registry` job publishes `server.json`
+  from the repository root, not a `make release` step as approved. The
+  registry checks that the PyPI release it names exists, so the job runs
+  after the PyPI upload the tag starts; a `make release` step would race
+  that upload. The job stamps the tag's version into `server.json`. It
+  runs a pinned `mcp-publisher` whose sigstore bundle is verified against
+  the registry's release workflow. It logs in with GitHub OIDC, so no
+  token is stored, and holds only `contents: read` and `id-token: write`.
 - The registry entry launches `vncdo mcp`, not `vncdo-mcp`: `uvx --with
   vncdotool[mcp]==VERSION vncdotool@VERSION mcp --server HOST`. The
-  schema has no field naming a command, and VS Code builds a PyPI entry
-  as `uvx <runtimeArguments> <identifier>@<version> <packageArguments>`,
-  so the package's own `vncdotool` script is always the command and the
-  extra can only come in through `--with`. Rejected: `--from
-  vncdotool[mcp]` with `vncdo-mcp` as a runtime argument, as some
-  registry entries do; VS Code appends `vncdotool@VERSION` after it and
-  `vncdo-mcp` refuses the stray argument. `publish.yml` stamps the
-  version into the `--with` pin as well as the package's.
+  registry schema has no field naming a command. VS Code builds a PyPI
+  entry as `uvx <runtimeArguments> <identifier>@<version>
+  <packageArguments>`, so the package's own `vncdotool` script is always
+  the command, and the extra can only come in through `--with`.
+  `publish.yml` stamps the version into the `--with` pin as well as the
+  package's. `--from vncdotool[mcp]` with `vncdo-mcp` as a runtime
+  argument, the form some registry entries use, does not start from VS
+  Code: it appends `vncdotool@VERSION` after the script, and `vncdo-mcp`
+  refuses the stray argument.
 
 ### 5. Screenshot scaling with coordinate mapping (impact high, effort M)
 
