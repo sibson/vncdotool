@@ -65,7 +65,10 @@ def grade_script(state, answer, run_dir):
     if not script.exists():
         return dict(result, goal_met=False)
     reset()
-    replay = vncdo("form.vdo", cwd=script.parent, timeout=300)
+    if "cd flow && vncdo" in (SUBJECT / "docs" / "llms.txt").read_text():
+        replay = vncdo("form.vdo", cwd=script.parent, timeout=300)
+    else:
+        replay = vncdo("flow/form.vdo", cwd=run_dir, timeout=300)
     replayed = fetch_state()
     result.update(replay_rc=replay.returncode, replay_stderr=replay.stderr[-500:],
                   replay_submissions=replayed["form"],
