@@ -6,12 +6,14 @@ import base64
 import io
 import json
 import os
+import queue
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Callable, Union
 
 from twisted.internet import reactor
+from twisted.internet.defer import Deferred
 from twisted.internet.interfaces import IReactorThreads
 
 from . import api
@@ -111,6 +113,26 @@ def check_region(region: list[int] | None) -> None:
         raise UsageError(f"region takes [x, y, width, height], not {region}")
 
 
+def proxy_gave_up(exc: BaseException) -> bool:
+    return isinstance(exc, TimeoutError) and isinstance(exc.__context__, queue.Empty)
+
+
+class MCPClient(VNCDoToolScaledClient):
+    def refreshWithin(self, timeout: float | None) -> Deferred:
+        if self.factory.lost:
+            raise ConnectionLostError("the server closed the connection")
+        return self._withTimeout(self.refreshScreen(False), timeout, "screenshot: no screen update")
+
+
+class MCPFactory(VNCDoToolFactory):
+    protocol = MCPClient
+    lost = False
+
+    def clientConnectionLost(self, connector: Any, reason: Any) -> None:
+        self.lost = True
+        super().clientConnectionLost(connector, reason)
+
+
 def drop(proxy: Any) -> None:
     def lose(protocol: Any) -> Any:
         protocol.transport.loseConnection()
@@ -130,13 +152,15 @@ class Session:
 
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
-        return type("MCPFactory", (VNCDoToolFactory,), {
-            "protocol": type("MCPClient", (VNCDoToolScaledClient,), {"scale_down": config.scale_down}),
+        return type("MCPSessionFactory", (MCPFactory,), {
+            "protocol": type("MCPSessionClient", (MCPClient,), {"scale_down": config.scale_down}),
             "tls_ca_certs": config.tls_ca_cert,
             "tls_allow_unverified": config.tls_insecure_skip_verify,
         })
 
     def client(self) -> Any:
+        if self.proxy is not None and self.proxy.factory.lost:
+            self.forget()
         if self.proxy is None:
             proxy = self._connect(
                 self.config.server,
@@ -147,7 +171,7 @@ class Session:
                 cursor=CursorMode.OMIT,
             )
             self.proxy = proxy
-            proxy.refreshScreen(False)
+            proxy.refreshWithin(self.config.timeout or None)
         return self.proxy
 
     def proxy_timeout(self, window: float) -> float | None:
@@ -173,7 +197,7 @@ class Session:
     def shot(self, region: list[int] | None = None) -> Shot:
         check_region(region)
         client = self.client()
-        client.refreshScreen(False)
+        client.refreshWithin(self.config.timeout or None)
         image = client.renderRegion(*client.regionToNative(*region)) if region else client.renderScreen()
         image = client.scaleImage(image)
         out = io.BytesIO()
@@ -185,7 +209,9 @@ class Session:
         if settle > 0:
             try:
                 self.wait_for_quiet(settle)
-            except TimeoutError:
+            except TimeoutError as exc:
+                if proxy_gave_up(exc):
+                    raise
                 settled = False
         if screenshot:
             shot = self.shot()
@@ -289,7 +315,7 @@ def build_server(session: Session) -> Any:
             value = await asyncio.get_running_loop().run_in_executor(worker, fn)
         except Exception as exc:
             kind = error_kind(exc)
-            if kind in RECONNECT_AFTER:
+            if kind in RECONNECT_AFTER or proxy_gave_up(exc):
                 session.forget()
             error = {"kind": kind.name, "message": str(exc) or type(exc).__name__,
                      "command": describe_call(tool, arguments)}

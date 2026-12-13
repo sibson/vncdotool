@@ -369,13 +369,17 @@ leaving the process dead.
   `FastMCP`). The connection is opened on the first tool call, not at
   startup, so a client that only lists tools never touches the server.
   Screenshots ask for a full refresh: an incremental one is answered only
-  once something changes, so on a still screen it never returns.
+  once something changes, so on a still screen it never returns. That
+  refresh is bounded by `--timeout` on the reactor, like every other wait.
   `click` takes `count` 1-3. `--scale-down` takes what `vncdo
   --scale-down` does and defaults to `auto`; `1` is native. Screenshots,
   `resize` and `info` report the `scale_factor`. A connection is dropped
   and reopened on the next call after any of `CONNECTION_FAILED`,
-  `CONNECTION_LOST`, `AUTHENTICATION_FAILED`, `PROTOCOL_ERROR` or `ERROR`,
-  not only a lost one.
+  `CONNECTION_LOST`, `AUTHENTICATION_FAILED`, `PROTOCOL_ERROR` or `ERROR`;
+  after the proxy itself stops waiting for an answer, since the call it
+  gave up on still blocks every later one; and once the server closes it,
+  which the session notices before the next action rather than sending
+  that action into a closed socket.
 - A settle that times out is not a tool error: the action was sent, so
   the result says `"settled": false` rather than inviting a retry. The
   wait is bounded on the reactor (`stableScreen(timeout=)`), because the

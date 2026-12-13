@@ -72,8 +72,8 @@ A failed tool returns an error result whose text is
 `{"kind": ..., "message": ..., "command": ...}`: `kind` is the name of the
 `vncdo` exit status (`TIMEOUT`, `AUTHENTICATION_FAILED`,
 `CONNECTION_LOST`, `USAGE`, ...) and `command` the tool call, with
-`type_text`'s text left out. After a connection failure the next call
-connects again.
+`type_text`'s text left out. After a connection failure, or once the
+server closes the connection, the next call connects again.
 
 ## Leaving a Script Behind
 

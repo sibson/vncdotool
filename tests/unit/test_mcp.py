@@ -1,18 +1,24 @@
 import asyncio
 import json
+import queue
 import unittest
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
 from mcp import Client
 from PIL import Image
 from twisted.internet.error import ConnectionRefusedError
+from twisted.internet.task import Clock
+from twisted.python.failure import Failure
 
 from vncdotool.client import AuthenticationError, ConnectionLostError
 from vncdotool.command import AUTO_SCALE_BOX, ExitStatus
 from vncdotool.mcp import (
     PROXY_MARGIN,
     Config,
+    MCPClient,
+    MCPFactory,
     Session,
     UsageError,
     build_server,
@@ -20,7 +26,18 @@ from vncdotool.mcp import (
     drop,
     error_kind,
     parse_args,
+    proxy_gave_up,
 )
+
+
+def proxy_timeout() -> TimeoutError:
+    try:
+        try:
+            raise queue.Empty()
+        except queue.Empty:
+            raise TimeoutError("Timeout while waiting for client response")
+    except TimeoutError as exc:
+        return exc
 
 
 class FakeProtocol:
@@ -39,6 +56,7 @@ class FakeClient:
     def __init__(self) -> None:
         self.calls: list[tuple[Any, ...]] = []
         self.protocol = FakeProtocol()
+        self.factory = SimpleNamespace(lost=False)
         self.timeout: float | None = 60.0
         self.timeouts_seen: list[float | None] = []
 
@@ -257,13 +275,77 @@ class TestServer(unittest.TestCase):
 
     def test_a_first_refresh_that_fails_still_leaves_its_connection_to_close(self) -> None:
         fake = FakeClient()
-        fake.refreshScreen = mock.Mock(side_effect=ConnectionLostError("gone"))
+        fake.refreshWithin = mock.Mock(side_effect=ConnectionLostError("gone"))
         session = session_for(fake)
         with self.assertRaises(ConnectionLostError):
             session.client()
         with mock.patch("vncdotool.mcp.drop") as drop:
             session.forget()
         drop.assert_called_once_with(fake)
+
+    def test_a_connection_the_server_closed_while_idle_is_reopened_before_acting(self) -> None:
+        first, second = FakeClient(), FakeClient()
+        clients = [first, second]
+        session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
+        session.info()
+        first.factory.lost = True
+        with mock.patch("vncdotool.mcp.drop") as drop:
+            session.key("a", 0, False)
+        drop.assert_called_once_with(first)
+        self.assertNotIn(("keyPress", "a"), first.calls)
+        self.assertIn(("keyPress", "a"), second.calls)
+
+    def test_a_call_the_proxy_gave_up_on_reconnects(self) -> None:
+        first, second = FakeClient(), FakeClient()
+        first.keyPress = mock.Mock(side_effect=proxy_timeout())
+        clients = [first, second]
+        with mock.patch("vncdotool.mcp.drop") as drop:
+            _, timed_out, worked = call_tools(
+                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("info", {})
+            )
+        self.assertEqual(json.loads(timed_out.content[0].text)["kind"], "TIMEOUT")
+        drop.assert_called_once_with(first)
+        self.assertFalse(worked.is_error)
+
+    def test_a_settle_the_proxy_gave_up_on_is_an_error_not_unsettled(self) -> None:
+        fake = FakeClient()
+        fake.stableScreen = mock.Mock(side_effect=proxy_timeout())
+        with mock.patch("vncdotool.mcp.drop"):
+            _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1}))
+        self.assertTrue(clicked.is_error)
+        self.assertEqual(json.loads(clicked.content[0].text)["kind"], "TIMEOUT")
+
+    def test_a_timeout_on_the_reactor_is_not_the_proxy_giving_up(self) -> None:
+        self.assertTrue(proxy_gave_up(proxy_timeout()))
+        self.assertFalse(proxy_gave_up(TimeoutError("stable 0.5: never settled within 60s")))
+
+
+class TestLostConnection(unittest.TestCase):
+    def setUp(self) -> None:
+        self.factory = MCPFactory()
+        self.client = MCPClient()
+        self.client.transport = mock.Mock()
+        self.client.factory = self.factory
+
+    def test_the_factory_marks_a_lost_connection(self) -> None:
+        self.factory.clientConnectionLost(self.client, Failure(ConnectionLostError("gone")))
+        self.assertTrue(self.factory.lost)
+
+    def test_a_refresh_on_a_lost_connection_fails_at_once(self) -> None:
+        self.factory.lost = True
+        with self.assertRaises(ConnectionLostError):
+            self.client.refreshWithin(5)
+
+    def test_a_refresh_the_server_never_answers_times_out(self) -> None:
+        self.client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
+        clock = Clock()
+        with mock.patch("vncdotool.client.reactor", clock):
+            refresh = self.client.refreshWithin(5)
+        clock.advance(5)
+        failures: list[Failure] = []
+        refresh.addErrback(failures.append)
+        self.assertIsInstance(failures[0].value, TimeoutError)
+        self.assertIsNone(self.client._refresh)
 
 
 class TestDrop(unittest.TestCase):
