@@ -231,3 +231,29 @@ COPY servers/wayvnc-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 ENTRYPOINT ["/entrypoint.sh"]
+
+
+FROM base AS desktop
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        tigervnc-standalone-server \
+        tigervnc-common \
+        openbox \
+        tint2 \
+        firefox-esr \
+        fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN sed -i 's|</applications>|<application class="*"><maximized>yes</maximized></application></applications>|' /etc/xdg/openbox/rc.xml \
+    && sed -i 's/^panel_items = LTSC$/panel_items = LTS/' /etc/xdg/tint2/tint2rc
+
+COPY --from=evals desktop/policies.json /usr/lib/firefox-esr/distribution/policies.json
+COPY --from=evals desktop/user.js /etc/eval/user.js
+COPY --from=evals webapp/app.py /webapp/app.py
+COPY --from=evals desktop/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --retries=30 \
+    CMD ss -H -ltn 'sport = :5900' | grep -q . && ss -H -ltn 'sport = :8000' | grep -q . && pgrep -f "[f]irefox-esr" >/dev/null
+
+ENTRYPOINT ["/entrypoint.sh"]

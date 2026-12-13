@@ -21,6 +21,7 @@ help:
 	@echo "bench:		time a decoder against a committed golden fixture"
 	@echo "bench-record:	time it and append the run to the tracked bench.jsonl"
 	@echo "bench-report:	tabulate bench.jsonl, or diff two runs' call counts"
+	@echo "eval:		run agents against the eval desktop (EVAL_ARGS=--help); costs money"
 	@echo "coverage:	run both suites under coverage and report"
 	@echo "docs:		build documentation"
 	@echo "prose-lint:	check docs, README, and specs with vale"
@@ -101,6 +102,11 @@ prose-lint:
 	uv run vale docs/*.md README.md specs/*.md
 
 include tests/servers/servers.mk
+
+.PHONY: eval
+eval:
+	FLEET_TAG=$(FLEET_TAG) $(DOCKER_COMPOSE) -f $(SERVERS_COMPOSE) --profile eval up -d --build --wait desktop
+	uv run python evals/run.py $(EVAL_ARGS)
 
 .PHONY: coverage coverage-unit coverage-func coverage-report
 coverage: coverage-unit coverage-func coverage-report

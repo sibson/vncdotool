@@ -162,3 +162,17 @@ services:
     image: ${FLEET_IMAGE_PREFIX:-vncdotool-test}-libvncserver-example:${FLEET_TAG:-dev}
     ports:
       - "127.0.0.1:5935:5900"
+
+  desktop:
+    profiles: [eval]
+    build:
+      context: ..
+      dockerfile: servers/Dockerfile
+      target: desktop
+      additional_contexts:
+        evals: ../../evals
+    image: ${FLEET_IMAGE_PREFIX:-vncdotool-test}-desktop:${FLEET_TAG:-dev}
+    shm_size: 1gb
+    ports:
+      - "127.0.0.1:5960:5900"
+      - "127.0.0.1:5961:8000"

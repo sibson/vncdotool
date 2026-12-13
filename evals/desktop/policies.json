@@ -1,0 +1,19 @@
+{
+  "policies": {
+    "DisableAppUpdate": true,
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisablePocket": true,
+    "DisableProfileImport": true,
+    "DontCheckDefaultBrowser": true,
+    "NoDefaultBookmarks": true,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "PasswordManagerEnabled": false,
+    "OfferToSaveLogins": false,
+    "FirefoxHome": {"Search": false, "TopSites": false, "SponsoredTopSites": false, "Highlights": false,
+                    "Pocket": false, "SponsoredPocket": false, "Snippets": false},
+    "UserMessaging": {"WhatsNew": false, "ExtensionRecommendations": false, "FeatureRecommendations": false,
+                      "UrlbarInterventions": false, "SkipOnboarding": true, "MoreFromMozilla": false}
+  }
+}
