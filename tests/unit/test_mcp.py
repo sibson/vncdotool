@@ -44,9 +44,6 @@ class FakeProtocol:
     y = 0
     width = 256
     height = 192
-    name = b"desk"
-    negotiated_encodings: list[Any] = []
-    pixel_format = "rgbx8888"
 
 
 class FakeClient:
@@ -153,12 +150,6 @@ class TestSession(unittest.TestCase):
         self.session.resize(800, 600)
         self.assertIn(("resizeScreen", 800, 600, 60.0), self.fake.calls)
         self.assertEqual(self.session.proxy_timeout(0), 60.0 + PROXY_MARGIN)
-
-    def test_info_reports_the_scaled_pointer(self) -> None:
-        self.fake.protocol.x, self.fake.protocol.y = 100, 50
-        info = self.session.info()
-        self.assertEqual(info["pointer"], {"x": 50, "y": 25})
-        self.assertEqual((info["name"], info["width"], info["scale_factor"]), ("desk", 256, 2))
 
 
 BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
@@ -272,7 +263,7 @@ class TestServer(unittest.TestCase):
         listed, shot = call_tools(session_for(FakeClient()), ("screenshot", {}))
         self.assertEqual(
             sorted(tool.name for tool in listed.tools),
-            ["click", "drag", "info", "key", "move", "resize", "screenshot", "scroll", "stable", "type"],
+            ["click", "drag", "key", "move", "resize", "screenshot", "scroll", "stable", "type"],
         )
         self.assertFalse(shot.is_error)
         self.assertEqual([content.type for content in shot.content], ["image", "text"])
@@ -302,7 +293,7 @@ class TestServer(unittest.TestCase):
                 raise outcome
             return outcome
 
-        _, failed, worked = call_tools(Session(Config(), connect=connect), ("info", {}), ("info", {}))
+        _, failed, worked = call_tools(Session(Config(), connect=connect), ("key", {"combo": "a"}), ("key", {"combo": "a"}))
         self.assertEqual(json.loads(failed.content[0].text)["kind"], "CONNECTION_FAILED")
         self.assertFalse(worked.is_error)
 
@@ -312,7 +303,7 @@ class TestServer(unittest.TestCase):
         clients = [first, second]
         with mock.patch("vncdotool.mcp.drop") as drop:
             _, lost, worked = call_tools(
-                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("info", {})
+                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("screenshot", {})
             )
         self.assertEqual(json.loads(lost.content[0].text)["kind"], "CONNECTION_LOST")
         drop.assert_called_once_with(first)
@@ -342,7 +333,7 @@ class TestServer(unittest.TestCase):
         first, second = FakeClient(), FakeClient()
         clients = [first, second]
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
-        session.info()
+        session.client()
         first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop") as drop:
             session.key("a", 0, False)
@@ -356,7 +347,7 @@ class TestServer(unittest.TestCase):
         clients = [first, second]
         with mock.patch("vncdotool.mcp.drop") as drop:
             _, timed_out, worked = call_tools(
-                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("info", {})
+                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("screenshot", {})
             )
         self.assertEqual(json.loads(timed_out.content[0].text)["kind"], "TIMEOUT")
         drop.assert_called_once_with(first)

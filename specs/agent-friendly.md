@@ -251,7 +251,7 @@ in the 2.0 milestone.
 - `dclick BUTTON [X Y]` -- two presses with no delay between.
 - `pointer` exposes the client's own `x, y` (already tracked, and corrected
   by the cursor-position pseudo-encoding where a server sends it), as
-  `info` and `--json` do below; today no command reports it.
+  `--json` does below; today no command reports it.
 - An auth-type choice (`--auth vnc,none,...`) restricting what the client
   offers, which today takes overwriting `RFBClient.SUPPORTED_AUTHS`. **Wire change: check rfbproto's security-type
   sections and the `screen-sharing` fleet entry before designing it.**
@@ -338,7 +338,6 @@ reconnect, scale, settle, and render to memory rather than a temp file
 | `key` | `combo` (vncdo key syntax: `ctrl-alt-del`) | screenshot after settle |
 | `stable` | `seconds=1, region?` | screenshot |
 | `resize` | `width, height` | `{width, height}` |
-| `info` | -- | desktop name, size, pointer, negotiated encoding and pixel format |
 
 Every acting tool takes `screenshot: bool = true` and `settle: float = 0.5`:
 after acting it runs `stable settle` (bounded by the server's timeout) and
@@ -376,8 +375,8 @@ leaving the process dead.
   reactor like every other wait. An incremental refresh is answered only
   once something changes, so on a still screen it never returns.
   `click` takes `count` 1-3. `--scale-down` takes what `vncdo
-  --scale-down` does and defaults to `auto`; `1` is native. Screenshots,
-  `resize` and `info` report the `scale_factor`.
+  --scale-down` does and defaults to `auto`; `1` is native. Screenshots
+  and `resize` report the `scale_factor`.
 - The session drops its connection and reopens it on the next call in
   three cases. The first is a call that fails with `CONNECTION_FAILED`,
   `CONNECTION_LOST`, `AUTHENTICATION_FAILED` or `PROTOCOL_ERROR`. The

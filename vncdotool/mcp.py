@@ -62,7 +62,6 @@ DESCRIPTIONS = {
     "key": "Press a key or combination: enter, tab, esc, f5, ctrl-c, ctrl-alt-del.",
     "stable": "Wait until the screen, or the region, has gone seconds without changing; then screenshot it.",
     "resize": "Ask the server to make its desktop width x height, in its own pixels.",
-    "info": "Desktop name, native size, screenshot scale factor, pointer position, encodings and pixel format.",
 }
 
 
@@ -294,20 +293,6 @@ class Session:
         protocol = client.protocol
         return {"width": protocol.width, "height": protocol.height, "scale_factor": client.scale_factor}
 
-    def info(self) -> dict[str, Any]:
-        client = self.client()
-        protocol = client.protocol
-        x, y = client.pointer
-        return {
-            "name": protocol.name.decode("utf-8", "replace"),
-            "width": protocol.width,
-            "height": protocol.height,
-            "scale_factor": client.scale_factor,
-            "pointer": {"x": x, "y": y},
-            "encodings": sorted(getattr(e, "name", str(e)).lower() for e in protocol.negotiated_encodings),
-            "pixel_format": str(protocol.pixel_format),
-        }
-
 
 def build_server(session: Session) -> Any:
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vncdo-mcp")
@@ -395,10 +380,6 @@ def build_server(session: Session) -> Any:
     @tool
     async def resize(width: int, height: int) -> CallToolResult:
         return await call("resize", {"width": width, "height": height}, lambda: session.resize(width, height))
-
-    @tool
-    async def info() -> CallToolResult:
-        return await call("info", {}, session.info)
 
     return server
 

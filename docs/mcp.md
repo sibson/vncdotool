@@ -54,7 +54,6 @@ second configured server.
 | `key` | `combo` (`enter`, `ctrl-c`, `ctrl-alt-del`) | screenshot after settle |
 | `stable` | `seconds=1, region?` | screenshot |
 | `resize` | `width, height` | `{width, height, scale_factor}` |
-| `info` | -- | desktop name, native size, scale factor, pointer, encodings, pixel format |
 
 A region is `[x, y, width, height]`. Every acting tool takes
 `screenshot=true` and `settle=0.5`: after acting it waits until the screen
