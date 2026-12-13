@@ -47,6 +47,26 @@ class TestBuildCommandList(unittest.TestCase):
         self.call_build_commands_list('key ctrl-c')
         self.assertCalled(self.client.keyPress, 'ctrl-c')
 
+    def test_key_count_presses_that_many_times(self) -> None:
+        self.call_build_commands_list('key right 3 key 5 2')
+        self.assertEqual(self.added(), [(self.client.keyPress, 'right')] * 3 + [(self.client.keyPress, '5')] * 2)
+
+    def test_key_count_leaves_the_next_command_alone(self) -> None:
+        self.call_build_commands_list('key a move 1 2')
+        self.assertEqual(self.added(), [(self.client.keyPress, 'a'), (self.client.mouseMove, 1, 2)])
+
+    def test_key_count_of_zero_is_refused(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, 'key takes a count of 1 or more, not 0'):
+            self.call_build_commands_list('key a 0')
+
+    def test_key_count_is_paced_by_delay(self) -> None:
+        self.call_build_commands_list('key a 2', delay=100)
+        self.assertEqual(self.added(), [
+            (self.client.keyPress, 'a'),
+            (self.client.pause, 0.1),
+            (self.client.keyPress, 'a'),
+        ])
+
     def test_keyup(self) -> None:
         self.call_build_commands_list('keyup a')
         self.assertCalled(self.client.keyUp, 'a')

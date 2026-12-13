@@ -51,7 +51,7 @@ second configured server.
 | `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
 | `scroll` | `x, y, direction, amount=3` | screenshot after settle |
 | `type` | `text` | screenshot after settle |
-| `key` | `combo` (`enter`, `ctrl-c`, `ctrl-alt-del`) | screenshot after settle |
+| `key` | `combo` (`enter`, `ctrl-c`, `ctrl-alt-del`), `count=1` | screenshot after settle |
 | `stable` | `seconds=1, region?` | screenshot |
 | `resize` | `width, height` | `{width, height, scale_factor}` |
 

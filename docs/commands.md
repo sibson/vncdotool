@@ -37,9 +37,11 @@ given, as for `click`.
 
 ## drag X Y
 
-Move the pointer to X,Y one pixel at a time, pausing 0.2 seconds between
-steps, so a server sees a drag rather than a jump. The pause is not scaled by
-`--warp`, so a long drag takes a long time -- 200 pixels is 40 seconds.
+Move the pointer to X,Y in ten steps (one pixel each for a shorter move),
+pausing 0.02 seconds after each, so a server sees a drag rather than a jump
+and a drag of any length takes 0.2 seconds. `drag` presses no button: hold
+one around it, `mousedown 1 X1 Y1 drag X2 Y2 mouseup 1`. The pauses are not
+scaled by `--warp`.
 
 ## expect FILENAME [FUZZ]
 
@@ -59,9 +61,10 @@ A screen that never matches gives up after `--timeout` seconds (60 unless
 set; `0` waits forever), exit 40. A target image larger than
 the screen can never match and fails immediately, exit 30. Needs [Pillow](https://pillow.readthedocs.io/).
 
-## key KEY
+## key KEY [N]
 
-Press and release KEY. A single character is sent as itself, by the
+Press and release KEY, N times if given: `key right 50`. N is a whole
+number of 1 or more; `--delay` paces the presses as it does `type`. A single character is sent as itself, by the
 same rule as `type`; longer names
 come from the keysym table -- `enter`, `tab`, `del`, `f1`. `-`
 joins modifiers to a key: `ctrl-c`, `shift-a`, `ctrl-alt-del`.

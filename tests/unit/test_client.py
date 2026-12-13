@@ -14,6 +14,8 @@ from vncdotool.client import (
     AuthenticationError,
     ConnectionLostError,
     DesktopResizeError,
+    DRAG_STEP_PAUSE,
+    DRAG_STEPS,
     JPEG_QUALITY_ENCODINGS,
     KasmVNCClient,
     KasmVNCDialect,
@@ -123,6 +125,33 @@ class TestVNCDoToolClient(TestCase):
         self.assertEqual([f.type for f in failures], [ValueError])
         self.assertEqual(self.client.pointer, (7, 8))
         self.client.pointerEvent.assert_not_called()
+
+    def drag_events(self, x: int, y: int, step: int | None = None) -> tuple[list[tuple[int, int]], list[float]]:
+        pauses: list[float] = []
+
+        def pause(duration: float):
+            pauses.append(duration)
+            return succeed(self.client)
+
+        self.client.pause = pause
+        self.client.mouseMove(0, 0)
+        self.client.pointerEvent.reset_mock()
+        self.client.mouseDrag(x, y, step)
+        return [c.args[:2] for c in self.client.pointerEvent.call_args_list], pauses
+
+    def test_mouseDrag_takes_the_same_steps_whatever_the_distance(self) -> None:
+        events, pauses = self.drag_events(400, 200)
+        self.assertEqual((events[0], events[-1], len(events)), ((40, 20), (400, 200), DRAG_STEPS))
+        self.assertEqual(pauses, [DRAG_STEP_PAUSE] * DRAG_STEPS)
+
+    def test_mouseDrag_moves_a_short_distance_a_pixel_at_a_time(self) -> None:
+        self.assertEqual(self.drag_events(3, 0)[0], [(1, 0), (2, 0), (3, 0)])
+
+    def test_mouseDrag_still_sends_a_drag_that_goes_nowhere(self) -> None:
+        self.assertEqual(self.drag_events(0, 0), ([(0, 0)], [DRAG_STEP_PAUSE]))
+
+    def test_mouseDrag_step_sets_pixels_per_step(self) -> None:
+        self.assertEqual(self.drag_events(250, 0, 100)[0], [(83, 0), (166, 0), (250, 0)])
 
     def test_connectionLost_accepts_twisted_calling_it_with_no_reason(self):
         self.client.connectionLost()

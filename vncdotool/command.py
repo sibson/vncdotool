@@ -275,7 +275,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
         result += (
             "\n"
             "Common Commands (CMD):\n"
-            "  key KEY\t\tsend KEY to server, alphanumeric or keysym: ctrl-c, del\n"
+            "  key KEY [N]\t\tpress KEY N times, alphanumeric or keysym: ctrl-c, del\n"
             "  type TEXT\t\tsend alphanumeric string of TEXT\n"
             "  typefile FILENAME\t\ttype out the contents of FILENAME\n"
             "  move X Y\t\tmove the mouse cursor to position X,Y\n"
@@ -294,7 +294,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  mousemove X Y\t\talias for move\n"
             "  mouseup BUTTON [X Y]\tsend BUTTON up\n"
             "  pointer\t\tprint where this client last put or saw the pointer, as X Y\n"
-            "  drag X Y\t\tmove the mouse to X,Y in small steps\n"
+            "  drag X Y\t\tmove the mouse to X,Y in steps, so a held button drags\n"
             "  resize W H\t\task the server for a W x H desktop\n"
             "  scale-down auto|WxH|N\tfrom here on, work as --scale-down does\n"
             "  rcapture FILE X Y W H\tcapture a region of the screen\n"
@@ -435,7 +435,13 @@ def build_command_list(
         cmd = args.pop(0)
         if cmd == "key":
             key = args.pop(0)
-            factory.deferred.addCallback(client.keyPress, key)
+            count = _leading_ints(args, 1) or [1]
+            if count[0] < 1:
+                raise CommandParseError(f"key takes a count of 1 or more, not {count[0]}")
+            for press in range(count[0]):
+                if press and delay:
+                    factory.deferred.addCallback(client.pause, delay)
+                factory.deferred.addCallback(client.keyPress, key)
         elif cmd in ("kdown", "keydown"):
             key = args.pop(0)
             factory.deferred.addCallback(client.keyDown, key)
