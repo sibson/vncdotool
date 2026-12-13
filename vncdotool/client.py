@@ -363,7 +363,7 @@ class VNCDoToolClient(rfb.RFBClient):
         :param button: [1-n]
         """
         log.debug("mouseDown %s", button)
-        self.buttons |= 1 << (button - 1)
+        self.buttons |= self._buttonBit(button)
         self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
 
         return self
@@ -374,10 +374,16 @@ class VNCDoToolClient(rfb.RFBClient):
         :param button: [1-n]
         """
         log.debug("mouseUp %s", button)
-        self.buttons &= ~(1 << (button - 1))
+        self.buttons &= ~self._buttonBit(button)
         self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
 
         return self
+
+    @staticmethod
+    def _buttonBit(button: int) -> int:
+        if not 1 <= button <= 8:
+            raise ValueError(f"button {button}: RFB pointer buttons are 1 to 8")
+        return 1 << (button - 1)
 
     def captureScreen(
         self, fp: TFile, incremental: bool = False, format: str | None = None, timeout: float | None = None
@@ -663,14 +669,21 @@ class VNCDoToolClient(rfb.RFBClient):
         return self
 
     def _movePointer(self, x: int, y: int) -> None:
+        self._checkPosition(x, y)
         self.x, self.y = x, y
         self._moved_at = time.monotonic()
         self.pointerEvent(x, y, self.buttons)
+
+    @staticmethod
+    def _checkPosition(x: int, y: int) -> None:
+        if not (0 <= x <= 0xFFFF and 0 <= y <= 0xFFFF):
+            raise ValueError(f"pointer position {x},{y}: RFB coordinates are 0 to 65535")
 
     @inlineCallbacks
     def mouseDrag(self, x: int, y: int, step: int = 1) -> Generator[Deferred, Any, None]:
         """Move the mouse point to position (x, y) in increments of step"""
         log.debug("mouseDrag %d,%d", x, y)
+        self._checkPosition(x, y)
         ox, oy = self.x, self.y
         dx, dy = x - ox, y - oy
         dmax = max(abs(dx), abs(dy))
