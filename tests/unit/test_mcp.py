@@ -121,7 +121,7 @@ class TestSession(unittest.TestCase):
 
     def test_an_unknown_key_sends_nothing(self) -> None:
         with self.assertRaisesRegex(UnknownKeyError, r'^unknown key "Foo": '):
-            self.session.key("ctrl-Foo", 0, False)
+            self.session.key("ctrl-Foo", 1, 0, False)
         self.assertEqual(self.fake.calls, [])
 
     def test_a_settle_wait_extends_the_timeout_only_while_it_runs(self) -> None:
