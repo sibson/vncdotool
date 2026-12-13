@@ -120,22 +120,23 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         super().__init__()
         self.report: Report = Report()
 
-    def requirePassword(self) -> None:
-        if self.password is None:
-            if not has_terminal():
-                raise AuthenticationError(
-                    "the server wants a password and there is no terminal to ask "
-                    "for one on: pass -p/--password or set VNCDOTOOL_PASSWORD"
-                )
-            self.password = getpass.getpass("VNC password:")
-
-    def requireCredentials(self) -> None:
-        if (self.username is None or self.password is None) and not has_terminal():
+    def requireCredentials(self, *, username: bool) -> None:
+        ask_username = username and self.username is None
+        if ask_username and not (sys.stdin and sys.stdin.isatty()):
             raise AuthenticationError(
-                "the server wants a username and password and there is no terminal "
-                "to ask for them on: pass -u/--username and -p/--password, or set "
+                "the server wants a username and password, and stdin is not a terminal "
+                "to ask on: pass -u/--username and -p/--password, or set "
                 "VNCDOTOOL_USERNAME and VNCDOTOOL_PASSWORD"
             )
+        if self.password is None and not has_terminal():
+            raise AuthenticationError(
+                "the server wants a password and there is no terminal to ask "
+                "for one on: pass -p/--password or set VNCDOTOOL_PASSWORD"
+            )
+        if ask_username:
+            self.username = input("username: ")
+        if self.password is None:
+            self.password = getpass.getpass("VNC password:")
 
     def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:
         # losing the connection is never itself a success: the command chain
