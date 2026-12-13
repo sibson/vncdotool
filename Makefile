@@ -22,6 +22,8 @@ help:
 	@echo "bench-record:	time it and append the run to the tracked bench.jsonl"
 	@echo "bench-report:	tabulate bench.jsonl, or diff two runs' call counts"
 	@echo "eval:		run agents against the eval desktop (EVAL_ARGS=--help); costs money"
+	@echo "eval-record:	run the eval twice over and append it to evals/history.jsonl"
+	@echo "eval-report:	compare recorded eval runs across commits (ARGS=--by-task)"
 	@echo "coverage:	run both suites under coverage and report"
 	@echo "docs:		build documentation"
 	@echo "prose-lint:	check docs, README, and specs with vale"
@@ -107,6 +109,14 @@ include tests/servers/servers.mk
 eval:
 	FLEET_TAG=$(FLEET_TAG) $(DOCKER_COMPOSE) -f $(SERVERS_COMPOSE) --profile eval up -d --build --wait desktop
 	uv run python evals/run.py $(EVAL_ARGS)
+
+.PHONY: eval-record
+eval-record:
+	$(MAKE) eval EVAL_ARGS="--record --repeat 2 $(EVAL_ARGS)"
+
+.PHONY: eval-report
+eval-report:
+	uv run python evals/report.py $(ARGS)
 
 .PHONY: coverage coverage-unit coverage-func coverage-report
 coverage: coverage-unit coverage-func coverage-report

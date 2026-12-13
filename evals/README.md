@@ -34,6 +34,17 @@ alias, run as `claude -p`, or an `oc-*` name from `OPENCODE_MODELS`, run
 as `opencode run`. `SURFACE` is `cli` (`vncdo` allowed in Bash) or `mcp`
 (`vncdo-mcp` connected; the `script` task also gets `vncdo`).
 
+## Tracking improvement
+
+`make eval-record` runs every task twice per condition and appends each
+graded run, minus the agent's answer, to `evals/history.jsonl` with the
+commit, branch, whether the tree was dirty and the installed vncdotool
+version. Commit the new lines with the change they measure. `make
+eval-report` prints a row per batch and condition: goals met, mean turns,
+cost and seconds, and summed vncdo errors, `settled: false` screenshots and
+allowlist denials; `ARGS=--by-task` splits it by task. Record from a clean
+tree, so the commit names the code that ran.
+
 ## Output
 
 Run directories land outside the repo (`--out`, by default under the

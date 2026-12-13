@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from importlib.metadata import version
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -15,6 +16,8 @@ BIN = Path(sys.executable).parent
 COMPOSE = ["docker", "compose", "-f", str(REPO / "tests" / "servers" / "docker-compose.yml"), "--profile", "eval"]
 SERVER = "127.0.0.1::5960"
 WEB = "http://127.0.0.1:5961"
+HISTORY = REPO / "evals" / "history.jsonl"
+UNRECORDED = {"answer", "replay_stderr", "replay_submissions"}
 
 DESKTOP = ("A Linux desktop is served over VNC at 127.0.0.1 port 5960, with no password. Firefox is open on it, "
            "showing a web app called Acme Portal.")
@@ -106,12 +109,13 @@ OPENCODE_MODELS = {
 SHELL_ALLOW = ["vncdo *", "VNCDOTOOL_PASSWORD=* vncdo *", "ls *", "cd *", "mkdir *", "cat *", "which *",
                "echo *", "sleep *", "pwd"]
 
-FRICTION = {
-    "usage_errors": re.compile(r'Exit code 2\b|"exit_status": 2\b|"kind": "USAGE"'),
-    "connection_errors": re.compile(r'Exit code 1[01]\b|"exit_status": 1[01]\b|"kind": "CONNECTION_(FAILED|LOST)"'),
-    "timeouts": re.compile(r'Exit code 40\b|"exit_status": 40\b|"kind": "TIMEOUT"'),
-    "unsettled": re.compile(r'"settled": false'),
-}
+EXIT_STATUS = re.compile(r'(?i)(?:exit code|exit=|exit_status"?:)\s*(\d+)')
+ERROR_KIND = re.compile(r'"kind": "([A-Z_]+)"')
+UNSETTLED = re.compile(r'"settled": false')
+KIND_STATUS = {"USAGE": 2, "AUTHENTICATION_FAILED": 3, "CONNECTION_FAILED": 10, "CONNECTION_LOST": 11,
+               "PROTOCOL_ERROR": 20, "COMMAND_FAILED": 30, "TIMEOUT": 40}
+FRICTION_BY_STATUS = {2: "usage_errors", 10: "connection_errors", 11: "connection_errors", 40: "timeouts"}
+FRICTION = ["usage_errors", "connection_errors", "timeouts", "other_errors", "unsettled"]
 
 
 def vncdo(*args, cwd=None, timeout=120):
@@ -219,8 +223,12 @@ def friction(calls):
         if "vncdo" not in text and not str(call["tool"]).startswith(("mcp__vnc", "vnc_")):
             continue
         counts["vnc_calls"] += 1
-        for name, pattern in FRICTION.items():
-            counts[name] += len(pattern.findall(call["output"]))
+        statuses = [int(s) for s in EXIT_STATUS.findall(call["output"])]
+        statuses += [KIND_STATUS.get(kind, 1) for kind in ERROR_KIND.findall(call["output"])]
+        for status in statuses:
+            if status:
+                counts[FRICTION_BY_STATUS.get(status, "other_errors")] += 1
+        counts["unsettled"] += len(UNSETTLED.findall(call["output"]))
     return counts
 
 
@@ -232,9 +240,19 @@ def write_calls(calls, path):
             out.write(f"  -> {flag}{call['output'][:400]}\n")
 
 
-def run_one(out, name, model, surface):
+def git(*args):
+    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True).stdout.strip()
+
+
+def describe_checkout(out):
+    return {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"), "commit": git("rev-parse", "HEAD"),
+            "branch": git("rev-parse", "--abbrev-ref", "HEAD"), "dirty": bool(git("status", "--porcelain")),
+            "vncdotool": version("vncdotool"), "batch": out.name}
+
+
+def run_one(out, name, model, surface, index):
     task = TASKS[name]
-    run_dir = out / f"{name}-{model}-{surface}"
+    run_dir = out / f"{name}-{model}-{surface}-{index}"
     if run_dir.exists():
         shutil.rmtree(run_dir)
     run_dir.mkdir(parents=True)
@@ -270,7 +288,7 @@ def run_one(out, name, model, surface):
 
 def table(records):
     cols = ["task", "model", "surface", "goal_met", "turns", "cost_usd", "seconds", "vnc_calls",
-            "usage_errors", "connection_errors", "timeouts", "unsettled", "denied"]
+            "usage_errors", "connection_errors", "timeouts", "other_errors", "unsettled", "denied"]
     rows = [cols] + [[str(r.get(c)) for c in cols] for r in records]
     widths = [max(len(row[i]) for row in rows) for i in range(len(cols))]
     return "\n".join("  ".join(cell.ljust(w) for cell, w in zip(row, widths)) for row in rows)
@@ -285,6 +303,10 @@ def main():
     parser.add_argument("--out", type=Path,
                         default=Path(tempfile.gettempdir()) / "vncdotool-evals" / time.strftime("%Y%m%d-%H%M%S"),
                         help="where run directories go; outside the repo, so its CLAUDE.md stays out of the agents' context")
+    parser.add_argument("--repeat", type=int, default=1, help="runs per task and condition [%(default)s]")
+    parser.add_argument("--record", action="store_true",
+                        help=f"append each graded run to {HISTORY.relative_to(REPO)}, the tracked record "
+                        "that evals/report.py compares commits from")
     options = parser.parse_args()
     tasks = options.tasks.split(",")
     unknown = set(tasks) - set(TASKS)
@@ -295,15 +317,21 @@ def main():
         parser.error("each condition is MODEL:cli or MODEL:mcp")
 
     options.out.mkdir(parents=True, exist_ok=True)
+    provenance = describe_checkout(options.out)
     records = []
     with (options.out / "results.jsonl").open("a") as results:
-        for name in tasks:
-            for model, surface in conditions:
-                record = run_one(options.out, name, model, surface)
-                records.append(record)
-                results.write(json.dumps(record) + "\n")
-                results.flush()
-                print(json.dumps({k: v for k, v in record.items() if k != "answer"}), flush=True)
+        for index in range(1, options.repeat + 1):
+            for name in tasks:
+                for model, surface in conditions:
+                    record = run_one(options.out, name, model, surface, index)
+                    records.append(record)
+                    results.write(json.dumps(record) + "\n")
+                    results.flush()
+                    if options.record:
+                        with HISTORY.open("a") as history:
+                            history.write(json.dumps(dict(provenance, **{
+                                k: v for k, v in record.items() if k not in UNRECORDED})) + "\n")
+                    print(json.dumps({k: v for k, v in record.items() if k != "answer"}), flush=True)
     print(table(records))
     print(f"runs in {options.out}")
 
