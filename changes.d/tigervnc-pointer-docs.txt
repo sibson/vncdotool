@@ -1,0 +1,1 @@
+Document that TigerVNC and KasmVNC draw the pointer into captures until the connection sends a pointer action, and to start a reference capture or a script with a `move` (@sibson)
