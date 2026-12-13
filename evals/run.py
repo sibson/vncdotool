@@ -121,6 +121,7 @@ SHELL_ALLOW = ["vncdo *", "VNCDOTOOL_PASSWORD=* vncdo *", "ls *", "cd *", "mkdir
 EXIT_STATUS = re.compile(r'(?i)(?:exit code|exit=|exit_status"?:)\s*(\d+)')
 ERROR_KIND = re.compile(r'"kind": "([A-Z_]+)"')
 UNSETTLED = re.compile(r'"settled": false')
+RUNS_VNCDO = re.compile(r'(?:^|&&|\|\||;|\n)\s*(?:\w+=\S*\s+)*(?:\S*/)?vncdo\s')
 KIND_STATUS = {"USAGE": 2, "AUTHENTICATION_FAILED": 3, "CONNECTION_FAILED": 10, "CONNECTION_LOST": 11,
                "PROTOCOL_ERROR": 20, "COMMAND_FAILED": 30, "TIMEOUT": 40}
 FRICTION_BY_STATUS = {2: "usage_errors", 10: "connection_errors", 11: "connection_errors", 40: "timeouts"}
@@ -228,8 +229,8 @@ def friction(calls):
     counts = {name: 0 for name in FRICTION}
     counts["vnc_calls"] = 0
     for call in calls:
-        text = json.dumps(call["input"]) if call["tool"] in ("Bash", "bash") else ""
-        if "vncdo" not in text and not str(call["tool"]).startswith(("mcp__vnc", "vnc_")):
+        command = (call["input"] or {}).get("command", "") if call["tool"] in ("Bash", "bash") else ""
+        if not RUNS_VNCDO.search(command) and not str(call["tool"]).startswith(("mcp__vnc", "vnc_")):
             continue
         counts["vnc_calls"] += 1
         statuses = [int(s) for s in EXIT_STATUS.findall(call["output"])]
@@ -312,6 +313,19 @@ def table(records):
     return "\n".join("  ".join(cell.ljust(w) for cell, w in zip(row, widths)) for row in rows)
 
 
+def recount(out):
+    seen, rows = {}, []
+    for line in HISTORY.read_text().splitlines():
+        row = json.loads(line)
+        if row["batch"] == out.name:
+            key = (row["task"], row["model"], row["surface"])
+            seen[key] = seen.get(key, 0) + 1
+            run_dir = out / f"{key[0]}-{key[1]}-{key[2]}-{seen[key]}"
+            row.update(friction(tool_calls(run_dir / "transcript.jsonl")[0]))
+        rows.append(json.dumps(row))
+    HISTORY.write_text("\n".join(rows) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run agents against the eval desktop and grade them")
     parser.add_argument("--tasks", default=",".join(TASKS), help="comma-separated, from: " + ", ".join(TASKS))
@@ -325,7 +339,11 @@ def main():
     parser.add_argument("--record", action="store_true",
                         help=f"append each graded run to {HISTORY.relative_to(REPO)}, the tracked record "
                         "that evals/report.py compares commits from")
+    parser.add_argument("--recount", type=Path, metavar="BATCH_DIR",
+                        help="recompute the friction counts of a recorded batch from its transcripts, and exit")
     options = parser.parse_args()
+    if options.recount:
+        return recount(options.recount)
     tasks = options.tasks.split(",")
     unknown = set(tasks) - set(TASKS)
     if unknown:
