@@ -63,11 +63,21 @@ cursor pseudo-encoding of RFC 6143, which vncdo always does. Since a pointer
 sits wherever the last `move` left it, leaving it in would make a capture
 depend on something no script controls, and `expect` compare against it.
 
+TigerVNC and its forks, KasmVNC among them, paint the pointer into a
+client's framebuffer until that client sends a pointer event, so a
+connection that has not yet moved, clicked or dragged captures it there.
+Start a script, and any `vncdo` call that captures a reference image, with
+a `move` to where the pointer belongs:
+
+```
+> vncdo move 640 400 capture dialog.png
+```
+
 `--cursor` chooses one of three things instead:
 
 | `--cursor` | capture contains |
 |---|---|
-| `none` (default) | no pointer, on any server |
+| `none` (default) | no pointer, on any server once a `move` has been sent |
 | `server` | whatever the server paints, as before |
 | `local` | the shape the server sends, drawn by vncdo |
 
