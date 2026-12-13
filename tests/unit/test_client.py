@@ -77,6 +77,52 @@ class TestVNCDoToolClient(TestCase):
                 direction,
             )
 
+    def test_mouseMove_refuses_a_position_the_wire_cannot_carry_and_keeps_the_last_one(self) -> None:
+        self.client.mouseMove(7, 8)
+        self.client.pointerEvent.reset_mock()
+
+        for x, y in ((-1, 8), (7, -1), (65536, 8), (7, 65536)):
+            with self.subTest(x=x, y=y), self.assertRaises(ValueError):
+                self.client.mouseMove(x, y)
+
+        self.assertEqual(self.client.pointer, (7, 8))
+        self.client.pointerEvent.assert_not_called()
+        self.client.mouseMove(65535, 0)
+        self.client.pointerEvent.assert_called_once_with(65535, 0, 0)
+
+    def test_mouseDown_refuses_a_button_outside_1_to_8_and_holds_nothing(self) -> None:
+        for button in (0, 9, -1):
+            with self.subTest(button=button), self.assertRaises(ValueError):
+                self.client.mouseDown(button)
+
+        self.assertEqual(self.client.buttons, 0)
+        self.client.pointerEvent.assert_not_called()
+        self.client.mouseDown(8)
+        self.assertEqual(self.client.pointerEvent.call_args.kwargs["buttonmask"], 0x80)
+
+    def test_mouseUp_refuses_a_button_outside_1_to_8_and_releases_nothing(self) -> None:
+        self.client.mouseDown(1)
+        self.client.pointerEvent.reset_mock()
+
+        for button in (0, 9):
+            with self.subTest(button=button), self.assertRaises(ValueError):
+                self.client.mouseUp(button)
+
+        self.assertEqual(self.client.buttons, 1)
+        self.client.pointerEvent.assert_not_called()
+
+    def test_mouseDrag_refuses_an_unreachable_target_before_moving(self) -> None:
+        self.client.mouseMove(7, 8)
+        self.client.mouseDown(1)
+        self.client.pointerEvent.reset_mock()
+
+        failures: list = []
+        self.client.mouseDrag(-5, 8).addErrback(failures.append)
+
+        self.assertEqual([f.type for f in failures], [ValueError])
+        self.assertEqual(self.client.pointer, (7, 8))
+        self.client.pointerEvent.assert_not_called()
+
     def test_connectionLost_accepts_twisted_calling_it_with_no_reason(self):
         self.client.connectionLost()
 
