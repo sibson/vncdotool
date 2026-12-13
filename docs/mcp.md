@@ -45,7 +45,7 @@ second configured server.
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `screenshot` | `region?` | PNG + `{width, height, scale_factor}` |
+| `screenshot` | `region?, save?` | PNG + `{width, height, scale_factor}`, and `saved` + `vdo` with `save` |
 | `click` | `x, y, button=1, count=1` | screenshot after settle |
 | `move` | `x, y` | `{x, y}` |
 | `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
@@ -88,9 +88,26 @@ nothing.
 
 ## Leaving a Script Behind
 
-Coordinates here are the ones `vncdo` takes under the same `--scale-down`
-value, so a step that worked is also a `.vdo` line: `click(x=640, y=400)`
-is `click 1 640 400`. An agent that should leave a replayable test writes
-those lines as it goes, under a `scale-down auto` line, as
-[llms.txt](llms.txt) describes, and `vncdo FILE` replays it with no model
-in the loop.
+Every tool that acts adds `vdo` to its result: the step as a `.vdo` line
+under the same `--scale-down` value. `click(x=640, y=400)` returns
+`"vdo": "click 1 640 400 stable 0.5"`, the `stable` standing for the settle
+wait, which is left out when the screen never settled. `move`,
+`wait_stable` and `resize` return theirs too; `info` and a plain
+`screenshot` have none. A `type_text` line carries the text it typed.
+
+`screenshot(save="dialog.png")` writes the PNG it returns as a reference
+image and answers `"vdo": "expect dialog.png"`, or `rexpect dialog.png X Y`
+for a region. The file is the screenshot exactly, scaled down and stamped
+with its scale factor, without the pointer, which is what `expect`
+compares. Saving needs `--output-dir DIR` at launch; without it `save` is a
+`USAGE` error, and so is any name that is not a `.png` inside `DIR`. The
+launch command is where a user grants the server somewhere to write.
+
+```
+claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver --output-dir flow
+```
+
+An agent that should leave a replayable test appends each `vdo` once the
+step has worked to `DIR/test.vdo`, under a `scale-down` line giving the
+server's `--scale-down` value (`scale-down auto` by default), and
+`cd DIR && vncdo test.vdo` replays it with no model in the loop.

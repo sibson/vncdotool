@@ -6,9 +6,11 @@ import base64
 import io
 import json
 import os
+import shlex
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, Union
 
 from twisted.internet import reactor
@@ -49,11 +51,13 @@ RECONNECT_AFTER = frozenset({
 INSTRUCTIONS = (
     "Drives one machine over VNC. Acting tools return a screenshot taken once the screen has gone "
     "`settle` seconds without changing; pass screenshot=false to batch actions and take one "
-    "screenshot at the end. Coordinates are in the screenshot's pixels."
+    "screenshot at the end. Coordinates are in the screenshot's pixels. Each tool that acts returns `vdo`, "
+    "the step as a line of a vncdo script that replays it."
 )
 
 DESCRIPTIONS = {
-    "screenshot": "The screen, or the [x, y, width, height] region of it, as a PNG, with its size and scale factor.",
+    "screenshot": "The screen, or the [x, y, width, height] region of it, as a PNG, with its size and scale factor. "
+                  "save writes it as a .png reference under the server's --output-dir and returns the expect line.",
     "click": "Click mouse button (1 left, 2 middle, 3 right) count times at x, y.",
     "move": "Move the pointer to x, y without clicking.",
     "drag": "Press button at x1, y1, move to x2, y2 and release it there.",
@@ -84,6 +88,7 @@ class Config:
     tls_insecure_skip_verify: bool = False
     dialect: str = "standard"
     force_caps: bool = False
+    output_dir: str | None = None
 
 
 @dataclass
@@ -93,6 +98,7 @@ class Shot:
     height: int
     scale_factor: int
     settled: bool | None = None
+    saved: str | None = None
 
 
 def error_kind(exc: BaseException) -> ExitStatus:
@@ -124,6 +130,33 @@ def check_region(region: list[int] | None) -> None:
 def check_button(button: int) -> None:
     if button not in (1, 2, 3):
         raise UsageError(f"button takes 1 (left), 2 (middle) or 3 (right), not {button}; scroll turns the wheel")
+
+
+def vdo_line(*commands: list[Any]) -> str:
+    return " ".join(
+        shlex.join(format(word, "g") if isinstance(word, float) else str(word) for word in command)
+        for command in commands
+    )
+
+
+def unsettled(value: Any) -> bool:
+    return (value.settled if isinstance(value, Shot) else value) is False or value == {"settled": False}
+
+
+def click_script(x: int, y: int, button: int, count: int) -> list[list[Any]]:
+    script: list[list[Any]] = [["dclick" if count > 1 else "click", button, x, y]]
+    if count == 3:
+        script.append(["click", button])
+    return script
+
+
+def drag_script(x1: int, y1: int, x2: int, y2: int, button: int) -> list[list[Any]]:
+    script: list[list[Any]] = [["move", x1, y1], ["mousedown", button]]
+    for step in range(1, DRAG_STEPS + 1):
+        script.append(["pause", DRAG_STEP_PAUSE])
+        script.append(["move", x1 + (x2 - x1) * step // DRAG_STEPS, y1 + (y2 - y1) * step // DRAG_STEPS])
+    script.append(["mouseup", button])
+    return script
 
 
 class MCPFactory(VNCDoToolFactory):
@@ -198,8 +231,21 @@ class Session:
         finally:
             client.timeout = self.proxy_timeout(0)
 
-    def shot(self, region: list[int] | None = None) -> Shot:
+    def save_path(self, name: str) -> Path:
+        if self.config.output_dir is None:
+            raise UsageError("save needs vncdo-mcp started with --output-dir DIR")
+        root = Path(self.config.output_dir).resolve()
+        path = (root / name).resolve()
+        if path == root or not path.is_relative_to(root):
+            raise UsageError(f"save takes a path inside --output-dir {self.config.output_dir}, not {name!r}")
+        if path.suffix.lower() != ".png":
+            raise UsageError(f"save writes a PNG, the only format that carries the scale factor expect reads; "
+                             f"name it .png, not {name!r}")
+        return path
+
+    def shot(self, region: list[int] | None = None, save: str | None = None) -> Shot:
         check_region(region)
+        path = None if save is None else self.save_path(save)
         client = self.client()
         out = io.BytesIO()
         out.name = "screenshot.png"
@@ -208,7 +254,12 @@ class Session:
         else:
             client.captureScreen(out, timeout=self.config.timeout or None)
         width, height = client.captured_size
-        return Shot(out.getvalue(), width, height, client.scale_factor)
+        shot = Shot(out.getvalue(), width, height, client.scale_factor)
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(shot.png)
+            shot.saved = str(path)
+        return shot
 
     def after_action(self, settle: float, screenshot: bool) -> Acted:
         settled = True
@@ -313,23 +364,33 @@ def build_server(session: Session) -> Any:
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vncdo-mcp")
     server = MCPServer("vncdotool", instructions=INSTRUCTIONS)
 
-    def result(value: Any) -> CallToolResult:
+    def result(value: Any, script: list[list[Any]], settle: float) -> CallToolResult:
         content: list[Any] = []
+        summary = value
         if isinstance(value, Shot):
             content.append(ImageContent(
                 type="image", data=base64.b64encode(value.png).decode(), mime_type="image/png"
             ))
-            summary: dict[str, Any] = {
-                "width": value.width, "height": value.height, "scale_factor": value.scale_factor
-            }
+            summary = {"width": value.width, "height": value.height, "scale_factor": value.scale_factor}
             if value.settled is not None:
                 summary["settled"] = value.settled
-            value = summary
-        if value is not None:
-            content.append(TextContent(type="text", text=json.dumps(value)))
+            if value.saved is not None:
+                summary["saved"] = value.saved
+        if script:
+            if settle > 0 and not unsettled(value):
+                script = [*script, ["stable", settle]]
+            summary = {**(summary or {}), "vdo": vdo_line(*script)}
+        if summary is not None:
+            content.append(TextContent(type="text", text=json.dumps(summary)))
         return CallToolResult(content=content)
 
-    async def call(tool: str, arguments: dict[str, Any], fn: Callable[[], Any]) -> CallToolResult:
+    async def call(
+        tool: str,
+        arguments: dict[str, Any],
+        fn: Callable[[], Any],
+        script: list[list[Any]] | None = None,
+        settle: float = 0,
+    ) -> CallToolResult:
         def run() -> Any:
             try:
                 return fn()
@@ -345,56 +406,67 @@ def build_server(session: Session) -> Any:
             error = {"kind": kind.name, "message": str(exc) or type(exc).__name__,
                      "command": describe_call(tool, arguments)}
             return CallToolResult(content=[TextContent(type="text", text=json.dumps(error))], is_error=True)
-        return result(value)
+        return result(value, script or [], settle)
 
     def tool(fn: Callable[..., Any]) -> Callable[..., Any]:
         return server.tool(description=DESCRIPTIONS[fn.__name__], structured_output=False)(fn)
 
     @tool
-    async def screenshot(region: list[int] | None = None) -> CallToolResult:
-        return await call("screenshot", {"region": region}, lambda: session.shot(region))
+    async def screenshot(region: list[int] | None = None, save: str | None = None) -> CallToolResult:
+        script = None
+        if save is not None:
+            script = [["rexpect", save, *region[:2]] if region else ["expect", save]]
+        arguments = {"region": region} if save is None else {"region": region, "save": save}
+        return await call("screenshot", arguments, lambda: session.shot(region, save), script)
 
     @tool
     async def click(
         x: int, y: int, button: int = 1, count: int = 1, screenshot: bool = True, settle: float = SETTLE
     ) -> CallToolResult:
         return await call("click", {"x": x, "y": y, "button": button, "count": count},
-                          lambda: session.click(x, y, button, count, settle, screenshot))
+                          lambda: session.click(x, y, button, count, settle, screenshot),
+                          click_script(x, y, button, count), settle)
 
     @tool
     async def move(x: int, y: int) -> CallToolResult:
-        return await call("move", {"x": x, "y": y}, lambda: session.move(x, y))
+        return await call("move", {"x": x, "y": y}, lambda: session.move(x, y), [["move", x, y]])
 
     @tool
     async def drag(
         x1: int, y1: int, x2: int, y2: int, button: int = 1, screenshot: bool = True, settle: float = SETTLE
     ) -> CallToolResult:
         return await call("drag", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "button": button},
-                          lambda: session.drag(x1, y1, x2, y2, button, settle, screenshot))
+                          lambda: session.drag(x1, y1, x2, y2, button, settle, screenshot),
+                          drag_script(x1, y1, x2, y2, button), settle)
 
     @tool
     async def scroll(
         x: int, y: int, direction: str, amount: int = 3, screenshot: bool = True, settle: float = SETTLE
     ) -> CallToolResult:
         return await call("scroll", {"x": x, "y": y, "direction": direction, "amount": amount},
-                          lambda: session.scroll(x, y, direction, amount, settle, screenshot))
+                          lambda: session.scroll(x, y, direction, amount, settle, screenshot),
+                          [["scroll", direction, amount, x, y]], settle)
 
     @tool
     async def type_text(text: str, screenshot: bool = True, settle: float = SETTLE) -> CallToolResult:
-        return await call("type_text", {"text": text}, lambda: session.type_text(text, settle, screenshot))
+        return await call("type_text", {"text": text}, lambda: session.type_text(text, settle, screenshot),
+                          [["type", text.replace("\r", "")]], settle)
 
     @tool
     async def key(combo: str, screenshot: bool = True, settle: float = SETTLE) -> CallToolResult:
-        return await call("key", {"combo": combo}, lambda: session.key(combo, settle, screenshot))
+        return await call("key", {"combo": combo}, lambda: session.key(combo, settle, screenshot),
+                          [["key", combo]], settle)
 
     @tool
     async def wait_stable(seconds: float = 1.0, region: list[int] | None = None) -> CallToolResult:
+        script = [["rstable", seconds, *region] if region else ["stable", seconds]]
         return await call("wait_stable", {"seconds": seconds, "region": region},
-                          lambda: session.wait_stable(seconds, region))
+                          lambda: session.wait_stable(seconds, region), script)
 
     @tool
     async def resize(width: int, height: int) -> CallToolResult:
-        return await call("resize", {"width": width, "height": height}, lambda: session.resize(width, height))
+        return await call("resize", {"width": width, "height": height}, lambda: session.resize(width, height),
+                          [["resize", width, height]])
 
     @tool
     async def info() -> CallToolResult:
@@ -425,6 +497,8 @@ def parse_args(argv: list[str] | None = None) -> Config:
                         help="speak the RFB variant used by this server [%(default)s]")
     parser.add_argument("--force-caps", action="store_true",
                         help="for non-compliant servers, send shift-LETTER, ensures capitalization works")
+    parser.add_argument("--output-dir", metavar="DIR",
+                        help="let screenshot save reference images, at paths inside DIR; without it nothing is written")
     options = parser.parse_args(argv)
     if options.timeout < 0:
         parser.error(f"--timeout takes 0 or more seconds, not {options.timeout:g}")
@@ -438,6 +512,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         tls_insecure_skip_verify=options.tls_insecure_skip_verify,
         dialect=options.dialect,
         force_caps=options.force_caps,
+        output_dir=options.output_dir,
     )
 
 

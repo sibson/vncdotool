@@ -4,6 +4,7 @@ import asyncio
 import base64
 import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
@@ -56,6 +57,32 @@ class DrivesTheServer:
         with Image.open(SCENES_DIR / f"{self.scene}.png") as oracle:
             expected = VNCDoToolClient._shrink(oracle.convert("RGB"), 2)
         assert_images_match(self, image, expected, f"{self.server.name}-mcp-{self.scene}")
+
+    async def record(self, argv: list[str]) -> list[str]:
+        steps = (
+            ("key", {"combo": self.scene, "screenshot": False}),
+            ("wait_stable", {"seconds": 1.0}),
+            ("screenshot", {"save": f"{self.scene}.png"}),
+        )
+        lines = []
+        async with Client(StdioServerParameters(command=argv[0], args=argv[1:])) as client:
+            for tool, arguments in steps:
+                called = await client.call_tool(tool, arguments)
+                self.assertFalse(called.is_error, f"{self.server.name}: {tool}: {called.content}")
+                lines.append(json.loads(called.content[-1].text)["vdo"])
+        return lines
+
+    def test_the_vdo_lines_and_saved_reference_replay_through_vncdo(self) -> None:
+        with tempfile.TemporaryDirectory() as flow:
+            reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
+            self.assertEqual(reset.returncode, 0, reset.stderr)
+            budget = 3 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
+            lines = asyncio.run(asyncio.wait_for(self.record([*self.mcp_argv(), "--output-dir", flow]), budget))
+            Path(flow, "test.vdo").write_text("\n".join([f"scale-down {SCALE_BOX}", *lines, ""]))
+            reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
+            self.assertEqual(reset.returncode, 0, reset.stderr)
+            replayed = run_vncdo(self.server, "test.vdo", cwd=flow)
+            self.assertEqual(replayed.returncode, 0, f"{self.server.name}: {lines}: {replayed.stderr}")
 
 
 class TestMCPKasmVNCPointer(FleetTestCase):
