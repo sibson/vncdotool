@@ -97,6 +97,7 @@ def log_exceptions(
     type_: type[BaseException], value: BaseException, tb: TracebackType | None
 ) -> None:
     log.critical("Unhandled exception:", exc_info=(type_, value, tb))
+    print(f"error: {type_.__name__}: {value}", file=sys.stderr)
 
 
 def log_connected(pcol: TClient) -> TClient:
