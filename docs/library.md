@@ -52,7 +52,7 @@ client.expectScreen('login_success.png', fuzz=16)
 
 What a capture does about the mouse pointer can only be set here, at
 connect time: `cursor` takes a `CursorMode` or the string
-[`vncdo --cursor`](usage.md#basic-usage) takes (`none` is
+[`vncdo --cursor`](vncdo.md#the-pointer-in-captures) takes (`none` is
 `CursorMode.OMIT`):
 
 ```python
