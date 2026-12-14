@@ -1,17 +1,67 @@
 # vncdo-replay
 
+```
+vncdo-replay --server [options] CAPTURE.zip
+vncdo-replay [options] CAPTURE.zip [CMD CMDARGS...]
+```
+
+`vncdo-replay` plays back a capture that
+[`vnclog --capture-raw`](vnclog.md#-capture-raw) wrote. It has two modes,
+run as two processes, because serving the recorded bytes and driving the
+session are two jobs: with `--server` it is a VNC server that sends what
+the original server sent; without it, it is the client that sends what the
+original client sent. [Capturing a Session](capture.md) shows the two
+together.
+
+Options go before CAPTURE.zip. Everything after it is a command, so an
+option written there is not read as one.
+
+A CAPTURE.zip that is not a capture archive exits 2, naming what is
+missing.
+
 ## Client Mode
 
-Trailing arguments are `vncdo` commands appended to the recorded ones, so
-this replays the session and then takes a screenshot of where it ended up:
+```
+> vncdo-replay ./my-bug-capture.zip
+> vncdo-replay ./my-bug-capture.zip capture screen.png
+```
 
-```
-vncdo-replay ./my-bug-capture.zip capture screen.png
-```
+Without `--server`, vncdo-replay runs the archive's recorded `session.vdo`
+through [`vncdo`](vncdo.md), connecting to the replay server. Commands after
+CAPTURE.zip are `vncdo` [commands](commands.md) run after the recorded ones:
+the second line above replays the session and then takes a screenshot of
+where it ended up. An archive that recorded no `session.vdo`, with no
+commands given either, exits 2.
+
+It is a `vncdo` run in every other way: `vncdo`'s
+[exit status](vncdo.md#exit-status), and the `VNCDOTOOL_*` variables that
+set `vncdo`'s defaults apply to it too.
+
+### `-s`, `--connect`
+
+`-s ADDRESS` is the replay server to connect to, `127.0.0.1::5999` by
+default, which is where `--server` listens. It takes the addresses
+[`vncdo -s`](vncdo.md#-s-server) does. It is spelled `--connect` in full,
+because `--server` here means the other mode.
+
+### `-p`, `--password`
+
+`-p PASSWORD` is passed on to `vncdo`. An ordinary capture's handshake asks
+for no password, so it is needed only for an archive recorded with
+`--capture-raw-unsafe` whose original handshake asked for one; give the
+password the original client used. Without it such a replay prompts on the
+terminal, or with none exits 3.
 
 ## Server Mode
 
-### Waiting for the client
+```
+> vncdo-replay --server ./my-bug-capture.zip
+```
+
+`--server` serves the recorded bytes to whatever client connects: client
+mode, a GUI viewer, or a hand-written `vncdo` line. It takes no commands;
+given some, it exits 2. Serving one client, it exits once that client
+disconnects.
 
 The handshake is a conversation: the client replies partway through, and what
 it says next depends on what it was sent. So it goes out a step at a time,
@@ -34,10 +84,41 @@ Once the recording runs out the connection is left open. The original server
 hung up because its client did, and hanging up here instead would cut short
 whatever the live client is still doing with the bytes it has.
 
-If the client goes quiet, `--server` warns rather than sitting silent;
-`--client-timeout 0` turns that warning off.
+Pacing needs a grammar for the archive's auth type. One negotiating `tight`,
+`vencrypt`, `rsa-aes`, or MS-Logon can't be paced against the client's
+replies, so `--server` serves it unpaced, with a warning.
 
-### What replay cannot reproduce
+### `--listen`
+
+`--listen PORT` is the TCP port to listen on, 5999 by default.
+
+### `--bind`
+
+`--bind ADDR` is the interface to listen on, `127.0.0.1` by default, so only
+local clients can connect. A `--capture-raw-unsafe` archive is served with
+its original handshake, which replays whatever credentials that exchange
+carried; give `--bind` only for a capture you know carries nothing
+sensitive.
+
+### `--client-timeout`
+
+`--client-timeout SECONDS` warns when the client has sent nothing for that
+long, 30 by default, rather than sitting silent; `0` turns the warning off.
+It only warns: the connection stays open.
+
+### `--forever`
+
+`--forever` accepts a new client each time one disconnects, serving each
+the same recording, rather than exiting after the first.
+
+## Both Modes
+
+### `-v`, `--verbose`
+
+`-v` logs debugging detail, in server mode including a hexdump of the bytes
+the client sends.
+
+## What Replay Cannot Reproduce
 
 A capture is a recording, not a server. It answers the questions the original
 session happened to ask, and nothing else: scroll somewhere the original
@@ -45,14 +126,4 @@ never scrolled and there are no bytes for it.
 
 A `--capture-raw-unsafe` archive keeps its original handshake, so it is
 served verbatim and only suits a client configured the way the original one
-was -- the same password, the same security type. Client mode takes `-p
-PASSWORD` for exactly this case, when the preserved handshake demands one.
-It also replays whatever credentials that exchange carried, which is why
-`--server` binds to `127.0.0.1`. Pass `--bind` only for a capture you
-know carries nothing sensitive.
-
-Pacing still needs a grammar for the archive's auth type. One negotiating
-`tight`, `vencrypt`, `rsa-aes`, or MS-Logon can't be paced against the
-client's replies, so `--server` falls back to serving it unpaced, with a
-warning.
-
+was -- the same password, the same security type.

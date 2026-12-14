@@ -60,7 +60,7 @@ def load_capture(archive_path: str) -> Capture:
             if "s2c.bin" not in names:
                 raise ValueError(
                     f"{archive_path!r}: no s2c.bin inside -- expected a "
-                    "`vnclog --capture-raw` archive (see docs/capture.rst)"
+                    "`vnclog --capture-raw` archive (see docs/capture.md)"
                 )
             return Capture(
                 s2c=archive.read("s2c.bin"),
@@ -70,7 +70,7 @@ def load_capture(archive_path: str) -> Capture:
     except zipfile.BadZipFile as exc:
         raise ValueError(
             f"{archive_path!r}: not a zip archive ({exc}) -- expected a "
-            "`vnclog --capture-raw` archive (see docs/capture.rst)"
+            "`vnclog --capture-raw` archive (see docs/capture.md)"
         )
 
 

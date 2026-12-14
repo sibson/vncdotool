@@ -215,5 +215,14 @@ reference on servers that paint it in until the first pointer event, as
 
 ## Record a Script
 
-[vnclog](vnclog.md) records a session driven from a VNC viewer as a
-`.vdo` script.
+Writing a long script by hand is slow. [vnclog](vnclog.md) sits between a
+VNC viewer and the server, and writes what you do in the viewer as a
+script; close the viewer to stop, then replay it:
+
+```
+> vnclog --viewer vncviewer keylog.vdo
+> vncdo keylog.vdo
+```
+
+A recording has no `expect`, since it records only input: add one wherever
+the replay should wait for the screen to catch up.

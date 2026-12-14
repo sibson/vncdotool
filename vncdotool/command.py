@@ -891,7 +891,7 @@ def vnclog() -> None:
         "--capture-raw",
         metavar="FILE.zip",
         help="write a raw wire capture (auth stripped, replaced by a none-auth "
-        "handshake) to FILE.zip, ready to attach to an issue -- see docs/capture.rst. "
+        "handshake) to FILE.zip, ready to attach to an issue -- see docs/capture.md. "
         "FILE.zip must not exist; OUTPUT is implied (session.vdo inside the archive) "
         "and should be omitted.",
     )
@@ -1241,7 +1241,7 @@ def vncdo_replay() -> None:
         usage="%(prog)s [options] CAPTURE.zip [CMD CMDARGS...]",
         description="Replay a vnclog --capture-raw archive. Without --server, runs the "
         "session.vdo recorded inside CAPTURE.zip through vncdo, plus any commands given "
-        "after it. See docs/capture.rst.",
+        "after it. See docs/vncdo-replay.md.",
     )
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     parser.add_argument(
