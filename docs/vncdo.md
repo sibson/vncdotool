@@ -1,14 +1,15 @@
 # vncdo
 
-```
-vncdo [options] CMD CMDARGS... | FILE | -
-```
-
 `vncdo` connects to one VNC server, runs a list of commands against it in
 order, and disconnects. This page covers what is set when it starts: its
 options, the environment variables, server addresses, output and the exit
 status. The commands themselves, and how a `.vdo` script is read, are in the
-[Command Reference](commands.md).
+[Command Reference](commands.md); [Usage](usage.md) walks through both by
+task.
+
+```
+vncdo [options] CMD CMDARGS... | FILE | -
+```
 
 Options go before the first command. Everything from the first command on is
 the command list, so an option written after a command is read as a command
@@ -58,24 +59,15 @@ instead:
 ```
 
 A password the server rejects exits 3. A password given to a server that
-asks for none is not sent.
+asks for none is not sent. One the server asks for and was not given is
+prompted for, or with no terminal exits 3; see
+[Credentials Without a Terminal](#credentials-without-a-terminal).
 
 ### `-u`, `--username`
 
 `-u USERNAME` is for servers that ask for a username as well as a password:
 the VeNCrypt subtypes `TLSPlain` and `X509Plain`, and macOS Screen Sharing.
 The default is `VNCDOTOOL_USERNAME`.
-
-### Credentials Without a Terminal
-
-When the server asks for a password, or a username and password, and they
-were not given, vncdo prompts for them on the terminal. With no terminal to
-prompt on -- CI, a container, a cron job -- it exits 3 at once instead,
-naming the options it needed. A piped script still gets its password
-prompt, since that reads the terminal, not stdin; a username is read from
-stdin, so with a piped script vncdo exits 3 asking for `-u` rather than
-take a line of the script. A VeNCrypt server that also offers a subtype
-needing no credentials gets that subtype rather than a prompt.
 
 ### `-t`, `--timeout`
 
@@ -137,6 +129,17 @@ command line wins over the environment.
 
 `SSL_CERT_FILE` names a PEM file of trust roots for `wss://` addresses; see
 [`-s`](#-s-server).
+
+## Credentials Without a Terminal
+
+When the server asks for a password, or a username and password, and they
+were not given, vncdo prompts for them on the terminal. With no terminal to
+prompt on -- CI, a container, a cron job -- it exits 3 at once instead,
+naming the options it needed. A piped script still gets its password
+prompt, since that reads the terminal, not stdin; a username is read from
+stdin, so with a piped script vncdo exits 3 asking for `-u` rather than
+take a line of the script. A VeNCrypt server that also offers a subtype
+needing no credentials gets that subtype rather than a prompt.
 
 ## TLS, with VeNCrypt
 
