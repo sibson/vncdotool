@@ -272,7 +272,7 @@ a script can tell a server that is down from one that rejected the password:
 | 30   | `COMMAND_FAILED` | an action failed, such as writing a capture to an unwritable path |
 | 40   | `TIMEOUT` | connecting, or one `expect`, `stable`, `capture` or `resize`, waited longer than `--timeout` |
 
-The name is the `kind` that [`--json`](vncdo.md#machine-readable-output) and the MCP server report. Single digits are for things you supplied: the command line and the
+The name is the `kind` that `--json` and the MCP server report. Single digits are for things you supplied: the command line and the
 credentials. Failures out on the wire are grouped in tens by cause, so
 new codes can be added to a group later. Match on the group when you
 only care about the category.
@@ -331,6 +331,38 @@ script written in scaled mode replays with no flag; a `--scale-down` or
 relative paths of `capture`, `rcapture`, `expect` and `rexpect` are read and
 written there, so `vncdo -C outputs test.vdo` replays a script whose lines
 name references bare.
+
+## Machine-Readable Output
+
+`--json` prints one JSON object on stdout when the run ends, whether it
+succeeded or not, for a script or an agent to parse instead of reading
+stderr:
+
+```
+> vncdo --json move 640 400 capture s.png
+{"exit_status": 0,
+ "desktop": {"name": "x11", "width": 1280, "height": 800, "scale_factor": 1},
+ "pointer": {"x": 640, "y": 400},
+ "captures": [{"path": "s.png", "width": 1280, "height": 800}],
+ "error": null}
+```
+
+(printed on one line; wrapped here). `exit_status` is the process's own exit
+status. `desktop` is null when the connection never completed, and
+`pointer` with it. `captures` lists every file written, with the size
+written. On failure `error` is `{"kind", "message", "command"}`: `kind` is
+the exit status's name from [the table](#exit-status), `message` what stderr says, and `command` the
+command that failed as typed (`expect done.png 5`), or null when none had
+started, written back as a shell would quote it. A failing `type` gives the
+length of its text rather than the text, which may be a password. A usage
+error found once the options are read, such as an unknown command, still
+prints the object, with `kind` `USAGE`; one in the options themselves, such
+as an unknown option, exits 2 with stdout empty, since `--json` was not yet
+known. With `--json` the `pointer` command prints nothing of its own; its
+answer is in the object.
+
+Without `--json`, vncdo prints nothing on stdout but what `pointer` asks
+for, so a script that pipes it today sees no change.
 
 ## Running Scripts
 
