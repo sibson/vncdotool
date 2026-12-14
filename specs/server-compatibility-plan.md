@@ -13,8 +13,8 @@ phased plan to close them.
 |---|---|---|
 | Protocol versions | 3.3, 3.7, 3.8 + quirks: 3.889 (Apple ARD), 4.0 (Intel AMT), 4.1/5.0 (RealVNC) | Unknown versions are logged but negotiation picks the highest known version ≤ server's |
 | Security types | None (1), VNC Authentication (2), VeNCrypt (19), ARD Diffie-Hellman (30) | VeNCrypt covers every TLS-backed subtype; bare Plain is refused as cleartext, SASL and Ident are unimplemented. Anything else → "no security type in common" and disconnect |
-| Encodings | Raw, CopyRect, RRE, CoRRE, Hextile, ZRLE | No Tight, no TRLE, no JPEG quality/compression level pseudo-encodings |
-| Pseudo-encodings | Cursor, DesktopSize, LastRect, QEMU Extended Key Event | Fence is answered but not offered, and never initiated; no ExtendedDesktopSize, ContinuousUpdates, Extended Clipboard |
+| Encodings | Raw, CopyRect, RRE, CoRRE, Hextile, ZRLE, Tight | No TRLE; Tight's unimplemented parts are in `docs/usage.md` (Encodings) |
+| Pseudo-encodings | Cursor, PointerPos, DesktopSize, ExtendedDesktopSize, LastRect, QEMU Extended Key Event, JPEG Quality Level | Fence is answered but not offered, and never initiated; no ContinuousUpdates, Extended Clipboard |
 | Transports | TCP, Unix socket, WebSocket (`ws://`, `wss://`), TLS via VeNCrypt | An X509 certificate is verified against the address dialled, so VeNCrypt over a WebSocket URL has no hostname to check and is refused |
 
 **Test coverage:** unit tests with hand-crafted byte strings; functional
@@ -29,7 +29,8 @@ installed. No other server implementation is exercised anywhere.
   19 is enough — the fleet's wayvnc proves the case. Proxmox and other
   TLS-fronted servers need VeNCrypt: #138. RA2 itself is still
   unsupported, so a server offering only 5/129 fails.
-- **Unsupported encodings**: servers that assume Tight support: #264.
+- **Unsupported encodings**: servers that assume Tight support: #264,
+  closed by Phase 2.1.
 - **Pixel-format assumptions**: black or corrupted captures when a server
   ignores the client's `SetPixelFormat` or uses a format outside what
   `vncdotool/pixelformat.py` maps: #90, #275. The ZRLE decoder (still on
@@ -50,7 +51,7 @@ installed. No other server implementation is exercised anywhere.
   is parsed as *unsigned* (`!xxxI`), but TigerVNC's Extended Clipboard
   sends a *negative* length, which vncdotool then treats as a gigantic read
   that never completes.
-- **Missing protocol features users need**: SetDesktopSize (#301),
+- **Missing protocol features users need**: SetDesktopSize (#301, since done),
   ContinuousUpdates/Fence for sync and capture performance (#66, #201,
   #273), WebSocket transport (#259), choosing depth/encoding from the
   command-line tool (#167, #168), QEMU keysym gaps for symbol characters
@@ -142,9 +143,9 @@ unit tests cover version quirks, signed cut-text lengths, and CoRRE.
 Goal: the default configurations of TigerVNC, TightVNC, UltraVNC, QEMU,
 and TLS-fronted servers work out of the box. Ordered by expected impact:
 
-1. **Tight encoding** (decode; plus Tight auth type 16 negotiation, which
-   TightVNC requires before falling back to VNC auth). Default encoding
-   for the largest cluster of servers. (#264)
+1. ~~**Tight encoding**~~: decoding done (#264), see `tight-encoding.md`.
+   Still open: Tight auth type 16 negotiation, which TightVNC requires
+   before falling back to VNC auth.
 2. ~~**VeNCrypt security type (19)**~~: done, every TLS-backed subtype.
    Bare Plain is refused by design, SASL and Ident are unimplemented.
    The wayvnc case in #310 is measured, not inferred: the fleet runs one,
@@ -169,8 +170,8 @@ pixel-exact against reference images for every supported pixel format.
 
 ### Phase 3, Protocol features that modern servers expect
 
-- **ExtendedDesktopSize** pseudo-encoding + **SetDesktopSize** client
-  message (#301), replacing the legacy DesktopSize-only path.
+- ~~**ExtendedDesktopSize** pseudo-encoding + **SetDesktopSize** client
+  message (#301)~~: done, as the `resize` command.
 - **ContinuousUpdates**, and *initiating* Fence, for reliable
   synchronization and faster captures (#66, #201, #273). Answering a
   server's fence already ships; the encoding stays unoffered until a
@@ -193,7 +194,7 @@ pixel-exact against reference images for every supported pixel format.
 - Maintain the hand-written caveats table in this doc; revisit
   auto-generation only if someone asks for it.
 - Add a "compatibility bug" issue template asking for server product +
-  version, and a one-liner to record a `vncdolog --capture` directory;
+  version, and a one-liner to record a `vnclog --capture-raw` archive;
   each confirmed bug contributes a distilled unit test before it is
   closed.
 - Add `server:<name>` issue labels and a `vncdo probe`-style diagnostic
@@ -313,13 +314,10 @@ self-hosted runner). Until promoted, the supply chain for these is the
 community, so contributing a capture must be a paved road (detailed in
 [testing-framework.md](testing-framework.md)):
 
-1. **Record**: `vncdolog --capture DIR` sits between the reporter's
-   client (or a `vncdo` script) and their server; out comes a capture
-   directory: `session.vdo`, raw `s2c.bin`/`c2s.bin` streams, and
-   `meta.json` (server version string, security types offered, geometry).
-   The proxy removes secrets by construction: the auth exchange is stripped
-   at capture time and a `none`-auth handshake recorded in its place, never
-   trusted to manual editing.
+1. **Record**: `vnclog --capture-raw` sits between the reporter's client
+   (or a `vncdo` script) and their server and writes an archive
+   (`docs/capture.md` says what is in it). The proxy removes secrets by
+   construction rather than trusting them to manual editing.
 2. **Submit**: attach the capture to a "compatibility bug" or "server
    report" issue. Captures are issue-thread evidence, not repo fixtures.
 3. **Distill**: a maintainer replays the capture at the real client with

@@ -138,7 +138,7 @@ default.
 default; the token tunes one wait. One script can wait on a smooth login dialog
 and then on a desktop playing video, which the option alone cannot express.
 
-`expect somescreen.png 0` -- the spelling in `docs/usage.rst` and in every
+`expect somescreen.png 0` -- the spelling in `docs/usage.md` and in every
 script that copied it -- goes on meaning "exact." A script passing a large RMS
 number gets a lax match rather than the tight one it asked for; the number is
 on a different scale now. That is a breaking change, taken deliberately while
@@ -252,10 +252,10 @@ entry for the breaking change, under `(UNRELEASED)`.
 **3. The command-line surface.** `--fuzz` and `--blur` parsed and
 validated (fuzz 0..255, blur non-negative), onto the factory. `expect` and
 `rexpect` take their trailing number only when the next token parses as one,
-which incidentally fixes a live bug: `docs/usage.rst` documents `expect
+which incidentally fixes a live bug: `docs/usage.md` documents `expect
 password_prompt.png` with no number, and today that spelling dies on an
 unhandled `IndexError` from `float(args.pop(0))`. The `expect` and `rexpect`
-help text in `command.py`, the `docs/usage.rst` prose, and cases in
+help text in `command.py`, the `docs/usage.md` prose, and cases in
 `tests/unit/test_command.py`.
 
 **4. The goldens.** `conditions.json` grows a shape per tolerance kind: a

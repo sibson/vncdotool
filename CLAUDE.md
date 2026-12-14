@@ -22,7 +22,7 @@ two halves of a functional test disagree about what they're testing.
 
 Never start the Twisted reactor in a unit test. `vncdotool/api.py` runs the
 reactor in a daemon thread and a reactor cannot be restarted
-(`docs/library.rst` documents this design), so a test that touches
+(`docs/library.md` documents this design), so a test that touches
 `api.connect` poisons or hangs the rest of the run. The functional suite
 (`make test-func`) is the place for whole-client behaviour: every scenario
 shells out to the real `vncdo` CLI via `subprocess.run` against the fleet

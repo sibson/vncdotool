@@ -18,7 +18,7 @@ point; see [the exit status table](usage.md#exit-status) for what the codes mean
 Save the whole screen to FILENAME. The extension chooses the image format
 and must be one of `png`, `jpg`, `jpeg`, `gif` or `bmp`; anything
 else is rejected before connecting, exit 2. A path that cannot be written
-exits 30. Needs [Pillow](https://pillow.readthedocs.io/).
+exits 30.
 
 ## click BUTTON [X Y]
 
@@ -58,7 +58,13 @@ the next command rather than reported.
 
 A screen that never matches gives up after `--timeout` seconds (60 unless
 set; `0` waits forever), exit 40. A target image larger than
-the screen can never match and fails immediately, exit 30. Needs [Pillow](https://pillow.readthedocs.io/).
+the screen can never match and fails immediately, exit 30.
+
+A FUZZ written for vncdotool 1.x measured the root-mean-square difference
+of two histograms, on another scale, and cannot be converted: pick it again.
+`0` still means exact. The per-pixel bound is far stricter than the old
+number suggests -- a 2x2 patch changing color scores 126 where the old
+measure scored 0.4.
 
 ## key KEY [N]
 
@@ -135,15 +141,14 @@ FACTOR` divides it, so `--warp 2` halves every pause in a script.
 Save the W by H region of the screen at X,Y to FILENAME. Formats and write
 failures are as for `capture`. The region must lie on the screen: one that
 runs off an edge, or that a mid-session desktop resize leaves off the screen,
-fails with a message naming the region and the screen size, exit 30. Needs
-[Pillow](https://pillow.readthedocs.io/).
+fails with a message naming the region and the screen size, exit 30.
 
 ## rexpect FILENAME X Y [FUZZ]
 
 Wait until the region of the screen at X,Y matches the image in FILENAME.
 The region is the size of that image, so only X and Y are given. FUZZ, the
 default bound and the timeout behaviour are as for `expect`, and an
-off-screen region fails as for `rcapture`, exit 30. Needs [Pillow](https://pillow.readthedocs.io/).
+off-screen region fails as for `rcapture`, exit 30.
 
 ## resize WIDTH HEIGHT
 
@@ -167,17 +172,15 @@ command.
 
 Wait until the W by H region of the screen at X,Y stops changing. SECONDS,
 FUZZ and the timeout behaviour are as for `stable`, and an off-screen
-region fails as for `rcapture`, exit 30. Needs [Pillow](https://pillow.readthedocs.io/).
+region fails as for `rcapture`, exit 30.
 
 Waiting on a region is the way past a server that never goes quiet: exclude
 the clock or the blinking cursor, and the rest of the screen can settle.
 
 ## scale-down auto|WxH|N
 
-From this line on, work as `--scale-down` does: captures are shrunk by the
-whole scale factor N, the smallest that fits the screen inside W by H
-(`auto` is 1920x1080) or the N given, and coordinates and the pointer are in
-the shrunk image's pixels. A script written in that mode starts with it, so
+From this line on, work as `--scale-down` does (see
+[Screenshots for a Model](usage.md#screenshots-for-a-model)). A script written in that mode starts with it, so
 it replays with no flag. One that contradicts `--scale-down` is a usage
 error.
 
@@ -203,7 +206,7 @@ The wait takes at least SECONDS, because the absence of a change cannot be
 observed before the window has passed, and longer whenever a late update
 restarts it. A screen that changes more often than that never settles, and
 gives up `--timeout` seconds after the window, exit 40; a window longer than
-`--timeout` is still waited out. Needs [Pillow](https://pillow.readthedocs.io/).
+`--timeout` is still waited out.
 
 ## type TEXT
 

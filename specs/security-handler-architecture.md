@@ -62,7 +62,7 @@ writes; the generator neither knows nor cares.
 
 **Do not change that contract in this migration.** `vncRequestPassword`,
 `sendPassword`, `requestCredentials` and `vncAuthFailed` keep their present
-signatures and semantics. They are published, and `docs/library.rst` documents
+signatures and semantics. They are published, and `docs/library.md` documents
 subclassing.
 
 ## The contract
@@ -121,11 +121,9 @@ Migrate **None, VNC Authentication (2), and ARD Diffie-Hellman (30)**, plus
 the shared SecurityResult tail. This is pre-existing debt being paid before
 new code lands on top of it.
 
-VeNCrypt (19) is not here because it is not on `main` yet; #498 adds it, on its
-own `expect` chain. `_handleSecurityTypes` dispatches per security type, so a
-registry handler and a leftover chain coexist without either knowing about the
-other, and VeNCrypt migrates onto this contract inside #498 rather than being
-rewritten twice.
+VeNCrypt (19) is outside the first pass and runs under this contract as
+`VeNCryptHandler`. `_handleSecurityTypes` dispatches per security type, so
+any one type can move onto the registry without the others knowing.
 
 Out of scope, deliberately:
 

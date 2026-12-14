@@ -54,3 +54,4 @@ plugins:
 
 exclude_docs: |
   rfbproto/
+  snippets/

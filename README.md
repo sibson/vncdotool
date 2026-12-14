@@ -46,22 +46,8 @@ uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver
 
 <!-- mcp-name: io.github.sibson/vncdotool -->
 
-The `vncserver` argument needs to be in the format `address[:display|::port]`. For example:
-
-```
-# connect to 192.168.1.1 on default port 5900
-vncdo -s 192.168.1.1 type "hello world"
-
-# connect to localhost on display :3 (port 5903)
-vncdo -s localhost:3 type "hello world"
-
-# connect to myvncserver.com on port 5902 (two colons needed)
-vncdo -s myvncserver.com::5902 type "hello world"
-
-# connect via IPv6 to localhost on display :3 (port 5903)
-vncdo -s '[::1]:3' type "hello IPv6"
-#         ^   ^ mind those square brackets around the IPv6 address
-```
+`-s` also takes a display, a port, IPv6, a Unix socket or a WebSocket URL; see
+[Server Addresses](https://vncdotool.readthedocs.io/en/latest/usage/#server-addresses).
 
 You can also take a screen capture with:
 

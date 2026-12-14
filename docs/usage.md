@@ -50,8 +50,7 @@ first one left the pointer:
 > vncdo scroll down 3 400 300
 ```
 
-If you have the Python Imaging Library ([Pillow](http://www.pythonware.com/products/pil)) installed you can also
-make screen captures of the session:
+You can also make screen captures of the session:
 
 ```
 > vncdo capture screenshot.png
@@ -89,29 +88,13 @@ On x11vnc and libvncserver `local` is pixel for pixel what `server` captures.
 `--localcursor` and `--nocursor` are still accepted, as aliases for
 `--cursor local` and `--cursor none`.
 
-`api.connect()` takes the same three values, which is the only way a library
-caller can set them:
-
-```python
-from vncdotool import api
-from vncdotool.cursor import CursorMode
-
-client = api.connect('vncserver', cursor=CursorMode.LOCAL)
-```
-
-With [Pillow](http://www.pythonware.com/products/pil) installed, you can wait for the screen to match a known image:
+You can wait for the screen to match a known image, allowing each pixel a
+bound from 0 (exact) to 255; [`expect`](commands.md#expect-filename-fuzz)
+says what the bound measures and what it is when left out. 16 is a
+reasonable place to start:
 
 ```
 > vncdo expect somescreen.png
-```
-
-Every pixel has to be within a bound of the target, a whole number from 0
-(identical) to 255. Left out, the bound is whatever the pixel format cannot
-express, so a 5-bit-red server does not poll forever waiting to reproduce an
-8-bit value. To allow more, write it after the filename or pass
-`--fuzz`:
-
-```
 > vncdo expect somescreen.png 16
 > vncdo --fuzz 16 expect somescreen.png
 ```
@@ -124,16 +107,6 @@ screen. `--blur RADIUS` sets that radius, or `0` turns it off:
 > vncdo --jpeg-quality 5 --fuzz 64 expect somescreen.png
 ```
 
-Before 2.0 the number after the filename was the root-mean-square difference
-between the two images' histograms, a different measurement on a different
-scale, so an old one cannot be converted and has to be picked again.
-`expect somescreen.png 0` still means exact and needs no change; a fuzz of
-16 is a reasonable place to start for anything else.
-
-Expect the new bound to be stricter than the old number suggests. A 2x2 patch
-of the screen changing color scores 126, where the old measurement scored
-0.4 -- histograms record that colors moved, not where or how far.
-
 Putting it all together you can specify multiple actions on a single
 command line. You could automate a login with the following:
 
@@ -145,21 +118,12 @@ command line. You could automate a login with the following:
 When you have no reference image -- because you do not yet know what the
 screen looks like -- wait for the screen to stop changing instead.
 `stable` takes the length of the quiet window, and returns once the screen
-has gone that long without changing by more than the fuzz:
+has gone that long without changing; [`stable`](commands.md#stable-seconds-fuzz)
+says how long that can take:
 
 ```
 > vncdo key f5 stable 1.5 capture loaded.png
 ```
-
-The fuzz is the one `expect` takes, on the same scale and with the same
-default, because it is the same comparison run against the previous frame
-rather than against a file.
-
-It always takes at least the window you ask for, since there is no way to
-observe the absence of a change early, and longer whenever a late update
-restarts the window. A screen that never goes quiet -- a clock, a blinking
-cursor -- never satisfies it, and gives up `--timeout` seconds after the
-window, exit 40.
 
 Sometimes you only care about a portion of the screen, in which case you can
 use rcapture, rexpect, and rstable. For instance, if your login window appears
@@ -170,9 +134,6 @@ at x=100, y=200 and is 400 pixels wide by 250 high you could do:
 > vncdo rexpect region.png 100 200
 > vncdo rstable 1.5 100 200 400 250
 ```
-
-`rstable` is also the way past a server that never goes quiet: wait on a
-region that excludes whatever is animating.
 
 The region has to lie on the screen; [commands](commands.md) says what each command
 does with its arguments and how it fails.
@@ -209,32 +170,25 @@ An option given on the command line wins over the environment:
 
 ## Server Addresses
 
-`-s`/`--server` takes a TCP address as `HOST`, `HOST:DISPLAY` or
-`HOST::PORT`, an IPv6 address in brackets, or the path of a Unix socket:
+`-s`/`--server` takes the address of the server.
+
+--8<-- "docs/snippets/server-address.md"
+
+Quote an address the shell would otherwise read, such as brackets or a URL
+with a query:
 
 ```
 > vncdo -s 10.11.12.13::5901 capture screen.png
+> vncdo -s '[::1]:3' capture screen.png
 > vncdo -s /run/user/1000/vnc.sock capture screen.png
-```
-
-It also takes a `ws://` or `wss://` URL, as QEMU, Selenoid, noVNC and Proxmox
-publish one. Quote it, and keep any path and query -- they name the session:
-
-```
 > vncdo -s 'ws://localhost:4444/vnc/c2ec57a?password=selenoid' capture screen.png
-```
-
-`wss://` always verifies the certificate. Point `SSL_CERT_FILE` at a private
-CA to trust one:
-
-```
 > SSL_CERT_FILE=/etc/ssl/my-ca.pem vncdo -s wss://vnc.example.com/websockify capture screen.png
 ```
 
 ## Encodings
 
-By default vncdo offers the lossless encodings it decodes, most compact
-first; `vncdo --help` lists them. `--encodings` replaces that list, most
+By default vncdo offers `tight`, `zrle`, `hextile` and `raw`, all lossless,
+most compact first. `--encodings` replaces that list, most
 preferred first, and the server picks from what you offered:
 
 ```
@@ -306,19 +260,19 @@ a script can tell a server that is down from one that rejected the password:
 > esac
 ```
 
-| Code | Meaning |
-| ---- | ------- |
-| 0    | all actions completed |
-| 1    | unexpected error |
-| 2    | bad command line or unknown action |
-| 3    | authentication failed, usually a wrong password |
-| 10   | could not connect: refused, unreachable, or name lookup failed |
-| 11   | connection closed before the actions finished |
-| 20   | server spoke something vncdo could not understand |
-| 30   | an action failed, such as writing a capture to an unwritable path |
-| 40   | connecting, or one `expect`, `stable`, `capture` or `resize`, waited longer than `--timeout` |
+| Code | Name | Meaning |
+| ---- | ---- | ------- |
+| 0    | `SUCCESS` | all actions completed |
+| 1    | `ERROR` | unexpected error |
+| 2    | `USAGE` | bad command line or unknown action |
+| 3    | `AUTHENTICATION_FAILED` | authentication failed, usually a wrong password |
+| 10   | `CONNECTION_FAILED` | could not connect: refused, unreachable, or name lookup failed |
+| 11   | `CONNECTION_LOST` | connection closed before the actions finished |
+| 20   | `PROTOCOL_ERROR` | server spoke something vncdo could not understand |
+| 30   | `COMMAND_FAILED` | an action failed, such as writing a capture to an unwritable path |
+| 40   | `TIMEOUT` | connecting, or one `expect`, `stable`, `capture` or `resize`, waited longer than `--timeout` |
 
-Single digits are for things you supplied: the command line and the
+The name is the `kind` that `--json` and the MCP server report. Single digits are for things you supplied: the command line and the
 credentials. Failures out on the wire are grouped in tens by cause, so
 new codes can be added to a group later. Match on the group when you
 only care about the category.
@@ -335,28 +289,20 @@ needs. `VNCDOTOOL_TIMEOUT` sets a different default, and `0` waits forever:
 > VNCDOTOOL_TIMEOUT=0 vncdo expect eventually.png
 ```
 
-Before 2.0 `--timeout` had no default and bounded the whole run. To cap a
-whole job, use your CI job's timeout or `timeout(1)`.
+To cap a whole job, use your CI job's timeout or `timeout(1)`.
 
 ## Screenshots for a Model
 
 A computer-use model is given screenshots within a pixel budget and answers
 in that screenshot's coordinates. `--scale-down` runs the whole session on
-a copy of the screen shrunk by a whole scale factor N:
+a shrunk copy of the screen.
 
-- `--scale-down WxH` picks the smallest N that fits the screen inside W by
-  H; `--scale-down auto` is `--scale-down 1920x1080`. A desktop already
-  inside the box is left alone.
-- `--scale-down N` uses N as given: each side becomes 1/N of the
-  screen's, so `--scale-down 2` halves it. Fractions, such as `1.5`, are
-  refused.
+--8<-- "docs/snippets/scale-down.md"
 
-Every `capture` and `rcapture` is shrunk by N, and every coordinate you give
+Every `capture` and `rcapture` is shrunk by N; the coordinates are those
 `move`, `click`, `dclick`, `mousedown`, `mouseup`, `drag`, `scroll`,
-`rcapture`, `rstable` and `rexpect` is in that shrunk image's pixels. A
-point maps to the centre of its N by N block on the server, so a click lands
-where the model saw it, and `pointer` and `--json` report it back as the
-same point:
+`rcapture`, `rstable` and `rexpect` take, and `pointer` and `--json` report
+the pointer back as the same point:
 
 ```
 > vncdo --scale-down auto capture s.png
@@ -405,11 +351,14 @@ stderr:
 status. `desktop` is null when the connection never completed, and
 `pointer` with it. `captures` lists every file written, with the size
 written. On failure `error` is `{"kind", "message", "command"}`: `kind` is
-the name of the exit status (`TIMEOUT`, `CONNECTION_FAILED`,
-`AUTHENTICATION_FAILED`, ...), `message` what stderr says, and `command` the
+the exit status's name from [the table](#exit-status), `message` what stderr says, and `command` the
 command that failed as typed (`expect done.png 5`), or null when none had
-started. A failing `type` gives the length of its text rather than the
-text, which may be a password. With `--json` the `pointer` command prints nothing of its own; its
+started, written back as a shell would quote it. A failing `type` gives the
+length of its text rather than the text, which may be a password. A usage
+error found once the options are read, such as an unknown command, still
+prints the object, with `kind` `USAGE`; one in the options themselves, such
+as an unknown option, exits 2 with stdout empty, since `--json` was not yet
+known. With `--json` the `pointer` command prints nothing of its own; its
 answer is in the object.
 
 Without `--json`, vncdo prints nothing on stdout but what `pointer` asks

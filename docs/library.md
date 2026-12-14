@@ -32,17 +32,11 @@ from vncdotool import api
 client = api.connect('vncserver', password=None)
 ```
 
-The first argument passed to the `api.connect` method is the VNC server to connect to, and it needs to be in the format `address[:display|::port]`.
-For example:
+The first argument passed to the `api.connect` method is the VNC server to connect to.
+
+--8<-- "docs/snippets/server-address.md"
 
 ```python
-# connect to 192.168.1.1 on default port 5900
-client = api.connect('192.168.1.1', password=None)
-
-# connect to localhost on display :3 (port 5903)
-client = api.connect('localhost:3', password=None)
-
-# connect to myvncserver.com on port 5902 (two colons needed)
 client = api.connect('myvncserver.com::5902', password=None)
 ```
 
@@ -53,7 +47,18 @@ For example:
 ```python
 client.captureScreen('screenshot.png')
 client.keyPress('enter')
-client.expectScreen('login_success.png', maxrms=10)
+client.expectScreen('login_success.png', fuzz=16)
+```
+
+What a capture does about the mouse pointer can only be set here, at
+connect time: `cursor` takes a `CursorMode` or the string
+[`vncdo --cursor`](usage.md#basic-usage) takes (`none` is
+`CursorMode.OMIT`):
+
+```python
+from vncdotool.cursor import CursorMode
+
+client = api.connect('vncserver', cursor=CursorMode.LOCAL)
 ```
 
 After connecting, `client.name` holds the desktop name the server declared
