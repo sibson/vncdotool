@@ -26,6 +26,8 @@ nav:
   - Embedding in Python Applications: library.md
   - vncdo Reference: vncdo.md
   - Command Reference: commands.md
+  - vnclog Reference: vnclog.md
+  - vncdo-replay Reference: vncdo-replay.md
   - Capturing a Session: capture.md
   - Release History: history.md
   - Contributing: contributing.md
