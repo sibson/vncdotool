@@ -62,7 +62,7 @@ vncdo-mcp = "vncdotool.mcp:main"
 [dependency-groups]
 dev = [
     "anthropic>=2.17.0",
-    "coverage>=7.10",
+    "coverage>=7.18.0",
     "flake8",
     "mypy",
     "mypy-zope",  # understands zope.interface, which Twisted is built on
