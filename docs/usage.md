@@ -39,7 +39,7 @@ are the same:
 ```
 
 Split across two invocations, the same thing clicks at (0, 0). The second
-invocation does not know where the first left the pointer, so its `click`
+invocation does not yet know where the first left the pointer, so its `click`
 is sent at (0, 0) and moves the pointer there:
 
 ```
