@@ -908,7 +908,10 @@ def vnclog() -> None:
 
     setup_logging(options)
 
-    options.address_family, options.host, options.port = parse_server(options.server)
+    try:
+        options.address_family, options.host, options.port = parse_server(options.server)
+    except ValueError:
+        parser.error(f"invalid server address: {options.server!r}")
 
     output = ""
     # The error names only --one-shot; --capture-raw implies it.
@@ -1151,7 +1154,10 @@ def vncdo(argv: list[str] | None = None) -> None:
         parser.error("no command provided")
 
     setup_logging(options)
-    options.address_family, options.host, options.port = parse_server(options.server)
+    try:
+        options.address_family, options.host, options.port = parse_server(options.server)
+    except ValueError:
+        parser.error(f"invalid server address: {options.server!r}")
 
     if options.timeout < 0:
         parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
