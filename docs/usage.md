@@ -38,9 +38,9 @@ are the same:
 > vncdo move 100 100 click 1
 ```
 
-Split across two invocations, the same thing clicks at (0, 0). Each
-invocation is a new connection, whose pointer starts at (0, 0), and a
-`click` with no position is sent at that point:
+Split across two invocations, the same thing clicks at (0, 0). The second
+invocation does not know where the first left the pointer, so its `click`
+is sent at (0, 0) and moves the pointer there:
 
 ```
 > vncdo move 100 100
