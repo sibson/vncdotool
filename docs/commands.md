@@ -8,9 +8,8 @@ can be written on a single line:
 > vncdo move 100 100 click 1 type hello key enter
 ```
 
-`--delay MILLISECONDS` pauses between commands, and between the individual
-keypresses of `type` and `typefile`. `--warp FACTOR` divides the
-duration of every `pause`. A command that fails ends the session at that
+[`--delay`](vncdo.md#-delay) sets the pause between commands, and
+[`--warp`](vncdo.md#-w-warp) scales every `pause`. A command that fails ends the session at that
 point; see [the exit status table](vncdo.md#exit-status) for what the codes mean.
 
 ## capture FILENAME
@@ -83,8 +82,8 @@ and `key shift-+` send a hyphen and a plus with their modifier; `minus` and
 `plus` name them too. An unrecognised name exits 2 before connecting,
 naming the part it could not read.
 
-`--force-caps` sends capitals as `shift-LETTER`, for servers that
-otherwise type them lowercase.
+A server that types capitals in lowercase needs
+[`--force-caps`](vncdo.md#-force-caps).
 
 ## keydown KEY, kdown KEY
 
@@ -180,7 +179,7 @@ the clock or the blinking cursor, and the rest of the screen can settle.
 ## scale-down auto|WxH|N
 
 From this line on, work as `--scale-down` does (see
-[Screenshots for a Model](vncdo.md#screenshots-for-a-model)). A script written in that mode starts with it, so
+[`--scale-down`](vncdo.md#-scale-down)). A script written in that mode starts with it, so
 it replays with no flag. One that contradicts `--scale-down` is a usage
 error.
 

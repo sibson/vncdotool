@@ -34,7 +34,7 @@ and for a client configured with JSON:
 ```
 
 The machine is chosen when the server starts, never by a tool call: `-s`
-takes any [address `vncdo -s` does](vncdo.md#server-addresses), and the password, username, server and
+takes any [address `vncdo -s` does](vncdo.md#-s-server), and the password, username, server and
 timeout also come from `VNCDOTOOL_PASSWORD`, `VNCDOTOOL_USERNAME`,
 `VNCDOTOOL_SERVER` and `VNCDOTOOL_TIMEOUT`. The TLS options,
 `--dialect` and `--force-caps` are `vncdo`'s. A KasmVNC or VMware server
@@ -73,7 +73,7 @@ are in the screenshot's pixels too.
 
 A failed tool returns an error result whose text is
 `{"kind": ..., "message": ..., "command": ...}`, the `error` object of
-[`vncdo --json`](vncdo.md#machine-readable-output): `kind` is the name of
+[`vncdo --json`](vncdo.md#-json): `kind` is the name of
 the [exit status](vncdo.md#exit-status) `vncdo` would give for the same
 failure, and `command` the tool call, with `type`'s text left out. After a connection failure, or once the
 server closes the connection, the next call connects again.
