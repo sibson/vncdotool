@@ -20,6 +20,7 @@ import shlex
 import socket
 import sys
 import tempfile
+import traceback
 from collections.abc import Callable
 from typing import NoReturn
 from types import TracebackType
@@ -97,6 +98,21 @@ def log_exceptions(
     type_: type[BaseException], value: BaseException, tb: TracebackType | None
 ) -> None:
     log.critical("Unhandled exception:", exc_info=(type_, value, tb))
+    if issubclass(type_, KeyboardInterrupt):
+        return
+    stream = sys.stderr
+    if stream is None or getattr(stream, "closed", False):
+        return
+    try:
+        stream.write("".join(traceback.format_exception_only(type_, value)))
+        stream.flush()
+    except OSError:
+        # Unflushed bytes left in sys.stderr after a write failure make
+        # Py_FinalizeEx fail its final flush and exit 120 instead of 1.
+        try:
+            stream.close()
+        except OSError:
+            pass
 
 
 def log_connected(pcol: TClient) -> TClient:

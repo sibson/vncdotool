@@ -1,0 +1,1 @@
+With `--logfile`, an unexpected error still prints one line on stderr; the traceback stays in the log file (@qixuancao, #645)
