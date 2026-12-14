@@ -1,0 +1,3 @@
+`vnclog` listens on `127.0.0.1` by default, and the new `--bind ADDR` chooses
+the interface; recording from a viewer on another machine now needs
+`--bind 0.0.0.0` (@sibson, #644)
