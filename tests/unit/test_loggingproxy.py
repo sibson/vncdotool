@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import socket
 import unittest
 from struct import pack
 from unittest import TestCase, mock
@@ -235,6 +236,38 @@ class TestOutboundConnectDispatch(TestCase):
         host, port, client = mock_reactor.connectTCP.call_args.args
         self.assertEqual((host, port), ("localhost", 5900))
         self.assertIs(client.server, self.server_proxy)
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "needs AF_UNIX")
+    def test_a_unix_socket_path_dials_through_a_unix_endpoint(self) -> None:
+        self.factory.address_family = socket.AF_UNIX
+        self.factory.host = "/tmp/vnc.sock"
+
+        with mock.patch("vncdotool.loggingproxy.reactor") as mock_reactor, \
+                mock.patch("vncdotool.loggingproxy.UNIXClientEndpoint") as mock_endpoint:
+            self.server_proxy._connectOutbound()
+
+        mock_reactor.connectTCP.assert_not_called()
+        mock_endpoint.assert_called_once_with(mock_reactor, "/tmp/vnc.sock")
+        (client,) = mock_endpoint.return_value.connect.call_args.args
+        self.assertIs(client.server, self.server_proxy)
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "needs AF_UNIX")
+    def test_a_unix_socket_connect_failure_reaches_clientConnectionFailed(self) -> None:
+        self.factory.address_family = socket.AF_UNIX
+        self.factory.host = "/tmp/vnc.sock"
+
+        with mock.patch("vncdotool.loggingproxy.reactor"), \
+                mock.patch("vncdotool.loggingproxy.UNIXClientEndpoint") as mock_endpoint:
+            deferred = Deferred()
+            mock_endpoint.return_value.connect.return_value = deferred
+            self.server_proxy._connectOutbound()
+
+            client = mock_endpoint.return_value.connect.call_args.args[0]
+            client.clientConnectionFailed = mock.Mock()
+            failure = Failure(FileNotFoundError("/tmp/vnc.sock"))
+            deferred.errback(failure)
+
+        client.clientConnectionFailed.assert_called_once_with(None, failure)
 
     def test_a_websocket_url_dials_through_websocket_connect(self) -> None:
         self.factory.address_family = websocket.WEBSOCKET
