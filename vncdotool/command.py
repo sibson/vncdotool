@@ -953,13 +953,22 @@ def vnclog() -> None:
     factory.password = options.password
 
     if options.viewer:
-        cmdline = f"{options.viewer} localhost::{factory.listen_port}"
-        reactor.spawnProcess(
-            ExitingProcess(),
-            options.viewer,
-            cmdline.split(),
-            env=os.environ,
-        )
+        try:
+            viewer_argv = shlex.split(options.viewer)
+        except ValueError as exc:
+            parser.error(f"invalid --viewer command: {exc}")
+        if not viewer_argv:
+            parser.error("--viewer command cannot be empty")
+        viewer_argv.append(f"localhost::{factory.listen_port}")
+        try:
+            reactor.spawnProcess(
+                ExitingProcess(),
+                viewer_argv[0],
+                viewer_argv,
+                env=os.environ,
+            )
+        except OSError as exc:
+            parser.error(f"cannot start --viewer {viewer_argv[0]!r}: {exc}")
     reactor.run()
     if factory.capture_failed:
         # Aborted or unwritable capture: the contributor has no archive, so
