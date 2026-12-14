@@ -52,7 +52,7 @@ from .client import (
 )
 from .keys import UnknownKeyError, decode_key
 from .loggingproxy import VNCLoggingServerFactory
-from .replay import Capture
+from .replay import DEFAULT_BIND, Capture
 
 log = logging.getLogger()
 
@@ -879,7 +879,7 @@ def vnclog() -> None:
     parser.add_argument(
         "--bind",
         metavar="ADDR",
-        default="127.0.0.1",
+        default=DEFAULT_BIND,
         help="interface to listen on [%(default)s], i.e. local connections only. vnclog "
         "forwards a viewer to the server past nothing but the server's own authentication, "
         "so opening this up, with 0.0.0.0 or ::, is a deliberate call to make.",
@@ -1251,7 +1251,6 @@ def vncdo_replay() -> None:
     can drive the session against it. See docs/vncdo-replay.md."""
     from vncdotool import __version__
     from .replay import (
-        DEFAULT_BIND,
         DEFAULT_CLIENT_TIMEOUT,
         DEFAULT_PORT,
         DEFAULT_SERVER,
@@ -1356,7 +1355,7 @@ def vncdo_replay() -> None:
         forever=options.forever,
     )
     reactor.listenTCP(options.listen, factory, interface=options.bind)
-    log.info("listening on %s:%s", options.bind, options.listen)
+    log.info("listening on %s", listen_address(options.bind, options.listen))
     reactor.run()
 
 
