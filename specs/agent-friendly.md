@@ -517,7 +517,7 @@ whichever front end it uses. The exit status is unchanged; a separate
 
 - `captures[].width/height` are the sizes written, so an agent can map a
   coordinate back without opening the file.
-- `vncdo` wrote nothing to stdout but `pointer`'s answer (diagnostics go
+- `vncdo` writes nothing to stdout but `pointer`'s answer (diagnostics go
   to stderr), so the object is the whole of stdout and needs no framing.
 - It is opt-in, not switched on when stdout is not a terminal: a script
   piping `vncdo` today must not start receiving JSON.

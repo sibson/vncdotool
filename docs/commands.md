@@ -60,6 +60,12 @@ A screen that never matches gives up after `--timeout` seconds (60 unless
 set; `0` waits forever), exit 40. A target image larger than
 the screen can never match and fails immediately, exit 30.
 
+A FUZZ written for vncdotool 1.x measured the root-mean-square difference
+of two histograms, on another scale, and cannot be converted: pick it again.
+`0` still means exact. The per-pixel bound is far stricter than the old
+number suggests -- a 2x2 patch changing color scores 126 where the old
+measure scored 0.4.
+
 ## key KEY [N]
 
 Press and release KEY, N times if given: `key right 50`. N is a whole

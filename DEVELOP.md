@@ -168,7 +168,7 @@ we do about it.
 
 ## Preparing a Release
 
-1. ensure CHANGELOG.rst contains correct version
+1. ensure CHANGELOG.md contains correct version
 1. `make version-new-version-number`
 1. `make release`
 1. blog post/twitter

@@ -74,18 +74,14 @@ are in the screenshot's pixels too.
 A failed tool returns an error result whose text is
 `{"kind": ..., "message": ..., "command": ...}`, the `error` object of
 [`vncdo --json`](usage.md#machine-readable-output): `kind` is the name of
-the exit status `vncdo` would give, and `command` the tool call, with
-`type`'s text left out.
-
---8<-- "docs/snippets/exit-status.md"
-
-After a connection failure, or once the
+the [exit status](usage.md#exit-status) `vncdo` would give for the same
+failure, and `command` the tool call, with `type`'s text left out. After a connection failure, or once the
 server closes the connection, the next call connects again.
 
 The server never prompts, since stdin carries MCP. A server that asks for
 a credential the configuration lacks, such as the username macOS Screen
 Sharing wants, fails the call with `AUTHENTICATION_FAILED`. A point off
-the screen, or a button other than 1-3, is a `USAGE` error and sends
+the screen, a button other than 1-3, or a `click` `count` other than 1-3, is a `USAGE` error and sends
 nothing.
 
 ## Leaving a Script Behind

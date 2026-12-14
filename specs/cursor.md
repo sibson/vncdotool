@@ -53,7 +53,7 @@ differs per server.
 
 | server | paints the pointer | stops when offered `-239` |
 |---|---|---|
-| tigervnc, +auth/vencrypt variants | until this client's first pointer event | n/a, answers 0x0 |
+| tigervnc, +auth/vencrypt variants | **yes**, until this client's first pointer event | no, answers 0x0; stops once this client sends a pointer event |
 | qemu, qemu-tls | no | n/a, answers nothing |
 | wayvnc | for the first ~70ms after a move, then removes it | n/a, answers nothing |
 | selenoid | no | n/a, answers 0x0 |

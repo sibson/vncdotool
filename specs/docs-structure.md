@@ -95,9 +95,10 @@ links. The eval suite under `evals/` measures exactly that, so the new
 ## Shared fragments
 
 `docs/snippets/` holds facts that two pages both need on the page itself:
-the exit-status table (in `vncdo.md` and `mcp.md`), the server address forms
-(in `vncdo.md` and `library.md`), and the `--scale-down` rule (in `vncdo.md`
-and `mcp.md`). A fragment included by only one page is folded back into that
+the server address forms (in `vncdo.md` and `library.md`) and the
+`--scale-down` rule (in `vncdo.md` and `mcp.md`). The exit-status table is
+not one: `mcp.md` links to it, since an MCP error result carries the name
+and never the code. A fragment included by only one page is folded back into that
 page. `mkdocs.yml` excludes `snippets/` from the build, so fragments do not
 appear as pages.
 
@@ -111,8 +112,8 @@ The `vncdotool` console script, an alias of `vncdo`, gets one line in
    Screenshots for a Model, Machine-Readable Output, the `--cursor` table.
    Then write a full entry for every option `vncdo --help` lists, seeded from
    its help line. Today `--pixel-format`, `--incremental-refreshes` and
-   `--logfile` are in no doc page, `--dialect` is only in README and
-   `mcp.md`, and `--delay`, `--warp` and `--force-caps` are only mentioned in
+   `--logfile` are in no doc page, `--dialect` and `--quirk-apple-input-wait`
+   are only in README (`--dialect` also in `mcp.md`), and `--delay`, `--warp` and `--force-caps` are only mentioned in
    passing in `commands.md`.
 2. Shrink `usage.md` to examples that link to `vncdo.md` and `commands.md`.
 3. Create `vnclog.md` and `vncdo-replay.md` from `usage.md`'s Creating

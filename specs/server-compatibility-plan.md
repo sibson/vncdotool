@@ -29,7 +29,8 @@ installed. No other server implementation is exercised anywhere.
   19 is enough — the fleet's wayvnc proves the case. Proxmox and other
   TLS-fronted servers need VeNCrypt: #138. RA2 itself is still
   unsupported, so a server offering only 5/129 fails.
-- **Unsupported encodings**: servers that assume Tight support: #264.
+- **Unsupported encodings**: servers that assume Tight support: #264,
+  closed by Phase 2.1.
 - **Pixel-format assumptions**: black or corrupted captures when a server
   ignores the client's `SetPixelFormat` or uses a format outside what
   `vncdotool/pixelformat.py` maps: #90, #275. The ZRLE decoder (still on
@@ -50,7 +51,7 @@ installed. No other server implementation is exercised anywhere.
   is parsed as *unsigned* (`!xxxI`), but TigerVNC's Extended Clipboard
   sends a *negative* length, which vncdotool then treats as a gigantic read
   that never completes.
-- **Missing protocol features users need**: SetDesktopSize (#301),
+- **Missing protocol features users need**: SetDesktopSize (#301, since done),
   ContinuousUpdates/Fence for sync and capture performance (#66, #201,
   #273), WebSocket transport (#259), choosing depth/encoding from the
   command-line tool (#167, #168), QEMU keysym gaps for symbol characters
@@ -142,9 +143,9 @@ unit tests cover version quirks, signed cut-text lengths, and CoRRE.
 Goal: the default configurations of TigerVNC, TightVNC, UltraVNC, QEMU,
 and TLS-fronted servers work out of the box. Ordered by expected impact:
 
-1. **Tight encoding** (decode; plus Tight auth type 16 negotiation, which
-   TightVNC requires before falling back to VNC auth). Default encoding
-   for the largest cluster of servers. (#264)
+1. ~~**Tight encoding**~~: decoding done (#264), see `tight-encoding.md`.
+   Still open: Tight auth type 16 negotiation, which TightVNC requires
+   before falling back to VNC auth.
 2. ~~**VeNCrypt security type (19)**~~: done, every TLS-backed subtype.
    Bare Plain is refused by design, SASL and Ident are unimplemented.
    The wayvnc case in #310 is measured, not inferred: the fleet runs one,
@@ -169,8 +170,8 @@ pixel-exact against reference images for every supported pixel format.
 
 ### Phase 3, Protocol features that modern servers expect
 
-- **ExtendedDesktopSize** pseudo-encoding + **SetDesktopSize** client
-  message (#301), replacing the legacy DesktopSize-only path.
+- ~~**ExtendedDesktopSize** pseudo-encoding + **SetDesktopSize** client
+  message (#301)~~: done, as the `resize` command.
 - **ContinuousUpdates**, and *initiating* Fence, for reliable
   synchronization and faster captures (#66, #201, #273). Answering a
   server's fence already ships; the encoding stays unoffered until a
