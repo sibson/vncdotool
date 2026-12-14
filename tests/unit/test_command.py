@@ -16,7 +16,14 @@ from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
 from vncdotool import command, pixelformat, websocket
-from vncdotool.client import AuthenticationError, ProtocolError, RegionError, VNCDoToolScaledClient, apply_scale_down
+from vncdotool.client import (
+    APPLE_INPUT_WAIT_SECONDS,
+    AuthenticationError,
+    ProtocolError,
+    RegionError,
+    VNCDoToolScaledClient,
+    apply_scale_down,
+)
 from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
 from vncdotool.loggingproxy import VNCLoggingServerProxy
@@ -1351,6 +1358,17 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_a_negative_timeout_is_a_usage_error(self) -> None:
         assert '--timeout' in self.usage_error(['-t', '-1', 'key', 'a'])
 
+    def test_the_apple_input_wait_reaches_the_factory(self) -> None:
+        self.parse(['--quirk-apple-input-wait', '4.5', 'key', 'a'])
+        assert self.build_tool.return_value.apple_input_wait == 4.5
+
+    def test_the_apple_input_wait_defaults_to_the_client_wait(self) -> None:
+        options, args = self.parse(['key', 'a'])
+        assert options.quirk_apple_input_wait == APPLE_INPUT_WAIT_SECONDS
+
+    def test_a_negative_apple_input_wait_is_a_usage_error(self) -> None:
+        assert '--quirk-apple-input-wait' in self.usage_error(['--quirk-apple-input-wait', '-1', 'key', 'a'])
+
     def test_credentials_and_server_default_from_the_environment(self) -> None:
         env = {
             'VNCDOTOOL_PASSWORD': 'sekrit',
@@ -1805,6 +1823,67 @@ class TestPerWaitTimeout(unittest.TestCase):
         self.build(['expect', 'login.png'], timeout=0)
 
         assert self.timeouts['expectScreen'] is None
+
+
+@mock.patch('vncdotool.command.factory_connect')
+class TestScreenSharingInputWait(unittest.TestCase):
+    SERVER_INIT = (
+        pack('!HH', 800, 600)
+        + b'\x20\x18\x00\x01\x00\xff\x00\xff\x00\xff\x00\x08\x10\x00\x00\x00'
+        + pack('!I', 0)
+    )
+
+    def setUp(self) -> None:
+        self.reactor = ClockReactor()
+        for target in ('vncdotool.command.reactor', 'vncdotool.client.reactor'):
+            patcher = mock.patch(target, self.reactor)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.options = mock.Mock(
+            verbose=False,
+            output_dir=None,
+            delay=None,
+            warp=1.0,
+            incremental_refreshes=0,
+            host='10.0.0.5',
+            port=5900,
+            address_family=socket.AF_INET,
+            timeout=60,
+            scale_down=None,
+            workdir=None,
+            report=command.Report(),
+        )
+
+    def connect(self, args):
+        factory = command.build_tool(self.options, args)
+        client = factory.buildProtocol(None)
+        client.transport = mock.Mock()
+        client._packet = bytearray(b'RFB 003.889\n')
+        client._handleInitial()
+        client._handleServerInit(self.SERVER_INIT)
+        client.transport.reset_mock()
+        return factory, client
+
+    def test_a_key_is_sent_before_the_run_closes(self, connect) -> None:
+        factory, client = self.connect(['key', 'a'])
+
+        self.reactor.advance(APPLE_INPUT_WAIT_SECONDS - 0.01)
+        assert client.transport.method_calls == []
+        assert factory.exit_status is None
+
+        self.reactor.advance(0.01)
+        assert [name for name, *_ in client.transport.method_calls] == ['write', 'write', 'loseConnection']
+        assert factory.exit_status == command.ExitStatus.SUCCESS
+
+    def test_a_capture_after_a_held_key_is_requested_after_it(self, connect) -> None:
+        factory, client = self.connect(['key', 'a', 'capture', 'shot.png'])
+        client.commitUpdate([(0, 0, 800, 600)])
+        assert client.transport.method_calls == []
+
+        self.reactor.advance(APPLE_INPUT_WAIT_SECONDS)
+
+        written = [c.args[0] for c in client.transport.write.call_args_list]
+        assert [w[0] for w in written] == [4, 4, 3]
 
 
 @mock.patch('vncdotool.command.factory_connect')

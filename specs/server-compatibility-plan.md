@@ -471,6 +471,15 @@ description, round trip and screenshot gallery as Tier 1 via
   the server still demands ARD auth.
 - Captures show the console owner's desktop on the runner's 1024x768
   display, and are asserted for content like the other servers'.
+- Input sent in the ~2 s after Screen Sharing starts monitoring the screen
+  for a connection is discarded inside ScreensharingAgent, with nothing on
+  the wire to say when it ends (#593). Monitoring starts on the first
+  FramebufferUpdateRequest, or on a SetEncodings preferring ZRLE, so
+  a client that sees 003.889 in the handshake requests the screen at once
+  and reports the connection made only after `--quirk-apple-input-wait`
+  seconds (3 by default), so every session against it starts that much
+  later, captures included. Fence is not
+  supported: a ClientFence makes it drop all later input.
 
 *Graduation into Phase 0 proper:* both jobs run under the preceding
 change-triggered policy as full type+capture checks with real screen

@@ -70,15 +70,15 @@ The two surfaces already differ:
 
 Proposal: one pacing, owned by the client, used by both.
 
-- `mouseDrag(x, y)` moves in at most `DRAG_STEPS` evenly spaced steps
-  (fewer for a distance under 10 px, one pixel each), pausing
-  `DRAG_STEP_PAUSE` after every step including the last. Fixed duration,
-  independent of distance: 0.2 s. The pause after the last step is the
-  dwell at the target that a toolkit needs before a `mouseup`.
-  `DRAG_STEPS` and `DRAG_STEP_PAUSE` move from `mcp.py` to `client.py`.
-- `mouseDrag`'s `step` argument stays, meaning pixels per step, so no
-  library call breaks; a caller who passes it gets the new pause between
-  steps rather than 0.2 s. It is no longer used by `vncdo`.
+- `mouseDrag(x, y)` moves in `DRAG_STEPS` evenly spaced steps whatever
+  the distance, pausing `DRAG_STEP_PAUSE` after every step including the
+  last. Fixed duration, independent of distance: 0.2 s. The pause after
+  the last step is the dwell at the target that a toolkit needs before a
+  `mouseup`. `DRAG_STEPS` and `DRAG_STEP_PAUSE` move from `mcp.py` to
+  `client.py`.
+- `mouseDrag`'s `step` argument is the number of steps, default
+  `DRAG_STEPS`. Pixels per step is gone, with no compatibility mode: a
+  library caller passing `step` now gets that many steps (#616).
 - CLI `drag X Y` keeps its meaning, a paced move with no button. The
   documented recipe becomes `mousedown 1 X1 Y1 drag X2 Y2 mouseup 1`, in
   `docs/commands.md` and `llms.txt`.

@@ -11,6 +11,7 @@ from twisted.python.failure import Failure
 
 from vncdotool import decoders, pixelformat, rfb
 from vncdotool.client import (
+    APPLE_INPUT_WAIT_SECONDS,
     AuthenticationError,
     ConnectionLostError,
     DesktopResizeError,
@@ -126,7 +127,7 @@ class TestVNCDoToolClient(TestCase):
         self.assertEqual(self.client.pointer, (7, 8))
         self.client.pointerEvent.assert_not_called()
 
-    def drag_events(self, x: int, y: int, step: int | None = None) -> tuple[list[tuple[int, int]], list[float]]:
+    def drag_events(self, x: int, y: int, *step: int) -> tuple[list[tuple[int, int]], list[float]]:
         pauses: list[float] = []
 
         def pause(duration: float):
@@ -136,22 +137,29 @@ class TestVNCDoToolClient(TestCase):
         self.client.pause = pause
         self.client.mouseMove(0, 0)
         self.client.pointerEvent.reset_mock()
-        self.client.mouseDrag(x, y, step)
+        self.client.mouseDrag(x, y, *step)
         return [c.args[:2] for c in self.client.pointerEvent.call_args_list], pauses
 
-    def test_mouseDrag_takes_the_same_steps_whatever_the_distance(self) -> None:
+    def test_mouseDrag_crosses_a_long_distance_in_even_steps(self) -> None:
         events, pauses = self.drag_events(400, 200)
-        self.assertEqual((events[0], events[-1], len(events)), ((40, 20), (400, 200), DRAG_STEPS))
+        self.assertEqual(events, [(40 * s, 20 * s) for s in range(1, DRAG_STEPS + 1)])
         self.assertEqual(pauses, [DRAG_STEP_PAUSE] * DRAG_STEPS)
 
-    def test_mouseDrag_moves_a_short_distance_a_pixel_at_a_time(self) -> None:
-        self.assertEqual(self.drag_events(3, 0)[0], [(1, 0), (2, 0), (3, 0)])
+    def test_mouseDrag_takes_as_many_steps_over_a_short_distance(self) -> None:
+        events, pauses = self.drag_events(3, 0)
+        self.assertEqual((events[-1], len(events), len(pauses)), ((3, 0), DRAG_STEPS, DRAG_STEPS))
 
     def test_mouseDrag_still_sends_a_drag_that_goes_nowhere(self) -> None:
-        self.assertEqual(self.drag_events(0, 0), ([(0, 0)], [DRAG_STEP_PAUSE]))
+        self.assertEqual(self.drag_events(0, 0), ([(0, 0)] * DRAG_STEPS, [DRAG_STEP_PAUSE] * DRAG_STEPS))
 
-    def test_mouseDrag_step_sets_pixels_per_step(self) -> None:
-        self.assertEqual(self.drag_events(250, 0, 100)[0], [(83, 0), (166, 0), (250, 0)])
+    def test_mouseDrag_step_sets_the_number_of_steps(self) -> None:
+        self.assertEqual(self.drag_events(250, 0, 3), ([(83, 0), (166, 0), (250, 0)], [DRAG_STEP_PAUSE] * 3))
+
+    def test_mouseDrag_refuses_fewer_than_one_step_before_moving(self) -> None:
+        failures: list = []
+        self.client.mouseDrag(5, 5, 0).addErrback(failures.append)
+        self.assertEqual([f.type for f in failures], [ValueError])
+        self.client.pointerEvent.assert_not_called()
 
     def test_connectionLost_accepts_twisted_calling_it_with_no_reason(self):
         self.client.connectionLost()
@@ -1399,6 +1407,68 @@ class TestFullScreenRefresh(TestCase):
 
         self.assertEqual(outcome, [self.client])
         warned.assert_not_called()
+
+
+class TestScreenSharingInputWait(TestCase):
+    SCREEN_SHARING = b"RFB 003.889\n"
+
+    def setUp(self) -> None:
+        self.clock = Clock()
+        patcher = mock.patch("vncdotool.client.reactor", self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        self.client = VNCDoToolClient()
+        self.setClient()
+
+    def setClient(self) -> None:
+        self.wire = mock.Mock()
+        self.client.transport = self.wire
+        self.client.factory = VNCDoToolFactory()
+        self.connected: list = []
+        self.client.factory.deferred.addCallback(self.connected.append)
+        self.client.setEncodings = mock.Mock()  # type: ignore[method-assign]
+        self.wait = APPLE_INPUT_WAIT_SECONDS
+
+    def connect(self, handshake: bytes) -> None:
+        self.client._packet = bytearray(handshake)
+        self.client._handleInitial()
+        self.client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
+        self.wire.reset_mock()
+
+    def sent(self) -> bytes:
+        return b"".join(c.args[0] for c in self.wire.write.call_args_list)
+
+    def test_screen_sharing_is_asked_for_the_screen_and_connects_after_the_wait(self) -> None:
+        self.client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
+        self.connect(self.SCREEN_SHARING)
+
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+        self.clock.advance(self.wait - 0.01)
+        self.assertEqual(self.connected, [])
+
+        self.clock.advance(0.01)
+        self.assertEqual(self.connected, [self.client])
+
+    def test_a_zero_wait_connects_at_once(self) -> None:
+        self.client.factory.apple_input_wait = 0
+        self.client.framebufferUpdateRequest = mock.Mock()  # type: ignore[method-assign]
+        self.connect(self.SCREEN_SHARING)
+
+        self.client.framebufferUpdateRequest.assert_not_called()
+        self.assertEqual(self.connected, [self.client])
+
+    def test_zrle_is_still_offered_to_screen_sharing(self) -> None:
+        self.connect(self.SCREEN_SHARING)
+
+        (offered,) = self.client.setEncodings.call_args[0]
+        self.assertIn(rfb.Encoding.ZRLE, offered)
+
+    def test_other_servers_connect_at_once(self) -> None:
+        self.connect(b"RFB 003.008\n")
+
+        self.assertEqual(self.connected, [self.client])
+        self.assertEqual(self.sent(), b"")
 
 
 class TestStableScreen(TestCase):

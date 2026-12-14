@@ -57,6 +57,9 @@ SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
 DRAG_STEPS = 10
 DRAG_STEP_PAUSE = 0.02
 
+APPLE_SCREEN_SHARING_VERSION = (3, 889)
+APPLE_INPUT_WAIT_SECONDS = 3.0
+
 
 class VNCDoException(Exception):
     pass
@@ -682,16 +685,16 @@ class VNCDoToolClient(rfb.RFBClient):
             raise ValueError(f"pointer position {x},{y}: RFB coordinates are 0 to 65535")
 
     @inlineCallbacks
-    def mouseDrag(self, x: int, y: int, step: int | None = None) -> Generator[Deferred, Any, None]:
-        """Move the mouse point to position (x, y) in increments of step"""
+    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS) -> Generator[Deferred, Any, None]:
+        """Move the mouse point to position (x, y) in `step` moves, whatever the distance"""
         log.debug("mouseDrag %d,%d", x, y)
         self._checkPosition(x, y)
+        if step < 1:
+            raise ValueError(f"drag step count {step}: must be at least 1")
         ox, oy = self.x, self.y
         dx, dy = x - ox, y - oy
-        dmax = max(abs(dx), abs(dy))
-        steps = max(1, min(dmax, DRAG_STEPS) if step is None else -(-dmax // step))
-        for s in range(1, steps + 1):
-            self._movePointer(ox + dx * s // steps, oy + dy * s // steps)
+        for s in range(1, step + 1):
+            self._movePointer(ox + dx * s // step, oy + dy * s // step)
             yield self.pause(DRAG_STEP_PAUSE)
 
         returnValue(self)
@@ -1007,7 +1010,7 @@ class VNCDoToolScaledClient(VNCDoToolClient):
     def mouseMove(self: TScaledClient, x: int, y: int) -> TScaledClient:
         return super().mouseMove(*self.toNative(x, y))
 
-    def mouseDrag(self, x: int, y: int, step: int | None = None) -> Deferred:
+    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS) -> Deferred:
         return super().mouseDrag(*self.toNative(x, y), step)
 
     def captureRegion(
@@ -1151,10 +1154,19 @@ class VNCDoToolFactory(rfb.RFBFactory):
     jpeg_quality: int | None = None
     fuzz: int | None = None
     blur: int = 0
+    apple_input_wait: float = APPLE_INPUT_WAIT_SECONDS
 
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()
+        self.deferred.addCallback(self._waitForAppleInput)
         self._disconnect_callbacks: list[Callable[[Failure], None]] = []
+
+    def _waitForAppleInput(self, protocol: VNCDoToolClient) -> VNCDoToolClient | Deferred:
+        if protocol._version_server != APPLE_SCREEN_SHARING_VERSION or self.apple_input_wait <= 0:
+            return protocol
+        log.info("macOS Screen Sharing drops input as it starts sending the screen; waiting %gs", self.apple_input_wait)
+        protocol.framebufferUpdateRequest(incremental=False)
+        return protocol.pause(self.apple_input_wait)
 
     def buildProtocol(self, addr: IAddress | None) -> VNCDoToolClient:
         protocol = cast("VNCDoToolClient", super().buildProtocol(addr))
