@@ -14,9 +14,11 @@ the command list, so an option written after a command is read as a command
 and exits 2 (`unknown cmd "--delay": options go before the commands`). A
 `--` ends the options explicitly.
 
-Each invocation is a new connection, which starts with the pointer at (0, 0)
-and remembers nothing of the last one. Give a pointer action its position in
-the same invocation: `vncdo click 1 100 100`, or `vncdo move 100 100 click 1`.
+Each invocation is a new connection. The server's pointer stays where the
+last one left it, but vncdo does not know where that is and counts from
+(0, 0), so a `click` with no position is sent at (0, 0) and moves the
+pointer there. Give a pointer action its position in the same invocation:
+`vncdo click 1 100 100`, or `vncdo move 100 100 click 1`.
 
 `vncdotool` is the same program under another name. `mcp` as the first
 argument runs the [MCP server](mcp.md) instead, and everything after it is
@@ -94,8 +96,8 @@ kasmvnc` against TigerVNC loses the connection.
 | `--dialect` | for | what changes |
 |---|---|---|
 | `standard` (default) | every other server | nothing |
-| `kasmvnc` | KasmVNC | pointer events are the eleven bytes KasmVNC reads, not RFB's six |
-| `vmware` | VMware consoles | the one-pixel update at (0, 0) a VMware console sends is skipped, and a fresh update asked for |
+| `kasmvnc` | KasmVNC | pointer events in KasmVNC's own format |
+| `vmware` | VMware consoles | handles a quirk in how VMware sends screen updates |
 
 KasmVNC stops answering after the first standard pointer event, so a
 KasmVNC server needs `--dialect kasmvnc` before it answers any pointer
