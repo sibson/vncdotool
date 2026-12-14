@@ -29,13 +29,20 @@ before every run instead, which also gives Firefox a fresh profile.
 
 ## The Internet tasks
 
-Five more tasks run on Sauce Labs' [the-internet](https://github.com/saucelabs/the-internet)
+Seven more tasks run on Sauce Labs' [the-internet](https://github.com/saucelabs/the-internet)
 (Apache-2.0), the compose service `the-internet`, built from a pinned commit
 of its repository, which Firefox reaches at `http://the-internet:5000`. They
 are left out of the default `--tasks`, so recorded batches stay comparable;
 name them to run them:
 
-    make eval EVAL_ARGS="--tasks alert,drag,hover,dropdown,late"
+    make eval EVAL_ARGS="--tasks alert,drag,hover,dropdown,late,controls,editor"
+
+Each covers a kind of input the web app's tasks do not: a browser dialog,
+a held-button drag, a hover, a native popup list, a wait, a target that
+moves after a delay, an iframe with key combinations. They are not meant to
+rank models: Haiku, Sonnet and Opus all solve them. They show whether an
+agent does as well through vncdotool as through its own computer-use tool
+(see Conditions).
 
 | Task | Page | The agent must | Graded on |
 |------|------|----------------|-----------|
@@ -44,6 +51,8 @@ name them to run them:
 | `hover` | `/hovers` | hover the third avatar and leave the pointer there | the "name: user3" caption and its link |
 | `dropdown` | `/dropdown` | choose Option 2 in a `<select>` | the select's text |
 | `late` | `/dynamic_loading/2` | press Start and wait for the element | the "Hello World!" heading |
+| `controls` | `/dynamic_controls` | remove the checkbox, enable the disabled field and type `vncdotool`; both buttons act after a delay and move what is below them | the Add button that replaces Remove, and the enabled field's text, each at its own offset |
+| `editor` | `/iframe` | replace the text in a TinyMCE editor inside an iframe with `vncdotool`, bold and centred | the editor's first line |
 
 the-internet keeps no record of what was done, so these are graded from the
 screen, never from the agent's reply. Before a task's first run in a batch,
@@ -54,11 +63,14 @@ It refuses to go on if the solved page looks the same as the unsolved one
 in the task's regions. Each run starts by checking the page matches
 `initial.png` in those regions. After the agent finishes, the harness runs
 the task's settle step (park the pointer away from the regions; for
-`dropdown`, a click on empty space too, to drop the focus ring; for `hover`,
-nothing), captures `graded.png` at full resolution, and meets the goal only
-if every region matches `solved.png` pixel for pixel (a channel may differ
-by 32), at one shared vertical offset, so a scrolled page still passes. The
-offset is recorded as `offset`.
+`dropdown` and `controls`, a click on empty space too, to drop the focus
+ring; for `editor`, a click in the editor's empty space first, to clear any
+selection; for `hover`, nothing), captures `graded.png` at full resolution,
+and meets the goal only if every region matches `solved.png` pixel for pixel
+(a channel may differ by 32), at one shared vertical offset, so a scrolled
+page still passes. The offset is recorded as `offset`. `controls` gives each
+region its own offset, since the order the agent does the two steps in
+decides which status line is left between them.
 
 A zoomed page fails, as does a pointer left on the hover caption itself.
 `late` shows that Start was pressed, not that the agent waited: the heading
@@ -68,8 +80,22 @@ appears five seconds later either way.
 
 `--conditions` takes `MODEL:SURFACE` pairs. `MODEL` is a `claude --model`
 alias, run as `claude -p`, or an `oc-*` name from `OPENCODE_MODELS`, run
-as `opencode run`. `SURFACE` is `cli` (`vncdo` allowed in Bash) or `mcp`
-(`vncdo-mcp` connected; the `script` task also gets `vncdo`).
+as `opencode run`. `SURFACE` is `cli` (`vncdo` allowed in Bash), `mcp`
+(`vncdo-mcp` connected; the `script` task also gets `vncdo`), or
+`computer`, the baseline the other two are measured against.
+
+`computer` gives the model (`haiku`, `sonnet` or `opus`, the current
+version of each) Anthropic's own computer-use tool,
+`computer_toolset_20260801`, in a plain Messages API loop,
+`evals/computer.py`, as Anthropic's computer-use demo does: each action runs
+as `xdotool` inside the desktop container, and each screenshot is `scrot`
+there, halved to 1280x720 as `--scale-down auto` halves the vncdo agents'
+screenshots, with coordinates doubled back. It needs Anthropic API
+credentials (`ant auth login`, or `ANTHROPIC_API_KEY`), and its cost is
+computed from the response's token usage at list prices. It has no shell,
+so it cannot run `script`. Its harness differs from `claude -p` in its
+system prompt and in waiting 0.5 s before each screenshot where `vncdo-mcp`
+waits for the screen to settle, so compare it per task, not to the cent.
 
 ## Tracking improvement
 

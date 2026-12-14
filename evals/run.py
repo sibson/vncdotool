@@ -36,6 +36,7 @@ SURFACE_NOTE = {
            "./llms.txt in this directory. " + SHELL_NOTE,
     "mcp": "A vncdotool MCP server named `vnc` is connected to that machine. vncdotool's guide for agents "
            "is ./llms.txt in this directory.",
+    "computer": "You see and control that machine's screen through your computer tools; you have no shell.",
 }
 
 
@@ -119,10 +120,10 @@ PARK = ["move", "2400", "1300"]
 FUZZ = 32
 
 
-def internet_task(page, url, prompt, solve, regions, settle=PARK):
+def internet_task(page, url, prompt, solve, regions, settle=PARK, groups=None):
     return {"desktop": "A Linux desktop is served over VNC at 127.0.0.1 port 5960, with no password. Firefox is "
                        f"open on it, showing the {page} page of a practice site called The Internet.",
-            "prompt": prompt, "url": url, "solve": solve, "regions": regions, "settle": settle}
+            "prompt": prompt, "url": url, "solve": solve, "groups": groups or [regions], "settle": settle}
 
 
 INTERNET_TASKS = {
@@ -153,6 +154,21 @@ INTERNET_TASKS = {
         "In that browser, press Start and wait for the element it loads to appear. Tell me what it says.",
         ["click", "1", "398", "731", "pause", "7", "stable", "1"],
         [(305, 695, 320, 60)]),
+    "controls": internet_task(
+        "Dynamic Controls", "/dynamic_controls",
+        "In that browser, get the text vncdotool into the page's text field and make the page's checkbox go "
+        "away. Tell me once both are done.",
+        ["click", "1", "418", "652", "pause", "5", "stable", "1", "click", "1", "398", "1184", "pause", "5",
+         "stable", "1", "click", "1", "588", "952", "type", "vncdotool", "stable", "1"],
+        None, settle=["click", "1", "2400", "1300", "stable", "1"],
+        groups=[[(298, 543, 160, 96)], [(298, 920, 582, 65)]]),
+    "editor": internet_task(
+        "iFrame", "/iframe",
+        "In that browser, replace the text in the page's editor with the single word vncdotool, in bold and "
+        "centred. Tell me once it is done.",
+        ["click", "1", "1200", "900", "key", "ctrl-a", "type", "vncdotool", "key", "ctrl-a", "key", "ctrl-b",
+         "click", "1", "997", "680", "stable", "1"],
+        [(304, 735, 1926, 80)], settle=["click", "1", "1200", "1200", "click", "1", "2400", "1300", "stable", "1"]),
 }
 
 OPENCODE_MODELS = {
@@ -236,7 +252,7 @@ def internet_reference(out, name):
     open_page(task["url"])
     initial = screen(ref_dir / "initial.png")
     solved = screen(ref_dir / "solved.png", *task["solve"], *task["settle"])
-    if offset(initial, solved, task["regions"]) is not None:
+    if all(offset(initial, solved, group) is not None for group in task["groups"]):
         (ref_dir / "solved.png").unlink()
         raise SystemExit(f"{name}: the solved page looks the same as the unsolved one where the grade looks")
 
@@ -245,15 +261,17 @@ def start_page(name, run_dir):
     task = TASKS[name]
     open_page(task["url"])
     initial = Image.open(run_dir.parent / "references" / name / "initial.png").convert("RGB")
-    if not matches(screen(run_dir / "start.png"), initial, task["regions"], 0):
+    start = screen(run_dir / "start.png")
+    if not all(matches(start, initial, group, 0) for group in task["groups"]):
         raise SystemExit(f"{name}: Firefox did not open {INTERNET}{task['url']} as the reference saw it")
 
 
 def grade_page(name, state, answer, run_dir):
     task = TASKS[name]
     solved = Image.open(run_dir.parent / "references" / name / "solved.png").convert("RGB")
-    dy = offset(screen(run_dir / "graded.png", *task["settle"]), solved, task["regions"])
-    return {"goal_met": dy is not None, "offset": dy}
+    graded = screen(run_dir / "graded.png", *task["settle"])
+    offsets = [offset(graded, solved, group) for group in task["groups"]]
+    return {"goal_met": None not in offsets, "offset": offsets[0] if len(offsets) == 1 else offsets}
 
 
 TASKS.update({name: dict(task, grade=partial(grade_page, name)) for name, task in INTERNET_TASKS.items()})
@@ -336,9 +354,12 @@ def friction(calls):
     counts["vnc_calls"] = 0
     for call in calls:
         command = (call["input"] or {}).get("command", "") if call["tool"] in ("Bash", "bash") else ""
-        if not RUNS_VNCDO.search(command) and not str(call["tool"]).startswith(("mcp__vnc", "vnc_")):
+        if not RUNS_VNCDO.search(command) and not str(call["tool"]).startswith(("mcp__vnc", "vnc_", "computer.")):
             continue
         counts["vnc_calls"] += 1
+        if str(call["tool"]).startswith("computer."):
+            counts["other_errors"] += call["error"]
+            continue
         statuses = {int(s) for s in EXIT_STATUS.findall(call["output"])}
         statuses |= {KIND_STATUS.get(kind, 1) for kind in ERROR_KIND.findall(call["output"])}
         for status in statuses:
@@ -392,15 +413,22 @@ def run_one(out, name, model, surface, index):
         prompt += f" The MCP server was started with `{mcp_args(run_dir)[2]} ./outputs`."
     if surface == "mcp" and task.get("cli"):
         prompt += " The `vncdo` CLI is on PATH too, for replaying a script. " + SHELL_NOTE
-    build = opencode_cmd if model in OPENCODE_MODELS else claude_cmd
-    cmd = build(task, model, surface, run_dir, prompt)
-    env = dict(os.environ, PATH=f"{BIN}{os.pathsep}{os.environ['PATH']}")
     start = time.time()
-    with (run_dir / "transcript.jsonl").open("w") as stdout, (run_dir / "stderr.txt").open("w") as stderr:
-        try:
-            rc = subprocess.run(cmd, cwd=run_dir, env=env, stdout=stdout, stderr=stderr, timeout=1200).returncode
-        except subprocess.TimeoutExpired:
-            rc = "timeout"
+    if surface == "computer":
+        import computer
+        container = subprocess.run(COMPOSE + ["ps", "-q", "desktop"], capture_output=True, text=True,
+                                   check=True).stdout.strip()
+        rc = computer.run(container, model, prompt, run_dir / "transcript.jsonl")
+    else:
+        build = opencode_cmd if model in OPENCODE_MODELS else claude_cmd
+        cmd = build(task, model, surface, run_dir, prompt)
+        env = dict(os.environ, PATH=f"{BIN}{os.pathsep}{os.environ['PATH']}")
+        with (run_dir / "transcript.jsonl").open("w") as stdout, (run_dir / "stderr.txt").open("w") as stderr:
+            try:
+                rc = subprocess.run(cmd, cwd=run_dir, env=env, stdout=stdout, stderr=stderr,
+                                    timeout=1200).returncode
+            except subprocess.TimeoutExpired:
+                rc = "timeout"
     seconds = round(time.time() - start)
 
     vncdo("--scale-down", "auto", "capture", str(run_dir / "final.png"))
@@ -445,7 +473,8 @@ def main():
                         help="comma-separated, from: " + ", ".join(TASKS) + " [%(default)s]")
     parser.add_argument("--conditions", default="haiku:cli,haiku:mcp",
                         help="comma-separated MODEL:SURFACE; MODEL is a claude --model alias or one of "
-                        + ", ".join(OPENCODE_MODELS) + "; SURFACE is cli or mcp [%(default)s]")
+                        + ", ".join(OPENCODE_MODELS) + "; SURFACE is cli, mcp, or computer (the model's own "
+                        "computer-use tool, the baseline; MODEL then is haiku, sonnet or opus) [%(default)s]")
     parser.add_argument("--out", type=Path,
                         default=Path(tempfile.gettempdir()) / "vncdotool-evals" / time.strftime("%Y%m%d-%H%M%S"),
                         help="where run directories go; outside the repo, so its CLAUDE.md stays out of the agents' context")
@@ -464,7 +493,9 @@ def main():
         parser.error(f"unknown tasks: {', '.join(sorted(unknown))}")
     conditions = [tuple(c.split(":")) for c in options.conditions.split(",")]
     if any(len(c) != 2 or c[1] not in SURFACE_NOTE for c in conditions):
-        parser.error("each condition is MODEL:cli or MODEL:mcp")
+        parser.error("each condition is MODEL:cli, MODEL:mcp or MODEL:computer")
+    if any(s == "computer" for _, s in conditions) and any(TASKS[t].get("cli") for t in tasks):
+        parser.error("the computer surface has no shell, so it cannot run a task that leaves a vncdo script")
 
     options.out.mkdir(parents=True, exist_ok=True)
     provenance = describe_checkout(options.out)
