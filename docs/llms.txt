@@ -1,6 +1,6 @@
 # vncdotool
 
-> VNC client, CLI (`vncdo`) and Python library for automation, testing and AI computer-use agents. It sees and drives any machine with a VNC server: screenshots without a stray pointer, keyboard and mouse input, waiting for the screen to match an image or stop changing, and `.vdo` scripts that replay in CI. Exit statuses are grouped by cause. For an agent, `vncdo-mcp` (the `vncdotool[mcp]` extra) is an MCP server that holds one session open and returns a screenshot after each action unless told not to.
+> VNC client, CLI (`vncdo`) and Python library for automation, testing and AI computer-use agents. It sees and drives any machine with a VNC server: screenshots without a stray pointer, keyboard and mouse input, waiting for the screen to match an image or stop changing, and `.vdo` scripts that replay in CI. Exit statuses are grouped by cause. For an agent, `vncdo-mcp` (the `vncdotool[mcp]` extra) is an MCP server that holds one session open and returns a screenshot after each action; a call with `screenshot=false` skips it.
 
 ## Instructions
 
