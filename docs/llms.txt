@@ -1,47 +1,29 @@
 # vncdotool
 
-> VNC client, CLI (`vncdo`) and Python library for automation, testing and AI computer-use agents. It sees and drives any machine with a VNC server: screenshots without a stray pointer, keyboard and mouse input, waiting for the screen to match an image or stop changing, and `.vdo` scripts that replay in CI. Exit statuses are grouped by cause. For an agent, `vncdo-mcp` (the `vncdotool[mcp]` extra) is an MCP server that holds one session open and returns a screenshot after each action.
+> VNC client, CLI (`vncdo`) and Python library for automation, testing and AI computer-use agents. It sees and drives any machine with a VNC server: screenshots without a stray pointer, keyboard and mouse input, waiting for the screen to match an image or stop changing, and `.vdo` scripts that replay in CI. Exit statuses are grouped by cause. For an agent, `vncdo-mcp` (the `vncdotool[mcp]` extra) is an MCP server that holds one session open and returns a screenshot after each click, drag, scroll, key or `type`, once the screen settles.
 
-From a shell, use `vncdo`. If you can configure MCP servers before your session starts, prefer `vncdo-mcp`, below: it keeps the connection and the pointer between calls, which the CLI cannot. Each `vncdo` invocation is a new connection that forgets where the pointer was, so give each pointer action its position: `vncdo -s HOST click 1 100 100 stable 1 capture shot.png`. In `-s`, `HOST::PORT` names a port and `HOST:N` names display N, port 5900+N. Options go before the first command. `dclick 1 X Y` double-clicks and `scroll down 3 X Y` turns the wheel three notches. Pass credentials in `VNCDOTOOL_PASSWORD` rather than `-p`; with no terminal, a server that wants a password and gets none exits 3 instead of prompting. Every wait on the server is bounded by `--timeout` (60 s by default) and exits 40 when it expires.
+## Instructions
 
-`key right 50` presses a key 50 times. To drag, hold a button around `drag`: `mousedown 1 X1 Y1 drag X2 Y2 mouseup 1` takes 0.2 s at any distance.
-
-Branch on the exit status's group: single digits are your input (2 a bad command line, 3 authentication), 1x the connection (10 cannot connect, 11 closed early), 20 a protocol error, 30 a failed action, 40 a timeout. `--json` prints one object on stdout when the run ends: `exit_status`, `desktop` (name, size, `scale_factor`), `pointer`, `captures` (each path and size written) and `error` (`kind`, the exit status's name such as `TIMEOUT`; `message`; and the failing `command`).
-
-For a model's screenshot budget, `--scale-down auto` shrinks captures to 1/N of the screen, N the smallest whole number that fits 1920x1080, and every coordinate and the pointer are then in the shrunk image's pixels. Every call has to use the same mode: one call without the flag works in native pixels and clicks the wrong place. With `VNCDOTOOL_SCALE_DOWN=auto` in the environment, `vncdo` and `vncdo-mcp` default to it.
-
-`vncdo-mcp` speaks MCP on stdio, and the machine is fixed at launch, never chosen by a tool call:
-
-    claude mcp add vncdotool -e VNCDOTOOL_PASSWORD=secret -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s HOST
-
-Its tools are `screenshot`, `click`, `move`, `drag`, `scroll`, `type`, `key` (`ctrl-alt-del`; `count=50` repeats it), `stable` and `resize`. Each acting tool waits until the screen has gone `settle` (0.5) seconds without changing, then returns a screenshot; pass `screenshot=false` to batch actions and call `screenshot` at the end. `"settled": false` means the screen never went quiet but the action was sent: do not repeat it. Screenshots are shrunk to fit 1920x1080 by a whole scale factor (`--scale-down` at launch changes it), and every coordinate is in the screenshot's pixels. A failed tool returns `{kind, message, command}`, `kind` naming the `vncdo` exit status (`TIMEOUT`, `AUTHENTICATION_FAILED`, ...); after a lost connection the next call reconnects. A KasmVNC or VMware server needs `--dialect` at launch before pointer tools work.
-
-To leave a test behind, write the script as you go, appending each step once it has worked and leaving wrong turns out. Over MCP, every acting tool returns `vdo`, its step as a script line (`click(x=640, y=400)` returns `click 1 640 400 stable 0.5`), and `screenshot(save="dialog.png")` writes the reference image and returns its `expect dialog.png` line; saving needs `vncdo-mcp -C outputs` at launch, and the file lands in `outputs`. From a shell, every `vncdo` command is already a line: capture each screen you want checked and add an `expect` for it:
-
-    mkdir outputs
-    vncdo -C outputs --scale-down auto click 1 640 400
-    vncdo -C outputs --scale-down auto type "Grace Hopper"
-    vncdo -C outputs --scale-down auto move 640 400 capture dialog.png
-
-`outputs/test.vdo`:
-
-    scale-down auto
-    click 1 640 400
-    stable 0.5
-    type "Grace Hopper"
-    expect dialog.png
-
-`-C DIR` (`--workdir`) runs `vncdo` from DIR, which must exist, so the script and every relative path in it are read and written there: `vncdo -C outputs test.vdo` replays it in CI with no model. Without `-C`, paths are read from the current directory. The `scale-down` line makes the script replay in the same mode with no flag, and `expect` compares at the scale its reference was captured at. Quote text with spaces, as in `type "Grace Hopper"`: a script splits into words as a shell command line does. TigerVNC and KasmVNC draw the pointer into the screen of a connection that has not yet sent a pointer action, so a `capture` alone records it and the replay, whose pointer moved, never matches: give every `vncdo` call that captures a reference a `move` to where the pointer belongs, and start a script that opens with `expect` with that same `move`.
+- If you can configure MCP servers before your session starts, use `vncdo-mcp`: [AI Agents over MCP](https://vncdotool.readthedocs.io/en/latest/mcp/). Otherwise use `vncdo` from a shell: [Usage](https://vncdotool.readthedocs.io/en/latest/usage/).
+- Give every pointer action its position, in the `vncdo` call that sends it: `vncdo click 1 100 100`, not `vncdo move 100 100` then `vncdo click 1`. [Why](https://vncdotool.readthedocs.io/en/latest/usage/#click-and-move-the-pointer).
+- Pass the password in `VNCDOTOOL_PASSWORD`, not `-p`. [Why](https://vncdotool.readthedocs.io/en/latest/vncdo/#-p-password).
+- Branch on the exit status's group, not its exact code: [Exit Status](https://vncdotool.readthedocs.io/en/latest/vncdo/#exit-status).
+- Use the same `--scale-down` on every call, or set `VNCDOTOOL_SCALE_DOWN` once, and start a saved script with a `scale-down` line giving that value (`scale-down auto` for `vncdo-mcp`, which scales by default): [`--scale-down`](https://vncdotool.readthedocs.io/en/latest/vncdo/#-scale-down).
+- To leave a test behind, write the `.vdo` script as you go, appending each step once it has worked, and replay it with `vncdo -C DIR test.vdo`: [Script for a Model](https://vncdotool.readthedocs.io/en/latest/usage/#script-for-a-model). Over MCP, use each tool's `vdo` line: [Leaving a Script Behind](https://vncdotool.readthedocs.io/en/latest/mcp/#leaving-a-script-behind).
+- Send a `move` before capturing a reference image: [`--cursor`](https://vncdotool.readthedocs.io/en/latest/vncdo/#-cursor).
 
 ## Docs
 
-- [Usage](https://vncdotool.readthedocs.io/en/latest/usage/): commands by example, credentials and environment variables, server addresses, encodings, TLS, the exit-status table, scripts
+- [Usage](https://vncdotool.readthedocs.io/en/latest/usage/): `vncdo` by task: keys, clicks, captures, waiting for a screen, scripts, scripting for a model
+- [vncdo](https://vncdotool.readthedocs.io/en/latest/vncdo/): every option, the environment variables, server addresses, `--json`, `--scale-down` and the exit-status table
 - [Command Reference](https://vncdotool.readthedocs.io/en/latest/commands/): every `vncdo` command, its arguments, and how it fails
-- [AI Agents over MCP](https://vncdotool.readthedocs.io/en/latest/mcp/): `vncdo-mcp`, an MCP server holding one session open, with screenshot-returning actions
+- [AI Agents over MCP](https://vncdotool.readthedocs.io/en/latest/mcp/): `vncdo-mcp`, its tools, errors and saved scripts
 - [Embedding in Python Applications](https://vncdotool.readthedocs.io/en/latest/library/): `api.connect()`, a persistent session from Python
 
 ## Optional
 
 - [Installation](https://vncdotool.readthedocs.io/en/latest/install/)
+- [vnclog](https://vncdotool.readthedocs.io/en/latest/vnclog/): record a session from a VNC viewer as a `.vdo` script
 - [Capturing a Session](https://vncdotool.readthedocs.io/en/latest/capture/): `vnclog --capture-raw`, recording a session's wire bytes for a bug report
+- [vncdo-replay](https://vncdotool.readthedocs.io/en/latest/vncdo-replay/): replaying such a capture
 - [Source](https://github.com/sibson/vncdotool)
