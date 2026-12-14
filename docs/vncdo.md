@@ -334,9 +334,10 @@ one left-out flag cannot switch a call back to native pixels:
 ```
 
 A scaled-down capture records N in the PNG. `expect` and `rexpect` compare at
-their reference's N, whatever the session's: an unstamped (native) reference
-compares natively, a stamped one shrinks the screen to match. A reference
-stamped with a different N from a scaled session's is refused, naming both.
+their reference's N: an unstamped (native) reference compares natively, a
+stamped one shrinks the screen to match. A native session accepts a
+reference at any N. A scaled session accepts an unstamped one or one at its
+own N, and refuses any other, naming both.
 
 A [`scale-down`](commands.md#scale-down-autowxhn) line in a script does the
 same from that line on, so a script written in scaled mode replays with no
@@ -357,7 +358,8 @@ for a server or an application that drops input sent too fast.
 
 `-w FACTOR` divides the duration of every `pause`, so `--warp 2` halves
 them and `--warp 0.5` doubles them, for replaying a recorded script faster
-or slower than it was recorded. FACTOR must be more than 0. It does not
+or slower than it was recorded. FACTOR must be more than 0: a negative one
+is not refused, and `0` ends in a traceback, exit 1. It does not
 change `--delay`, the steps of `drag`, or any wait on the server.
 
 ### `--force-caps`
@@ -460,10 +462,11 @@ a script can tell a server that is down from one that rejected the password:
 | 11   | `CONNECTION_LOST` | connection closed before the actions finished |
 | 20   | `PROTOCOL_ERROR` | server spoke something vncdo could not understand |
 | 30   | `COMMAND_FAILED` | an action failed, such as writing a capture to an unwritable path |
-| 40   | `TIMEOUT` | connecting, or one `expect`, `stable`, `capture` or `resize`, waited longer than [`--timeout`](#-t-timeout) |
+| 40   | `TIMEOUT` | connecting, or one `expect`, `stable`, `capture` or `resize` (or region form of these), waited longer than [`--timeout`](#-t-timeout) |
 
-The name is the `kind` that `--json` and the MCP server report. Single
-digits are for things you supplied: the command line and the credentials.
+The name is the `kind` that `--json` and the MCP server report. Apart from
+1, single digits are for things you supplied: the command line and the
+credentials.
 Failures out on the wire are grouped in tens by cause, so new codes can be
 added to a group later. Match on the group when you only care about the
 category.
