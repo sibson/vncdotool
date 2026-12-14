@@ -5,19 +5,18 @@ vncdo-replay --server [options] CAPTURE.zip
 vncdo-replay [options] CAPTURE.zip [CMD CMDARGS...]
 ```
 
-`vncdo-replay` plays back a capture that
-[`vnclog --capture-raw`](vnclog.md#-capture-raw) wrote. It has two modes,
-run as two processes, because serving the recorded bytes and driving the
-session are two jobs: with `--server` it is a VNC server that sends what
-the original server sent; without it, it is the client that sends what the
-original client sent. [Capturing a Session](capture.md) shows the two
+`vncdo-replay` plays back a capture archive, the `.zip` that
+[`vnclog --capture-raw`](vnclog.md#-capture-raw) writes. With `--server` it
+is a VNC server that sends what the original server sent. Without it, it is
+the client that sends what the original client sent. The two run as two
+processes, the server first; [Capturing a Session](capture.md) shows them
 together.
 
-Options go before CAPTURE.zip. One written after it is still read as an
-option, but any command after that option is then refused, exit 2.
+Put options before CAPTURE.zip. An option written after it is still read as
+an option, but then any command after CAPTURE.zip exits 2.
 
-A CAPTURE.zip that is not a capture archive exits 2, naming what is
-missing.
+A CAPTURE.zip that is missing or is not a capture archive exits 2, saying
+what is wrong with it.
 
 ## Client Mode
 
@@ -27,10 +26,11 @@ missing.
 ```
 
 Without `--server`, vncdo-replay runs the archive's recorded `session.vdo`
-through [`vncdo`](vncdo.md), connecting to the replay server. Commands after
+through [`vncdo`](vncdo.md), connecting to a replay server already started
+with `--server`; with none listening it exits 10. Commands after
 CAPTURE.zip are `vncdo` [commands](commands.md) run after the recorded ones:
-the second line above replays the session and then takes a screenshot of
-where it ended up. An archive that recorded no `session.vdo`, with no
+the second line above replays the session and then runs `capture` to save
+a screenshot of where it ended up. An archive that recorded no `session.vdo`, with no
 commands given either, exits 2.
 
 It is a `vncdo` run in every other way: `vncdo`'s

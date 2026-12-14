@@ -5,9 +5,9 @@ vnclog [options] OUTPUT
 vnclog [options] --capture-raw FILE.zip
 ```
 
-`vnclog` is a recording proxy. A VNC viewer connects to it, it connects on
-to the server, and it passes every byte through unchanged while writing
-down what the viewer sent as a `.vdo` script that `vncdo` replays. With
+`vnclog` is a recording proxy: a VNC viewer connects to it, it connects to
+the server and passes every byte through unchanged, and it writes what the
+viewer sent as a `.vdo` script for `vncdo` to replay. With
 `--capture-raw` it writes the raw bytes as well, for a
 [bug report](capture.md).
 
@@ -43,29 +43,30 @@ going on.
 
 The viewer authenticates with the server through the proxy, as it would
 directly. vnclog reads the session as it passes, and a part it cannot
-decode is logged as a warning while forwarding carries on.
+decode is logged, and decoding of that direction may stop, while forwarding
+carries on.
 
 ## Options
 
 ### `OUTPUT`
 
 The file to write the script to, or `-` for stdout. It is required, unless
-`--capture-raw` is given. Every session vnclog serves is appended to the
-same file, which is overwritten when vnclog starts; see
+`--capture-raw` is given. vnclog empties the file when it starts and
+appends every session it serves to it; see
 [`--file-per-client`](#-file-per-client) for one file per session.
 
 ### `-s`, `--server`
 
-`-s ADDRESS` is the server vnclog connects on to, in any of the forms of
+`-s ADDRESS` is the server vnclog connects to, in any of the forms of
 [`vncdo -s`](vncdo.md#-s-server) except a Unix socket, which is accepted
 at start but fails when the first viewer connects. The default is
 `VNCDOTOOL_SERVER`, or `127.0.0.1`.
 
 ### `-p`, `--password`, `-u`, `--username`
 
-Accepted, with their `VNCDOTOOL_PASSWORD` and `VNCDOTOOL_USERNAME`
-defaults, because vnclog shares its connection options with `vncdo`, but
-unused: the viewer answers the server's authentication itself.
+Accepted and ignored, as are `VNCDOTOOL_PASSWORD` and `VNCDOTOOL_USERNAME`:
+vnclog shares `vncdo`'s connection options, and the viewer answers the
+server's authentication itself.
 
 ### `--password-required`
 
@@ -78,8 +79,8 @@ the session; a viewer speaking 3.7 or 3.8 needs no option.
 ### `--listen`
 
 `--listen PORT` is the port vnclog accepts viewers on, 5902 by default, on
-every interface, so any host that can reach it can reach the server
-through it. On start vnclog prints the port to stderr
+every interface, so any host that can reach vnclog can reach the server.
+vnclog has no option to listen on one interface only. On start vnclog prints the port to stderr
 (`accepting connections on ::5902`); `--listen 0` picks a free one.
 
 ### `--viewer`
@@ -90,7 +91,8 @@ arguments of its own: a CMD with a space in it fails to start, exit 1.
 
 ### `--one-shot`
 
-vnclog accepts viewers until it is stopped. `--one-shot` serves one session
+vnclog accepts viewers until it is stopped, with Ctrl-C or a signal.
+`--one-shot` serves one session
 and exits once it closes. A second viewer connecting while the first is
 still connected is refused, and a connection that closes without sending
 anything, such as a port probe, does not count as the session.
