@@ -91,7 +91,7 @@ under the same `--scale-down` value. `click(x=640, y=400)` returns
 `"vdo": "click 1 640 400 stable 0.5"`, the `stable` standing for the settle
 wait, which is left out when the screen never settled. `move`,
 `stable` and `resize` return theirs too; a plain `screenshot` has none.
-A `type` line carries the text it typed.
+A `type` line carries the text it typed in plain text. Leave lines containing passwords or other secrets out of a saved `test.vdo` script.
 
 `screenshot(save="dialog.png")` writes the PNG it returns as
 `DIR/dialog.png`, a reference image, and answers with its path inside
