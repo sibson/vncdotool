@@ -1,11 +1,9 @@
 # vncdo
 
 `vncdo` connects to one VNC server, runs a list of commands against it in
-order, and disconnects. This page covers what is set when it starts: its
-options, the environment variables, server addresses, output and the exit
-status. The commands themselves, and how a `.vdo` script is read, are in the
-[Command Reference](commands.md); [Usage](usage.md) walks through both by
-task.
+order, and disconnects. Its options, environment and exit status are
+below; the commands and `.vdo` scripts are in the
+[Command Reference](commands.md), and [Usage](usage.md) goes by task.
 
 ```
 vncdo [options] CMD CMDARGS... | FILE | -
@@ -20,8 +18,9 @@ Each invocation is a new connection, which starts with the pointer at (0, 0)
 and remembers nothing of the last one. Give a pointer action its position in
 the same invocation: `vncdo click 1 100 100`, or `vncdo move 100 100 click 1`.
 
-`vncdotool` is the same program under another name. `vncdo mcp` runs the
-[MCP server](mcp.md), and everything after `mcp` is `vncdo-mcp`'s options.
+`vncdotool` is the same program under another name. `mcp` as the first
+argument runs the [MCP server](mcp.md) instead, and everything after it is
+`vncdo-mcp`'s options.
 
 ## Connecting
 
@@ -49,9 +48,8 @@ not resolve exits 10.
 ### `-p`, `--password`
 
 `-p PASSWORD` is the password the server asks for. The default is
-`VNCDOTOOL_PASSWORD`. A password on the command line is visible to anyone
-who can run `ps`, and stays in the shell's history; set the variable
-instead:
+`VNCDOTOOL_PASSWORD`. A password on the command line shows in `ps` and in
+the shell's history. Set the variable instead:
 
 ```
 > export VNCDOTOOL_SERVER=10.11.12.13::5901 VNCDOTOOL_PASSWORD=sekrit
@@ -59,9 +57,9 @@ instead:
 ```
 
 A password the server rejects exits 3. A password given to a server that
-asks for none is not sent. One the server asks for and was not given is
-prompted for, or with no terminal exits 3; see
-[Credentials Without a Terminal](#credentials-without-a-terminal).
+asks for none is not sent. When the server asks for a password and none
+was given, vncdo prompts for it, or exits 3 with no terminal to prompt on:
+see [Credentials Without a Terminal](#credentials-without-a-terminal).
 
 ### `-u`, `--username`
 
@@ -89,9 +87,9 @@ To cap a whole job, use your CI job's timeout or `timeout(1)`.
 ### `--dialect`
 
 `--dialect NAME` speaks a variant of RFB that a server uses in place of the
-standard. It asserts the server's wire format rather than negotiating it,
-so a dialect given to a server that does not use it desynchronises the
-session: `--dialect kasmvnc` against TigerVNC loses the connection.
+standard. It states the server's wire format rather than negotiating it,
+so a dialect the server does not use breaks the session: `--dialect
+kasmvnc` against TigerVNC loses the connection.
 
 | `--dialect` | for | what changes |
 |---|---|---|
@@ -100,9 +98,8 @@ session: `--dialect kasmvnc` against TigerVNC loses the connection.
 | `vmware` | VMware consoles | the one-pixel update at (0, 0) a VMware console sends is skipped, and a fresh update asked for |
 
 KasmVNC stops answering after the first standard pointer event, so a
-KasmVNC server needs `--dialect kasmvnc` before `move`, `click` or any
-other pointer command works. README's server support section says how far
-that gets.
+KasmVNC server needs `--dialect kasmvnc` before it answers any pointer
+command. README's server support section says how far that gets.
 
 ### `--quirk-apple-input-wait`
 
@@ -187,18 +184,13 @@ most preferred first, and the server picks from what you offered:
 > vncdo --encodings tight,hextile,raw capture screen.png
 ```
 
-Listing several is the usual case, since not every server speaks every
-encoding. The order is a preference, not an instruction: a server may send
-any encoding on your list, and one that has none of them sends raw:
-
-```
-> vncdo --encodings tight capture screen.png
-```
+Not every server speaks every encoding, so list several. The order is a
+preference: a server may send any encoding on the list, and one that has
+none of them sends raw, even when raw is not listed.
 
 The names are `raw`, `copyrect`, `rre`, `corre`, `hextile`, `zrle` and
-`tight`; any other exits 2, listing them. Tight sends less than raw on
-ordinary screen content. Three parts of tight are not implemented: the
-gradient filter, TightPNG, and Tight Encoding Without Zlib. A rectangle
+`tight`; any other exits 2, listing them. Two parts of tight are not
+implemented: the gradient filter and Tight Encoding Without Zlib. A rectangle
 using any of them ends the session with a message naming what arrived,
 exiting 20. The tight *security type*, which TightVNC servers want before
 they authenticate you, is not implemented either.
@@ -217,9 +209,9 @@ the request, on the RFB scale of 0 (low) to 9 (high):
 
 A level outside 0 to 9 exits 2, and so does `--jpeg-quality` with an
 `--encodings` list that leaves out `tight`, the only encoding that carries
-JPEG. It also turns on [`--blur`](#-blur) at a radius of 2, because a JPEG
-frame is further from its target than any fuzz bound can separate from a
-wrong screen.
+JPEG. It also turns on [`--blur`](#-blur) at radius 2: a JPEG frame
+differs from its target by more than a fuzz bound can tell from a wrong
+screen.
 
 ### `--pixel-format`
 
@@ -234,7 +226,7 @@ the format it announces:
 
 Without it vncdo accepts the server's format, and asks for `rgbx8888` only
 when it cannot decode the one announced. `rgb565` halves the bytes on the
-wire at the cost of colour depth, and raises the default
+wire at the cost of color depth, and raises the default
 [fuzz](#-fuzz) to what 5- and 6-bit channels cannot express.
 
 ### `-i`, `--incremental-refreshes`
@@ -271,13 +263,15 @@ ExtendedDesktopSize, so it cannot work with this option.
 ```
 
 vncdo asks for the cursor pseudo-encoding of RFC 6143 unless the mode is
-`server`. Servers such as x11vnc and libvncserver paint a pointer into the
-framebuffer only until a client asks for it, so with `none` they paint
-nothing, and on them `local` is pixel for pixel what `server` captures.
+`server`. Servers such as x11vnc and libvncserver stop painting the pointer
+into the framebuffer once a client asks for that encoding, so with `none`
+they paint nothing, and on them `local` is pixel for pixel what `server`
+captures.
 TigerVNC and its forks, KasmVNC among them, paint the pointer into a
 client's framebuffer until that client sends a pointer event, so with
 `none` a connection that has not yet moved, clicked or dragged still
-captures it. [Usage](usage.md) shows the `move` that avoids this.
+captures it. Send a `move`, to any position, before the first `capture`,
+`expect` or `stable` to keep it out.
 
 `--localcursor` and `--nocursor` are still accepted, as aliases for
 `--cursor local` and `--cursor none`; given with a `--cursor` that says
@@ -305,7 +299,7 @@ a lossy encoding. The default is 2 with [`--jpeg-quality`](#-jpeg-quality)
 and 0 without; `0` turns it off, and a negative radius exits 2.
 
 ```
-> vncdo --jpeg-quality 5 --fuzz 64 expect somescreen.png
+> vncdo --blur 3 expect somescreen.png
 ```
 
 ### `--scale-down`
@@ -345,8 +339,8 @@ own N, and refuses any other, naming both.
 A [`scale-down`](commands.md#scale-down-autowxhn) line in a script does the
 same from that line on, so a script written in scaled mode replays with no
 flag; a `--scale-down` or `VNCDOTOOL_SCALE_DOWN` that contradicts it is
-refused, exit 2. A value that is not `auto`, a box such as `1280x800`, or a
-whole number of 1 or more also exits 2.
+refused, exit 2. Any value but `auto`, a box such as `1280x800`, or a whole
+number of 1 or more also exits 2.
 
 ## Input
 
@@ -362,7 +356,8 @@ for a server or an application that drops input sent too fast.
 `-w FACTOR` divides the duration of every `pause`, so `--warp 2` halves
 them and `--warp 0.5` doubles them, for replaying a recorded script faster
 or slower than it was recorded. FACTOR must be more than 0: a negative one
-is not refused, and `0` ends in a traceback, exit 1. It does not
+is accepted but the first `pause` it scales fails, exit 30, and `0` ends in
+a traceback, exit 1. It does not
 change `--delay`, the steps of `drag`, or any wait on the server.
 
 ### `--force-caps`
@@ -415,7 +410,7 @@ the `pointer` command prints nothing of its own; its answer is in the
 object.
 
 Without `--json`, vncdo prints nothing on stdout but what `pointer` asks
-for.
+for, `--version` and `-h`.
 
 ### `-v`, `--verbose`
 
@@ -429,7 +424,8 @@ whatever the verbosity.
 5 MiB and keeping five old files beside it, and records there any error
 vncdo did not expect, with its traceback. It changes where the log goes,
 not how much of it there is: without `-v` little is logged. The error a
-failed run ends with is still printed on stderr.
+failed run ends with is still printed on stderr, except an unexpected one
+(exit 1), whose traceback goes only to FILE.
 
 ```
 > vncdo -vv --logfile vncdo.log expect login.png
@@ -438,7 +434,7 @@ failed run ends with is still printed on stderr.
 ### `--version`, `-h`, `--help`
 
 `--version` prints the version and exits. `-h` prints a one-line summary of
-each option and command, and the exit codes.
+each option, the common commands, and the exit codes.
 
 ## Exit Status
 
@@ -465,7 +461,7 @@ a script can tell a server that is down from one that rejected the password:
 | 11   | `CONNECTION_LOST` | connection closed before the actions finished |
 | 20   | `PROTOCOL_ERROR` | server spoke something vncdo could not understand |
 | 30   | `COMMAND_FAILED` | an action failed, such as writing a capture to an unwritable path |
-| 40   | `TIMEOUT` | connecting, or one `expect`, `stable`, `capture` or `resize` (or region form of these), waited longer than [`--timeout`](#-t-timeout) |
+| 40   | `TIMEOUT` | connecting, or a wait on the server, took longer than [`--timeout`](#-t-timeout) |
 
 The name is the `kind` that `--json` and the MCP server report. Apart from
 1, single digits are for things you supplied: the command line and the
