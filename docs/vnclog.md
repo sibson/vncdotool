@@ -5,6 +5,10 @@ vnclog [options] OUTPUT
 vnclog [options] --capture-raw FILE.zip
 ```
 
+Use `vnclog` to write a script by doing the task once by hand in a VNC
+viewer, instead of typing the commands and coordinates yourself. `vncdo`
+then replays it, as a test or to repeat the task.
+
 `vnclog` is a recording proxy: a VNC viewer connects to it, it connects to
 the server and passes every byte through unchanged, and it writes what the
 viewer sent as a `.vdo` script for `vncdo` to replay. With

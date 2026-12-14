@@ -5,6 +5,11 @@ vncdo-replay --server [options] CAPTURE.zip
 vncdo-replay [options] CAPTURE.zip [CMD CMDARGS...]
 ```
 
+Use `vncdo-replay` to reproduce a bug against a server you cannot run. The
+person who hit it records a capture against their server; vncdo-replay
+plays it back on a laptop, so vncdotool can be debugged, and a fix
+checked, against exactly what that server sent.
+
 `vncdo-replay` plays back a capture archive, the `.zip` that
 [`vnclog --capture-raw`](vnclog.md#-capture-raw) writes. With `--server` it
 is a VNC server that sends what the original server sent. Without it, it is
