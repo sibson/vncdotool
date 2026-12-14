@@ -3,7 +3,7 @@
 Name:           python3-vncdotool
 Version:        1.2.0
 Release:        0%{?dist}
-Summary:        A command line VNC client and python library
+Summary:        A CLI and Python library to automate and test anything that runs a VNC server
 Group:          Development/Languages
 License:        MIT
 URL:            https://pypi.org/project/vncdotool/
@@ -21,7 +21,7 @@ Requires:       python3-twisted
 
 
 %description
-A command line VNC client and python library
+A CLI and Python library to automate and test anything that runs a VNC server
 
 
 %prep

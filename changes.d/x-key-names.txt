@@ -1,0 +1,4 @@
+`key`, `keydown` and `keyup` accept X keysym names in any case (`Return`, `BackSpace`,
+`Page_Down`, `Control_L`) and `+` as well as `-` between keys (`ctrl+s`, `ctrl--`); an
+unknown name exits 2 before connecting, and is a `USAGE` error from `vncdo-mcp`, instead of
+failing with `ord() expected a character` (@sibson)

@@ -1,6 +1,6 @@
 """Raw wire capture for the ``vnclog --capture-raw`` discovery kit.
 
-Records a synthetic ``none``-auth handshake; see ``docs/capture.rst``."""
+Records a synthetic ``none``-auth handshake; see ``docs/capture.md``."""
 
 from __future__ import annotations
 
@@ -14,8 +14,7 @@ from typing import Any, Generator, NamedTuple
 
 from .const import AuthTypes, Encoding
 
-# AES-ECB over a fixed 64-byte username + 64-byte password struct; see
-# RFBClient._encryptArd().
+# AES-ECB over a fixed 64-byte username + 64-byte password struct.
 ARD_CREDENTIALS_LEN = 128
 
 
@@ -117,9 +116,9 @@ class HandshakeScrubber:
             # Not watching this direction, so nothing pending here is a
             # secret: flush it with the new data, unmodified.
             buf += data
-            out = bytes(buf)
+            flushed = bytes(buf)
             del buf[:]
-            return out
+            return flushed
 
         buf += data
         out = bytearray()
@@ -203,7 +202,8 @@ class HandshakeScrubber:
             yield _Want(self.s2c, 16)  # challenge
             yield _Want(self.c2s, 16)  # response
         elif sectype == AuthTypes.DIFFIE_HELLMAN:
-            # ARD, laid out as RFBClient._handleDHAuth reads it. A `none`
+            # ARD, laid out as rfbproto's Diffie-Hellman Authentication has
+            # it: a generator and key size, then two key-size values. A `none`
             # handshake has nowhere for the DH values, so they go too.
             head = yield _Want(self.s2c, 4)
             _generator, key_len = unpack("!HH", head)
@@ -213,9 +213,8 @@ class HandshakeScrubber:
             yield _Want(self.c2s, key_len)  # client public key
         elif sectype not in (AuthTypes.NONE, AuthTypes.INVALID):
             # No grammar for this type, so its exchange has no known end.
-            looked_up = AuthTypes.lookup(sectype)
-            name = getattr(looked_up, "name", None) or str(looked_up)
-            self.unstrippable_auth = f"{name.lower().replace('_', '-')}({int(sectype)})"
+            name = AuthTypes.lookup(sectype).name
+            self.unstrippable_auth = f"{name.lower().replace('_', '-')}({sectype})"
             if not self.preserve_auth:
                 self.abort_reason = (
                     f"the session negotiated {self.unstrippable_auth}, whose exchange vncdotool "
@@ -296,11 +295,14 @@ class CaptureWriter:
         out = []
         for encoding in sorted(self.encodings_seen):
             looked_up = Encoding.lookup(encoding)
-            name = getattr(looked_up, "name", None)
             out.append(
                 {
                     "encoding": encoding,
-                    "name": name.lower().replace("_", "-") if name else None,
+                    "name": (
+                        looked_up.name.lower().replace("_", "-")
+                        if isinstance(looked_up, Encoding)
+                        else None
+                    ),
                     "rectangles": self.encodings_seen[encoding],
                 }
             )
@@ -351,7 +353,7 @@ class CaptureWriter:
 
 def check_capture_target(path: str) -> None:
     """Creates nothing: the archive is written when the session ends, so a
-    later `op.error()` leaves nothing behind.
+    later `parser.error()` leaves nothing behind.
     """
     if not path.endswith(".zip"):
         raise ValueError(f"--capture-raw target {path!r} must end in .zip -- captures are written as one archive")

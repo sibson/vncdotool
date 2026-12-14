@@ -5,10 +5,12 @@
 set -euo pipefail
 
 KICKSTART=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
+TCC_DB="/Library/Application Support/com.apple.TCC/TCC.db"
 
 PORT="${PORT:-5900}"
 WAIT_SECONDS="${WAIT_SECONDS:-60}"
 CAFFEINATE_SECONDS="${CAFFEINATE_SECONDS:-1200}"
+DISARM_SECONDS="${DISARM_SECONDS:-1200}"
 
 KCPASSWORD=/etc/kcpassword
 # Auto-login stores the password obfuscated rather than hashed, because
@@ -58,6 +60,21 @@ decode_kcpassword() {
     printf '%s' "$password"
 }
 
+disarm_on_failure() {
+    local status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "--- setup failed, switching Remote Management back off" >&2
+        sudo "$KICKSTART" -deactivate -configure -access -off || true
+    fi
+}
+
+schedule_disarm() {
+    echo "--- switching Remote Management back off in ${DISARM_SECONDS}s"
+    sudo nohup /bin/bash -c 'sleep "$1"; "$2" -deactivate -configure -access -off' \
+        disarm "$DISARM_SECONDS" "$KICKSTART" >/dev/null 2>&1 &
+    disown
+}
+
 require_disposable_host
 
 USERNAME=$(stat -f %Su /dev/console)
@@ -84,6 +101,20 @@ if [ -n "${GITHUB_ENV:-}" ]; then
         echo "VNCDOTOOL_OS_SERVER_PASSWORD=$PASSWORD"
     } >>"$GITHUB_ENV"
 fi
+
+# kickstart grants Screen Sharing neither permission: without ScreenCapture
+# every capture is black, and without PostEvent input is acknowledged but
+# never applied. Writing TCC.db needs SIP off, as it is on hosted images.
+echo "--- granting Screen Sharing screen capture and event posting"
+for service in kTCCServiceScreenCapture kTCCServicePostEvent; do
+    sudo sqlite3 "$TCC_DB" "INSERT OR REPLACE INTO access
+        (service, client, client_type, auth_value, auth_reason, auth_version, flags, last_modified)
+        VALUES ('$service', 'com.apple.screensharing.agent', 0, 2, 4, 1, 0, $(date +%s))"
+done
+sudo killall tccd || true
+
+trap disarm_on_failure EXIT
+schedule_disarm
 
 # Screen Sharing is socket-activated on 5900: nothing has to be started beyond
 # this, and the first connection is what launches the server.

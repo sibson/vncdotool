@@ -15,20 +15,36 @@ per-server test body, the screenshot gallery -- is shared rather than
 written twice.
 """
 
+import contextlib
 import json
 import os
+import re
 import select
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
+from typing import (
+    Any,
+    Callable,
+    ContextManager,
+    Dict,
+    Iterator,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 from unittest import TestCase
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from vncdotool import api
 
@@ -62,6 +78,22 @@ FLEET_PROJECT = "vncdo-test-servers"
 FLEET_TAG_SCRIPT = Path(__file__).resolve().parents[1] / "servers" / "fleet-tag.sh"
 FLEET_PROBE_TIMEOUT = 30.0
 
+# Two pointer positions a capture is compared at, and a box comfortably
+# larger than the biggest cursor the fleet sends (libvncserver's 32x32). A
+# shape is drawn at the pointer minus its hotspot, so it reaches above and
+# left of the position as well as below and right.
+#
+# x=180 clears Windows' default desktop icon column, confirmed from a CI
+# capture to run roughly 0-95px wide (icon plus label) and six icons deep:
+# a real interactive desktop highlights whatever icon the pointer lands on,
+# which is content the server changed for reasons that have nothing to do
+# with Cursor. x=100 (48px of CURSOR_EXTENT short of clearing it) still
+# caught the edge of that highlight.
+CURSOR_NEAR = (180, 20)
+CURSOR_FAR = (150, 120)
+CURSOR_EXTENT = 48
+CURSOR_SETTLE = 0.2
+
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 # getcolors() returns None above this many distinct colours, which is itself
 # proof the capture isn't a flat colour, so the cap only needs to be cheap.
@@ -82,31 +114,212 @@ class VNCServer(NamedTuple):
     # False means a flat, usually all-black, framebuffer is expected rather
     # than a failure -- see the macOS note in tests/servers/screen-sharing.
     renders_desktop: bool = True
+    # True where a pointer event ends the session instead of being acted on,
+    # so a grid that drives one has to leave this server out.
+    skip_pointer_tests: bool = False
     # The default suits a container on loopback; an OS-hosted server sharing
     # a busy machine's real desktop can be far slower.
     timeout: float = CONNECT_TIMEOUT
+    address: Optional[str] = None
+    extra_args: Tuple[str, ...] = ()
     # How to get this server running, quoted when a test fails because it is down.
     how_to_start: str = "start the servers first with `make servers-up`"
     # Honoured only off CI -- see absent_server_skips().
     skip_when_down: bool = False
+    normalize_size_keys: Tuple[str, ...] = ()
+    # A CA to trust, for a server whose address takes no --tls-ca-cert.
+    # OpenSSL reads one from SSL_CERT_FILE instead.
+    tls_ca: Optional[Path] = None
+    # Held open around anything that talks to this server, where its address
+    # resolves only inside a session.
+    session: Optional[Callable[[], ContextManager[None]]] = None
+    # False on a server whose framebuffer never had a pointer in it --
+    # qemu's text-mode boot screen, a headless Xvnc -- where no shape is the
+    # right answer.
+    has_pointer: bool = False
+    # True where CursorPositionIndependent's own comparison can't be trusted
+    # for reasons that have nothing to do with what it means to fail --
+    # UltraVNC, which paints the real cursor on some but not all otherwise-
+    # identical connections. See specs/cursor.md.
+    cursor_position_unverifiable: bool = False
 
+
+# Each container writes a fresh certificate at every start, into a bind mount
+# of whichever checkout started the fleet; fetch_fleet_cert() copies them here.
+FLEET_CERTS_DIR = Path(tempfile.gettempdir()) / "vncdotool-fleet-certs"
+VENCRYPT_CA_CERT = FLEET_CERTS_DIR / "tigervnc-vencrypt.pem"
+WAYVNC_CA_CERT = FLEET_CERTS_DIR / "wayvnc.pem"
 
 # One constant per service in tests/servers/docker-compose.yml, named so a
 # test that needs a specific one can import it directly instead of
-# searching DOCKER_SERVERS by name.
-# Small framebuffer: keeps a committed golden Raw update to tens of
-# kilobytes rather than megabytes; see specs/decoder-goldens.md.
+# searching TCP_SERVERS by name.
 TIGERVNC = VNCServer("tigervnc", 5931, size=(256, 192))
 TIGERVNC_AUTH = VNCServer("tigervnc-auth", 5932, password="vncdotool")
-X11VNC = VNCServer("x11vnc", 5933)
-# 800x600 is the demo's hard-coded size; it takes no -geometry option.
-LIBVNCSERVER_EXAMPLE = VNCServer("libvncserver-example", 5935, size=(800, 600))
+X11VNC = VNCServer("x11vnc", 5933, size=(256, 192), has_pointer=True)
+TIGERVNC_VENCRYPT = VNCServer(
+    "tigervnc-vencrypt", 5941, password="vncdotool", size=(256, 192),
+    extra_args=("--tls-ca-cert", str(VENCRYPT_CA_CERT)),
+)
+TIGERVNC_VENCRYPT_ANON = VNCServer(
+    "tigervnc-vencrypt-anon", 5951, password="vncdotool", size=(256, 192),
+    extra_args=("--tls-insecure-skip-verify",),
+)
+WAYVNC = VNCServer(
+    "wayvnc", 5952, username="vncdotool", password="vncdotool", size=(256, 192),
+    extra_args=("--tls-ca-cert", str(WAYVNC_CA_CERT)),
+)
+# 800x600 is the size the demo starts at; it takes no -geometry option, and
+# any client's arrow keys resize it for every later client.
+LIBVNCSERVER_EXAMPLE = VNCServer(
+    "libvncserver-example", 5935, size=(800, 600),
+    normalize_size_keys=("up", "up", "down"),
+    has_pointer=True,
+)
 
-DOCKER_SERVERS = [TIGERVNC, TIGERVNC_AUTH, X11VNC, LIBVNCSERVER_EXAMPLE]
+TCP_SERVERS = [
+    TIGERVNC,
+    TIGERVNC_AUTH,
+    TIGERVNC_VENCRYPT,
+    TIGERVNC_VENCRYPT_ANON,
+    WAYVNC,
+    X11VNC,
+    LIBVNCSERVER_EXAMPLE,
+]
+
+# The servers running tests/goldens/scene_player.py, so a test can ask them
+# to display a committed PNG. SELENOID and KASMVNC are appended below, once
+# their addresses are defined.
+SCENE_SERVERS = [TIGERVNC, X11VNC, WAYVNC]
+
+TLS_OPTIONS = ("--tls-ca-cert", "--tls-insecure-skip-verify")
+
+
+def vnclog_can_reach(server: VNCServer) -> bool:
+    """vnclog takes neither a TLS option nor a ws:// address.
+
+    An `address` server is behind a WebSocket bridge, so its port speaks
+    HTTP rather than RFB and dialling it as `HOST::port` hangs.
+    """
+    if server.address is not None:
+        return False
+    return not any(option in server.extra_args for option in TLS_OPTIONS)
+
+
+# QEMU presents a leaf signed by a CA rather than a self-signed certificate,
+# so the trust anchor cannot be read off the connection.
+QEMU_TLS_CA = FLEET_CERTS_DIR / "qemu-tls.pem"
+
+_FLEET_CERTS = {
+    "tigervnc-vencrypt": (VENCRYPT_CA_CERT, "/certs/cert.pem"),
+    "wayvnc": (WAYVNC_CA_CERT, "/certs/cert.pem"),
+    "qemu-tls": (QEMU_TLS_CA, "/tls/ca-cert.pem"),
+}
+_fetched_fleet_certs: Set[str] = set()
+
+
+def fetch_fleet_cert(server: VNCServer) -> None:
+    if server.name not in _FLEET_CERTS or server.name in _fetched_fleet_certs:
+        return
+    local, path = _FLEET_CERTS[server.name]
+    FLEET_CERTS_DIR.mkdir(exist_ok=True)
+    staged = local.with_name(f"{local.name}.{os.getpid()}")
+    try:
+        result = subprocess.run(
+            ["docker", "cp", f"{FLEET_PROJECT}-{server.name}-1:{path}", str(staged)],
+            capture_output=True,
+            timeout=FLEET_PROBE_TIMEOUT,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if result.returncode == 0:
+        os.replace(staged, local)
+        _fetched_fleet_certs.add(server.name)
+
+
+# 1280x800 is the mode OVMF's UEFI shell settles in.
+QEMU = VNCServer("qemu", 5944, size=(1280, 800), address="ws://127.0.0.1:5944/")
+QEMU_TLS = VNCServer(
+    "qemu-tls", 5945, size=(1280, 800), address="wss://localhost:5945/",
+    tls_ca=QEMU_TLS_CA,
+)
+
+
+@contextlib.contextmanager
+def selenoid_session() -> Iterator[None]:
+    endpoint = f"http://{HOST}:{SELENOID.port}/wd/hub/session"
+    body = json.dumps(
+        {
+            "capabilities": {
+                "alwaysMatch": {
+                    "browserName": "stub",
+                    "browserVersion": "1.0",
+                    "selenoid:options": {"enableVNC": True},
+                }
+            }
+        }
+    ).encode()
+    request = urllib.request.Request(
+        endpoint, data=body, headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request, timeout=SELENOID.timeout) as response:
+        session_id = json.loads(response.read())["sessionId"]
+    try:
+        yield
+    finally:
+        urllib.request.urlopen(
+            urllib.request.Request(f"{endpoint}/{session_id}", method="DELETE"),
+            timeout=SELENOID.timeout,
+        ).close()
+
+
+# Selenoid keys the session off the URL path, so this address only resolves
+# while a WebDriver session with this id is open.
+SELENOID_SESSION_ID = "c2ec57a377e94f515b35b2a57caad26e"
+SELENOID = VNCServer(
+    "selenoid", 5946, size=(256, 192),
+    address=f"ws://127.0.0.1:5946/vnc/{SELENOID_SESSION_ID}?password=vncdotool",
+    session=selenoid_session,
+)
+
+KASMVNC = VNCServer(
+    "kasmvnc", 5947, size=(256, 192),
+    address="ws://127.0.0.1:5947/?password=vncdotool",
+    skip_pointer_tests=True,
+)
+
+WEBSOCKET_SERVERS = [QEMU, QEMU_TLS, SELENOID, KASMVNC]
+
+# Both run the scene player behind their bridge, so the encoding and pixel
+# format grids reach them over ws:// and the handshake is exercised by every
+# case rather than by a test of its own.
+SCENE_SERVERS += [SELENOID, KASMVNC]
+
+SUPPORTED_SERVERS = [
+    TIGERVNC,
+    X11VNC,
+    WAYVNC,
+    LIBVNCSERVER_EXAMPLE,
+    QEMU,
+    SELENOID,
+]
+
+# The docker fleet servers test_cursor.py already registers a pointer-free
+# capture case for, one class per server. kasmvnc drops the WebSocket on a
+# PointerEvent (see test_cursor.py), so nothing there exercises it. Servers
+# outside this list -- the OS-hosted ones, reachable only through
+# register_server_tests() -- get the same case from CursorPositionIndependent
+# instead, so it runs exactly once per server rather than twice for the two
+# lists' overlap.
+CURSOR_TESTED_SERVERS = [s for s in TCP_SERVERS + WEBSOCKET_SERVERS if s is not KASMVNC]
+
 
 # An event sink rather than a rendering server, so it stays out of the smoke
 # grid; test_events.py still needs its host/port.
 VNCEV = VNCServer("vncev", 5934, renders_desktop=False, size=None)
+
+# Its geometry is what test_desktop_resize.py changes, so it stays out of the
+# smoke grid and out of every test that asserts a size.
+TIGERVNC_RESIZE = VNCServer("tigervnc-resize", 5940, size=(256, 192))
 
 # Credentials the OS-hosted server setup scripts configure. They are spike
 # credentials for a throwaway runner, deliberately visible; a permanent job
@@ -123,9 +336,9 @@ OS_SERVER_TIMEOUT = float(os.environ.get("VNCDOTOOL_OS_SERVER_TIMEOUT", "60"))
 def os_server(name: str, how_to_start: str, **overrides: Any) -> VNCServer:
     # size=None throughout: an OS-hosted server serves whatever the host
     # display or the firmware left behind, never a geometry we configure.
+    overrides.setdefault("port", OS_SERVER_PORT)
     return VNCServer(
         name=name,
-        port=OS_SERVER_PORT,
         size=None,
         timeout=OS_SERVER_TIMEOUT,
         how_to_start=how_to_start,
@@ -134,10 +347,29 @@ def os_server(name: str, how_to_start: str, **overrides: Any) -> VNCServer:
     )
 
 
+# Each server's setup.ps1 configures the same port number.
 ULTRAVNC = os_server(
     "ultravnc",
     "the OS server setup runs in CI only, see tests/servers/ultravnc/README.md",
     password=OS_SERVER_PASSWORD,
+    has_pointer=True,
+    cursor_position_unverifiable=True,
+)
+
+TIGHTVNC = os_server(
+    "tightvnc",
+    "the OS server setup runs in CI only, see tests/servers/tightvnc/README.md",
+    port=5901,
+    password=OS_SERVER_PASSWORD,
+    has_pointer=True,
+)
+
+TIGERVNC_WIN = os_server(
+    "tigervnc-win",
+    "the OS server setup runs in CI only, see tests/servers/tigervnc-win/README.md",
+    port=5902,
+    password=OS_SERVER_PASSWORD,
+    has_pointer=True,
 )
 
 SCREEN_SHARING = os_server(
@@ -148,10 +380,6 @@ SCREEN_SHARING = os_server(
     # legacy VNC-password path is silently accepted but non-functional on
     # current macOS.
     username=OS_SERVER_USERNAME,
-    # A hosted macOS runner has no rendered desktop session behind the
-    # framebuffer, so captures come back black even though the protocol,
-    # auth and input round trip all succeeded.
-    renders_desktop=False,
 )
 
 QEMU_KVM = os_server(
@@ -164,7 +392,7 @@ QEMU_KVM = os_server(
 QEMU_KVM_OPT_IN = "VNCDOTOOL_OS_SERVER_LINUX"
 
 OS_SERVERS_BY_PLATFORM: Dict[str, List[VNCServer]] = {
-    "win32": [ULTRAVNC],
+    "win32": [ULTRAVNC, TIGHTVNC, TIGERVNC_WIN],
     "darwin": [SCREEN_SHARING],
     "linux": [QEMU_KVM] if os.environ.get(QEMU_KVM_OPT_IN) else [],
 }
@@ -175,7 +403,7 @@ def os_servers(platform: str = sys.platform) -> List[VNCServer]:
 
 
 def select_servers(group: str) -> List[VNCServer]:
-    groups = {"docker": DOCKER_SERVERS, "os": os_servers()}
+    groups = {"docker": TCP_SERVERS + WEBSOCKET_SERVERS, "os": os_servers()}
     if group == "all":
         return [server for servers in groups.values() for server in servers]
     if group not in groups:
@@ -229,22 +457,36 @@ def running_fleet_tag(server: VNCServer) -> Optional[str]:
     return tag or None
 
 
+_FLEET_MISMATCHES: Dict[str, Optional[str]] = {}
+
+
 def fleet_mismatch(server: VNCServer) -> Optional[str]:
-    """Why `server` is not this checkout's fleet, or None if it is or may be."""
+    """Why `server` is not this checkout's fleet, or None if it is or may be.
+
+    Answered once per server and remembered: a grid of a hundred cases asks
+    the same question a hundred times, and each answer costs two
+    subprocesses.
+    """
+    if server.name in _FLEET_MISMATCHES:
+        return _FLEET_MISMATCHES[server.name]
+
     expected, running = fleet_tag(), running_fleet_tag(server)
     if expected is None or running is None or expected == running:
-        return None
-    return (
-        f"{server.name} is running image tag {running!r}, but this checkout's server sources "
-        f"hash to {expected!r}: the fleet was started from a different checkout and serves "
-        f"that checkout's files. Run `make servers-down && make servers-up`."
-    )
+        mismatch = None
+    else:
+        mismatch = (
+            f"{server.name} is running image tag {running!r}, but this checkout's server sources "
+            f"hash to {expected!r}: the fleet was started from a different checkout and serves "
+            f"that checkout's files. Run `make servers-down && make servers-up`."
+        )
+    _FLEET_MISMATCHES[server.name] = mismatch
+    return mismatch
 
 
-def assert_fleet_current(test: TestCase, server: VNCServer) -> None:
+def assert_fleet_current(server: VNCServer) -> None:
     mismatch = fleet_mismatch(server)
     if mismatch is not None:
-        test.fail(mismatch)
+        raise AssertionError(mismatch)
 
 
 def screenshot_dir() -> Path:
@@ -260,6 +502,59 @@ def port_open(host: str, port: int, timeout: float = PORT_PROBE_TIMEOUT) -> bool
             return True
     except OSError:
         return False
+
+
+SCENES_DIR = Path(__file__).resolve().parents[1] / "goldens" / "scenes"
+
+
+def awaiting(key: str) -> Tuple[str, ...]:
+    """`vncdo` arguments that block until the scene `key` selects is on screen.
+
+    No fuzz argument: `expect` then derives one from the negotiated pixel
+    format, and an explicit 0 would never come true at a reduced depth.
+    """
+    return ("expect", str(SCENES_DIR / f"{key}.png"))
+
+
+_SEEN_UP: Set[Tuple[str, int]] = set()
+
+
+def server_is_up(server: VNCServer) -> bool:
+    """port_open() for a test's setUp, remembered for the rest of the process.
+
+    Xvnc counts every connection closed before a successful authentication
+    towards BlacklistThreshold, and a probe drops one without ever speaking
+    RFB. One per test in a grid of a hundred blacklists the harness itself.
+    """
+    key = (HOST, server.port)
+    if key in _SEEN_UP:
+        return True
+    if port_open(HOST, server.port):
+        _SEEN_UP.add(key)
+        return True
+    return False
+
+
+class FleetTestCase(TestCase):
+    """Base for a grid that runs one body against several fleet servers."""
+
+    server: VNCServer
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        assert_fleet_current(cls.server)
+        fetch_fleet_cert(cls.server)
+
+    def setUp(self) -> None:
+        if not server_is_up(self.server):
+            self.fail(
+                f"{self.server.name} is not listening on {self.server.port}; "
+                f"{self.server.how_to_start}"
+            )
+        if self.server.session is not None:
+            session = self.server.session()
+            session.__enter__()
+            self.addCleanup(session.__exit__, None, None, None)
 
 
 def connect(server: VNCServer, timeout: Optional[float] = None) -> api.ThreadedVNCClientProxy:
@@ -281,9 +576,31 @@ def connect(server: VNCServer, timeout: Optional[float] = None) -> api.ThreadedV
     return client
 
 
-def capture_screenshot(server: VNCServer, path: Path, timeout: Optional[float] = None) -> Path:
-    with connect(server, timeout=timeout) as client:
-        client.captureScreen(str(path))
+@contextlib.contextmanager
+def probe_context(server: VNCServer) -> Iterator[Optional[Dict[str, str]]]:
+    """What a bare `vncdo capture` of this server needs around it."""
+    fetch_fleet_cert(server)
+    env = {"SSL_CERT_FILE": str(server.tls_ca)} if server.tls_ca else None
+    if server.session is None:
+        yield env
+    else:
+        with server.session():
+            yield env
+
+
+def capture_screenshot(
+    server: VNCServer,
+    path: Path,
+    timeout: Optional[float] = None,
+    env: Optional[Mapping[str, str]] = None,
+) -> Path:
+    """Capture through the CLI, which is what carries a server's extra_args."""
+    result = run_vncdo(server, "capture", str(path), timeout=timeout, env=env)
+    if result.returncode != 0:
+        raise AssertionError(
+            f"{server.name}: vncdo capture exited {result.returncode}, "
+            f"stderr:\n{result.stderr}"
+        )
     return path
 
 
@@ -296,6 +613,19 @@ def has_expected_content(server: VNCServer, colours: Optional[int]) -> bool:
     if not server.renders_desktop:
         return True
     return colours != 1
+
+
+def normalize_size(server: VNCServer) -> None:
+    """Put a server whose size a client can change back to ``server.size``."""
+    if not server.normalize_size_keys:
+        return
+    argv = [arg for key in server.normalize_size_keys for arg in ("key", key)]
+    result = run_vncdo(server, *argv)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"{server.name}: `vncdo {' '.join(argv)}` exited {result.returncode}, "
+            f"stderr:\n{result.stderr}"
+        )
 
 
 def wait_until_ready(
@@ -318,17 +648,23 @@ def wait_until_ready(
             time.sleep(RETRY_DELAY)
             continue
         try:
-            with tempfile.TemporaryDirectory() as tmp:
+            normalize_size(server)
+            with probe_context(server) as env, tempfile.TemporaryDirectory() as tmp:
                 probe = Path(tmp) / f"{server.name}-ready.png"
-                capture_screenshot(server, probe, timeout=attempt_timeout)
+                capture_screenshot(server, probe, timeout=attempt_timeout, env=env)
                 with Image.open(probe) as image:
                     colours = distinct_colours(image)
+                    size = image.size
         except Exception as exc:  # noqa: BLE001 - any failure means try again
             print(f"{server.name}: not ready yet (attempt {attempt}: {exc})")
             time.sleep(RETRY_DELAY)
             continue
         if not has_expected_content(server, colours):
             print(f"{server.name}: not ready yet (attempt {attempt}: capture is flat)")
+            time.sleep(RETRY_DELAY)
+            continue
+        if server.size is not None and size != server.size:
+            print(f"{server.name}: not ready yet (attempt {attempt}: serving {size}, expected {server.size})")
             time.sleep(RETRY_DELAY)
             continue
         print(f"{server.name}: ready after {attempt} attempt(s)")
@@ -348,30 +684,42 @@ def assert_cli_installed() -> None:
         )
 
 
-def vncdo_argv(server: VNCServer, *args: str) -> List[str]:
+def vncdo_argv(server: VNCServer, *args: str, options: Sequence[str] = ()) -> List[str]:
     assert_cli_installed()
-    argv = [VNCDO, "-s", f"{HOST}::{server.port}"]
+    argv = [VNCDO, "-s", server.address or f"{HOST}::{server.port}"]
     if server.password is not None:
         argv += ["-p", server.password]
     if server.username is not None:
         argv += ["-u", server.username]
+    argv.extend(options)
+    argv.extend(server.extra_args)
     argv.extend(args)
     return argv
 
 
 def run_vncdo(
-    server: VNCServer, *args: str, timeout: Optional[float] = None
+    server: VNCServer,
+    *args: str,
+    timeout: Optional[float] = None,
+    env: Optional[Mapping[str, str]] = None,
+    options: Sequence[str] = (),
+    cwd: Optional[str] = None,
 ) -> subprocess.CompletedProcess:
     """Run the real `vncdo` CLI against `server` and return the completed process.
 
     Never api.connect(): a hang is then contained by the kernel reaping the
     subprocess at `timeout`, not by anything in-process.
     """
-    argv = vncdo_argv(server, *args)
+    fetch_fleet_cert(server)
+    argv = vncdo_argv(server, *args, options=options)
     budget = (server.timeout if timeout is None else timeout) + SUBPROCESS_TIMEOUT_HEADROOM
+    child_env = None if env is None else {**os.environ, **env}
     try:
         # stdin closed so an unexpected getpass() prompt fails instead of blocking.
-        return subprocess.run(argv, capture_output=True, text=True, timeout=budget, stdin=subprocess.DEVNULL)
+        return subprocess.run(
+            argv, capture_output=True, text=True, timeout=budget,
+            stdin=subprocess.DEVNULL, env=child_env, cwd=cwd,
+        )
     except subprocess.TimeoutExpired as exc:
         raise AssertionError(
             f"{server.name}: `{' '.join(argv)}` did not finish within {budget}s"
@@ -471,18 +819,21 @@ class _VNCServerTestMixin:
     server: VNCServer
 
     def setUp(self) -> None:
-        if port_open(HOST, self.server.port):
-            return
-        unreachable = (
-            f"{self.server.name} not reachable on {HOST}:{self.server.port} -- "
-            f"{self.server.how_to_start}"
-        )
-        if absent_server_skips(self.server):
-            self.skipTest(unreachable)
-        self.fail(unreachable)
+        if not server_is_up(self.server):
+            unreachable = (
+                f"{self.server.name} not reachable on {HOST}:{self.server.port} -- "
+                f"{self.server.how_to_start}"
+            )
+            if absent_server_skips(self.server):
+                self.skipTest(unreachable)
+            self.fail(unreachable)
+        if self.server is SELENOID:
+            session = selenoid_session()
+            session.__enter__()
+            self.addCleanup(session.__exit__, None, None, None)
 
-    def run_vncdo_ok(self, *args: str) -> subprocess.CompletedProcess:
-        result = run_vncdo(self.server, *args)
+    def run_vncdo_ok(self, *args: str, options: Sequence[str] = ()) -> subprocess.CompletedProcess:
+        result = run_vncdo(self.server, *args, options=options)
         self.assertEqual(
             result.returncode,
             0,
@@ -491,17 +842,29 @@ class _VNCServerTestMixin:
         )
         return result
 
+    def assert_survives(self, *args: str) -> None:
+        """vncdo sends the event and returns before the server reacts, so a
+        zero exit status does not show the session survived it.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            png = Path(tmp) / "after-input.png"
+            self.run_vncdo_ok(*args, "pause", "0.3", "capture", str(png))
+
     def test_connect(self) -> None:
         """Handshake and auth succeed: `pause 0` still needs a live connection."""
         self.run_vncdo_ok("pause", "0")
 
     def test_keypress(self) -> None:
-        """A key event is accepted without the server dropping the session."""
-        self.run_vncdo_ok("key", "x")
+        """A key event is accepted and the session survives it."""
+        self.assert_survives("key", "x")
 
     def test_mousemove(self) -> None:
-        """A pointer event is accepted without the server dropping the session."""
-        self.run_vncdo_ok("move", "10", "10")
+        """A pointer event is accepted and the session survives it."""
+        self.assert_survives("move", "10", "10")
+
+    def test_click(self) -> None:
+        """A button event is accepted and the session survives it."""
+        self.assert_survives("move", "10", "10", "click", "1")
 
     def test_capture(self) -> None:
         """A framebuffer update is received and encoded to a PNG.
@@ -546,7 +909,150 @@ class _VNCServerTestMixin:
         )
 
 
-def register_server_tests(servers: List[VNCServer], namespace: Dict[str, object]) -> None:
+class Rectangle(NamedTuple):
+    encoding: str
+    width: int
+    height: int
+    x: int
+    y: int
+
+
+# rfb.py logs one of these per rectangle at DEBUG, str(Encoding.lookup(n))
+# spelling the encoding as "NAME (value)" -- decimal, or hex above 0x10000
+# (const._named()). Only the name is taken, so either form matches.
+_RECTANGLE_LOG = re.compile(
+    r"Received (?P<name>\w+) \([^)]+\) "
+    r"rectangle (?P<w>\d+)x(?P<h>\d+)\+(?P<x>\d+)\+(?P<y>\d+)"
+)
+
+
+def parse_wire_log(path: Path) -> List[Rectangle]:
+    """Every framebuffer rectangle `vncdo -v -v` recorded, in arrival order."""
+    if not path.exists():
+        return []
+    return [
+        Rectangle(
+            encoding=match["name"],
+            width=int(match["w"]), height=int(match["h"]),
+            x=int(match["x"]), y=int(match["y"]),
+        )
+        for match in _RECTANGLE_LOG.finditer(path.read_text(errors="replace"))
+    ]
+
+
+class CursorShapeOffered:
+    """Deliberately not a TestCase: discovery would collect the shared base itself."""
+
+    server: VNCServer
+
+    def test_offering_cursor_yields_a_shape_that_can_be_drawn(self) -> None:
+        """A server with a pointer answers -239 with a shape `--localcursor` can paint.
+
+        A 0x0 rectangle does not count, nor does no rectangle at all: either
+        way there is nothing for the client to draw.
+        """
+        log = screenshot_dir() / f"{self.server.name}-cursor-shape.wire.log"
+        log.unlink(missing_ok=True)
+        png = screenshot_dir() / f"{self.server.name}-cursor-shape.png"
+        result = run_vncdo(
+            self.server,
+            "move", str(CURSOR_NEAR[0]), str(CURSOR_NEAR[1]),
+            "pause", "0.5", "capture", str(png),
+            options=("-v", "-v", "--logfile", str(log)),
+        )
+        self.assertEqual(
+            result.returncode, 0,
+            f"{self.server.name}: the wire probe exited {result.returncode}, "
+            f"stderr:\n{result.stderr}",
+        )
+
+        rectangles = parse_wire_log(log)
+        self.assertTrue(rectangles, f"{self.server.name}: no rectangles logged to {log}")
+
+        cursors = [r for r in rectangles if r.encoding == "PSEUDO_CURSOR"]
+        summary = ", ".join(f"{r.width}x{r.height}" for r in cursors) or "none"
+        self.assertTrue(
+            [r for r in cursors if r.width and r.height],
+            f"{self.server.name}: offering Cursor (-239) got back no shape with a "
+            f"non-zero size (cursor rectangles: {summary}). The pointer cannot be "
+            "drawn locally, so --localcursor has nothing to paint.",
+        )
+
+
+def cursor_box(position: Tuple[int, int], size: Tuple[int, int]) -> Tuple[int, int, int, int]:
+    """A box big enough for any cursor drawn at `position`, clipped to `size`."""
+    x, y = position
+    width, height = size
+    return (
+        max(0, x - CURSOR_EXTENT), max(0, y - CURSOR_EXTENT),
+        min(width, x + CURSOR_EXTENT), min(height, y + CURSOR_EXTENT),
+    )
+
+
+def assert_pointer_position_is_invisible(
+    testcase: TestCase, server_name: str, shots: Dict[str, Image.Image]
+) -> None:
+    """Neither CURSOR_NEAR nor CURSOR_FAR leaves a mark on a capture.
+
+    Shared by CursorPositionIndependent (OS-hosted servers) and
+    test_cursor.py's CursorFreeCapture (the docker fleet), which differ only
+    in how `shots` -- {"near": ..., "far": ...} -- gets captured. Only the
+    neighbourhood of each position is compared, so a clock or a blinking
+    cursor elsewhere on the screen cannot be read as a painted pointer. See
+    specs/cursor.md.
+    """
+    for label, position in (("near", CURSOR_NEAR), ("far", CURSOR_FAR)):
+        box = cursor_box(position, shots["near"].size)
+        difference = ImageChops.difference(shots["near"].crop(box), shots["far"].crop(box))
+        testcase.assertIsNone(
+            difference.getbbox(),
+            f"{server_name}: the capture changed around the {label} "
+            f"pointer position {position} (region {box}) when the pointer "
+            f"moved between {CURSOR_NEAR} and {CURSOR_FAR}. The server is "
+            "painting it into the framebuffer despite being offered Cursor.",
+        )
+
+
+class CursorPositionIndependent:
+    """The pointer-independence case, for servers test_cursor.py doesn't reach.
+
+    Opted into register_server_tests() for any server not already in
+    CURSOR_TESTED_SERVERS -- the OS-hosted fleet. Deliberately not a
+    TestCase, or `unittest discover` would collect this shared base itself.
+    """
+
+    server: VNCServer
+
+    def capture_at_pointer(self, label: str, position: Tuple[int, int]) -> Image.Image:
+        """Park the pointer at `position`, capture, and keep the wire log.
+
+        `-v -v` names the encoding and geometry of every rectangle the server
+        sends, which is the only way to tell a server that stopped painting
+        the pointer from one that never had one.
+        """
+        x, y = position
+        stem = screenshot_dir() / f"{self.server.name}-cursor-{label}"
+        png = stem.with_suffix(".png")
+        log = stem.with_suffix(".wire.log")
+        log.unlink(missing_ok=True)
+        self.run_vncdo_ok(
+            "move", str(x), str(y), "pause", "0.5", "capture", str(png),
+            options=("-v", "-v", "--logfile", str(log)),
+        )
+        with Image.open(png) as image:
+            return image.convert("RGB").copy()
+
+    def test_capture_does_not_depend_on_where_the_pointer_is(self) -> None:
+        shots = {
+            label: self.capture_at_pointer(label, position)
+            for label, position in (("near", CURSOR_NEAR), ("far", CURSOR_FAR))
+        }
+        assert_pointer_position_is_invisible(self, self.server.name, shots)
+
+
+def register_server_tests(
+    servers: List[VNCServer], namespace: Dict[str, object], base: type = TestCase
+) -> None:
     """Add one TestCase subclass per server to a test module's namespace.
 
     Gives `unittest discover` a separate pass/fail/skip per server instead of
@@ -554,9 +1060,14 @@ def register_server_tests(servers: List[VNCServer], namespace: Dict[str, object]
     """
     for server in servers:
         name = "TestServer_" + server.name.replace("-", "_")
+        bases: Tuple[type, ...] = (_VNCServerTestMixin, base)
+        if server.has_pointer:
+            bases = (CursorShapeOffered,) + bases
+        if server not in CURSOR_TESTED_SERVERS and not server.cursor_position_unverifiable:
+            bases = (CursorPositionIndependent,) + bases
         namespace[name] = type(
             name,
-            (_VNCServerTestMixin, TestCase),
+            bases,
             # __module__ so test ids name the registering module, not this one.
             {"server": server, "__module__": namespace.get("__name__", __name__)},
         )

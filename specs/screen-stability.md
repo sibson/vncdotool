@@ -1,8 +1,9 @@
 # Screen Stability Design
 
-Status: draft, under review. Sibling of the `expect` matching design; this is
-the "Not in scope" item from it: blocking until the screen stops changing,
-with no reference image.
+Status: built. Sibling of the `expect` matching design; this is the "Not in
+scope" item from it: blocking until the screen stops changing, with no
+reference image. The `scene-lossy.vdo` golden migration noted below is not
+done.
 
 ## Problem
 
@@ -79,20 +80,20 @@ behind it.
 Nothing here needs its own comparison. What `stable` asks of a comparator is
 what `expect` asks: that it see a small change on a large screen, and that it
 not mistake a lossy re-encoding for one. Sharing it means FUZZ carries one
-meaning across both commands, `--expect-fuzz` and `--expect-blur` reach both,
+meaning across both commands, `--fuzz` and `--blur` reach both,
 and the goldens that calibrated the metric calibrate this too.
 
 One difference is worth knowing and not worth acting on. `expect` compares the
 screen against a file that was written in some other pixel format, so its
 default fuzz is what the negotiated format cannot express; `stable` compares
 two frames that came from the same server in the same format, where that
-quantisation cancels and the honest default would be 0. Sharing `--expect-fuzz`
+quantisation cancels and the honest default would be 0. Sharing `--fuzz`
 is worth more than the two or three units this gives away.
 
 ## How the window is driven
 
 Event-driven, on `commitUpdate`: the point where every rectangle of one
-`FramebufferUpdate` message has been applied (`rfb.py:338`, `client.py:456`).
+`FramebufferUpdate` message has been applied.
 Nothing samples on a timer.
 
 Per commit, against the last accepted frame:
@@ -108,7 +109,7 @@ whether an arriving update *counts as change*, rather than a tolerance against
 a reference.
 
 Rectangle-level completeness needs no work here. One update message may carry
-many rects, but `rfb.py:329` reads the count, calls `beginUpdate()`, consumes
+many rects, but `RFBClient._handleFramebufferUpdate` reads the count, calls `beginUpdate()`, consumes
 that many, and only then commits, so no consumer ever observes a half-applied
 message. What no message boundary marks is the end of a *logical* redraw, which
 may span several updates. That is the gap `stable` fills, and RFB offers no
@@ -120,11 +121,10 @@ A server answers an incremental request only when something changes. So an
 implementation that lets its request lapse hears nothing and reads its own
 silence as stability, returning early for the wrong reason. **The window is only
 valid while an incremental `FramebufferUpdateRequest` is pending throughout
-it.** Re-arm on every commit, exactly as `_expectCompare` does at
-`client.py:300`.
+it.** Re-arm on every commit, exactly as `_expectCompare` does.
 
-The client holds a single `self.deferred` slot, fired by `commitUpdate`, so
-`stable` re-arms the same way `_expectCompare` does rather than holding a
+The client holds a single `self._refresh` slot, a `_PendingRefresh` fired by
+`commitUpdate`, so `stable` re-arms the same way `_expectCompare` does rather than holding a
 deferred of its own across rounds.
 
 With no baseline (`self.screen` is `None` on a fresh connection), the first
@@ -132,23 +132,27 @@ request is non-incremental to establish one, and the window starts after it
 lands. `_expectCompare` already carries this shape.
 
 `--incremental-refreshes` does not reach this command. The flag sets the
-`incremental` argument to `captureScreen` (`command.py:254`); here the flag's
+`incremental` argument to `captureScreen`; here the flag's
 value is dictated by correctness, not preference, so `stable` chooses its own.
 
-`--warp` does not scale SECONDS either, though it scales `pause`
-(`command.py:279`). A pause is a scripted delay and replaying it at speed is
+`--warp` does not scale SECONDS either, though it scales `pause`. A pause is a scripted delay and replaying it at speed is
 the point of the flag; this window is a threshold below which the screen is
 not known to have settled, and shrinking it silently reintroduces the race the
 command exists to remove.
 
 ## Timeout
 
-`--timeout` covers it: exit status 40 (`ExitStatus.TIMEOUT`, `command.py:69`),
-already documented under Exit Status in `docs/usage.rst`. No second timeout
-argument.
+`--timeout` covers it: exit status 40 (`ExitStatus.TIMEOUT`), documented under
+Exit Status in `docs/vncdo.md`. No second timeout argument on the command;
+the Python API's `timeout=` is below.
+
+From 2.0 `--timeout` bounds each wait rather than the run, defaulting to 60
+seconds. `stable` and `rstable` are bounded at SECONDS plus `--timeout`: the
+window is a floor the command cannot beat, so a bound of `--timeout` alone
+would fail every window longer than it however quiet the screen.
 
 A screen that changes more often than every SECONDS never satisfies the window
-and hangs until that fires. There is deliberately **no "quietest window seen"
+and waits until that fires. There is deliberately **no "quietest window seen"
 fallback**: a command that sometimes returns a frame it knows to be unstable
 gives the caller no way to tell the two outcomes apart, and the caller in the
 motivating case is an agent that believes it. Fail loudly; the recovery is
@@ -156,11 +160,16 @@ motivating case is an agent that believes it. Fail loudly; the recovery is
 
 ## Python API
 
-    VNCDoToolClient.stableScreen(seconds, fuzz=None, blur=None) -> Deferred
-    VNCDoToolClient.stableRegion(seconds, x, y, w, h, fuzz=None, blur=None) -> Deferred
+    VNCDoToolClient.stableScreen(seconds, fuzz=None, blur=None, timeout=None) -> Deferred
+    VNCDoToolClient.stableRegion(seconds, x, y, w, h, fuzz=None, blur=None, timeout=None) -> Deferred
+
+They fail with `TimeoutError` at `seconds + timeout`; `None`, the default,
+waits forever. A caller through `api.connect()` can also rely on the proxy's
+`timeout`, which cancels the watch, but that bound covers the whole call
+rather than the time past `seconds`.
 
 Beside `expectScreen`/`expectRegion`, and resolving `fuzz` and `blur` through
-the same `_expectFuzz`/`_expectBlur`. `stableRegion` calls `_requireOnScreen`,
+the same `_fuzz`/`_blur`. `stableRegion` calls `_requireOnScreen`,
 so an off-screen region fails at once rather than settling against the black
 padding `Image.crop` supplies.
 
@@ -170,10 +179,12 @@ which is the property callers actually use when moving between `vncdo` and the
 library. `waitStableScreen` reads better in isolation and breaks that mapping.
 
 State for one call lives in a `_StableWatch`, not on the client: a baseline
-frame, a timer and a settled flag outgrow the single `self.deferred` slot
-`_expectCompare` threads its state through. The flag is load-bearing: after
-the window fires, a commit can still arrive against the last armed deferred,
-and without it the watch would re-arm and request forever.
+frame, a timer and the caller's `settled` Deferred outgrow the single
+`self._refresh` slot `_expectCompare` threads its state through.
+
+`_update` returns early once `settled.called` is true. A commit can still
+arrive against the last armed deferred after the window fires, and without that
+early return the watch would re-arm and request forever.
 
 ## Out of scope
 
@@ -198,7 +209,7 @@ survives a repaint within FUZZ, a request stays outstanding across the window,
 no baseline means a non-incremental first request.
 
 Functional, against the fleet (`tests/functional/test_stable.py`): the window
-is really waited out, and a window longer than `--timeout` exits 40.
+is really waited out, including one longer than `--timeout`.
 
 What that suite cannot show is `stable` closing a race, because the fleet has
 no race to close. `test_scene_player.py` captures behind a `pause 0.3` for a
@@ -212,13 +223,13 @@ Then `tests/goldens/scene-lossy.vdo` loses its `pause 1.5` and its throwaway
 `capture step.png` pairs, which is the change that shows whether any of this
 works.
 
-`CHANGELOG.rst` gets an entry under `(UNRELEASED)`.
+`CHANGELOG.md` gets an entry under `(UNRELEASED)`.
 
 ## Open questions
 
 - Whether the default fuzz should be 0 rather than the pixel format's bound,
   since both frames come from the same server in the same format. It would
-  cost `--expect-fuzz` reaching this command.
+  cost `--fuzz` reaching this command.
 - Whether any common server sends periodic no-op updates that a pixel
   comparison would correctly ignore but that would still churn CPU on a large
   framebuffer. Not yet checked against the fleet.

@@ -1,8 +1,9 @@
 # Server Testing Framework Design
 
-Status: draft, under review. Companion to
+Status: built. Companion to
 [server-compatibility-plan.md](server-compatibility-plan.md); this document
-designs the Phase 0 framework that plan calls for.
+designs the Phase 0 framework that plan calls for. "Open questions / TODOs"
+below are follow-on work, not gaps in the framework itself.
 
 ## Problem
 
@@ -46,26 +47,53 @@ unit suite is where bugs stay fixed.
 Tier 1 = the Docker Compose fleet (`tests/servers/`). Tier 2 = OS-hosted
 servers on Windows/macOS runners (`os-servers.yml`).
 
-**Scenario grid**: a small core scenario set crossed with every server:
-connect, key press, mouse move, screenshot (and expect where a desktop
-renders). Implemented as plain `unittest` test methods on the existing
-server-test mixin, one method per scenario, one subclass per server.
-No scenario registry / NamedTuple machinery: the method grid *is* the
-matrix. A reduced capability model survives on the server descriptors
-(`renders_desktop`, `known_size`, auth fields) to drive honest skips, for
-example, macOS Screen Sharing's black framebuffer.
+**Scenario grid**: a small core scenario set — connect, key press, mouse
+move, screenshot (and expect where a desktop renders) — implemented as
+plain `unittest` test methods on the server-test mixin, one method per
+scenario and one subclass per server. No scenario registry / NamedTuple
+machinery: the method grid *is* the matrix. A reduced capability model
+survives on the server descriptors (`renders_desktop`, `size`, auth
+fields) to drive honest skips, for example, the `vncev` event sink, which
+renders no desktop.
 
-**Fleet identity**: the fleet is machine-global, fixed ports 5931-5935 and
+The Docker fleet runs this grid against two servers
+(`test_server_compat_docker.py`). TigerVNC is the fast path: `vncdo` broken
+outright fails in seconds rather than part-way through suites that take
+minutes. libvncserver-example is there because it has no X server, so it
+cannot run the scene player and the encoding and pixel-format grids cannot
+reach it — the grid is the only thing that sends it input. Every other fleet
+server is covered in more detail by those grids and stays out of this one.
+
+QEMU has no X server either. It reaches the encoding grid on screens `type`
+asks OVMF's UEFI shell to draw, which is worth the trouble because QEMU's
+Hextile, ZRLE and Tight are written from the specification rather than
+shared with the rest of the fleet: the bytes on the wire are a variation the
+decoders would otherwise never see. The oracle is a Raw capture of the same
+screen, the firmware having no scene player and no committed PNG to hold a
+capture against, so what the comparison catches is a decoder that disagrees
+with our own Raw. The pixel-format grid and the decoder goldens still do not
+reach QEMU.
+
+Tier 2 keeps a subclass per server for the same reason as
+libvncserver-example: for an OS-hosted server the smoke grid is the only
+coverage there is.
+
+**Fleet identity**: the fleet is machine-global, fixed ports 5931-5943 and
 one compose project, while checkouts are many, and the Dockerfile bakes
 committed files (the scene PNGs, `scene_player.py`, the entrypoints) into
 its images. So a checkout that never ran `make servers-up` tests against
 whichever checkout did, reading that checkout's baked files back off the
 wire as if they were its own. `tests/servers/fleet-tag.sh` hashes the
-Dockerfile's COPY inputs; `servers.mk` tags the images with it, and
-`fleet_mismatch()` in `tests/functional/utils.py` reads the tag back off
-the running container, so the mismatch fails by name in `servers-up` and in
-the tests that depend on baked content. The hash is of `HEAD`, so a fleet
-built from uncommitted edits to those files tags as the commit it sits on.
+Dockerfile's COPY inputs, plus the Dockerfile and `docker-compose.yml`
+themselves; `servers.mk` tags the images with it, and `fleet_mismatch()` in
+`tests/functional/utils.py` reads the tag back off the running container, so
+the mismatch fails by name in `servers-up` and in the tests that depend on
+baked content.
+
+The hash is of the working tree, because that is what `docker compose build`
+bakes. Identical content hashes identically whether committed or not, which
+CI relies on: `FLEET_TAG` is also the GHCR pull key that decides whether a
+fleet is fetched or rebuilt.
 
 **Execution model**: every fleet scenario runs the real command-line tool via
 `subprocess.run(["vncdo", ...], timeout=N)`.
@@ -181,7 +209,7 @@ There is no security-type divergence check: a stripped archive offers
 `none` and cannot diverge, and an unsafe one is served as-is and left to
 desync if the live client chose differently. Rationale for the handshake
 pacing, the framebuffer-hold behaviour, and the client-mode wrapper is in
-`docs/capture.rst`.
+`docs/capture.md`.
 
 No recorded capture is ever replayed in CI. One inline-bytes end-to-end
 test, `tests/functional/test_replay.py`, does run in CI to guard the
@@ -217,6 +245,21 @@ libvncserver from a pinned release.
 - **Golden PNG comparisons against a live server**: superseded by unit
   decoder goldens (leg 1).
 - **Replay/transcripts as CI fixtures**: never existed; explicitly out.
+
+## What each suite proves
+
+None of them subsumes another.
+
+- **The smoke test** is the critical user journey: connect, send input,
+  capture a screen. It catches `vncdo` breaking outright, and runs first.
+- **The compatibility grids** drive real products, so they cover a wider
+  variety of settings and behaviours than a fixture can carry.
+- **The scene tests** are decoder resilience to variation in server
+  behaviour, held against the image the server was actually shown rather
+  than against anything our decoder produced.
+- **The goldens** replay committed wire bytes offline, so any feature can be
+  tested on every OS we support, and a server nobody can deploy locally or
+  in CI can still be covered by someone sending us a capture of it.
 
 ## Compatibility matrix visibility
 
@@ -275,8 +318,24 @@ and can proceed while 3–5 follow.
   key classes (named keys, function keys, modifier combos, keypad) at every
   fleet server and reading the X-side sink. Needs a per-class matrix rather
   than the one-key-per-server smoke case that exists today.
-- **Fleet expansion** (TightVNC, QEMU, more): follows the plan's tier
-  process; this framework adds a server as one descriptor + one subclass.
+- **QEMU scenes via a UEFI application**: a payload rather than a guest OS.
+  OVMF's shell auto-runs `startup.nsh` off its boot media, so a small
+  gnu-efi application (Debian packages the library) can draw a scene
+  through the GOP `Blt()` protocol and read keys through
+  `SIMPLE_TEXT_INPUT_PROTOCOL`, on a FAT image `mtools` builds without root
+  or a loop mount. Converting the committed scene PNGs to raw BGRX at build
+  time keeps a PNG decoder out of the C. Measured 2026-09-09:
+  `-device VGA,edid=on,xres=256,yres=192` makes QEMU serve exactly the scene
+  geometry, and the payload adds under a megabyte against the ~250MB a guest
+  with Xorg costs. QEMU would then be an ordinary scene server, reaching
+  both grids and the goldens through the existing pipeline rather than a
+  second fixture shape. The goldens need the container's RFB port published
+  as well, since `vnclog` cannot dial the WebSocket the fleet exposes.
+- **Fleet expansion** (TightVNC, more): follows the plan's tier process;
+  this framework adds a server as one descriptor, plus its membership of
+  whichever server lists it belongs in.
+- **macOS Screen Sharing input is not asserted to land**: its key and
+  pointer tests check only that the session survives the event (#593).
 - **Input-reactive test surface**: nothing in the fleet reacts to input at
   a known screen position (`tests/servers/draw-content.sh` paints static
   content once at start-up), so a keyboard/mouse test can only assert "some

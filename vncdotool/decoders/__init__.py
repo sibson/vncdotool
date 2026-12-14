@@ -16,7 +16,12 @@ from .base import (
     WholeRectDecoder,
 )
 from .buffer import RectBuffer
-from .control import DesktopSizeDecoder, QemuExtendedKeyDecoder
+from .control import (
+    DesktopSizeDecoder,
+    ExtendedDesktopSizeDecoder,
+    PointerPosDecoder,
+    QemuExtendedKeyDecoder,
+)
 from .copyrect import CopyRectDecoder
 from .cursor import CursorDecoder
 from .errors import DecodeError
@@ -41,13 +46,14 @@ DECODERS: Dict[Encoding, Type[Decoder]] = {
         TightDecoder,
         CursorDecoder,
         DesktopSizeDecoder,
+        ExtendedDesktopSizeDecoder,
+        PointerPosDecoder,
         QemuExtendedKeyDecoder,
     )
 }
 
-# The names --encodings accepts. Cursor, DesktopSize and QemuExtendedKey are
-# registered decoders too, but client.py offers them from its own pseudocursor
-# / pseudodesktop / qemu_extended_key flags rather than by name here.
+# The names --encodings accepts; other registered decoders are offered
+# elsewhere, through client.py's own flags rather than by name here.
 ENCODING_NAMES: Dict[str, Encoding] = {
     "raw": Encoding.RAW,
     "copyrect": Encoding.COPY_RECTANGLE,
@@ -57,6 +63,9 @@ ENCODING_NAMES: Dict[str, Encoding] = {
     "zrle": Encoding.ZRLE,
     "tight": Encoding.TIGHT,
 }
+
+DEFAULT_ENCODING_NAMES = ("tight", "zrle", "hextile", "raw")
+DEFAULT_ENCODINGS = [ENCODING_NAMES[name] for name in DEFAULT_ENCODING_NAMES]
 
 
 def for_connection() -> Dict[Encoding, Decoder]:

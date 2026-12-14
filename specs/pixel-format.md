@@ -1,8 +1,9 @@
 # Pixel Format: Design
 
-Status: draft, under review. The first slice of
+Status: built. The first slice of
 [decoder-architecture.md](decoder-architecture.md) Phase 1, and the `rgb565`
 entry point [decoder-goldens.md](decoder-goldens.md) names in its phasing.
+Golden and functional coverage at `rgb565` is still deferred (see below).
 
 ## Problem
 
@@ -242,7 +243,7 @@ Golden and functional coverage at a second, reduced-precision format
 
 ## Validated against the specs
 
-C2. Read from a local rfbproto clone (`DEVELOP.rst` says where) and RFC 6143.
+C2. Read from a local rfbproto clone (`DEVELOP.md` says where) and RFC 6143.
 - **Format fields** (rfbproto §ServerInit, RFC 6143 §7.4): bpp must be 8, 16 or
   32 and ≥ depth; big-endian is meaningless at 8 bpp; each max is 2^n - 1, each
   shift brings its channel to the least significant bit. Also that "some servers

@@ -1,0 +1,125 @@
+# Embedding in Python Applications
+
+vncdotool is built with the Twisted framework, as such it best integrates with other Twisted Applications.
+Rewriting your application to use Twisted may not be an option, so vncdotool provides a compatibility layer.
+It uses a separate thread to run the Twisted reactor and communicates with the main program using a thread-safe Queue.
+
+!!! note
+
+    The compatibility layer is designed for exactly two threads: one
+    application thread holding one client, and the single reactor thread
+    vncdotool starts for it.
+    Using clients from more than one application thread, or sharing one
+    client between threads, is not supported -- see [issue #192](https://github.com/sibson/vncdotool/issues/192).
+
+!!! note
+
+    Call `vncdotool.api.shutdown()` once, when your application has finished
+    with VNC, to stop the reactor and its worker threads cleanly.
+    Leaving a client's `with` block, or calling `disconnect()`, does not stop
+    the reactor: a reactor cannot be restarted, so stopping it there would
+    leave the process unable to connect again.
+
+    Skipping `shutdown()` does not keep your application from exiting -- the
+    reactor and its worker threads are all daemon threads.
+    Versions before 1.4.0 started those worker threads as non-daemon threads,
+    and an application that did not call `shutdown()` hung at exit.
+
+To use the synchronous API you can do the following:
+
+```python
+from vncdotool import api
+client = api.connect('vncserver', password=None)
+```
+
+The first argument passed to the `api.connect` method is the VNC server to connect to.
+
+--8<-- "docs/snippets/server-address.md"
+
+```python
+client = api.connect('myvncserver.com::5902', password=None)
+```
+
+You can then call any of the methods available on
+`vncdotool.client.VNCDoToolClient` and they will block until completion.
+For example:
+
+```python
+client.captureScreen('screenshot.png')
+client.keyPress('enter')
+client.expectScreen('login_success.png', fuzz=16)
+```
+
+What a capture does about the mouse pointer can only be set here, at
+connect time: `cursor` takes a `CursorMode` or the string
+[`vncdo --cursor`](vncdo.md#-cursor) takes (`none` is
+`CursorMode.OMIT`):
+
+```python
+from vncdotool.cursor import CursorMode
+
+client = api.connect('vncserver', cursor=CursorMode.LOCAL)
+```
+
+After connecting, `client.name` holds the desktop name the server declared
+during the handshake, as `bytes` -- decode it yourself, e.g.
+`client.name.decode()`.
+
+It is possible to set a per-client timeout in seconds to prevent calls from blocking indefinitely.
+
+```python
+client.timeout = 10
+try:
+    client.captureScreen('screenshot.png')
+except TimeoutError:
+    print('Timeout when capturing screen')
+```
+
+A call that outlasts `client.timeout` raises `vncdotool.api.ProxyTimeoutError`,
+a `TimeoutError`, and is cancelled in the reactor so the next call can run;
+cancelling a `resizeScreen` closes the connection. A wait on the server --
+`expectScreen`, `expectRegion`, `captureScreen`, `captureRegion`,
+`stableScreen`, `stableRegion`, `resizeScreen` -- takes its own `timeout=`,
+which abandons the wait and frees the connection for the next call. For
+`stableScreen` and `stableRegion` the deadline is `seconds + timeout` after
+the call, however often a change restarts the window. A `resizeScreen` that
+times out closes the connection, since the server may still resize or refuse
+and nothing would tell its late answer from the next resize's.
+
+```python
+try:
+    client.expectScreen('login.png', timeout=30)
+except TimeoutError as e:
+    print(e)  # expect login.png: no match within 30s
+```
+
+Once the connection has dropped, every wait on the server and every key,
+pointer or paste command raises `vncdotool.client.ConnectionLostError`,
+including a wait already in progress.
+
+The `vncdotool.client.VNCDoToolClient` supports the context manager protocol.
+
+```python
+with api.connect('vnchost:display') as client:
+    client.captureScreen('screenshot.png')
+```
+
+The synchronous API can be used to automate the starting of a Virtual Machine or other application:
+
+```python
+vmtool.start('myvirtualmachine.img')
+client = api.connect('vmaddress::5950')
+client.expectScreen('booted.png')
+for k in 'username':
+    client.keyPress(k)
+client.keyPress('enter')
+for k in 'password':
+    client.keyPress(k)
+client.keyPress('enter')
+client.expectScreen('loggedin.png')
+client.disconnect()
+
+# continue with your testing session or other work
+
+api.shutdown()
+```

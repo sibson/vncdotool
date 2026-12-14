@@ -1,0 +1,18 @@
+# Changelog fragments
+
+Each pull request with a user-visible change adds one file here instead of
+editing `CHANGELOG.md`. Separate files never conflict, so PRs can merge in any
+order.
+
+Name the file after the issue it fixes, `NNN.txt`, or a short slug when there
+is no issue. Write the entry as it should read in the release notes, in the
+form `CHANGELOG.md` uses:
+
+    Fix `vncdo` spinning at 100% CPU when an RFB 3.8 server refuses
+    authentication with an empty reason string; it now exits 3 (@sibson, #262)
+
+Wrap lines however you like; they are joined into one line and a leading `- `
+is added for you. `make changes-preview` shows the unreleased section with
+every fragment folded in. `make release` writes the fragments into
+`CHANGELOG.md` under the `(UNRELEASED)` heading, sorted by file name, and
+deletes them in the release commit.

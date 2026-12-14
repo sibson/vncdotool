@@ -1,7 +1,7 @@
 """Hextile. RFC 6143 section 7.7.4."""
 from __future__ import annotations
 
-from typing import ClassVar, Iterator
+from typing import ClassVar, Generator
 
 from ..const import Encoding, HextileEncoding
 from ..pixelformat import PixelFormat
@@ -17,7 +17,7 @@ class HextileDecoder(PixelDecoder):
 
     def decodePixels(
         self, target: RectBuffer, pixel_format: PixelFormat
-    ) -> Iterator[int]:
+    ) -> Generator[int, bytes, None]:
         bypp = target.bypp
         raw_bit = HextileEncoding.RAW.value
         background_bit = HextileEncoding.BACKGROUND_SPECIFIED.value

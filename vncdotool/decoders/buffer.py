@@ -67,28 +67,32 @@ class RectBuffer:
             buf[dst:dst + row_bytes] = pixels[src:src + row_bytes]
 
     def fill(self, x: int, y: int, w: int, h: int, color: bytes) -> None:
-        self._check_bounds(x, y, w, h)
-        if len(color) != self.bypp:
-            raise DecodeError(f"fill color must be {self.bypp} bytes, got {len(color)}")
-        self._materialize()
-        if not (x == 0 and y == 0 and w == self.width and h == self.height):
-            self._clear()
-        self._covered = True
+        width = self.width
+        bypp = self.bypp
+        if x < 0 or y < 0 or w < 0 or h < 0 or x + w > width or y + h > self.height:
+            self._check_bounds(x, y, w, h)
+        if len(color) != bypp:
+            raise DecodeError(f"fill color must be {bypp} bytes, got {len(color)}")
+        if self._whole is not None:
+            self._materialize()
+        if not self._covered:
+            if not (x == 0 and y == 0 and w == width and h == self.height):
+                self._clear()
+            self._covered = True
 
-        stride = self.width * self.bypp
-        row_bytes = w * self.bypp
+        stride = width * bypp
         row = color * w
         buf = self._backing
+        dst = y * stride + x * bypp
 
-        if x == 0 and w == self.width:
-            offset = y * stride
-            buf[offset:offset + h * stride] = row * h
-            return
-
-        x_off = x * self.bypp
-        for r in range(h):
-            dst = (y + r) * stride + x_off
-            buf[dst:dst + row_bytes] = row
+        if h == 1:
+            buf[dst:dst + len(row)] = row
+        elif w == width:
+            buf[dst:dst + h * stride] = row * h
+        else:
+            row_bytes = len(row)
+            for dst in range(dst, dst + h * stride, stride):
+                buf[dst:dst + row_bytes] = row
 
     def _clear(self) -> None:
         if self._covered:

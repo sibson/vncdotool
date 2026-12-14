@@ -1,9 +1,11 @@
 # Tight Encoding: Build Plan
 
-Status: draft, under review. Executes
+Status: built. Executes
 [decoder-architecture.md](decoder-architecture.md) Phase 6 and the Tight half of
 [server-compatibility-plan.md](server-compatibility-plan.md) Phase 2.1. Closes
-#264.
+#264. The Tight security type, the gradient filter, TightPNG, and Tight
+Encoding Without Zlib stay unimplemented, per "Decode only, against
+TigerVNC" below.
 
 ## What Phase 6 assumed, and what is actually missing
 
@@ -215,7 +217,7 @@ which is invisible until a fixture is narrower than four bytes: the rgb565
 fixture desynchronized, aborted, and reported 112 us as if it were a win.
 
 **Stage 7: docs, CHANGELOG, and the R1 check. Done.** `--encodings tight` and
-`--jpeg-quality` are documented under Encodings in `docs/usage.rst`, beside the
+`--jpeg-quality` are documented under Encodings in `docs/vncdo.md`, beside the
 other flags; the CHANGELOG entries the stages wrote independently are
 consolidated.
 

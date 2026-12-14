@@ -1,0 +1,66 @@
+site_name: VNCDoTool
+site_description: VNC client and CLI for automation, testing and AI computer-use agents
+repo_url: https://github.com/sibson/vncdotool
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - content.code.copy
+
+nav:
+  - Introduction: index.md
+  - Installation: install.md
+  - Guides:
+      - Usage: usage.md
+      - AI Agents over MCP: mcp.md
+      - Embedding in Python Applications: library.md
+      - Capturing a Session: capture.md
+  - Reference:
+      - vncdo: vncdo.md
+      - Commands: commands.md
+      - vnclog: vnclog.md
+      - vncdo-replay: vncdo-replay.md
+      - Python API: api.md
+  - Release History: history.md
+  - Contributing: contributing.md
+
+markdown_extensions:
+  - admonition
+  - tables
+  - pymdownx.snippets:
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          options:
+            show_source: true
+            show_root_heading: true
+            docstring_style: sphinx
+  - include-markdown
+
+validation:
+  links:
+    anchors: warn
+
+exclude_docs: |
+  rfbproto/
+  snippets/

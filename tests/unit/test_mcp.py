@@ -1,0 +1,567 @@
+import asyncio
+import contextlib
+import io
+import json
+import shlex
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Callable
+from unittest import mock
+
+from mcp import Client
+from PIL import Image
+from twisted.internet.error import ConnectionRefusedError
+from twisted.python.failure import Failure
+
+from vncdotool.api import ProxyTimeoutError
+from vncdotool.client import (
+    AuthenticationError,
+    ConnectionLostError,
+    KasmVNCDialect,
+    RegionError,
+    VNCDoToolClient,
+    VNCDoToolScaledClient,
+)
+from vncdotool.command import AUTO_SCALE_BOX, ExitStatus
+from vncdotool.keys import UnknownKeyError
+from vncdotool.mcp import (
+    PROXY_MARGIN,
+    Config,
+    MCPFactory,
+    Session,
+    UsageError,
+    build_server,
+    describe_call,
+    drop,
+    error_kind,
+    parse_args,
+)
+
+
+def proxy_timeout() -> ProxyTimeoutError:
+    return ProxyTimeoutError("keyPress: no response within 65s; the call was cancelled")
+
+
+class FakeProtocol:
+    x = 0
+    y = 0
+    width = 256
+    height = 192
+
+
+class FakeClient:
+    scale_factor = 2
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+        self.protocol = FakeProtocol()
+        self.factory = SimpleNamespace(lost=False)
+        self.timeout: float | None = 60.0
+        self.timeouts_seen: list[float | None] = []
+
+    @property
+    def pointer(self) -> tuple[int, int]:
+        return self.protocol.x // 2, self.protocol.y // 2
+
+    def mouseMove(self, x: int, y: int) -> None:
+        self.protocol.x, self.protocol.y = x * 2, y * 2
+        self.calls.append(("mouseMove", x, y))
+
+    never_settles = False
+
+    def stableScreen(self, seconds: float, timeout: float | None = None) -> None:
+        self.timeouts_seen.append(self.timeout)
+        self.calls.append(("stableScreen", seconds, timeout))
+        if self.never_settles:
+            raise TimeoutError("never settled")
+
+    def stableRegion(self, seconds: float, x: int, y: int, w: int, h: int, timeout: float | None = None) -> None:
+        self.calls.append(("stableRegion", seconds, x, y, w, h, timeout))
+
+    def captureScreen(self, fp: Any, timeout: float | None = None) -> None:
+        self._capture(fp, self.protocol.width // 2, self.protocol.height // 2)
+
+    def captureRegion(self, fp: Any, x: int, y: int, w: int, h: int, timeout: float | None = None) -> None:
+        self._capture(fp, w, h)
+
+    def _capture(self, fp: Any, w: int, h: int) -> None:
+        Image.new("RGB", (w, h)).save(fp)
+        self.captured_size = (w, h)
+
+    def __getattr__(self, name: str) -> Any:
+        return lambda *args, **kwargs: self.calls.append((name, *args, *kwargs.values()))
+
+
+def session_for(fake: FakeClient, **config: Any) -> Session:
+    return Session(Config(**config), connect=lambda *args, **kwargs: fake)
+
+
+class TestSession(unittest.TestCase):
+    def setUp(self) -> None:
+        self.fake = FakeClient()
+        self.session = session_for(self.fake)
+
+    def test_a_click_settles_and_returns_a_scaled_screenshot(self) -> None:
+        shot = self.session.click(10, 20, 1, 1, 0.5, True)
+        self.assertIn(("mouseMove", 10, 20), self.fake.calls)
+        self.assertIn(("mousePress", 1), self.fake.calls)
+        self.assertIn(("stableScreen", 0.5, 60.0), self.fake.calls)
+        assert shot is not None and not isinstance(shot, dict)
+        self.assertEqual((shot.width, shot.height, shot.scale_factor, shot.settled), (128, 96, 2, True))
+
+    def test_a_triple_click_presses_three_times(self) -> None:
+        self.session.click(1, 1, 1, 3, 0.5, False)
+        self.assertEqual(self.fake.calls.count(("mousePress", 1)), 3)
+
+    def test_settle_zero_does_not_wait(self) -> None:
+        self.assertIsNone(self.session.key("ctrl-c", 1, 0, False))
+        self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
+
+    def test_an_unknown_key_sends_nothing(self) -> None:
+        with self.assertRaisesRegex(UnknownKeyError, r'^unknown key "Foo": '):
+            self.session.key("ctrl-Foo", 1, 0, False)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_a_settle_wait_extends_the_timeout_only_while_it_runs(self) -> None:
+        self.session.key("a", 1, 2.0, False)
+        self.assertEqual(self.fake.timeouts_seen, [62.0 + PROXY_MARGIN])
+        self.assertEqual(self.fake.timeout, 60.0 + PROXY_MARGIN)
+
+    def test_a_settle_that_times_out_keeps_the_action_and_says_so(self) -> None:
+        self.fake.never_settles = True
+        shot = self.session.click(1, 1, 1, 1, 0.5, True)
+        assert shot is not None and not isinstance(shot, dict)
+        self.assertIs(shot.settled, False)
+        self.assertIn(("mousePress", 1), self.fake.calls)
+        self.assertEqual(self.session.key("a", 1, 0.5, False), {"settled": False})
+
+    def test_a_drag_presses_drags_and_releases(self) -> None:
+        self.session.drag(1, 2, 11, 12, 1, 0, False)
+        self.assertEqual(
+            self.fake.calls[1:],
+            [("mouseMove", 1, 2), ("mouseDown", 1), ("mouseDrag", 11, 12), ("mouseUp", 1)],
+        )
+
+    def test_a_key_count_presses_that_many_times(self) -> None:
+        self.session.key("right", 3, 0, False)
+        self.assertEqual(self.fake.calls[1:], [("keyPress", "right")] * 3)
+
+    def test_typed_text_presses_named_keys_for_newline_and_minus(self) -> None:
+        self.session.type_("a-\n", 0, False)
+        presses = [call[1] for call in self.fake.calls if call[0] == "keyPress"]
+        self.assertEqual(presses, ["a", "minus", "enter"])
+
+    def test_a_region_shot_is_scaled_back(self) -> None:
+        shot = self.session.shot([0, 0, 10, 8])
+        self.assertEqual((shot.width, shot.height), (10, 8))
+
+    def test_stable_passes_the_scaled_region_through(self) -> None:
+        self.session.stable(1.0, [1, 1, 4, 4])
+        self.assertIn(("stableRegion", 1.0, 1, 1, 4, 4, 60.0), self.fake.calls)
+
+    def test_a_resize_gives_up_before_the_proxy_does(self) -> None:
+        self.session.resize(800, 600)
+        self.assertIn(("resizeScreen", 800, 600, 60.0), self.fake.calls)
+        self.assertEqual(self.session.proxy_timeout(0), 60.0 + PROXY_MARGIN)
+
+
+BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
+    "scroll_sideways": lambda session: session.scroll(1, 1, "sideways", 1, 0, False),
+    "scroll_no_notches": lambda session: session.scroll(1, 1, "up", 0, 0, False),
+    "click_four_times": lambda session: session.click(1, 1, 1, 4, 0, False),
+    "click_button_zero": lambda session: session.click(1, 1, 0, 1, 0, False),
+    "click_wheel_button": lambda session: session.click(1, 1, 4, 1, 0, False),
+    "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0, 0, False),
+    "key_no_presses": lambda session: session.key("a", 0, 0, False),
+    "shot_three_numbers": lambda session: session.shot([1, 2, 3]),
+    "stable_three_numbers": lambda session: session.stable(1.0, [1, 2, 3]),
+    "move_negative": lambda session: session.move(-1, 5),
+    "click_past_the_right_edge": lambda session: session.click(128, 5, 1, 1, 0, False),
+    "drag_ending_below_the_screen": lambda session: session.drag(1, 1, 5, 96, 1, 0, False),
+    "scroll_negative": lambda session: session.scroll(5, -3, "up", 1, 0, False),
+}
+
+
+class RefusesBadArguments:
+    attempt: Callable[[Session], Any]
+
+    def test_raises_a_usage_error_and_sends_nothing(self) -> None:
+        fake = FakeClient()
+        with self.assertRaises(UsageError):
+            self.attempt(session_for(fake))
+        self.assertEqual([call for call in fake.calls if call[0] != "pause"], [])
+
+
+ERROR_KINDS: dict[str, tuple[BaseException, ExitStatus]] = {
+    "usage": (UsageError("x"), ExitStatus.USAGE),
+    "off_screen_region": (RegionError("x"), ExitStatus.USAGE),
+    "unknown_key": (UnknownKeyError("x"), ExitStatus.USAGE),
+    "timeout": (TimeoutError(), ExitStatus.TIMEOUT),
+    "connection_lost": (ConnectionLostError("x"), ExitStatus.CONNECTION_LOST),
+    "authentication": (AuthenticationError("x"), ExitStatus.AUTHENTICATION_FAILED),
+    "connection_refused": (ConnectionRefusedError(), ExitStatus.CONNECTION_FAILED),
+    "anything_else": (KeyError("x"), ExitStatus.COMMAND_FAILED),
+}
+
+
+class NamesItsErrorKind:
+    error: BaseException
+    kind: ExitStatus
+
+    def test_maps_to_its_exit_status(self) -> None:
+        self.assertEqual(error_kind(self.error), self.kind)
+
+
+REFUSED_ARGV: dict[str, list[str]] = {
+    "negative_timeout": ["--timeout", "-1"],
+    "fractional_scale_factor": ["--scale-down", "1.5"],
+    "unknown_dialect": ["--dialect", "rdp"],
+}
+
+
+class RefusesBadOptions:
+    argv: list[str]
+
+    def test_exits_with_a_usage_error(self) -> None:
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit) as raised:
+            parse_args(self.argv)
+        self.assertEqual(raised.exception.code, 2)
+
+
+REFUSED_SAVES: dict[str, str] = {
+    "absolute": "/tmp/ref.png",
+    "parent": "../ref.png",
+    "nested_parent": "flow/../../ref.png",
+    "the_directory_itself": ".",
+    "jpeg": "ref.jpg",
+    "no_extension": "ref",
+}
+
+
+class RefusesToSave:
+    name: str
+
+    def test_raises_a_usage_error_and_captures_nothing(self) -> None:
+        fake = FakeClient()
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaises(UsageError):
+                session_for(fake, workdir=root).shot(None, self.name)
+            self.assertEqual(list(Path(root).iterdir()), [])
+        self.assertEqual(fake.calls, [])
+
+
+class TestSave(unittest.TestCase):
+    def test_a_saved_screenshot_is_the_png_returned(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            shot = session_for(FakeClient(), workdir=root).shot(None, "flow/dialog.png")
+            path = Path(root).resolve() / "flow" / "dialog.png"
+            self.assertEqual(shot.saved, str(path))
+            self.assertEqual(path.read_bytes(), shot.png)
+
+    def test_saving_needs_a_workdir(self) -> None:
+        fake = FakeClient()
+        with self.assertRaisesRegex(UsageError, "--workdir"):
+            session_for(fake).shot(None, "ref.png")
+        self.assertEqual(fake.calls, [])
+
+    def test_the_workdir_comes_from_the_command_line(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(parse_args(["--workdir", root]).workdir, root)
+            self.assertEqual(parse_args(["-C", root]).workdir, root)
+        self.assertIsNone(parse_args([]).workdir)
+
+    def test_a_missing_workdir_is_refused_at_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as root, self.assertRaises(SystemExit) as raised, \
+                contextlib.redirect_stderr(io.StringIO()):
+            parse_args(["-C", str(Path(root) / "absent")])
+        self.assertEqual(raised.exception.code, 2)
+
+
+VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
+    "click": ("click", {"x": 64, "y": 40}, "click 1 64 40 stable 0.5"),
+    "double_click": ("click", {"x": 5, "y": 6, "button": 3, "count": 2}, "dclick 3 5 6 stable 0.5"),
+    "triple_click": ("click", {"x": 5, "y": 6, "count": 3, "settle": 0}, "dclick 1 5 6 click 1"),
+    "move": ("move", {"x": 7, "y": 8}, "move 7 8"),
+    "scroll": ("scroll", {"x": 1, "y": 2, "direction": "down"}, "scroll down 3 1 2 stable 0.5"),
+    "key": ("key", {"combo": "ctrl-c", "settle": 1.5}, "key ctrl-c stable 1.5"),
+    "type": ("type", {"text": "it's #1\r\n", "settle": 0}, "type 'it'\"'\"'s #1\n'"),
+    "stable": ("stable", {"seconds": 2.0}, "stable 2"),
+    "stable_region": ("stable", {"seconds": 1.0, "region": [1, 2, 3, 4]}, "rstable 1 1 2 3 4"),
+    "resize": ("resize", {"width": 800, "height": 600}, "resize 800 600"),
+}
+
+
+class ReturnsItsVdoLine:
+    tool: str
+    arguments: dict[str, Any]
+    line: str
+
+    def test_the_summary_carries_the_script_line(self) -> None:
+        _, called = call_tools(session_for(FakeClient()), (self.tool, self.arguments))
+        self.assertFalse(called.is_error, called.content)
+        self.assertEqual(json.loads(called.content[-1].text)["vdo"], self.line)
+
+
+class TestErrors(unittest.TestCase):
+    def test_typed_text_stays_out_of_the_described_call(self) -> None:
+        self.assertEqual(describe_call("type", {"text": "hunter2"}), "type(text='<7 characters>')")
+        self.assertEqual(describe_call("key", {"combo": "a"}), "key(combo='a')")
+
+
+class TestParseArgs(unittest.TestCase):
+    def test_defaults(self) -> None:
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_PASSWORD": "pw"}, clear=True):
+            config = parse_args([])
+        self.assertEqual((config.server, config.password, config.scale_down), ("127.0.0.1", "pw", AUTO_SCALE_BOX))
+
+    def test_scale_down_takes_a_box_or_a_factor(self) -> None:
+        self.assertEqual(parse_args(["--scale-down", "800x600"]).scale_down, (800, 600))
+        self.assertEqual(parse_args(["--scale-down", "1"]).scale_down, 1)
+
+    def test_a_dialect_is_spoken_by_the_session_client(self) -> None:
+        config = parse_args(["--dialect", "kasmvnc"])
+        protocol = Session(config).factory_class().protocol
+        self.assertTrue(issubclass(protocol, KasmVNCDialect))
+        self.assertTrue(issubclass(protocol, VNCDoToolScaledClient))
+        self.assertIs(Session(Config()).factory_class().protocol.pointerEvent, VNCDoToolClient.pointerEvent)
+
+    def test_force_caps_reaches_the_factory(self) -> None:
+        config = parse_args(["--force-caps"])
+        self.assertTrue(Session(config).factory_class().force_caps)
+        self.assertFalse(Session(Config()).factory_class().force_caps)
+
+    def test_the_scale_down_comes_from_the_environment_and_the_flag_beats_it(self) -> None:
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_SCALE_DOWN": "1"}, clear=True):
+            self.assertEqual(parse_args([]).scale_down, 1)
+            self.assertEqual(parse_args(["--scale-down", "auto"]).scale_down, AUTO_SCALE_BOX)
+
+    def test_the_timeout_comes_from_the_environment_and_is_checked_there_too(self) -> None:
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "7"}, clear=True):
+            self.assertEqual(parse_args([]).timeout, 7.0)
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "soon"}, clear=True), \
+                mock.patch("sys.stderr"), self.assertRaises(SystemExit) as raised:
+            parse_args([])
+        self.assertEqual(raised.exception.code, 2)
+
+
+def call_tools(session: Session, *calls: tuple[str, dict[str, Any]]) -> list[Any]:
+    async def run() -> list[Any]:
+        async with Client(build_server(session)) as client:
+            listed = await client.list_tools()
+            return [listed] + [await client.call_tool(name, args) for name, args in calls]
+    return asyncio.run(run())
+
+
+class TestServer(unittest.TestCase):
+    def test_tools_answer_with_an_image_and_its_size(self) -> None:
+        listed, shot = call_tools(session_for(FakeClient()), ("screenshot", {}))
+        self.assertEqual(
+            sorted(tool.name for tool in listed.tools),
+            ["click", "drag", "key", "move", "resize", "screenshot", "scroll", "stable", "type"],
+        )
+        self.assertFalse(shot.is_error)
+        self.assertEqual([content.type for content in shot.content], ["image", "text"])
+        self.assertEqual(json.loads(shot.content[1].text), {"width": 128, "height": 96, "scale_factor": 2})
+
+    def test_a_plain_screenshot_has_no_script_line(self) -> None:
+        _, shot = call_tools(session_for(FakeClient()), ("screenshot", {"region": [0, 0, 4, 4]}))
+        self.assertNotIn("vdo", json.loads(shot.content[1].text))
+
+    def test_a_saved_screenshot_returns_the_expect_line_relative_to_the_workdir(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            _, whole, part = call_tools(
+                session_for(FakeClient(), workdir=root),
+                ("screenshot", {"save": "whole.png"}),
+                ("screenshot", {"region": [3, 4, 8, 8], "save": "shots/./part.png"}),
+            )
+            self.assertEqual(json.loads(whole.content[1].text)["vdo"], "expect whole.png")
+            self.assertEqual(json.loads(whole.content[1].text)["saved"], str(Path(root).resolve() / "whole.png"))
+            self.assertEqual(json.loads(part.content[1].text)["vdo"], "rexpect shots/part.png 3 4")
+
+    def test_a_refused_save_names_it_in_the_error(self) -> None:
+        _, refused = call_tools(session_for(FakeClient()), ("screenshot", {"save": "ref.png"}))
+        self.assertTrue(refused.is_error)
+        error = json.loads(refused.content[0].text)
+        self.assertEqual(error["kind"], "USAGE")
+        self.assertEqual(error["command"], "screenshot(region=None, save='ref.png')")
+
+    def test_an_unsettled_action_leaves_the_stable_wait_out_of_its_line(self) -> None:
+        fake = FakeClient()
+        fake.never_settles = True
+        _, clicked = call_tools(session_for(fake), ("key", {"combo": "a", "screenshot": False}))
+        self.assertEqual(json.loads(clicked.content[0].text), {"settled": False, "vdo": "key a"})
+
+    def test_a_drag_line_is_the_cli_drag_recipe(self) -> None:
+        _, dragged = call_tools(session_for(FakeClient()), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12, "settle": 0}))
+        self.assertEqual(json.loads(dragged.content[-1].text)["vdo"], "mousedown 1 1 2 drag 11 12 mouseup 1")
+
+    def test_a_key_line_carries_its_count_only_when_repeated(self) -> None:
+        _, once, many = call_tools(
+            session_for(FakeClient()),
+            ("key", {"combo": "right", "settle": 0}),
+            ("key", {"combo": "right", "count": 50, "settle": 0}),
+        )
+        self.assertEqual(json.loads(once.content[-1].text)["vdo"], "key right")
+        self.assertEqual(json.loads(many.content[-1].text)["vdo"], "key right 50")
+
+    def test_a_typed_line_reads_back_as_the_text_through_the_script_lexer(self) -> None:
+        text = "it's #1\n\"quoted\"\ttab"
+        _, typed = call_tools(session_for(FakeClient()), ("type", {"text": text, "settle": 0}))
+        lex = shlex.shlex(json.loads(typed.content[-1].text)["vdo"], posix=True)
+        lex.whitespace_split = True
+        self.assertEqual(list(lex), ["type", text])
+
+    def test_an_unsettled_action_is_not_a_tool_error(self) -> None:
+        fake = FakeClient()
+        fake.never_settles = True
+        _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1}))
+        self.assertFalse(clicked.is_error)
+        self.assertIs(json.loads(clicked.content[1].text)["settled"], False)
+
+    def test_a_usage_error_is_a_tool_error_naming_the_call(self) -> None:
+        _, result = call_tools(session_for(FakeClient()), ("scroll", {"x": 1, "y": 1, "direction": "sideways"}))
+        self.assertTrue(result.is_error)
+        error = json.loads(result.content[0].text)
+        self.assertEqual(error["kind"], "USAGE")
+        self.assertEqual(error["command"], "scroll(x=1, y=1, direction='sideways', amount=3)")
+
+    def test_a_failed_connection_is_retried_on_the_next_call(self) -> None:
+        fake = FakeClient()
+        attempts = [ConnectionRefusedError(), fake]
+
+        def connect(*args: Any, **kwargs: Any) -> FakeClient:
+            outcome = attempts.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        _, failed, worked = call_tools(Session(Config(), connect=connect), ("key", {"combo": "a"}), ("key", {"combo": "a"}))
+        self.assertEqual(json.loads(failed.content[0].text)["kind"], "CONNECTION_FAILED")
+        self.assertFalse(worked.is_error)
+
+    def test_a_failed_connection_names_the_server(self) -> None:
+        def connect(*args: Any, **kwargs: Any) -> FakeClient:
+            raise ConnectionRefusedError(61, "Connection refused")
+
+        _, failed = call_tools(Session(Config(server="127.0.0.1:5933"), connect=connect), ("screenshot", {}))
+        self.assertEqual(
+            json.loads(failed.content[0].text)["message"],
+            "cannot connect to 127.0.0.1:11833: Connection was refused by other side."
+            " Did you mean port 5933? If so use 127.0.0.1::5933.",
+        )
+
+    def test_a_lost_connection_is_closed_before_the_next_one_opens(self) -> None:
+        first, second = FakeClient(), FakeClient()
+        first.keyPress = mock.Mock(side_effect=ConnectionLostError("gone"))
+        clients = [first, second]
+        with mock.patch("vncdotool.mcp.drop") as drop:
+            _, lost, worked = call_tools(
+                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("screenshot", {})
+            )
+        self.assertEqual(json.loads(lost.content[0].text)["kind"], "CONNECTION_LOST")
+        drop.assert_called_once_with(first)
+        self.assertFalse(worked.is_error)
+
+    def test_a_lost_connection_is_forgotten_on_the_worker_before_the_next_call_runs(self) -> None:
+        first = FakeClient()
+        first.keyPress = mock.Mock(side_effect=ConnectionLostError("gone"))
+        clients = [first, FakeClient()]
+        threads: list[str] = []
+        with mock.patch("vncdotool.mcp.drop", side_effect=lambda proxy: threads.append(threading.current_thread().name)):
+            call_tools(Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}))
+        self.assertEqual(len(threads), 1)
+        self.assertTrue(threads[0].startswith("vncdo-mcp"), threads)
+
+    def test_a_connect_that_fails_still_leaves_its_connection_to_close(self) -> None:
+        fake = FakeClient()
+        fake.pause = mock.Mock(side_effect=ConnectionLostError("gone"))
+        session = session_for(fake)
+        with self.assertRaises(ConnectionLostError):
+            session.client()
+        with mock.patch("vncdotool.mcp.drop") as drop:
+            session.forget()
+        drop.assert_called_once_with(fake)
+
+    def test_a_connection_the_server_closed_while_idle_is_reopened_before_acting(self) -> None:
+        first, second = FakeClient(), FakeClient()
+        clients = [first, second]
+        session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
+        session.client()
+        first.factory.lost = True
+        with mock.patch("vncdotool.mcp.drop") as drop:
+            session.key("a", 1, 0, False)
+        drop.assert_called_once_with(first)
+        self.assertNotIn(("keyPress", "a"), first.calls)
+        self.assertIn(("keyPress", "a"), second.calls)
+
+    def test_a_call_the_proxy_gave_up_on_reconnects(self) -> None:
+        first, second = FakeClient(), FakeClient()
+        first.keyPress = mock.Mock(side_effect=proxy_timeout())
+        clients = [first, second]
+        with mock.patch("vncdotool.mcp.drop") as drop:
+            _, timed_out, worked = call_tools(
+                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("screenshot", {})
+            )
+        self.assertEqual(json.loads(timed_out.content[0].text)["kind"], "TIMEOUT")
+        drop.assert_called_once_with(first)
+        self.assertFalse(worked.is_error)
+
+    def test_a_settle_the_proxy_gave_up_on_is_an_error_not_unsettled(self) -> None:
+        fake = FakeClient()
+        fake.stableScreen = mock.Mock(side_effect=proxy_timeout())
+        with mock.patch("vncdotool.mcp.drop"):
+            _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1}))
+        self.assertTrue(clicked.is_error)
+        self.assertEqual(json.loads(clicked.content[0].text)["kind"], "TIMEOUT")
+
+
+class TestLostConnection(unittest.TestCase):
+    def test_the_factory_marks_a_lost_connection(self) -> None:
+        factory = MCPFactory()
+        factory.clientConnectionLost(None, Failure(ConnectionLostError("gone")))
+        self.assertTrue(factory.lost)
+
+
+class TestDrop(unittest.TestCase):
+    def test_a_connected_proxy_loses_its_transport(self) -> None:
+        proxy = mock.Mock()
+        with mock.patch("vncdotool.mcp.IReactorThreads") as threads:
+            drop(proxy)
+        threads.return_value.callFromThread.assert_called_once_with(proxy.protocol.transport.loseConnection)
+
+    def test_a_proxy_still_connecting_closes_once_it_connects(self) -> None:
+        proxy = mock.Mock(protocol=None)
+        with mock.patch("vncdotool.mcp.IReactorThreads") as threads:
+            drop(proxy)
+        add_callback, lose = threads.return_value.callFromThread.call_args.args
+        self.assertIs(add_callback, proxy.factory.deferred.addCallback)
+        protocol = mock.Mock()
+        self.assertIs(lose(protocol), protocol)
+        protocol.transport.loseConnection.assert_called_once_with()
+
+
+def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
+    for name, attempt in BAD_ARGUMENTS.items():
+        case = type(f"TestRefuses_{name}", (RefusesBadArguments, unittest.TestCase), {"attempt": staticmethod(attempt)})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    for name, (error, kind) in ERROR_KINDS.items():
+        case = type(f"TestErrorKind_{name}", (NamesItsErrorKind, unittest.TestCase), {"error": error, "kind": kind})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    for name, argv in REFUSED_ARGV.items():
+        case = type(f"TestRefusesOption_{name}", (RefusesBadOptions, unittest.TestCase), {"argv": argv})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    for name, saved in REFUSED_SAVES.items():
+        case = type(f"TestRefusesToSave_{name}", (RefusesToSave, unittest.TestCase), {"name": saved})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    for name, (tool, arguments, line) in VDO_LINES.items():
+        case = type(f"TestVdoLine_{name}", (ReturnsItsVdoLine, unittest.TestCase),
+                    {"tool": tool, "arguments": arguments, "line": line})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    return tests
+
+
+if __name__ == "__main__":
+    unittest.main()

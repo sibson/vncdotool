@@ -1,0 +1,2 @@
+`VNCDOTOOL_SCALE_DOWN` sets the default `--scale-down` for `vncdo` and `vncdo-mcp`, so
+every call of a session works at one scale without repeating the flag (@sibson)

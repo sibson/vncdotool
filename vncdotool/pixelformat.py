@@ -174,18 +174,25 @@ def _cpixel_placement(pixel_format: PixelFormat) -> str | None:
     return None
 
 
+@functools.lru_cache(maxsize=None)
 def cpixel_bytes(pixel_format: PixelFormat) -> int:
-    """3 for a CPIXEL-eligible format, otherwise ``bypp`` (a PIXEL)."""
+    """3 for a CPIXEL-eligible format, otherwise ``bypp`` (a PIXEL).
+
+    Ignores ``depth``, like ``raw_mode``: some servers report depth ==
+    bits-per-pixel regardless of their actual encoder output (rfbproto
+    §ServerInit), and placement already refuses any layout that genuinely
+    needs all 4 bytes.
+    """
     if (
         pixel_format.truecolor
         and pixel_format.bpp == 32
-        and pixel_format.depth <= 24
         and _cpixel_placement(pixel_format) is not None
     ):
         return 3
     return pixel_format.bypp
 
 
+@functools.lru_cache(maxsize=None)
 def cpixel_offset(pixel_format: PixelFormat) -> int:
     """Byte offset of the 3 CPIXEL bytes within a PIXEL: 0 or ``bypp - 3``.
 

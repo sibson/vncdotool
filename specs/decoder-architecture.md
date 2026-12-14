@@ -89,7 +89,7 @@ Stated independently of how. Each design decision should trace to one.
 - **C2** Anything touching the wire is checked against RFC 6143 or rfbproto, not
   inferred from surrounding code (`CLAUDE.md`).
 - **C3** `flake8 --count --statistics vncdotool tests` is clean.
-- **C4** Every user-visible fix gets a `CHANGELOG.rst` entry under
+- **C4** Every user-visible fix gets a `CHANGELOG.md` entry under
   `(UNRELEASED)`.
 - **C5** Functional tests fail loudly rather than skipping when the fleet is
   down.
@@ -141,9 +141,9 @@ describes what it produces, and overrides that base class' one method:
 | `ClientDecoder` | calls `copyRectangle` or `updateCursor` | `decodeForClient` | CopyRect, Cursor |
 | `ControlDecoder` | a side effect, and no screen change | `decodeForControl` | DesktopSize, QEMU extended key |
 
-They are nominal base classes under one `Decoder`, which defines every method and
-raises `NotImplementedError` for the ones a given subclass does not use.
-Structural typing cannot express this: they take different arguments but
+They are nominal base classes under one `Decoder`, which defines only `decode`
+and `encodingsOffered`; each base declares its own hook, since nothing but that
+base's `decode` calls it. Structural typing cannot express this: they take different arguments but
 `Protocol` matching compares method names, so every `PixelDecoder` satisfies
 `ClientDecoder` and the pump would have to guess from the methods an object
 carries.
@@ -299,6 +299,57 @@ The protocol layer's response to malformed data is to wait forever (#322, #284,
 #262, #146). The pump gives one place to catch a `DecodeError` and turn it into a
 diagnosed disconnect. This is a larger user-facing win than the split itself.
 
+### Bounding what a server declares
+
+R6 also means a server cannot make the client buffer or allocate in
+proportion to a number it chose. Two kinds of bound do that, and only one of
+them can live in a base class.
+
+**Rectangle dimensions are checked by the base.** Every base class whose
+rectangle fields are a width and a height calls `requireFits` before the
+decoder runs: `PixelDecoder` through `rectBuffer`, `WholeRectDecoder` and
+`ClientDecoder` in `decode`, and Raw, which overrides `decode`, itself.
+Anything a decoder then sizes from the rectangle (Raw's read, Tight's Fill,
+a cursor's pixels and mask) is bounded by the framebuffer without the decoder
+doing anything. `ControlDecoder` and `ExtendedDesktopSizeDecoder` are
+exempt: their fields are a new desktop size, a hotspot, or a reason code, not
+a rectangle that must fit the current framebuffer.
+
+**Everything else is per-decoder**, checked before the read or the
+allocation it would size:
+
+| Decoder | Server-declared count | Bound |
+|---|---|---|
+| RRE, CoRRE | U32 subrectangle count | at most `width * height` |
+| Hextile | U8 subrectangle count, raw tile | 255, and a 16x16 tile |
+| ZRLE | U32 compressed length | the deflate bound of the tile data a rectangle can need |
+| ZRLE | inflated size | `max_length` to `decompress`, at that same ceiling |
+| ZRLE | RLE run length | the pixels left in the tile, before the run is expanded |
+| ZRLE | palette size | 127 (16 packed) |
+| Tight | compressed and JPEG length | the 22-bit compact length, 4 MiB |
+| Tight | inflated size | exactly `height * row_size`, through `_decompress` |
+| Tight | JPEG image size | the rectangle's, read from the header before decoding |
+| Tight | palette size | 256 |
+| ExtendedDesktopSize | U8 screen count | 255 screens of 16 bytes |
+
+A yield cap in the pump was considered and rejected. A ceiling derived from
+`width * height * bypp` is wrong for half the decoders: RRE legitimately reads
+`count * (bypp + 8)`, a ZRLE block can exceed its pixels by the deflate
+overhead, a 1x1 JPEG is hundreds of bytes, a cursor adds its mask, and
+ExtendedDesktopSize's rectangle fields are not dimensions at all. So each
+decoder would have to declare its own ceiling, which is as forgettable as the
+check it replaces. And it would catch only reads: of the five unbounded cases
+the audit that added this section found, a yield cap covers two (ZRLE's
+declared length and the cursor's dimensions); a zlib bomb, an RLE run and a
+JPEG header all allocate in memory after every read has been satisfied. It
+would also cost a comparison and per-rectangle state on every yield, which on
+Hextile is thirty per rectangle.
+
+A shared bounded-inflate helper was rejected too. Tight knows the exact size a
+block must inflate to and rejects any other; ZRLE knows only a ceiling. The
+bound in both is one argument, `max_length`, and a helper would no more force
+a new decoder to use it than `zlib` does.
+
 ## Module layout
 
 ```
@@ -380,13 +431,15 @@ which is the failure mode being detected.
 `self.image_mode` is the one break `__init_subclass__` cannot see, since reading
 an attribute overrides nothing. It becomes a property that warns on access and
 returns the mode the negotiated format resolves to, which stays truthful under
-the new design for as long as one session has one format; `setImageMode` becomes
-a warning no-op.
+the new design for as long as one session has one format; `setImageMode` keeps
+working unchanged.
 
 **This machinery is temporary.** Once the contracts have actually changed the
-warnings are false, and they are removed. If the survey turns up nobody, they are
-removed having cost one release. If it turns up someone, there is a named user
-to design compatibility with rather than a hypothetical one.
+warnings are reworded to past tense, since the audience for the survey is the
+people upgrading across the change and they arrive at that moment; they are
+removed after 2.0 ships, having cost one release if the survey turns up
+nobody. If it turns up someone, there is a named user to design compatibility
+with rather than a hypothetical one.
 
 ## Build order
 
@@ -457,8 +510,8 @@ registers it goes in `decoders/__init__.py`, and `Encoding.TIGHT` already exists
 in `const.py`, so `rfb.py` and `const.py` are both untouched. That is the test of
 R1: today the same change edits `RFBClient.SUPPORTED_ENCODINGS`, and if it still
 does, the architecture did not deliver what it exists for.
-`libvncserver-example` falls back to Raw when asked for Tight, so its oracle
-comes from `tigervnc` and `x11vnc`.
+Every fleet server that implements Tight emits it, so the oracle can come from
+any of `tigervnc`, `x11vnc` or `libvncserver-example`.
 
 TRLE is **not** in this plan. No server in the fleet emits it (see Fleet
 encoding support), so under the captured-fixture rule it cannot be tested at
@@ -478,14 +531,14 @@ Because fixtures must come from a real server, an encoding no fleet server emits
 cannot be tested, and therefore cannot be built. Measured by offering each server
 exactly one encoding and reading back the encoding it actually used:
 
-| Encoding | tigervnc | x11vnc | libvncserver-example | ultravnc | screen-sharing |
-|---|---|---|---|---|---|
-| RRE | yes | yes | yes | ? | ? |
-| CoRRE | no [1] | yes [1] | yes | ? | ? |
-| Hextile | yes | yes | yes | ? | ? |
-| ZRLE | yes | yes | yes | ? | ? |
-| Tight | yes | no | — see below | ? | ? |
-| TRLE | no | no | no | ? | ? |
+| Encoding | tigervnc | x11vnc | libvncserver-example | wayvnc | selenoid | kasmvnc | ultravnc | screen-sharing |
+|---|---|---|---|---|---|---|---|---|
+| RRE | yes | yes | yes | no [3] | yes [3] | yes [3] | ? | ? |
+| CoRRE | no [1] | yes [1] | yes | no [3] | no [3] | no [3] | ? | ? |
+| Hextile | yes | yes | yes | no [3] | yes [3] | yes [3] | ? | ? |
+| ZRLE | yes | yes | yes | yes [3] | yes [3] | yes [3] | ? | ? |
+| Tight | yes | yes [2] | yes [2] | yes [3] | yes [3] | yes [3] | ? | ? |
+| TRLE | no | no | no | ? | ? | ? | ? | ? |
 
 A "no" means the server answered a request for that encoding with Raw.
 
@@ -501,6 +554,16 @@ and nothing else. Every other cell predates this pass and remains uncited. The
 probe itself was committed and then removed within #417, so `git show` against
 that PR's history recovers the script without it living in the tree ahead of
 the Phase 3 tooling below.
+
+[2] Measured 2026-09-08 by offering one encoding at a time and reading back
+the encoding of each rectangle from `vncdo -v -v`. LibVNCServer compiles Tight
+out without `libjpeg-dev`, so a build lacking it answers with Raw.
+
+[3] Measured 2026-09-08 the same way, and asserted on every run: these rows
+are `EMITTED` in `tests/functional/test_encodings.py`, which the scene grid
+holds each server to. wayvnc's three are neatvnc's whole set. The TRLE column
+is unmeasured for them because `vncdo --encodings` cannot name an encoding the
+client has no decoder for.
 
 **The two Tier 2 columns are unmeasured**, and they are the servers users run.
 That matters most for Tight, the encoding this whole document exists for (#264):
@@ -617,6 +680,21 @@ behind: creating one, two `send`s and a `StopIteration` per rectangle, against
 `expect` called directly. Its recorded call count rises from 1188 to 1703 for
 the same 87 rectangles, and that is the whole of the difference.
 
+The pump then drains the receive buffer itself: while the bytes a generator
+asks for are already buffered it slices and sends them in a loop, and parks
+with `expect` only when it runs short. A yield used to cost an `expect`, a
+trip round `_handleExpected` and an `*args` re-entry into `_pump`, which is
+the decoder's own work for a Hextile tile's one-byte reads. Hextile, about 30
+yields a rectangle, went from 5,602 to 5,034 us best (-10%); fixtures with a
+handful of yields a rectangle moved within noise.
+
+That left `RectBuffer.fill` the largest single cost in Hextile, at a quarter
+of the run: 165,000 calls a replay set, most of them a background tile or a
+subrectangle a row or a pixel high, each paying three helper calls before a
+row loop. Inlining the in-bounds path and writing a one-row fill as one slice
+took the fixture from about 5,200 to 4,800 us best (-7%), the checks
+unchanged.
+
 `make bench` runs this; `make bench-record` appends the run to `bench.jsonl`.
 
 **Each new encoding (N2).** Bytes over the wire against Raw on identical screen
@@ -676,7 +754,7 @@ CPIXEL, fixed in red-green-blue order) and its four zlib streams; CPIXEL's
 tie-break at depth ≤ 16, absent from RFC 6143; and that *bits-per-pixel* must be
 8, 16, or 32. Detail in [pixel-format.md](pixel-format.md).
 
-Per `DEVELOP.rst`, rfbproto is a living document with no releases, so any comment
+Per `DEVELOP.md`, rfbproto is a living document with no releases, so any comment
 or test depending on its wording cites a commit permalink rather than `master`.
 
 ## Deliberate non-goals
@@ -687,6 +765,7 @@ or test depending on its wording cites a commit permalink rather than `master`.
   `self.screen` and nothing erases the previous position, so stale pointers
   persist where the server does not resend. Pre-existing, and the boundary
   between decoder and client is drawn so fixing it later touches no decoder.
+  Fixed since, in `specs/cursor.md`; it touched no decoder.
 - No fix for `VNCDoToolClient.updateCursor`, where a zero-width or zero-height cursor sets
   `self.cursor = None` and then falls through to `Image.frombytes` with a zero
   dimension instead of returning. Worth a separate issue; it is a client bug, not

@@ -1,4 +1,4 @@
-"""Serving a capture back at a real VNC client; see ``docs/capture.rst``."""
+"""Serving a capture back at a real VNC client; see ``docs/vncdo-replay.md``."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from struct import unpack
 from typing import Any, NamedTuple, Optional
 
 from twisted.internet import reactor
+from twisted.internet.interfaces import IDelayedCall, ITCPTransport
 from twisted.internet.protocol import Protocol, ServerFactory
 
 from .capture import HandshakeScrubber
@@ -59,7 +60,7 @@ def load_capture(archive_path: str) -> Capture:
             if "s2c.bin" not in names:
                 raise ValueError(
                     f"{archive_path!r}: no s2c.bin inside -- expected a "
-                    "`vnclog --capture-raw` archive (see docs/capture.rst)"
+                    "`vnclog --capture-raw` archive (see docs/capture.md)"
                 )
             return Capture(
                 s2c=archive.read("s2c.bin"),
@@ -69,11 +70,11 @@ def load_capture(archive_path: str) -> Capture:
     except zipfile.BadZipFile as exc:
         raise ValueError(
             f"{archive_path!r}: not a zip archive ({exc}) -- expected a "
-            "`vnclog --capture-raw` archive (see docs/capture.rst)"
+            "`vnclog --capture-raw` archive (see docs/capture.md)"
         )
 
 
-def client_message_length(buffer: bytes) -> int:
+def client_message_length(buffer: bytes | bytearray) -> int:
     """Size of the client message at the head of `buffer`, or ``NEED_MORE`` /
     ``UNKNOWN_MESSAGE`` if it cannot be measured yet, or at all."""
     kind = buffer[0]
@@ -127,9 +128,11 @@ class ReplayProtocol(Protocol):
     """Play a recorded ``s2c.bin`` back at whatever connects, paced through
     HandshakeScrubber's public contract: ``waiting()`` plus ``s2c.feed()``/``c2s.feed()``."""
 
+    transport: ITCPTransport
+
     def connectionMade(self) -> None:
         self.buffer = bytearray()
-        self._stall_call = None
+        self._stall_call: Optional[IDelayedCall] = None
         self.transport.setTcpNoDelay(True)
         self.pos = 0
         self.exhausted = False

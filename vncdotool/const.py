@@ -1,12 +1,48 @@
 from __future__ import annotations
 
 from enum import IntEnum, IntFlag
+from typing import NamedTuple, cast
+
+
+def _named(name: str, value: int) -> str:
+    # rfbproto writes the vendor blocks in hex and everything below them in
+    # decimal, and this number is here to be looked up there.
+    shown = f"0x{value:x}" if value >= 0x1_0000 else f"{value}"
+    return f"{name} ({shown})"
+
+
+class Unknown:
+    name = "unknown"
+
+    def __init__(self, value: int) -> None:
+        self.value = value
+
+    def __str__(self) -> str:
+        return _named(self.name, self.value)
+
+    __repr__ = __str__
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Unknown) and other.value == self.value
+
+    def __hash__(self) -> int:
+        return hash((Unknown, self.value))
 
 
 class IntEnumLookup(IntEnum):
+    @property
+    def label(self) -> str:
+        return self.name
+
+    def __str__(self) -> str:
+        return _named(self.label, self.value)
+
     @classmethod
-    def lookup(cls, value: int) -> object:
-        return cls._value2member_map_.get(value, f"<{cls.__name__}.UNKNOWN: {value:x}>")
+    def lookup(cls, value: int) -> IntEnumLookup | Unknown:
+        member = cls._value2member_map_.get(value)
+        if member is None:
+            return Unknown(value)
+        return cast(IntEnumLookup, member)
 
 
 class Encoding(IntEnumLookup):
@@ -20,7 +56,7 @@ class Encoding(IntEnumLookup):
         return int.__new__(cls, cls.s32(value))
 
     @classmethod
-    def lookup(cls, value: int) -> object:
+    def lookup(cls, value: int) -> IntEnumLookup | Unknown:
         return super().lookup(cls.s32(value))
 
     RAW = 0
@@ -69,8 +105,14 @@ class Encoding(IntEnumLookup):
     LIBVNCSERVER_222 = -222
     PSEUDO_DESKTOP_SIZE = -223
     PSEUDO_LAST_RECT = -224
+    # rfbproto names PointerPos twice and disagrees with itself: -225 in its
+    # registry of other encodings, -232 in the Tight capability table, whose
+    # own "-226 to -238 Tight options" row covers -232 as well. UltraVNC,
+    # TightVNC, libvncserver, TurboVNC and QEMU all send -232.
     POINTER_POS = -225
-    TIGHT_226 = -226  # ... -238
+    TIGHT_226 = -226  # ... -231
+    PSEUDO_POINTER_POS = -232
+    TIGHT_233 = -233  # ... -238
     PSEUDO_CURSOR = -239
     PSEUDO_X_CURSOR = -240
     TIGHT_241 = -241  # ... -246
@@ -162,8 +204,41 @@ class FenceFlags(IntFlag):
     REQUEST = 1 << 31
 
 
+class DesktopSizeReason(IntEnumLookup):
+    """rfbproto: the ExtendedDesktopSize rectangle's x-position."""
+
+    SERVER = 0
+    THIS_CLIENT = 1
+    OTHER_CLIENT = 2
+
+
+class DesktopSizeResult(IntEnumLookup):
+    """rfbproto: the ExtendedDesktopSize rectangle's y-position."""
+
+    SUCCESS = 0
+    PROHIBITED = 1
+    OUT_OF_RESOURCES = 2
+    INVALID_LAYOUT = 3
+    FORWARDED = 4
+
+
+class Screen(NamedTuple):
+    """rfbproto's SCREEN structure. Field order is the wire order."""
+
+    id: int
+    x: int
+    y: int
+    width: int
+    height: int
+    flags: int
+
+
 class AuthTypes(IntEnumLookup):
     """:rfc:`6143` §7.1.2. Security Handshake."""
+
+    @property
+    def label(self) -> str:
+        return AUTH_TYPE_NAMES.get(self, self.name)
 
     INVALID = 0
     NONE = 1
@@ -205,6 +280,67 @@ class AuthTypes(IntEnumLookup):
     RSA_AES256_2STEP = 133
     REALVNC_134 = 134
     REALVNC_192 = 192
+
+
+class VeNCryptSubtypes(IntEnumLookup):
+    """rfbproto: VeNCrypt subtypes."""
+
+    @property
+    def label(self) -> str:
+        return VENCRYPT_SUBTYPE_NAMES.get(self, self.name)
+
+    PLAIN = 256
+    TLS_NONE = 257
+    TLS_VNC = 258
+    TLS_PLAIN = 259
+    X509_NONE = 260
+    X509_VNC = 261
+    X509_PLAIN = 262
+    TLS_SASL = 263
+    X509_SASL = 264
+    IDENT = 265
+    TLS_IDENT = 266
+    X509_IDENT = 267
+
+
+VENCRYPT_SUBTYPE_NAMES = {
+    VeNCryptSubtypes.PLAIN: "Plain",
+    VeNCryptSubtypes.TLS_NONE: "TLSNone",
+    VeNCryptSubtypes.TLS_VNC: "TLSVnc",
+    VeNCryptSubtypes.TLS_PLAIN: "TLSPlain",
+    VeNCryptSubtypes.X509_NONE: "X509None",
+    VeNCryptSubtypes.X509_VNC: "X509Vnc",
+    VeNCryptSubtypes.X509_PLAIN: "X509Plain",
+    VeNCryptSubtypes.TLS_SASL: "TLSSASL",
+    VeNCryptSubtypes.X509_SASL: "X509SASL",
+    VeNCryptSubtypes.IDENT: "Ident",
+    VeNCryptSubtypes.TLS_IDENT: "TLSIdent",
+    VeNCryptSubtypes.X509_IDENT: "X509Ident",
+}
+
+
+AUTH_TYPE_NAMES = {
+    AuthTypes.INVALID: "Invalid",
+    AuthTypes.NONE: "None",
+    AuthTypes.VNC_AUTHENTICATION: "VNC Authentication",
+    AuthTypes.RSA_AES: "RSA-AES",
+    AuthTypes.RSA_AES_UNENCRYPTED: "RSA-AES Unencrypted",
+    AuthTypes.RSA_AES_2STEP: "RSA-AES Two-step",
+    AuthTypes.TIGHT: "Tight",
+    AuthTypes.ULTRA: "Ultra",
+    AuthTypes.TLS: "TLS",
+    AuthTypes.VENCRYPT: "VeNCrypt",
+    AuthTypes.SASL: "SASL",
+    AuthTypes.MD5: "MD5 hash authentication",
+    AuthTypes.XVP: "xvp",
+    AuthTypes.SECURE_TUNNEL: "Secure Tunnel",
+    AuthTypes.INTEGRATED_SSH: "Integrated SSH",
+    AuthTypes.DIFFIE_HELLMAN: "Diffie-Hellman",
+    AuthTypes.MSLOGON2: "MSLogonII",
+    AuthTypes.RSA_AES256: "RSA-AES-256",
+    AuthTypes.RSA_AES256_UNENCRYPTED: "RSA-AES-256 Unencrypted",
+    AuthTypes.RSA_AES256_2STEP: "RSA-AES-256 Two-step",
+}
 
 
 class MsgS2C(IntEnumLookup):

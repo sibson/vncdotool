@@ -1,0 +1,3 @@
+Changelog entries go in one file per change under `changes.d/`, which
+`make release` folds into `CHANGELOG.md`, so pull requests no longer conflict
+on it (@sibson)

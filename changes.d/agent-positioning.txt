@@ -1,0 +1,1 @@
+`vncdo --help` lists the exit statuses and says that the pointer position does not survive from one invocation to the next; the docs site serves an `llms.txt` index for language models (@sibson)

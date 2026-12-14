@@ -12,10 +12,10 @@ phased plan to close them.
 | Area | Supported | Notes |
 |---|---|---|
 | Protocol versions | 3.3, 3.7, 3.8 + quirks: 3.889 (Apple ARD), 4.0 (Intel AMT), 4.1/5.0 (RealVNC) | Unknown versions are logged but negotiation picks the highest known version ≤ server's |
-| Security types | None (1), VNC Authentication (2), ARD Diffie-Hellman (30) | Anything else → "unknown security types" and disconnect |
-| Encodings | Raw, CopyRect, RRE, CoRRE, Hextile, ZRLE | No Tight, no TRLE, no JPEG quality/compression level pseudo-encodings |
-| Pseudo-encodings | Cursor, DesktopSize, LastRect, QEMU Extended Key Event | Fence is answered but not offered, and never initiated; no ExtendedDesktopSize, ContinuousUpdates, Extended Clipboard |
-| Transports | TCP, Unix socket | No WebSocket (noVNC, Proxmox), no TLS |
+| Security types | None (1), VNC Authentication (2), VeNCrypt (19), ARD Diffie-Hellman (30) | VeNCrypt covers every TLS-backed subtype; bare Plain is refused as cleartext, SASL and Ident are unimplemented. Anything else → "no security type in common" and disconnect |
+| Encodings | Raw, CopyRect, RRE, CoRRE, Hextile, ZRLE, Tight | No TRLE; Tight's unimplemented parts are in `docs/vncdo.md` (Encodings) |
+| Pseudo-encodings | Cursor, PointerPos, DesktopSize, ExtendedDesktopSize, LastRect, QEMU Extended Key Event, JPEG Quality Level | Fence is answered but not offered, and never initiated; no ContinuousUpdates, Extended Clipboard |
+| Transports | TCP, Unix socket, WebSocket (`ws://`, `wss://`), TLS via VeNCrypt | An X509 certificate is verified against the address dialled, so VeNCrypt over a WebSocket URL has no hostname to check and is refused |
 
 **Test coverage:** unit tests with hand-crafted byte strings; functional
 tests against LibVNCServer example servers (in CI since #330) and an
@@ -24,10 +24,13 @@ installed. No other server implementation is exercised anywhere.
 
 ## What actually breaks, per the issue tracker
 
-- **Unsupported security types**: RealVNC-flavoured servers (Raspberry Pi
-  OS default) offer only RA2/RA2ne/etc.: #310. Proxmox and other
-  TLS-fronted servers need VeNCrypt: #138.
-- **Unsupported encodings**: servers that assume Tight support: #264.
+- **Unsupported security types**: #310 reports `(19, 129, 5)`, so that
+  server offers VeNCrypt alongside RA2 rather than RA2 alone, and picking
+  19 is enough — the fleet's wayvnc proves the case. Proxmox and other
+  TLS-fronted servers need VeNCrypt: #138. RA2 itself is still
+  unsupported, so a server offering only 5/129 fails.
+- **Unsupported encodings**: servers that assume Tight support: #264,
+  closed by Phase 2.1.
 - **Pixel-format assumptions**: black or corrupted captures when a server
   ignores the client's `SetPixelFormat` or uses a format outside what
   `vncdotool/pixelformat.py` maps: #90, #275. The ZRLE decoder (still on
@@ -48,7 +51,7 @@ installed. No other server implementation is exercised anywhere.
   is parsed as *unsigned* (`!xxxI`), but TigerVNC's Extended Clipboard
   sends a *negative* length, which vncdotool then treats as a gigantic read
   that never completes.
-- **Missing protocol features users need**: SetDesktopSize (#301),
+- **Missing protocol features users need**: SetDesktopSize (#301, since done),
   ContinuousUpdates/Fence for sync and capture performance (#66, #201,
   #273), WebSocket transport (#259), choosing depth/encoding from the
   command-line tool (#167, #168), QEMU keysym gaps for symbol characters
@@ -86,10 +89,13 @@ supersedes this section's original sketch on several points. Summary:
   hanging client fails CI instead of hanging it. Input is verified via
   event sinks (a `vncev` container; `xev`-style logs inside X-based
   containers), not pixels.
-- Fleet targets: **TigerVNC**, **TightVNC**, **x11vnc**, **QEMU**,
-  containerized **LibVNCServer examples**; later noVNC/websockify,
-  wayvnc. The native libvncserver source build and the pexpect harness
-  are retired.
+- Fleet targets: **TigerVNC**, **x11vnc**, **wayvnc**, **QEMU**,
+  containerized **LibVNCServer examples**, and for WebSocket
+  **KasmVNC** and **Selenoid**; TightVNC later. The native libvncserver
+  source build and the pexpect harness are retired. A websockify or noVNC
+  bridge is not a target: it fronts one of these servers with a transport
+  vncdotool already exercises against servers that speak it themselves,
+  and a `vncdo` user dials the server rather than the bridge.
 - The capture kit (`vnclog --capture-raw`, strip-at-capture) plus an
   in-repo replay tool cover servers that cannot be hosted, providing
   discovery evidence, not CI fixtures.
@@ -137,13 +143,14 @@ unit tests cover version quirks, signed cut-text lengths, and CoRRE.
 Goal: the default configurations of TigerVNC, TightVNC, UltraVNC, QEMU,
 and TLS-fronted servers work out of the box. Ordered by expected impact:
 
-1. **Tight encoding** (decode; plus Tight auth type 16 negotiation, which
-   TightVNC requires before falling back to VNC auth). Default encoding
-   for the largest cluster of servers. (#264)
-2. **VeNCrypt security type (19)** with the TLSNone/TLSVnc/X509None/
-   X509Vnc/Plain subtypes, built on Twisted's TLS support. Unlocks
-   Proxmox (#138), TigerVNC with TLS, vino, and the "Plain" subtype some
-   headless servers use. (#310 partially)
+1. ~~**Tight encoding**~~: decoding done (#264), see `tight-encoding.md`.
+   Still open: Tight auth type 16 negotiation, which TightVNC requires
+   before falling back to VNC auth.
+2. ~~**VeNCrypt security type (19)**~~: done, every TLS-backed subtype.
+   Bare Plain is refused by design, SASL and Ident are unimplemented.
+   The wayvnc case in #310 is measured, not inferred: the fleet runs one,
+   and it is the only server there offering `X509Plain`. Still open:
+   whether it covers Proxmox (#138).
 3. **Pixel-format correctness pass**: generalize the ZRLE compressed-pixel
    reader for bpp/endianness, implement Raw/RRE/Hextile conversion from
    any server-native true-color format to the client's working format,
@@ -163,16 +170,22 @@ pixel-exact against reference images for every supported pixel format.
 
 ### Phase 3, Protocol features that modern servers expect
 
-- **ExtendedDesktopSize** pseudo-encoding + **SetDesktopSize** client
-  message (#301), replacing the legacy DesktopSize-only path.
+- ~~**ExtendedDesktopSize** pseudo-encoding + **SetDesktopSize** client
+  message (#301)~~: done, as the `resize` command.
 - **ContinuousUpdates**, and *initiating* Fence, for reliable
   synchronization and faster captures (#66, #201, #273). Answering a
   server's fence already ships; the encoding stays unoffered until a
   `--fence` flag and command give it a caller.
 - **Extended Clipboard** (beyond the Phase 1 "don't hang" guard) for
   non-Latin-1 text.
-- **WebSocket transport** (`ws://`/`wss://` server addresses) targeting
-  noVNC and Proxmox (#259, #138); optional dependency, Twisted-native.
+- ~~**WebSocket transport** (`ws://`/`wss://` server addresses) targeting
+  noVNC and Proxmox~~: done in #259, as `vncdotool/websocket.py` on
+  autobahn, and exercised against QEMU's built-in server, Selenoid's Go
+  bridge and KasmVNC. `vnclog`'s outbound leg (`-s ws://...`, for
+  `--capture-raw` against a server only reachable that way) dials through
+  the same tunnel now too. Still open: #138 is a Proxmox auth problem this
+  does not touch, and nobody has run either against a real Proxmox host to
+  find out.
 - **Keysym audit** against QEMU/KVM for symbol characters and layouts
   (#269, #65).
 
@@ -181,7 +194,7 @@ pixel-exact against reference images for every supported pixel format.
 - Maintain the hand-written caveats table in this doc; revisit
   auto-generation only if someone asks for it.
 - Add a "compatibility bug" issue template asking for server product +
-  version, and a one-liner to record a `vncdolog --capture` directory;
+  version, and a one-liner to record a `vnclog --capture-raw` archive;
   each confirmed bug contributes a distilled unit test before it is
   closed.
 - Add `server:<name>` issue labels and a `vncdo probe`-style diagnostic
@@ -223,8 +236,8 @@ Concretely:
 
 ### Tier 1, Containerized Linux fleet (fully owned, fully reproducible)
 
-TigerVNC, TightVNC, x11vnc, QEMU, LibVNCServer examples, and later
-websockify/noVNC are all runnable on Linux, so vncdotool owns them
+TigerVNC, x11vnc, wayvnc, QEMU, LibVNCServer examples, KasmVNC, Selenoid
+and later TightVNC are all runnable on Linux, so vncdotool owns them
 outright as a **Docker Compose fleet**. (QEMU here is a containerized
 guest for local-dev convenience: Docker Desktop has no `/dev/kvm`, so it
 runs TCG-only and boots slower; the CI-real, KVM-accelerated QEMU
@@ -301,13 +314,10 @@ self-hosted runner). Until promoted, the supply chain for these is the
 community, so contributing a capture must be a paved road (detailed in
 [testing-framework.md](testing-framework.md)):
 
-1. **Record**: `vncdolog --capture DIR` sits between the reporter's
-   client (or a `vncdo` script) and their server; out comes a capture
-   directory: `session.vdo`, raw `s2c.bin`/`c2s.bin` streams, and
-   `meta.json` (server version string, security types offered, geometry).
-   The proxy removes secrets by construction: the auth exchange is stripped
-   at capture time and a `none`-auth handshake recorded in its place, never
-   trusted to manual editing.
+1. **Record**: `vnclog --capture-raw` sits between the reporter's client
+   (or a `vncdo` script) and their server and writes an archive
+   (`docs/capture.md` says what is in it). The proxy removes secrets by
+   construction rather than trusting them to manual editing.
 2. **Submit**: attach the capture to a "compatibility bug" or "server
    report" issue. Captures are issue-thread evidence, not repo fixtures.
 3. **Distill**: a maintainer replays the capture at the real client with
@@ -389,14 +399,17 @@ Tier 1 follow-ups:
   the workflow post/update a PR comment with `raw.githubusercontent.com`
   image links, so they render inline where review happens.
 - **Image build tax: done.** The `servers` job in `ci.yml` pulls the fleet
-  from GHCR, tagged with the `tests/servers` tree hash, instead of
+  from GHCR, tagged by `tests/servers/fleet-tag.sh`, instead of
   rebuilding it. A miss falls back to building, so a PR that edits the
-  fleet (and any fork PR) behaves as it did before the registry existed,
-  and a `main` push that built publishes what it built once the suite is
-  green. Publishing lives in that same job because a separate workflow
-  raced it: on the one push where the tag was new, both started together
-  and CI pulled a tag its publisher had not yet written, so the change that
-  introduced an image always paid for a build. The packages have to be public for the
+  fleet (and any fork PR) behaves as it did before the registry existed.
+  The suite runs as three matrix shards (`FUNCTIONAL_SHARD=i/3`), each
+  with its own fleet, so on a miss each shard builds. A `main` push whose
+  tag is missing from the registry rebuilds and publishes it in
+  `publish-fleet`, which waits on every shard. Publishing stays in this
+  workflow because a separate workflow raced it: on the one push where
+  the tag was new, both started together and CI pulled a tag its
+  publisher had not yet written, so the change that introduced an image
+  always paid for a build. The packages have to be public for the
   anonymous pull to work; a private package fails the pull and silently
   costs a build every run. A tag also maps to one set of apt packages
   forever, so Debian updates only arrive when that tree changes.
@@ -431,9 +444,8 @@ description, round trip and screenshot gallery as Tier 1 via
 `tests/functional/utils.py`.
 
 *Windows / UltraVNC: works, full recipe:*
-- `choco install ultravnc`; `winvnc.exe` lands at the fixed path
-  `C:\Program Files\uvnc bvba\UltraVNC\winvnc.exe` (never search
-  `Program Files` recursively: minutes-slow on runner images).
+- `choco install ultravnc`; the install and service-config paths, and why
+  not to search for them, are in `tests/servers/ultravnc/README.md`.
 - UltraVNC refuses all connections until a password is set, regardless of
   `AuthRequired`: there is no no-auth shortcut. The `ultravnc.ini`
   `passwd=` hex uses the classic VNC password-*file* obfuscation (DES
@@ -446,39 +458,33 @@ description, round trip and screenshot gallery as Tier 1 via
 - `vncdo type` + `capture` succeed with genuine, non-black desktop
   content: Windows gives real visual assertions.
 
-*macOS / Screen Sharing: works at the protocol level, with one caveat:*
-- `sysadminctl -addUser` a dedicated user, then `kickstart -activate
-  -configure -access -on -users … -privs -all -restart -agent`; Screen
-  Sharing is socket-activated on port 5900 out of the box.
-- Auth is **ARD/Diffie-Hellman (type 30)** with username+password:
-  vncdotool's existing ARD support handles it. The legacy VNC-password
-  path is confirmed dead on modern macOS: kickstart accepts the flags
-  silently but the server still demands ARD auth. (Bonus finding: when
-  no username is supplied, `rfb.py` falls into an interactive
-  `input("username:")` prompt and crashes with `EOFError` on a TTY-less
-  runner: another Phase 1 fail-loudly item.)
-- The captured framebuffer is fully black: the runner has no rendered
-  desktop to serve. So macOS jobs validate protocol, auth, and input
-  events, but not pixels: visual assertions need a follow-up spike into
-  whether a display can be attached, or must be scoped out for macOS.
-  (Later finding, from the job's own `log show` artifacts: the black
-  screen was the *dedicated user* rather than the runner. Connecting as
-  someone other than the console owner fast-user-switches into that
-  account's first login, which sat at Setup Assistant for the rest of
-  the job. The setup now authenticates as the console owner instead,
-  recovering its auto-login password from /etc/kcpassword (that account
-  holds a secure token, so the password cannot be set, only read), which
-  took the job from 2m37 to 33 s. The black framebuffer survived that
-  change, so it really is a runner with no display: attaching to a live,
-  logged-in session still captures one color. See
-  tests/servers/screen-sharing/README.md.)
+*macOS / Screen Sharing: works, full recipe:*
+- Authenticate as the console owner, whose password is recovered from
+  `/etc/kcpassword`. Connecting as any other account fast-user-switches into
+  that account's first login, which sits at Setup Assistant.
+- Grant `com.apple.screensharing.agent` ScreenCapture and PostEvent in the
+  system TCC database; `kickstart` grants neither. Without them captures are
+  one black colour and input never reaches the desktop.
+- `kickstart -activate -configure -access -on -users … -privs -all -restart
+  -agent`; Screen Sharing is socket-activated on port 5900.
+- Auth is **ARD/Diffie-Hellman (type 30)** with username+password. The
+  legacy VNC-password path does not work: kickstart accepts the flags but
+  the server still demands ARD auth.
+- Captures show the console owner's desktop on the runner's 1024x768
+  display, and are asserted for content like the other servers'.
+- Input sent in the ~2 s after Screen Sharing starts monitoring the screen
+  for a connection is discarded inside ScreensharingAgent, with nothing on
+  the wire to say when it ends (#593). Monitoring starts on the first
+  FramebufferUpdateRequest, or on a SetEncodings preferring ZRLE, so
+  a client that sees 003.889 in the handshake requests the screen at once
+  and reports the connection made only after `--quirk-apple-input-wait`
+  seconds (3 by default), so every session against it starts that much
+  later, captures included. Fence is not
+  supported: a ClientFence makes it drop all later input.
 
-*Graduation into Phase 0 proper:* both jobs graduate under the
-preceding change-triggered policy: Windows as a full type+capture check with
-real screen content, macOS as a protocol/auth/input check with pixel
-assertions explicitly excluded until the black-framebuffer question is
-answered. Productionizing should keep the dedicated-user and
-service-mode setup steps and move passwords into repository secrets.
+*Graduation into Phase 0 proper:* both jobs run under the preceding
+change-triggered policy as full type+capture checks with real screen
+content.
 
 **Graduated:** this spike's workflow now lives at
 `.github/workflows/os-servers.yml` (renamed from `spike-os-servers.yml`),

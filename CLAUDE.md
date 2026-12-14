@@ -22,7 +22,7 @@ two halves of a functional test disagree about what they're testing.
 
 Never start the Twisted reactor in a unit test. `vncdotool/api.py` runs the
 reactor in a daemon thread and a reactor cannot be restarted
-(`docs/library.rst` documents this design), so a test that touches
+(`docs/library.md` documents this design), so a test that touches
 `api.connect` poisons or hangs the rest of the run. The functional suite
 (`make test-func`) is the place for whole-client behaviour: every scenario
 shells out to the real `vncdo` CLI via `subprocess.run` against the fleet
@@ -34,7 +34,9 @@ anything in-process. See `specs/testing-framework.md` and
 A comment carries one fact from outside this file -- a server's behaviour, a
 constraint the language does not express, a bound another system imposes --
 not a pointer to where that fact lives. A doc findable from `specs/` needs no
-signpost in the source.
+signpost in the source. The other direction holds too: specs and docs name
+the function or class (`_expectCompare`, `VNCDoCLIFactory.requirePassword`),
+never a `file.py:NNN` line, which goes stale with the next edit above it.
 Why the design is this rather than something else goes in the commit body.
 Sweep the diff before committing, not the branch before opening a PR.
 
@@ -43,16 +45,23 @@ and asks a subagent to sweep a diff adding more than ten comment lines. Its
 refusals carry their own reasons and escapes.
 
 That is the whole policy at the point of writing one. The
-`writing-code-comments` skill in `.claude/skills/` is the long form, for
+`writing-code-comments` skill from sibson/agent-skills is the long form, for
 sweeping and for the CHANGELOG, PR-body and docs cases; invoke it for those.
 What is particular to this repo: `loggingproxy.py` has the shape of a comment
 that earns its place -- "SetEncodings only says what the client asked for, and
 a server may ignore it." `rfb.py` is the file the skill's vendored-code rule
 is about here: a 2003-era import, added whole.
 
+Every documented fact has one home. Before adding a fact to a doc page,
+`README.md` or `docs/llms.txt`, find the page whose job it belongs to and
+put it there; anywhere else that needs it links to that page, or includes
+a fragment from `docs/snippets/`. A behaviour change edits the home, not
+each page that mentions it. `specs/docs-structure.md` gives each page's job
+and where the CLI's facts are split between pages.
+
 Check the protocol documents before implementing anything that touches the
 wire -- a new encoding, security type, message or client command. The repo
-carries no copy of the spec; `DEVELOP.rst` says which of RFC 6143 and
+carries no copy of the spec; `DEVELOP.md` says which of RFC 6143 and
 rfbproto covers what. Guessing a message layout from the surrounding code
 produces something that works against one server and no other.
 
@@ -69,8 +78,10 @@ Lint is plain flake8, configured in `setup.cfg`: line length 127,
 `extend-ignore = E203`. CI runs `flake8 --count --statistics vncdotool tests`,
 so run that before pushing. No black, no isort.
 
-Every user-visible fix gets a `CHANGELOG.rst` entry under the current
-`(UNRELEASED)` heading, in the form `- <description> (@author, #NNN)`.
+Every user-visible fix gets a changelog fragment, `changes.d/NNN.txt` (or a
+slug when there is no issue), in the form `<description> (@author, #NNN)`
+(see `changes.d/README.md`). Don't edit `CHANGELOG.md` in a PR: `make release`
+folds the fragments into it.
 
 Tests live in topical files -- `test_rfb.py` (wire protocol),
 `test_client.py` (client commands), `test_command.py` (CLI). A
@@ -106,6 +117,7 @@ pointer, not a section.
 Version lives in `[project] version` in `pyproject.toml`; `vncdotool.__version__`
 reads it back from the installed distribution's metadata. Always release from
 `main`; the target runs the unit tests, bumps the version with `uv version`,
-stamps `CHANGELOG.rst`, tags `vX.Y.Z`, and pushes:
+folds `changes.d/` into `CHANGELOG.md` (preview with `make changes-preview`)
+and stamps it, tags `vX.Y.Z`, and pushes:
 
     make release

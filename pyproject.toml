@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vncdotool"
-version = "2.0.0.dev0"
-description = "Command line VNC client"
-readme = "README.rst"
-requires-python = ">=3.10"
+version = "2.0.1.dev0"
+description = "VNC client and CLI for automation, testing and AI computer-use agents"
+readme = "README.md"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE.txt"]
 authors = [{ name = "Marc Sibson", email = "sibson+vncdotool@gmail.com" }]
-keywords = ["VNC", "RFB"]
+keywords = ["VNC", "RFB", "automation", "testing", "computer-use", "agent", "mcp"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
@@ -22,17 +22,31 @@ classifiers = [
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX",
     "Programming Language :: Python",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Multimedia :: Graphics :: Viewers",
     "Topic :: Software Development :: Testing",
 ]
 dependencies = [
-    "Twisted",
+    # Twisted[tls] is what optionsForClientTLS needs to verify a wss://
+    # certificate.
+    "Twisted[tls]",
     "Pillow",
-    "cryptography",
+    "cryptography>=43",
+    "autobahn",
+]
+
+[project.optional-dependencies]
+mcp = [
+    "mcp>=2.3,<3",
+]
+docs = [
+    "mkdocs",
+    "mkdocs-material",
+    "mkdocstrings[python]",
+    "mkdocs-include-markdown-plugin",
 ]
 
 [project.urls]
@@ -43,14 +57,16 @@ vncdo = "vncdotool.command:vncdo"
 vncdotool = "vncdotool.command:vncdo"
 vnclog = "vncdotool.command:vnclog"
 vncdo-replay = "vncdotool.command:vncdo_replay"
+vncdo-mcp = "vncdotool.mcp:main"
 
 [dependency-groups]
 dev = [
-    "coverage>=7.10",
+    "anthropic>=2.17.0",
+    "coverage>=7.18.0",
     "flake8",
     "mypy",
     "mypy-zope",  # understands zope.interface, which Twisted is built on
-    "sphinx",
+    "vncdotool[docs,mcp]",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -58,12 +74,15 @@ packages = ["vncdotool"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "vncdotool",
-    "tests",
-    "docs",
-    "*.rst",
-    "*.txt",
-    "pyproject.toml",
+    "/vncdotool",
+    "/tests",
+    "/docs",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/DEVELOP.md",
+    "/LICENSE.txt",
+    "/mkdocs.yml",
+    "/pyproject.toml",
 ]
 
 [tool.mypy]

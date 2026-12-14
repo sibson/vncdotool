@@ -1,0 +1,125 @@
+# AI Agents over MCP
+
+`vncdo-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
+server that gives an agent one machine to see and drive over VNC, on one
+connection that lasts the whole session. It ships as an optional extra, so
+`vncdo` alone does not pull in the MCP SDK:
+
+```
+uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver
+```
+
+`vncdo mcp` runs the same server and takes the same options; it is how the
+entry in the MCP registry starts it.
+
+The server speaks MCP on stdin and stdout; an MCP client starts it. For
+Claude Code:
+
+```
+claude mcp add vncdotool -e VNCDOTOOL_PASSWORD=secret -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver
+```
+
+and for a client configured with JSON:
+
+```json
+{
+  "mcpServers": {
+    "vncdotool": {
+      "command": "uvx",
+      "args": ["--from", "vncdotool[mcp]", "vncdo-mcp", "-s", "vncserver"],
+      "env": {"VNCDOTOOL_PASSWORD": "secret"}
+    }
+  }
+}
+```
+
+The machine is chosen when the server starts, never by a tool call. A
+second machine is a second configured server. The options are `vncdo`'s,
+with the same environment variables, and mean what
+[vncdo](vncdo.md) says they do, except where noted. It takes no others:
+
+| Option | Environment | |
+|---|---|---|
+| [`-s`, `--server`](vncdo.md#-s-server) | `VNCDOTOOL_SERVER` | |
+| [`-p`, `--password`](vncdo.md#-p-password) | `VNCDOTOOL_PASSWORD` | never prompted for; see [Errors](#errors) |
+| [`-u`, `--username`](vncdo.md#-u-username) | `VNCDOTOOL_USERNAME` | never prompted for |
+| [`-t`, `--timeout`](vncdo.md#-t-timeout) | `VNCDOTOOL_TIMEOUT` | bounds each wait a tool makes |
+| [`--scale-down`](vncdo.md#-scale-down) | `VNCDOTOOL_SCALE_DOWN` | `auto` by default, where `vncdo`'s is off |
+| [`--tls-ca-cert`](vncdo.md#-tls-ca-cert) | | |
+| [`--tls-insecure-skip-verify`](vncdo.md#-tls-insecure-skip-verify) | | |
+| [`--dialect`](vncdo.md#-dialect) | | a KasmVNC server needs it before it answers any pointer tool |
+| [`--force-caps`](vncdo.md#-force-caps) | | |
+| `-C`, `--workdir` | | not `vncdo`'s: the directory `screenshot` may save into, as [Leaving a Script Behind](#leaving-a-script-behind) describes |
+
+## Tools
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `screenshot` | `region?, save?` | PNG + `{width, height, scale_factor}`, and `saved` + `vdo` with `save` |
+| `click` | `x, y, button=1, count=1` | screenshot after settle |
+| `move` | `x, y` | `{x, y}` |
+| `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
+| `scroll` | `x, y, direction, amount=3` | screenshot after settle |
+| `type` | `text` | screenshot after settle |
+| `key` | `combo` (`enter`, `Page_Down`, `ctrl-c`, `ctrl+s`, `ctrl-alt-del`), `count=1` | screenshot after settle |
+| `stable` | `seconds=1, region?` | screenshot |
+| `resize` | `width, height` | `{width, height, scale_factor}` |
+
+A region is `[x, y, width, height]`. Every acting tool takes
+`screenshot=true` and `settle=0.5`: after acting it waits until the screen
+has gone `settle` seconds without changing, then returns a screenshot. To
+batch, pass `screenshot=false` and call `screenshot` at the end. A screen
+that never goes quiet (video, a spinner) is not an error: once the timeout
+passes the tool returns the screenshot with `"settled": false`, since the
+action was already sent; do not repeat it.
+
+Screenshots are shrunk as `vncdo --scale-down auto` shrinks captures, unless
+`--scale-down` at launch or `VNCDOTOOL_SCALE_DOWN` says otherwise. Regions
+are in the screenshot's pixels too.
+
+--8<-- "docs/snippets/scale-down.md"
+
+## Errors
+
+A failed tool returns an error result whose text is
+`{"kind": ..., "message": ..., "command": ...}`, the `error` object of
+[`vncdo --json`](vncdo.md#-json): `kind` is the name of
+the [exit status](vncdo.md#exit-status) `vncdo` would give for the same
+failure, and `command` the tool call, with `type`'s text left out. After a connection failure, or once the
+server closes the connection, the next call connects again.
+
+The server never prompts, since stdin carries MCP. A server that asks for
+a credential the configuration lacks, such as the username macOS Screen
+Sharing wants, fails the call with `AUTHENTICATION_FAILED`. A point off
+the screen, a button other than 1-3, or a `click` `count` other than 1-3, is a `USAGE` error and sends
+nothing.
+
+## Leaving a Script Behind
+
+Every tool that acts adds `vdo` to its result: the step as a `.vdo` line
+under the same `--scale-down` value. `click(x=640, y=400)` returns
+`"vdo": "click 1 640 400 stable 0.5"`, the `stable` standing for the settle
+wait, which is left out when the screen never settled. `move`,
+`stable` and `resize` return theirs too; a plain `screenshot` has none.
+A `type` line carries the text it typed.
+
+`screenshot(save="dialog.png")` writes the PNG it returns as
+`DIR/dialog.png`, a reference image, and answers with its path inside
+`DIR`: `"vdo": "expect dialog.png"`, or `rexpect dialog.png X Y` for a
+region. A script of those lines saved as `DIR/test.vdo` replays with
+`vncdo -C DIR test.vdo`. The file is the screenshot exactly, scaled down and stamped
+with its scale factor, without the pointer, which is what `expect`
+compares. Saving needs `-C DIR` (`--workdir`) at launch; without it `save` is a
+`USAGE` error, and so is any name that is not a `.png` inside `DIR`. The
+launch command is where a user grants the server somewhere to write.
+
+```
+claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver -C outputs
+```
+
+An agent that should leave a replayable test appends each `vdo` once the
+step has worked to `DIR/test.vdo`, under a `scale-down` line giving the
+server's `--scale-down` value (`scale-down auto` by default), and
+`vncdo DIR/test.vdo`, run from the directory the server ran in, replays it
+with no model in the loop. `vncdo` reads every path from its working
+directory, not from the script's.

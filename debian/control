@@ -5,7 +5,6 @@ Priority: optional
 Build-Depends:
  debhelper-compat (= 13),
  dh-sequence-python3,
- git,
  help2man,
  pybuild-plugin-pyproject,
  python3-all,
@@ -22,7 +21,9 @@ Vcs-Browser: https://github.com/sibson/vncdotool
 
 Package: vncdotool
 Architecture: all
-Depends: ${misc:Depends}, ${python3:Depends}, python3-twisted, python3-pil, python3-cryptography
-Description: Command line VNC client
+Depends: ${misc:Depends}, ${python3:Depends}
+Replaces: python-vncdotool, vnclogd, python-vncdotool-doc
+Breaks: python-vncdotool, vnclogd, python-vncdotool-doc
+Description: CLI and Python library to automate and test anything that runs a VNC server
  It comes in handy when automating interactions with virtual machines or
  some hardware devices that are otherwise difficult to control.

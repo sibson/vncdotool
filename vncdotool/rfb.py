@@ -14,38 +14,56 @@ https://github.com/rfbproto/rfbproto/blob/master/rfbproto.rst
 
 from __future__ import annotations
 
+import functools
 import getpass
+import logging
 import sys
 import warnings
 import zlib
-from struct import error as StructError, pack, unpack, unpack_from
+from struct import error as StructError, pack, unpack
 from typing import (
     Any,
     Callable,
     Collection,
     Generator,
-    List,
+    Iterable,
+    Sequence,
     Tuple,
-    cast,
 )
 
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from cryptography.hazmat.primitives.asymmetric import dh
-from cryptography.hazmat.primitives import hashes
-from cryptography.utils import CryptographyDeprecationWarning
+from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
+from cryptography.hazmat.primitives.ciphers import Cipher, modes
 from twisted.application import internet, service
 from twisted.internet import protocol
 from twisted.internet.interfaces import IConnector, ITransport
-from twisted.internet.protocol import Protocol
+from twisted.internet.protocol import Protocol, connectionDone
 from twisted.python import log, usage
 from twisted.python.failure import Failure
 
-from . import decoders
-from .const import Encoding, AuthTypes, FenceFlags, MsgC2S, MsgS2C
+from . import decoders, messages, security, vencrypt
+from .const import (
+    Encoding,
+    AuthTypes,
+    DesktopSizeReason,
+    DesktopSizeResult,
+    FenceFlags,
+    MsgC2S,
+    MsgS2C,
+    Screen,
+    VeNCryptSubtypes,
+)
 from .keys import Key
 from .pixelformat import PixelFormat
 
 Ver = Tuple[int, int]
+
+_DECODE_ERRORS = (decoders.DecodeError, StructError, MemoryError, zlib.error)
+_SECURITY_ERRORS = (security.SecurityError, StructError)
+
+# log.msg's logLevel gates the observer, not the call, so its arguments are
+# built whatever the level. PythonLoggingObserver, which both entry points
+# install, forwards to this logger.
+_LOG = logging.getLogger("twisted")
 
 # ~ from twisted.internet import reactor
 
@@ -63,11 +81,7 @@ class RFBClient(Protocol):
         (5, 0),  # RealVNC 5.3
     }
     MAX_CLIENT_VERSION = (3, 8)
-    SUPPORTED_AUTHS = {
-        AuthTypes.NONE,
-        AuthTypes.VNC_AUTHENTICATION,
-        AuthTypes.DIFFIE_HELLMAN,
-    }
+    SUPPORTED_AUTHS = set(security.HANDLERS)
     _UNMIGRATED_ENCODINGS = {
         Encoding.ZRLE,
         Encoding.PSEUDO_LAST_RECT,
@@ -78,6 +92,8 @@ class RFBClient(Protocol):
     # narrows it.
     MAX_DESKTOP_SIZE = 0x10000
 
+    MAX_MESSAGE_PAYLOAD = 1 << 20
+
     _HEADER = b"RFB 000.000\n"
     _HEADER_TRANSLATE = bytes.maketrans(b"0123456789", b"0" * 10)
 
@@ -85,14 +101,16 @@ class RFBClient(Protocol):
 
     transport: ITransport
 
+    _challenge: bytes
+
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         for name in cls._CHANGING_HOOKS:
             if not getattr(cls, name).__module__.startswith("vncdotool."):
                 warnings.warn(
-                    f"{name} will change in a future release; please comment "
+                    f"{name} changed in 2.0; comment "
                     "on https://github.com/sibson/vncdotool/issues/385 if "
-                    "you rely on it",
+                    "you can't migrate",
                     FutureWarning,
                     stacklevel=2,
                 )
@@ -107,6 +125,8 @@ class RFBClient(Protocol):
         self._aborted = False
         self._version: Ver = (0, 0)
         self._version_server: Ver = (0, 0)
+        self._vencrypt_subtype = VeNCryptSubtypes.PLAIN
+        self._tls_handshake_pending = False
         self.negotiated_encodings = {
             Encoding.RAW,
         }
@@ -115,6 +135,8 @@ class RFBClient(Protocol):
         self.height = 0
         self._rect_backing = bytearray()
         self._decoders = decoders.for_connection()
+        self._messages = messages.for_connection()
+        self._security = security.for_connection()
 
     @property
     def bypp(self) -> int:
@@ -158,99 +180,82 @@ class RFBClient(Protocol):
         else:
             self.expect(self._handleConnFailed, 4)
 
+    def _supportedAuths(self) -> str:
+        return ", ".join(
+            str(AuthTypes.lookup(sec_type)) for sec_type in sorted(self.SUPPORTED_AUTHS)
+        )
+
+    def _offeredAuths(self, types: Iterable[int]) -> str:
+        return ", ".join(str(AuthTypes.lookup(sec_type)) for sec_type in types)
+
     def _handleSecurityTypes(self, block: bytes) -> None:
         types = unpack(f"!{len(block)}B", block)
         for sec_type in types:
-            log.msg(f"Offered {AuthTypes.lookup(sec_type)!r}")
+            log.msg(f"Offered {AuthTypes.lookup(sec_type)}")
         valid_types = set(types) & self.SUPPORTED_AUTHS
         if valid_types:
             sec_type = max(valid_types)
             self.transport.write(pack("!B", sec_type))
-            if sec_type == AuthTypes.NONE:
-                if self._version < (3, 8):
-                    self._doClientInitialization()
-                else:
-                    self.expect(self._handleVNCAuthResult, 4)
-            elif sec_type == AuthTypes.VNC_AUTHENTICATION:
-                self.expect(self._handleVNCAuth, 16)
-            elif sec_type == AuthTypes.DIFFIE_HELLMAN:
-                self.expect(self._handleDHAuth, 4)
+            self._startSecurity(sec_type)
         else:
-            self.abortConnection(f"unknown security types: {types!r}")
+            self.abortConnection(
+                f"no security type in common: the server offers "
+                f"{self._offeredAuths(types)}; vncdotool supports "
+                f"{self._supportedAuths()}"
+            )
 
     def _handleAuth(self, block: bytes) -> None:
         (auth,) = unpack("!I", block)
         # ~ print(f"{auth=}")
         if auth == AuthTypes.INVALID:
             self.expect(self._handleConnFailed, 4)
-        elif auth == AuthTypes.NONE:
-            self._doClientInitialization()
-        elif auth == AuthTypes.VNC_AUTHENTICATION:
-            self.expect(self._handleVNCAuth, 16)
+        elif auth in self._security:
+            # Before 3.7 the server dictates the security type, so the client
+            # writes nothing to choose it.
+            self._startSecurity(auth)
         else:
-            self.abortConnection(f"unknown auth response {AuthTypes.lookup(auth)!r}")
+            self.abortConnection(
+                f"the server requires the {AuthTypes.lookup(auth)} security type; "
+                f"vncdotool supports {self._supportedAuths()}"
+            )
+
+    def _startSecurity(self, sec_type: int) -> None:
+        auth_type = AuthTypes.lookup(sec_type)
+        handler = self._security.get(auth_type) if isinstance(auth_type, AuthTypes) else None
+        if handler is None:
+            self.abortConnection(
+                f"the server chose the {auth_type} security type; "
+                f"vncdotool supports {self._supportedAuths()}"
+            )
+            return
+        self._pump(
+            None,
+            handler.handle(self),
+            self._finishSecurity,
+            f"the {auth_type} security type",
+            _SECURITY_ERRORS,
+            "negotiate",
+        )
+
+    def _finishSecurity(self, proceed: bool) -> None:
+        if proceed:
+            self._doClientInitialization()
 
     def _handleConnFailed(self, block: bytes) -> None:
         (waitfor,) = unpack("!I", block)
+        try:
+            self.requirePayload(waitfor)
+        except decoders.DecodeError as exc:
+            self.abortConnection(f"cannot read the connection-failed reason: {exc}")
+            return
         self.expect(self._handleConnMessage, waitfor)
 
     def _handleConnMessage(self, block: bytes) -> None:
-        self.abortConnection(f"Connection refused: {block!r}")
+        reason = block.decode("utf-8", "replace")
+        self.abortConnection(f"the server refused the connection: {reason}")
 
-    def _handleVNCAuth(self, block: bytes) -> None:
-        self._challenge = block
-        self.vncRequestPassword()
-        self.expect(self._handleVNCAuthResult, 4)
-
-    def _handleDHAuth(self, block: bytes) -> None:
-        self.generator, self.keyLen = unpack("!HH", block)
-        self.expect(self._handleDHAuthKey, self.keyLen)
-
-    def _handleDHAuthKey(self, block: bytes) -> None:
-        self.modulus = block
-        self.expect(self._handleDHAuthCert, self.keyLen)
-
-    def _handleDHAuthCert(self, block: bytes) -> None:
-        self.serverKey = block
-
-        self.ardRequestCredentials()
-
-        self._encryptArd()
-        self.expect(self._handleVNCAuthResult, 4)
-
-    def _encryptArd(self) -> None:
-        userStruct = f"{self.factory.username:\0<64}{self.factory.password:\0<64}"
-
-        p = int.from_bytes(self.modulus, "big")
-        sk = int.from_bytes(self.serverKey, "big")
-        with warnings.catch_warnings():
-            # ARD auth is specified over classic finite-field DH; the server
-            # picks p/g and there is no other algorithm to negotiate into.
-            # Tracking upstream removal: https://github.com/sibson/vncdotool/issues/388
-            warnings.simplefilter("ignore", CryptographyDeprecationWarning)
-            param_nums = dh.DHParameterNumbers(p=p, g=self.generator)
-            server_key = dh.DHPublicNumbers(sk, param_nums).public_key()
-
-        params = param_nums.parameters()
-        private_key = params.generate_private_key()
-        shared_key = private_key.exchange(server_key)
-
-        h = hashes.Hash(hashes.MD5())
-        h.update(shared_key)
-        key_digest = h.finalize()
-
-        cipher = Cipher(algorithms.AES(key_digest), modes.ECB())
-        encryptor = cipher.encryptor()
-        ciphertext = encryptor.update(userStruct.encode("utf-8"))
-        ciphertext += encryptor.finalize()
-
-        public_key = private_key.public_key()
-        y = public_key.public_numbers().y.to_bytes(self.keyLen, "big")
-
-        self.transport.write(ciphertext + y)
-
-    def ardRequestCredentials(self) -> None:
-        if self.factory.username is None:
+    def requestCredentials(self, *, username: bool) -> None:
+        if username and self.factory.username is None:
             self.factory.username = input("username: ")
         if self.factory.password is None:
             self.factory.password = getpass.getpass("password:")
@@ -258,36 +263,6 @@ class RFBClient(Protocol):
     def sendPassword(self, password: str) -> None:
         """send password"""
         self.transport.write(des_encrypt(_vnc_des(password), self._challenge))
-
-    def _handleVNCAuthResult(self, block: bytes) -> None:
-        (result,) = unpack("!I", block)
-        # ~ print(f"{auth=}")
-        if result == 0:  # OK
-            self._doClientInitialization()
-            return
-        elif result == 1:  # failed
-            if self._version < (3, 8):
-                self.vncAuthFailed("authentication failed")
-                self.transport.loseConnection()
-            else:
-                self.expect(self._handleAuthFailed, 4)
-        elif result == 2:  # too many
-            if self._version < (3, 8):
-                self.vncAuthFailed("too many tries to log in")
-                self.transport.loseConnection()
-            else:
-                self.expect(self._handleAuthFailed, 4)
-        else:
-            log.msg(f"unknown auth response ({result})")
-            self.transport.loseConnection()
-
-    def _handleAuthFailed(self, block: bytes) -> None:
-        (waitfor,) = unpack("!I", block)
-        self.expect(self._handleAuthFailedMessage, waitfor)
-
-    def _handleAuthFailedMessage(self, block: bytes) -> None:
-        self.vncAuthFailed(block)
-        self.transport.loseConnection()
 
     def _doClientInitialization(self) -> None:
         self.transport.write(pack("!B", self.factory.shared))
@@ -297,6 +272,11 @@ class RFBClient(Protocol):
         (self.width, self.height, pixformat, namelen) = unpack("!HH16sI", block)
         self.pixel_format = PixelFormat.from_bytes(pixformat)
         log.msg(f"Native {self.pixel_format} bytes={self.pixel_format.bypp}")
+        try:
+            self.requirePayload(namelen)
+        except decoders.DecodeError as exc:
+            self.abortConnection(f"cannot read the desktop name: {exc}")
+            return
         self.expect(self._handleServerName, namelen)
 
     def _handleServerName(self, block: bytes) -> None:
@@ -312,17 +292,23 @@ class RFBClient(Protocol):
         (msgid,) = unpack("!B", block)
         if msgid == MsgS2C.FRAMEBUFFER_UPDATE:
             self.expect(self._handleFramebufferUpdate, 3)
-        elif msgid == MsgS2C.SET_COLOUR_MAP_ENTRIES:
-            self.expect(self._handleColourMapEntries, 5)
-        elif msgid == MsgS2C.BELL:
-            self.bell()
-            self.expect(self._handleConnection, 1)
-        elif msgid == MsgS2C.SERVER_CUT_TEXT:
-            self.expect(self._handleServerCutText, 7)
-        elif msgid == MsgS2C.SERVER_FENCE:
-            self.expect(self._handleServerFence, 8)
-        else:
-            self.abortConnection(f"unknown message received {MsgS2C.lookup(msgid)!r}")
+            return
+        handler = self._messages.get(msgid)
+        if handler is None:
+            self.abortConnection(
+                f"the server sent the {MsgS2C.lookup(msgid)} message, "
+                "which vncdotool does not implement"
+            )
+            return
+        self._pump(
+            None,
+            handler.handle(self),
+            self._finishMessage,
+            f"the {MsgS2C.lookup(msgid)} message",
+        )
+
+    def _finishMessage(self, _outcome: None) -> None:
+        self.expect(self._handleConnection, 1)
 
     def _handleFramebufferUpdate(self, block: bytes) -> None:
         (self.rectangles,) = unpack("!xH", block)
@@ -344,12 +330,20 @@ class RFBClient(Protocol):
 
         if self.rectangles:
             self.rectangles -= 1
+            if _LOG.isEnabledFor(logging.DEBUG):
+                log.msg(
+                    f"Received {Encoding.lookup(encoding)} rectangle "
+                    f"{width}x{height}+{x}+{y}",
+                    logLevel=logging.DEBUG,
+                )
             decoder = self._decoders.get(encoding)
             if decoder is not None:
                 self._pumpRectangle(decoder, x, y, width, height)
             else:
                 self.abortConnection(
-                    f"unknown encoding received {Encoding.lookup(encoding)!r}"
+                    f"the server sent a rectangle in the "
+                    f"{Encoding.lookup(encoding)} encoding, which vncdotool "
+                    "cannot decode"
                 )
         else:
             self._doConnection()
@@ -358,7 +352,12 @@ class RFBClient(Protocol):
         self, decoder: decoders.Decoder, x: int, y: int, width: int, height: int
     ) -> None:
         rect = (x, y, width, height)
-        self._pumpGenerator(None, decoder.decode(self, rect, self.pixel_format), rect)
+        self._pump(
+            None,
+            decoder.decode(self, rect, self.pixel_format),
+            functools.partial(self._finishRectangle, rect),
+            "this rectangle",
+        )
 
     def _finishRectangle(
         self, rect: tuple[int, int, int, int], outcome: decoders.Outcome
@@ -402,70 +401,44 @@ class RFBClient(Protocol):
             raise decoders.DecodeError(f"no memory for a {width}x{height} rectangle")
         return decoders.RectBuffer(width, height, self.bypp, self._rect_backing)
 
-    def _pumpGenerator(
+    def requirePayload(self, length: int) -> None:
+        """Raise unless a server-declared message payload fits the bound."""
+        if length > self.MAX_MESSAGE_PAYLOAD:
+            raise decoders.DecodeError(
+                f"payload of {length} bytes exceeds the {self.MAX_MESSAGE_PAYLOAD} "
+                "byte limit"
+            )
+
+    def _pump(
         self,
         block: bytes | None,
-        generator: Generator[int, Any, decoders.Outcome],
-        rect: tuple[int, int, int, int],
+        generator: Generator[int, Any, Any],
+        on_done: Callable[[Any], None],
+        describe: str,
+        errors: tuple[type[BaseException], ...] = _DECODE_ERRORS,
+        verb: str = "decode",
     ) -> None:
+        packet = self._packet
+        send = generator.send
         try:
-            size = generator.send(block)
+            while True:
+                size = send(block)
+                if size < 0:
+                    generator.close()
+                    self.abortConnection(f"decoder asked for {size} bytes")
+                    return
+                if self._aborted or len(packet) < size:
+                    break
+                block = bytes(packet[:size])
+                del packet[:size]
         except StopIteration as stop:
-            self._finishRectangle(rect, stop.value)
+            on_done(stop.value)
             return
-        except (decoders.DecodeError, StructError, MemoryError, zlib.error) as exc:
+        except errors as exc:
             generator.close()
-            self.abortConnection(f"cannot decode this rectangle: {exc}")
+            self.abortConnection(f"cannot {verb} {describe}: {exc}")
             return
-
-        if size < 0:
-            generator.close()
-            self.abortConnection(f"decoder asked for {size} bytes")
-            return
-        self.expect(self._pumpGenerator, size, generator, rect)
-
-    # ---  other server messages
-
-    def _handleColourMapEntries(self, block: bytes) -> None:
-        (first_color, number_of_colors) = unpack("!xHH", block)
-        self.expect(
-            self._handleColourMapEntriesValue, 6 * number_of_colors, first_color
-        )
-
-    def _handleColourMapEntriesValue(self, block: bytes, first_color: int) -> None:
-        colors = [
-            unpack_from("!HHH", block, offset) for offset in range(0, len(block), 6)
-        ]
-        self.set_color_map(first_color, cast(List[Tuple[int, int, int]], colors))
-        self.expect(self._handleConnection, 1)
-
-    def _handleServerCutText(self, block: bytes) -> None:
-        (length,) = unpack("!xxxI", block)
-        self.expect(self._handleServerCutTextValue, length)
-
-    def _handleServerCutTextValue(self, block: bytes) -> None:
-        self.copy_text(block.decode("iso-8859-1"))
-        self.expect(self._handleConnection, 1)
-
-    def _handleServerFence(self, block: bytes) -> None:
-        # rfbproto ServerFence: 3 bytes padding, U32 flags, U8 payload-length.
-        flags, length = unpack("!xxxIB", block)
-        if length:
-            self.expect(self._handleServerFencePayload, length, flags)
-        else:
-            self._doServerFence(flags, b"")
-
-    def _handleServerFencePayload(self, block: bytes, flags: int) -> None:
-        self._doServerFence(flags, block)
-
-    def _doServerFence(self, flags: int, payload: bytes) -> None:
-        if flags & FenceFlags.REQUEST:
-            # rfbproto ServerFence: masking to the flags handled here, rather
-            # than just clearing Request, is what lets the server tell which
-            # flags this client supports as new ones are defined.
-            known = FenceFlags.BLOCK_BEFORE | FenceFlags.BLOCK_AFTER | FenceFlags.SYNC_NEXT
-            self.clientFence(FenceFlags(flags) & known, payload)
-        self.expect(self._handleConnection, 1)
+        self.expect(self._pump, size, generator, on_done, describe, errors, verb)
 
     # ------------------------------------------------------
     # incomming data redirector
@@ -473,8 +446,23 @@ class RFBClient(Protocol):
     def dataReceived(self, data: bytes) -> None:
         if self._aborted:
             return
+        # The TLS layer delivers only decrypted bytes, so the first arrival
+        # proves the handshake finished.
+        self._tls_handshake_pending = False
         self._packet.extend(data)
         self._handler()
+
+    def connectionLost(self, reason: Failure = connectionDone) -> None:
+        if self._tls_handshake_pending and not self._aborted:
+            # A failed handshake arrives as an OpenSSL error on
+            # connectionLost, with no RFB message attached.
+            self._tls_handshake_pending = False
+            self.vncProtocolError(
+                f"TLS handshake for {self._vencrypt_subtype} failed "
+                f"({reason.getErrorMessage()}); an untrusted certificate "
+                f"needs --tls-ca-cert or {vencrypt.INSECURE_FLAG}"
+            )
+        super().connectionLost(reason)
 
     def _handleExpected(self) -> None:
         if len(self._packet) >= self._expected_len:
@@ -526,7 +514,7 @@ class RFBClient(Protocol):
     def setEncodings(self, list_of_encodings: Collection[Encoding]) -> None:
         self.transport.write(pack("!BxH", MsgC2S.SET_ENCODING, len(list_of_encodings)))
         for encoding in list_of_encodings:
-            log.msg(f"Offering {encoding!r}")
+            log.msg(f"Offering {encoding}")
             self.transport.write(pack("!i", encoding))
         self.encodingsOffered(frozenset(list_of_encodings))
 
@@ -571,6 +559,18 @@ class RFBClient(Protocol):
         """Request, or respond to, a Fence synchronisation of the data stream."""
         self.transport.write(pack("!BxxxIB", MsgC2S.CLIENT_FENCE, flags, len(payload)) + payload)
 
+    def setDesktopSize(self, width: int, height: int, screens: Sequence[Screen]) -> None:
+        """Ask the server for a framebuffer of `width` x `height`, laid out
+        as `screens` -- one :class:`Screen` per monitor in the new layout.
+
+        Only legal once the server has sent an ExtendedDesktopSize rectangle
+        (rfbproto, SetDesktopSize).
+        """
+        message = pack("!BxHHBx", MsgC2S.SET_DESKTOP_SIZE, width, height, len(screens))
+        for screen in screens:
+            message += pack("!IHHHHI", *screen)
+        self.transport.write(message)
+
     # ------------------------------------------------------
     # callbacks
     # override these in your application
@@ -588,10 +588,10 @@ class RFBClient(Protocol):
             return
         self.sendPassword(self.factory.password)
 
-    def vncAuthFailed(self, reason: Failure) -> None:
+    def vncAuthFailed(self, reason: bytes | str) -> None:
         """called when the authentication failed.
         the connection is closed."""
-        log.msg(f"Cannot connect {reason}")
+        log.msg(f"Cannot connect {reason!r}")
 
     def vncProtocolError(self, reason: str) -> None:
         """called when the server sends something we cannot handle.
@@ -651,8 +651,30 @@ class RFBClient(Protocol):
     ) -> None:
         """New cursor, focuses at (x, y)"""
 
+    def updatePointerPos(self, x: int, y: int) -> None:
+        """The server moved the pointer to (x, y)."""
+
     def updateDesktopSize(self, width: int, height: int) -> None:
         """New desktop size of width*height."""
+
+    def updateExtendedDesktopSize(
+        self,
+        reason: int,
+        result: int,
+        width: int,
+        height: int,
+        screens: Sequence[Screen],
+    ) -> None:
+        """New desktop size and screen layout.
+
+        A rectangle answering this client's own SetDesktopSize reports
+        whether it was granted in `result`, and leaves every other field
+        undefined when it was not; every other rectangle describes a layout
+        already in force.
+        """
+        if reason == DesktopSizeReason.THIS_CLIENT and result != DesktopSizeResult.SUCCESS:
+            return
+        self.updateDesktopSize(width, height)
 
     def set_color_map(self, first: int, colors: list[tuple[int, int, int]]) -> None:
         """The server is using a new color map."""
@@ -674,6 +696,10 @@ class RFBFactory(protocol.ClientFactory):
 
     username: str | None = None
 
+    tls_hostname: str | None = None
+    tls_ca_certs: str | None = None
+    tls_allow_unverified: bool = False
+
     def __init__(self, password: str | None = None, shared: bool = False) -> None:
         self.password = password
         self.shared = shared
@@ -687,8 +713,9 @@ def des_encrypt(key: bytes, data: bytes) -> bytes:
     password file format are defined in terms of it, so a stronger
     algorithm here would simply fail to talk to any VNC server."""
     # Triple-DES with the same 56-bit key repeated three times is
-    # equivalent to single-DES
-    encryptor = Cipher(algorithms.TripleDES(key * 3), modes.ECB()).encryptor()
+    # equivalent to single-DES. Passing the 8-byte key directly is deprecated
+    # upstream; only 24-byte keys will be accepted in a future release.
+    encryptor = Cipher(TripleDES(key * 3), modes.ECB()).encryptor()
     return encryptor.update(data) + encryptor.finalize()
 
 
