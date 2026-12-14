@@ -52,6 +52,13 @@ that earns its place -- "SetEncodings only says what the client asked for, and
 a server may ignore it." `rfb.py` is the file the skill's vendored-code rule
 is about here: a 2003-era import, added whole.
 
+Every documented fact has one home. Before adding a fact to a doc page,
+`README.md` or `docs/llms.txt`, find the page whose job it belongs to and
+put it there; anywhere else that needs it links to that page, or includes
+a fragment from `docs/snippets/`. A behaviour change edits the home, not
+each page that mentions it. `specs/docs-structure.md` gives each page's job
+and where the CLI's facts are split between pages.
+
 Check the protocol documents before implementing anything that touches the
 wire -- a new encoding, security type, message or client command. The repo
 carries no copy of the spec; `DEVELOP.md` says which of RFC 6143 and
