@@ -29,8 +29,9 @@ class TestParseUrl(unittest.TestCase):
         assert url == "ws://h:1/p?q=1"
 
     def test_hostless_url_rejected(self) -> None:
-        with self.assertRaises(ValueError):
-            websocket.parse_url("ws:///vnc")
+        with self.assertRaises(ValueError) as raised:
+            websocket.parse_url("ws:///vnc?password=secret")
+        assert "secret" not in str(raised.exception)
 
     def test_other_scheme_rejected(self) -> None:
         with self.assertRaises(ValueError):
@@ -51,6 +52,9 @@ class TestRedact(unittest.TestCase):
 
     def test_query_is_replaced(self) -> None:
         assert websocket.redact("ws://h:1/vnc/s?password=x") == "ws://h:1/vnc/s?<redacted>"
+
+    def test_malformed_url_query_is_replaced(self) -> None:
+        assert websocket.redact("ws://[::1/vnc?password=x") == "ws://[::1/vnc?<redacted>"
 
     def test_url_without_query_is_unchanged(self) -> None:
         assert websocket.redact("ws://h:1/vnc/s") == "ws://h:1/vnc/s"
