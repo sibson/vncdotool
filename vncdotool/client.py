@@ -285,6 +285,7 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
+    _pointer_known: bool = False
 
     def connectionMade(self) -> None:
         super().connectionMade()
@@ -676,6 +677,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def _movePointer(self, x: int, y: int) -> None:
         self._checkPosition(x, y)
         self.x, self.y = x, y
+        self._pointer_known = True
         self._moved_at = time.monotonic()
         self.pointerEvent(x, y, self.buttons)
 
@@ -940,12 +942,20 @@ class VNCDoToolClient(rfb.RFBClient):
         self.cmask = Image.frombytes("1", (width, height), mask)
         self.cfocus = x, y
 
+    def ensurePointerPos(self: TClient) -> TClient | Deferred[TClient]:
+        """Request one screen update if the pointer position is not yet known."""
+        if self._pointer_known:
+            return self
+        self._pointer_known = True
+        return self.refreshScreen(incremental=False)
+
     def updatePointerPos(self, x: int, y: int) -> None:
         """The server moved the pointer to (x, y), unless we just did."""
         if self._moved_at is not None and time.monotonic() - self._moved_at < self.POINTER_POS_SETTLE:
             return
 
         self.x, self.y = x, y
+        self._pointer_known = True
 
     def updateDesktopSize(self, width: int, height: int) -> None:
         if not (
