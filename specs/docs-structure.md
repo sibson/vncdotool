@@ -19,7 +19,7 @@ which facts belong there. Docs describe how things work now; history goes in
 | `README.md` (also `docs/index.md`) | pitch, quick start, server support | what vncdotool is for, one `vncdo` and one `vncdo-mcp` example, the server support tiers, where to get help. It is the docs site's front page, so server support lives here. |
 | `install.md` | getting it installed | pip, the `[mcp]` extra, `uvx`, platform notes |
 | `usage.md` | task guide | worked examples by task: send keys, click, capture, wait for a screen, run and record scripts, script for a model. Links to the reference for every rule it relies on. |
-| `vncdo.md` (new) | `vncdo` program reference | every option, the environment variables, server addresses, the exit-status table, `--json`, `--scale-down`, `--cursor`, encodings, TLS, `--dialect`, the no-terminal password rule |
+| `vncdo.md` | `vncdo` program reference | every option, the environment variables, server addresses, the exit-status table, `--json`, `--scale-down`, `--cursor`, encodings, TLS, `--dialect`, the no-terminal password rule |
 | `commands.md` | command language reference | each command as written after `vncdo` or in a `.vdo` script, its arguments, and how it fails; how scripts are read |
 | `vnclog.md` (new) | `vnclog` program reference | recording proxy options, `--capture-raw`, `--one-shot`, `--file-per-client` |
 | `vncdo-replay.md` (new) | `vncdo-replay` program reference | server and client modes and their options |
@@ -107,9 +107,10 @@ The `vncdotool` console script, an alias of `vncdo`, gets one line in
 
 ## Migration
 
-1. Create `vncdo.md` by moving from `usage.md`: Credentials and the
-   Environment, Server Addresses, Encodings, TLS, Exit Status, the rules of
-   Screenshots for a Model, Machine-Readable Output, the `--cursor` table.
+1. Fill `vncdo.md`, which so far holds Machine-Readable Output, by moving
+   from `usage.md`: Credentials and the Environment, Server Addresses,
+   Encodings, TLS, Exit Status, the rules of Screenshots for a Model, the
+   `--cursor` table.
    Then write a full entry for every option `vncdo --help` lists, seeded from
    its help line. Today `--pixel-format`, `--incremental-refreshes` and
    `--logfile` are in no doc page, `--dialect` and `--quirk-apple-input-wait`

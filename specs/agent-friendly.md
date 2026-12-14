@@ -510,7 +510,7 @@ script needs no pruning.
 ### 7. `--json` for the CLI (impact medium, effort S-M)
 
 One JSON object on stdout when the run ends, success or failure; its
-fields are in `docs/usage.md` (Machine-Readable Output). Its `error` is the
+fields are in `docs/vncdo.md` (Machine-Readable Output). Its `error` is the
 shape the MCP server's errors take (item 4), so an agent parses one format
 whichever front end it uses. The exit status is unchanged; a separate
 `status` string was dropped as a restatement of it.

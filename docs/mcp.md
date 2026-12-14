@@ -73,7 +73,7 @@ are in the screenshot's pixels too.
 
 A failed tool returns an error result whose text is
 `{"kind": ..., "message": ..., "command": ...}`, the `error` object of
-[`vncdo --json`](usage.md#machine-readable-output): `kind` is the name of
+[`vncdo --json`](vncdo.md#machine-readable-output): `kind` is the name of
 the [exit status](usage.md#exit-status) `vncdo` would give for the same
 failure, and `command` the tool call, with `type`'s text left out. After a connection failure, or once the
 server closes the connection, the next call connects again.
