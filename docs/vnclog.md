@@ -62,8 +62,7 @@ appends every session it serves to it; see
 ### `-s`, `--server`
 
 `-s ADDRESS` is the server vnclog connects to, in any of the forms of
-[`vncdo -s`](vncdo.md#-s-server) except a Unix socket, which is accepted
-at start but fails when the first viewer connects. The default is
+[`vncdo -s`](vncdo.md#-s-server). The default is
 `VNCDOTOOL_SERVER`, or `127.0.0.1`.
 
 ### `-p`, `--password`, `-u`, `--username`

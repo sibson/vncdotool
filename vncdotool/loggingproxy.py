@@ -11,6 +11,7 @@ from struct import unpack, unpack_from
 from typing import IO, Callable, Iterable, Sequence, cast
 
 from twisted.internet import reactor
+from twisted.internet.endpoints import UNIXClientEndpoint
 from twisted.internet.error import ReactorNotRunning
 from twisted.internet.interfaces import IAddress, ITCPTransport, ITransport
 from twisted.internet.protocol import Protocol, connectionDone
@@ -332,6 +333,9 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
         client.setServer(self)
         if self.factory.address_family is websocket.WEBSOCKET:
             conn = websocket.connect(reactor, client, self.factory.host)
+            conn.addErrback(lambda reason: client.clientConnectionFailed(None, reason))
+        elif self.factory.address_family == getattr(socket, "AF_UNIX", None):
+            conn = UNIXClientEndpoint(reactor, self.factory.host).connect(client)
             conn.addErrback(lambda reason: client.clientConnectionFailed(None, reason))
         else:
             reactor.connectTCP(self.factory.host, self.factory.port, client)
