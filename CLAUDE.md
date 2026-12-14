@@ -45,7 +45,7 @@ and asks a subagent to sweep a diff adding more than ten comment lines. Its
 refusals carry their own reasons and escapes.
 
 That is the whole policy at the point of writing one. The
-`writing-code-comments` skill from the `agent-skills` plugin is the long form, for
+`writing-code-comments` skill from sibson/agent-skills is the long form, for
 sweeping and for the CHANGELOG, PR-body and docs cases; invoke it for those.
 What is particular to this repo: `loggingproxy.py` has the shape of a comment
 that earns its place -- "SetEncodings only says what the client asked for, and

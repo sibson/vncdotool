@@ -21,7 +21,7 @@ then scores well by reading back an answer a previous run posted. That's a
 suite that looks healthy while measuring nothing.
 
 So each case reads a frozen snapshot of the issue as originally filed —
-`fixtures/issue-<N>.json`, built by `snapshot.py`. Comments after the pin date
+`fixtures/issue-<N>.json`, built by the skill's `evals/snapshot.py`. Comments after the pin date
 are withheld, and `state` / `state_reason` / `labels` are stripped so a closed
 issue can't announce its own verdict. Batch mode reads a frozen backlog from
 `fixtures/backlog.json`, and the open-PR list is frozen in
@@ -53,7 +53,7 @@ apply.
 ## Running them
 
 Ask Claude: **"run the issue-triage evals"**. For each case it spawns two
-subagents in the same turn — one pointed at `.claude/skills/issue-triage/`, one
+subagents in the same turn — one pointed at the `issue-triage` skill, one
 with no skill as a baseline — saving outputs under
 `issue-triage-workspace/iteration-N/<eval-name>/{with_skill,without_skill}/`.
 Then it grades each assertion, aggregates, and shows the comparison.
@@ -62,15 +62,15 @@ Every prompt carries `--dry-run`, so the suite investigates real code but writes
 nothing. Verify that held:
 
 ```
-python .claude/issue-triage-evals/check_no_writes.py \
+python ~/.claude/skills/issue-triage/evals/check_no_writes.py \
     issue-triage-workspace/iteration-N/*/*/transcript.jsonl
 ```
 
 ## Adding a case
 
 ```
-# Claude fetches the issue and pipes it in; MCP tools aren't reachable from a script.
-python snapshot.py --number 90 --as-of 2017-02-23 < fetched.json
+# Run from this directory. Claude fetches the issue and pipes it in; MCP tools aren't reachable from a script.
+python ~/.claude/skills/issue-triage/evals/snapshot.py --number 90 --as-of 2017-02-23 < fetched.json
 ```
 
 `--list` and `--prs` refresh `backlog.json` and `open-prs.json` the same way.
@@ -129,11 +129,12 @@ Verified leads for future cases, not ground truth yet:
   stopped discriminating and is no longer earning its slot.
 - When a case fails, decide which is wrong — the skill or the expectation —
   before editing either.
-- **Baselines inside the repo can read the skill.** Iteration 1's case-3
-  baseline found `.claude/skills/issue-triage/` in the working tree, followed
-  it, and cited it — so that column measured nothing. Run `without_skill`
-  variants in a worktree with the skill directory removed, or treat baseline
-  parity with suspicion before retiring a case for non-discrimination.
+- **Baselines can reach the skill.** Every session lists it from
+  `~/.claude/skills/`, and `.claude/issue-triage.md` sits in the working tree.
+  Iteration 1's case-3 baseline followed the skill and cited it, so that
+  column measured nothing. Tell `without_skill` variants not to invoke the
+  skill or read the project file, and treat baseline parity with suspicion
+  before retiring a case for non-discrimination.
 - What actually separated skill from baseline in iteration 1 was not
   investigation quality (same model, same repo — the baselines matched) but
   the boundary behaviour: both baseline failures were draft comments that
