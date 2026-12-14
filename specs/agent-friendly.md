@@ -536,11 +536,15 @@ job, and a second stdout payload would have to be fenced off from `--json`.
 ### 8. A skill, and a plugin (impact medium, effort S) -- rejected
 
 A `SKILL.md` teaching the CLI's contract, packaged as a Claude Code plugin
-with the MCP config from 4. Rejected: `docs/llms.txt` carries the same
-contract -- a position on every pointer action, `VNCDOTOOL_PASSWORD`, the
-exit-status groups, `--json`, `--scale-down`, writing the `.vdo` as it
-goes -- and a second copy would drift from it. A skill loads without the
-agent fetching anything, but only once a user installs the plugin, and a
+with the MCP config from 4. Rejected: the contract -- a position on every
+pointer action, `VNCDOTOOL_PASSWORD`, the exit-status groups, `--json`,
+`--scale-down`, writing the `.vdo` as it goes -- is documented once, in
+`docs/vncdo.md` and `docs/usage.md`, and `docs/llms.txt` gives an agent
+each rule as an instruction with a link to it (`specs/docs-structure.md`).
+A skill is read where its links may not be followed, so it would have to
+restate the rules, and a restated copy drifts from the docs. A skill loads
+without the agent fetching anything, but only once a user installs the
+plugin, and a
 user who configures that much is better served by the MCP server, whose
 tools carry the settle and scaling rules themselves.
 
