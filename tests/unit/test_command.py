@@ -558,6 +558,22 @@ class TestParseServer(unittest.TestCase):
         with self.assertRaises(ValueError):
             command.parse_server(":::")
 
+    def test_a_non_numeric_display_names_the_address(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            command.parse_server("127.0.0.1:x")
+        assert "127.0.0.1:x" in str(raised.exception)
+
+    def test_a_non_numeric_port_names_the_address(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            command.parse_server("127.0.0.1::y")
+        assert "127.0.0.1::y" in str(raised.exception)
+
+    def test_a_display_before_a_port_is_rejected(self) -> None:
+        for address in ("127.0.0.1:x:5901", "127.0.0.1:1:5901", "[::1]:x:5901"):
+            with self.assertRaises(ValueError) as raised:
+                command.parse_server(address)
+            assert address in str(raised.exception), address
+
     def test_just_port(self) -> None:
         family, host, port = command.parse_server('::1111')
         assert family == socket.AF_INET
@@ -585,6 +601,11 @@ class TestParseServer(unittest.TestCase):
     def test_ipv6_broken(self) -> None:
         with self.assertRaises(ValueError):
             command.parse_server("[::1")
+
+    def test_ipv6_trailing_garbage_is_rejected(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            command.parse_server("[::1]foo")
+        assert "[::1]foo" in str(raised.exception)
 
     @skipUnless(hasattr(socket, "AF_UNIX"), reason="AF_UNIX not supported by old Windows")
     @mock.patch("os.path.exists")
@@ -620,6 +641,29 @@ class TestParseServer(unittest.TestCase):
         assert family == websocket.WEBSOCKET
         assert host == "wss://example.com:443/"
         assert port == 443
+
+    def test_websocket_error_redacts_query_and_keeps_reason(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            command.parse_server("ws://localhost:x/vnc?password=selenoid")
+        message = str(raised.exception)
+        assert "ws://localhost:x/vnc?<redacted>" in message
+        assert "selenoid" not in message
+        assert "Port could not be cast" in message
+
+    def test_websocket_out_of_range_port_keeps_reason(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            command.parse_server("wss://h:99999/")
+        message = str(raised.exception)
+        assert "wss://h:99999/" in message
+        assert "Port out of range 0-65535" in message
+
+    def test_malformed_websocket_urls_redact_query(self) -> None:
+        for url in ("ws://[::1/vnc?password=selenoid", "ws:///vnc?password=selenoid"):
+            with self.assertRaises(ValueError) as raised:
+                command.parse_server(url)
+            message = str(raised.exception)
+            assert "selenoid" not in message, url
+            assert "?<redacted>" in message, url
 
 
 class TestFormatAddress(unittest.TestCase):
@@ -1488,6 +1532,40 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_a_non_numeric_delay_is_a_usage_error(self) -> None:
         assert '--delay' in self.usage_error(['--delay', 'soon', 'key', 'a'])
 
+    def test_a_non_numeric_display_is_a_usage_error(self) -> None:
+        message = self.usage_error(['-s', '127.0.0.1:x', 'pause', '0'])
+        assert '127.0.0.1:x' in message
+
+    def test_a_non_numeric_port_is_a_usage_error(self) -> None:
+        message = self.usage_error(['-s', '127.0.0.1::y', 'pause', '0'])
+        assert '127.0.0.1::y' in message
+
+    def test_a_display_before_a_port_is_a_usage_error(self) -> None:
+        message = self.usage_error(['-s', '127.0.0.1:x:5901', 'pause', '0'])
+        assert '127.0.0.1:x:5901' in message
+
+    def test_a_bad_websocket_address_redacts_its_query(self) -> None:
+        message = self.usage_error(['-s', 'ws://localhost:x/vnc?password=selenoid', 'pause', '0'])
+        assert 'ws://localhost:x/vnc?<redacted>' in message
+        assert 'selenoid' not in message
+        assert 'Port could not be cast' in message
+
+    def test_a_bad_websocket_address_redacts_its_query_in_json(self) -> None:
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            stderr = self.usage_error(['--json', '-s', 'ws://localhost:x/vnc?password=selenoid', 'pause', '0'])
+        payload = json.loads(stdout.getvalue())
+        assert payload['exit_status'] == command.ExitStatus.USAGE
+        assert payload['error']['kind'] == 'USAGE'
+        assert 'selenoid' not in payload['error']['message']
+        assert 'ws://localhost:x/vnc?<redacted>' in payload['error']['message']
+        assert 'selenoid' not in stderr
+
+    def test_an_out_of_range_websocket_port_keeps_the_reason(self) -> None:
+        message = self.usage_error(['-s', 'wss://h:99999/', 'pause', '0'])
+        assert 'wss://h:99999/' in message
+        assert 'Port out of range 0-65535' in message
+
     def test_an_unknown_pixel_format_is_a_usage_error(self) -> None:
         assert 'rgb999' in self.usage_error(['--pixel-format', 'rgb999', 'key', 'a'])
 
@@ -1605,6 +1683,10 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
 
     def test_an_unbalanced_viewer_quote_is_a_usage_error(self) -> None:
         assert '--viewer' in self.usage_error(['--viewer', "vncviewer 'Raw", '-'])
+
+    def test_a_non_numeric_server_display_is_a_usage_error(self) -> None:
+        message = self.usage_error(['-s', '127.0.0.1:x', 'out.vdo'])
+        assert '127.0.0.1:x' in message
 
     def test_bind_defaults_to_loopback(self) -> None:
         assert self.parse(['-']).bind == '127.0.0.1'

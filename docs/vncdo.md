@@ -44,8 +44,9 @@ with a query:
 > SSL_CERT_FILE=/etc/ssl/my-ca.pem vncdo -s wss://vnc.example.com/websockify capture screen.png
 ```
 
-A server that refuses the connection, cannot be reached, or whose name does
-not resolve exits 10.
+A port or display that is not a number exits 2, and the message names the
+address. A server that refuses the connection, cannot be reached, or whose
+name does not resolve exits 10.
 
 ### `-p`, `--password`
 

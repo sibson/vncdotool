@@ -842,15 +842,27 @@ def connect_failure_message(server: str, error: BaseException) -> str:
 
 def parse_server(server: str) -> tuple[websocket.AddressFamily, str, int]:
     if websocket.is_websocket_url(server):
-        url, port = websocket.parse_url(server)
+        try:
+            url, port = websocket.parse_url(server)
+        except ValueError as exc:
+            redacted = websocket.redact(server)
+            reason = str(exc)
+            if reason and reason != server:
+                raise ValueError(f"{redacted} is not a server address: {reason}") from None
+            raise ValueError(f"{redacted} is not a server address") from None
         return websocket.WEBSOCKET, url, port
 
     if server.startswith("["):
-        host, sep, server = server[1:].partition("]")
+        host, sep, rest = server[1:].partition("]")
         if not sep:
-            raise ValueError(server)
-        ipaddress.IPv6Address(host)
-        split = server.split(":")
+            raise ValueError(f"{server} is not a server address")
+        try:
+            ipaddress.IPv6Address(host)
+        except ipaddress.AddressValueError as exc:
+            raise ValueError(f"{server} is not a server address: {exc}") from None
+        if rest and not rest.startswith(":"):
+            raise ValueError(f"{server} is not a server address")
+        split = rest.split(":")
         address_family = socket.AF_INET6
     else:
         split = server.split(":")
@@ -870,13 +882,21 @@ def parse_server(server: str) -> tuple[websocket.AddressFamily, str, int]:
                 address_family = socket.AF_INET
 
     if len(split) == 3:  # ::port
-        port = int(split[2])
+        if split[1]:
+            raise ValueError(f"{server} is not a server address")
+        try:
+            port = int(split[2])
+        except ValueError:
+            raise ValueError(f"{server} is not a server address: port is not a number") from None
     elif len(split) == 2:  # :display
-        port = int(split[1]) + 5900
+        try:
+            port = int(split[1]) + DISPLAY_BASE_PORT
+        except ValueError:
+            raise ValueError(f"{server} is not a server address: display is not a number") from None
     elif len(split) == 1:  # default
-        port = 5900
+        port = DISPLAY_BASE_PORT
     else:
-        raise ValueError(server)
+        raise ValueError(f"{server} is not a server address")
 
     return address_family, host, port
 
@@ -950,7 +970,10 @@ def vnclog() -> None:
 
     setup_logging(options)
 
-    options.address_family, options.host, options.port = parse_server(options.server)
+    try:
+        options.address_family, options.host, options.port = parse_server(options.server)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     output = ""
     # The error names only --one-shot; --capture-raw implies it.
@@ -1210,7 +1233,10 @@ def vncdo(argv: list[str] | None = None) -> None:
         parser.error("no command provided")
 
     setup_logging(options)
-    options.address_family, options.host, options.port = parse_server(options.server)
+    try:
+        options.address_family, options.host, options.port = parse_server(options.server)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     if options.timeout < 0:
         parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
