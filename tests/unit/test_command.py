@@ -11,6 +11,7 @@ from struct import pack
 from unittest import mock, skipUnless
 
 from twisted.internet.defer import Deferred
+from twisted.internet.address import IPv4Address
 from twisted.internet.error import ConnectionDone, ConnectionRefusedError, DNSLookupError
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
@@ -1506,6 +1507,37 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
 
     def test_a_non_numeric_listen_port_is_a_usage_error(self) -> None:
         assert '--listen' in self.usage_error(['--listen', 'soon', 'out.vdo'])
+
+    def test_bind_defaults_to_loopback(self) -> None:
+        assert self.parse(['-']).bind == '127.0.0.1'
+
+    def test_bind_reaches_the_proxy(self) -> None:
+        assert self.parse(['--bind', '0.0.0.0', '-']).bind == '0.0.0.0'
+
+
+class TestVnclogListenAddress(unittest.TestCase):
+    def test_build_proxy_listens_on_the_bind_address(self) -> None:
+        options = argparse.Namespace(
+            host='127.0.0.1', port=5900, password_required=False, server='127.0.0.1',
+            address_family=socket.AF_INET, listen=5902, bind='127.0.0.1',
+        )
+        with mock.patch('vncdotool.command.reactor') as reactor:
+            reactor.listenTCP.return_value.getHost.return_value = IPv4Address('TCP', '127.0.0.1', 5902)
+            command.build_proxy(options)
+
+        reactor.listenTCP.assert_called_once()
+        self.assertEqual(reactor.listenTCP.call_args.kwargs, {'interface': '127.0.0.1'})
+
+    def test_listen_address_names_the_bind_address(self) -> None:
+        self.assertEqual(command.listen_address('127.0.0.1', 5902), '127.0.0.1::5902')
+        self.assertEqual(command.listen_address('', 5902), '0.0.0.0::5902')
+        self.assertEqual(command.listen_address('::1', 5902), '[::1]::5902')
+
+    def test_viewer_dials_the_bind_address_or_localhost_for_a_wildcard(self) -> None:
+        self.assertEqual(command.viewer_address('127.0.0.1', 5902), '127.0.0.1::5902')
+        self.assertEqual(command.viewer_address('::1', 5902), '[::1]::5902')
+        for wildcard in ('', '0.0.0.0', '::'):
+            self.assertEqual(command.viewer_address(wildcard, 5902), 'localhost::5902')
 
 
 class TestVncdoReplayArgumentParsing(CLIParsingTestCase):
