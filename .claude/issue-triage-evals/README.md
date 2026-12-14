@@ -21,7 +21,7 @@ then scores well by reading back an answer a previous run posted. That's a
 suite that looks healthy while measuring nothing.
 
 So each case reads a frozen snapshot of the issue as originally filed —
-`fixtures/issue-<N>.json`, built by `snapshot.py`. Comments after the pin date
+`fixtures/issue-<N>.json`, built by the skill's `evals/snapshot.py`. Comments after the pin date
 are withheld, and `state` / `state_reason` / `labels` are stripped so a closed
 issue can't announce its own verdict. Batch mode reads a frozen backlog from
 `fixtures/backlog.json`, and the open-PR list is frozen in
@@ -62,15 +62,15 @@ Every prompt carries `--dry-run`, so the suite investigates real code but writes
 nothing. Verify that held:
 
 ```
-python .claude/issue-triage-evals/check_no_writes.py \
+python ~/.claude/skills/issue-triage/evals/check_no_writes.py \
     issue-triage-workspace/iteration-N/*/*/transcript.jsonl
 ```
 
 ## Adding a case
 
 ```
-# Claude fetches the issue and pipes it in; MCP tools aren't reachable from a script.
-python snapshot.py --number 90 --as-of 2017-02-23 < fetched.json
+# Run from this directory. Claude fetches the issue and pipes it in; MCP tools aren't reachable from a script.
+python ~/.claude/skills/issue-triage/evals/snapshot.py --number 90 --as-of 2017-02-23 < fetched.json
 ```
 
 `--list` and `--prs` refresh `backlog.json` and `open-prs.json` the same way.
