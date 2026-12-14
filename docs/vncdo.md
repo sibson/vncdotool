@@ -15,9 +15,10 @@ and exits 2 (`unknown cmd "--delay": options go before the commands`). A
 `--` ends the options explicitly.
 
 Each invocation is a new connection. The server's pointer stays where the
-last one left it, but vncdo does not know where that is and counts from
-(0, 0), so a `click` with no position is sent at (0, 0) and moves the
-pointer there. Give a pointer action its position in the same invocation:
+last one left it, but vncdo counts from (0, 0) until the server reports
+where it is, which some servers do with their first screen update and
+TigerVNC never does. A `click` with no position before then is sent at
+(0, 0) and moves the pointer there. Give a pointer action its position in the same invocation:
 `vncdo click 1 100 100`, or `vncdo move 100 100 click 1`.
 
 `vncdotool` is the same program under another name. `mcp` as the first
