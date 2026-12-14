@@ -1,10 +1,13 @@
 #!/usr/bin/make -f
 
 export PYBUILD_NAME=vncdotool
-export PYBUILD_TEST_ARGS=tests/unit
 
 %:
 	dh $@ --buildsystem=pybuild
+
+override_dh_auto_test:
+	PYBUILD_TEST_ARGS="tests/unit -p 'test_[!m]*.py'" dh_auto_test
+	PYBUILD_TEST_ARGS="tests/unit -p 'test_m[!c]*.py'" dh_auto_test
 
 override_dh_auto_install:
 	dh_auto_install
