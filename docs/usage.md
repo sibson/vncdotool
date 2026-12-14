@@ -3,16 +3,9 @@
 This page walks through `vncdo` by task. Each rule it relies on -- what an
 option does, what a command's arguments mean, what an exit code says -- is
 in the reference, and the examples link to it: [vncdo](vncdo.md) for the
-options, [Command Reference](commands.md) for the commands.
-
-The examples connect to the server named by `VNCDOTOOL_SERVER`, or
-`127.0.0.1` when it is unset. Name another with
-[`-s`](vncdo.md#-s-server), and keep the password out of the command line
-with `VNCDOTOOL_PASSWORD`:
-
-```
-> export VNCDOTOOL_SERVER=10.11.12.13::5901 VNCDOTOOL_PASSWORD=sekrit
-```
+options, [Command Reference](commands.md) for the commands. The examples
+connect to a server on the same machine; [Connect to a Server](#connect-to-a-server)
+says how to name another.
 
 ## Send Keys and Text
 
@@ -36,18 +29,21 @@ Quote text with spaces:
 
 ## Click and Move the Pointer
 
-[`click`](commands.md#click-button-x-y) takes a button and the position to
-click at, or clicks where the last `move` left the pointer. These two are
-the same:
+To move the mouse pointer and click, use the
+[`click`](commands.md#click-button-x-y) command, which accepts a button and
+an optional position. Without a position it clicks where the pointer already
+is, so these two are the same:
 
 ```
 > vncdo click 1 100 100
 > vncdo move 100 100 click 1
 ```
 
-Split across two invocations, the same thing clicks at (0, 0): each
-invocation is a new connection, which does not know where the last one
-left the pointer.
+Split across two invocations, the same thing clicks at (0, 0). Each
+invocation is a new connection, which starts with the pointer at (0, 0)
+because it does not know where the last one left it, and a click is sent
+with the position it happens at, so the second call moves the pointer back
+to the corner and clicks there:
 
 ```
 > vncdo move 100 100
@@ -71,18 +67,12 @@ So give every pointer action its position, in the invocation that sends it.
 > vncdo capture screenshot.png
 ```
 
-A capture leaves the mouse pointer out. TigerVNC and KasmVNC still paint
-it into the screen of a connection that has not yet sent a pointer event,
-so start with a `move` to where the pointer belongs, before any capture
-you will later compare against:
+A capture leaves the mouse pointer out; [`--cursor`](vncdo.md#-cursor)
+puts it in.
 
-```
-> vncdo move 640 400 capture dialog.png
-```
-
-To capture the pointer instead, see [`--cursor`](vncdo.md#-cursor).
-[`rcapture`](commands.md#rcapture-filename-x-y-w-h) captures a region: the
-login window at x=100, y=200, 400 wide by 250 high, is
+To capture a region use [`rcapture`](commands.md#rcapture-filename-x-y-w-h),
+giving its position and size: the login window at x=100, y=200, 400 wide
+by 250 high, is
 
 ```
 > vncdo rcapture region.png 100 200 400 250
@@ -92,9 +82,10 @@ login window at x=100, y=200, 400 wide by 250 high, is
 
 When you know what the screen should look like, wait for it with
 [`expect`](commands.md#expect-filename-fuzz), against an image captured
-earlier. The number after it allows each pixel that far from the image;
-start at 16 when an exact match is too strict, or set it for every
-`expect` with [`--fuzz`](vncdo.md#-fuzz):
+earlier. Without a number it waits for an exact match. A number after it,
+from 0 to 255, lets the screen differ from the image by that much and
+still match: start at 16 when an exact match is too strict, or set it for
+every `expect` with [`--fuzz`](vncdo.md#-fuzz):
 
 ```
 > vncdo expect somescreen.png
@@ -118,9 +109,12 @@ a clock or a blinking cursor that keeps the whole screen from settling:
 > vncdo rstable 1.5 100 200 400 250
 ```
 
-Every wait gives up after [`--timeout`](vncdo.md#-t-timeout) seconds. A
-lossy [`--jpeg-quality`](vncdo.md#-jpeg-quality) needs a looser bound,
-since its frames are never exact:
+A wait that is never satisfied gives up after
+[`--timeout`](vncdo.md#-t-timeout) seconds, 60 unless you set it.
+
+Screens sent as JPEG, which [`--jpeg-quality`](vncdo.md#-jpeg-quality)
+asks for to save bandwidth, are never exact, so match them with a larger
+number:
 
 ```
 > vncdo --encodings tight --jpeg-quality 5 --fuzz 64 expect somescreen.png
@@ -140,7 +134,10 @@ comments. Given login.vdo:
 
 ```
 # select the name text box, enter your name and submit
-move 100 100 click 1 type "my name" key tab key enter
+click 1 100 100
+type "my name"
+key tab
+key enter
 
 # grab the result
 capture screenshot.png
@@ -152,9 +149,6 @@ run it by name, or pipe commands to `-`:
 > vncdo login.vdo
 > echo "type hello" | vncdo -
 ```
-
-[Reading commands from a file](commands.md#reading-commands-from-a-file-or-stdin)
-says how a script is split into commands.
 
 ## Branch on the Result
 
@@ -175,12 +169,27 @@ has the table:
 For a program reading the result, [`--json`](vncdo.md#-json) prints the
 outcome, the screen size, the pointer and the files written as one object.
 
+## Connect to a Server
+
+`vncdo` connects to `127.0.0.1` unless [`-s`](vncdo.md#-s-server) names
+another server. Keep the password out of the command line, where `ps` can
+see it, by setting it in the environment:
+
+```
+> export VNCDOTOOL_PASSWORD=sekrit
+> vncdo -s 10.11.12.13::5901 capture screen.png
+```
+
+`VNCDOTOOL_SERVER` sets the server the same way; [Environment
+Variables](vncdo.md#environment-variables) lists the others.
+
 ## Script for a Model
 
 A computer-use model sees a screenshot within its pixel budget and answers
 in that screenshot's coordinates. [`--scale-down auto`](vncdo.md#-scale-down)
 shrinks the session to fit 1920x1080, and every coordinate is then in the
-shrunk image's pixels. Set it in the environment, so no call leaves it out:
+shrunk image's pixels. `vncdo` works at full size unless told otherwise,
+so set it in the environment, where no call can leave it out:
 
 ```
 > export VNCDOTOOL_SCALE_DOWN=auto
@@ -208,9 +217,10 @@ expect dialog.png
 ```
 
 The [`scale-down`](commands.md#scale-down-autowxhn) line puts the replay in
-the same mode. A script that opens with `expect` starts with the same
-`move` its reference was captured after, for the reason
-[Capture the Screen](#capture-the-screen) gives.
+the same mode. The `move` before `capture` keeps the pointer out of the
+reference on servers that paint it in until the first pointer event, as
+[`--cursor`](vncdo.md#-cursor) explains; a script that opens with `expect`
+starts with that same `move`.
 
 ## Creating Scripts
 
