@@ -21,17 +21,19 @@ theme:
 nav:
   - Introduction: index.md
   - Installation: install.md
-  - Usage: usage.md
-  - AI Agents over MCP: mcp.md
-  - Embedding in Python Applications: library.md
-  - vncdo Reference: vncdo.md
-  - Command Reference: commands.md
-  - vnclog Reference: vnclog.md
-  - vncdo-replay Reference: vncdo-replay.md
-  - Capturing a Session: capture.md
+  - Guides:
+      - Usage: usage.md
+      - AI Agents over MCP: mcp.md
+      - Embedding in Python Applications: library.md
+      - Capturing a Session: capture.md
+  - Reference:
+      - vncdo: vncdo.md
+      - Commands: commands.md
+      - vnclog: vnclog.md
+      - vncdo-replay: vncdo-replay.md
+      - Python API: api.md
   - Release History: history.md
   - Contributing: contributing.md
-  - Code Documentation: api.md
 
 markdown_extensions:
   - admonition
