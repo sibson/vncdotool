@@ -71,7 +71,7 @@ release: test-unit
 
 .PHONY: docs
 docs:
-	uv run mkdocs build
+	uv run --locked --extra docs mkdocs build --strict
 
 .PHONY: test testall test-unit
 test: test-unit
