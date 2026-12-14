@@ -867,7 +867,10 @@ def vnclog() -> None:
 
     setup_logging(options)
 
-    options.address_family, options.host, options.port = parse_server(options.server)
+    try:
+        options.address_family, options.host, options.port = parse_server(options.server)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     output = ""
     # The error names only --one-shot; --capture-raw implies it.
@@ -1081,7 +1084,10 @@ def vncdo(argv: list[str] | None = None) -> None:
         parser.error("no command provided")
 
     setup_logging(options)
-    options.address_family, options.host, options.port = parse_server(options.server)
+    try:
+        options.address_family, options.host, options.port = parse_server(options.server)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     check_timeout(parser, options)
     if options.quirk_apple_input_wait < 0:

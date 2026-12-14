@@ -9,15 +9,27 @@ from . import websocket
 
 def parse_server(server: str) -> tuple[websocket.AddressFamily, str, int]:
     if websocket.is_websocket_url(server):
-        url, port = websocket.parse_url(server)
+        try:
+            url, port = websocket.parse_url(server)
+        except ValueError as exc:
+            redacted = websocket.redact(server)
+            reason = str(exc)
+            if reason and reason != server:
+                raise ValueError(f"{redacted} is not a server address: {reason}") from None
+            raise ValueError(f"{redacted} is not a server address") from None
         return websocket.WEBSOCKET, url, port
 
     if server.startswith("["):
-        host, sep, server = server[1:].partition("]")
+        host, sep, rest = server[1:].partition("]")
         if not sep:
-            raise ValueError(server)
-        ipaddress.IPv6Address(host)
-        split = server.split(":")
+            raise ValueError(f"{server} is not a server address")
+        try:
+            ipaddress.IPv6Address(host)
+        except ipaddress.AddressValueError as exc:
+            raise ValueError(f"{server} is not a server address: {exc}") from None
+        if rest and not rest.startswith(":"):
+            raise ValueError(f"{server} is not a server address")
+        split = rest.split(":")
         address_family = socket.AF_INET6
     else:
         split = server.split(":")
@@ -37,13 +49,21 @@ def parse_server(server: str) -> tuple[websocket.AddressFamily, str, int]:
                 address_family = socket.AF_INET
 
     if len(split) == 3:  # ::port
-        port = int(split[2])
+        if split[1]:
+            raise ValueError(f"{server} is not a server address")
+        try:
+            port = int(split[2])
+        except ValueError:
+            raise ValueError(f"{server} is not a server address: port is not a number") from None
     elif len(split) == 2:  # :display
-        port = int(split[1]) + 5900
+        try:
+            port = int(split[1]) + 5900
+        except ValueError:
+            raise ValueError(f"{server} is not a server address: display is not a number") from None
     elif len(split) == 1:  # default
         port = 5900
     else:
-        raise ValueError(server)
+        raise ValueError(f"{server} is not a server address")
 
     return address_family, host, port
 

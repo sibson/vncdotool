@@ -50,6 +50,22 @@ class TestParseServer(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_server(":::")
 
+    def test_a_non_numeric_display_names_the_address(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server("127.0.0.1:x")
+        assert "127.0.0.1:x" in str(raised.exception)
+
+    def test_a_non_numeric_port_names_the_address(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server("127.0.0.1::y")
+        assert "127.0.0.1::y" in str(raised.exception)
+
+    def test_a_display_before_a_port_is_rejected(self) -> None:
+        for address in ("127.0.0.1:x:5901", "127.0.0.1:1:5901", "[::1]:x:5901"):
+            with self.assertRaises(ValueError) as raised:
+                parse_server(address)
+            assert address in str(raised.exception), address
+
     def test_just_port(self) -> None:
         family, host, port = parse_server('::1111')
         assert family == socket.AF_INET
@@ -77,6 +93,11 @@ class TestParseServer(unittest.TestCase):
     def test_ipv6_broken(self) -> None:
         with self.assertRaises(ValueError):
             parse_server("[::1")
+
+    def test_ipv6_trailing_garbage_is_rejected(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server("[::1]foo")
+        assert "[::1]foo" in str(raised.exception)
 
     @skipUnless(hasattr(socket, "AF_UNIX"), reason="AF_UNIX not supported by old Windows")
     @mock.patch("os.path.exists")
@@ -112,6 +133,29 @@ class TestParseServer(unittest.TestCase):
         assert family == websocket.WEBSOCKET
         assert host == "wss://example.com:443/"
         assert port == 443
+
+    def test_websocket_error_redacts_query_and_keeps_reason(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server("ws://localhost:x/vnc?password=selenoid")
+        message = str(raised.exception)
+        assert "ws://localhost:x/vnc?<redacted>" in message
+        assert "selenoid" not in message
+        assert "Port could not be cast" in message
+
+    def test_websocket_out_of_range_port_keeps_reason(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server("wss://h:99999/")
+        message = str(raised.exception)
+        assert "wss://h:99999/" in message
+        assert "Port out of range 0-65535" in message
+
+    def test_malformed_websocket_urls_redact_query(self) -> None:
+        for url in ("ws://[::1/vnc?password=selenoid", "ws:///vnc?password=selenoid"):
+            with self.assertRaises(ValueError) as raised:
+                parse_server(url)
+            message = str(raised.exception)
+            assert "selenoid" not in message, url
+            assert "?<redacted>" in message, url
 
 
 class TestFormatAddress(unittest.TestCase):
