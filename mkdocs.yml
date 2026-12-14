@@ -52,6 +52,10 @@ plugins:
             docstring_style: sphinx
   - include-markdown
 
+validation:
+  links:
+    anchors: warn
+
 exclude_docs: |
   rfbproto/
   snippets/
