@@ -14,6 +14,7 @@ import ipaddress
 import enum
 import json
 import logging
+import math
 import logging.handlers
 import os
 import shlex
@@ -1155,6 +1156,8 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     if options.timeout < 0:
         parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
+    if not math.isfinite(options.warp) or options.warp <= 0:
+        parser.error(f"--warp must be a positive number, not {options.warp:g}")
     if options.quirk_apple_input_wait < 0:
         parser.error(f"--quirk-apple-input-wait takes 0 or more seconds, not {options.quirk_apple_input_wait:g}")
 
