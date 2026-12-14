@@ -13,8 +13,8 @@ the original server sent; without it, it is the client that sends what the
 original client sent. [Capturing a Session](capture.md) shows the two
 together.
 
-Options go before CAPTURE.zip. Everything after it is a command, so an
-option written there is not read as one.
+Options go before CAPTURE.zip. One written after it is still read as an
+option, but any command after that option is then refused, exit 2.
 
 A CAPTURE.zip that is not a capture archive exits 2, naming what is
 missing.
@@ -35,7 +35,8 @@ commands given either, exits 2.
 
 It is a `vncdo` run in every other way: `vncdo`'s
 [exit status](vncdo.md#exit-status), and the `VNCDOTOOL_*` variables that
-set `vncdo`'s defaults apply to it too.
+set `vncdo`'s defaults apply to it too, except `VNCDOTOOL_SERVER`, which
+[`-s`](#-s-connect) always overrides.
 
 ### `-s`, `--connect`
 

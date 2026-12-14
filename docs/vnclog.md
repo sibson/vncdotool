@@ -57,7 +57,8 @@ same file, which is overwritten when vnclog starts; see
 ### `-s`, `--server`
 
 `-s ADDRESS` is the server vnclog connects on to, in any of the forms of
-[`vncdo -s`](vncdo.md#-s-server) except a Unix socket. The default is
+[`vncdo -s`](vncdo.md#-s-server) except a Unix socket, which is accepted
+at start but fails when the first viewer connects. The default is
 `VNCDOTOOL_SERVER`, or `127.0.0.1`.
 
 ### `-p`, `--password`, `-u`, `--username`
@@ -84,7 +85,8 @@ through it. On start vnclog prints the port to stderr
 ### `--viewer`
 
 `--viewer CMD` starts CMD with `localhost::PORT` appended, and exits when
-CMD does. CMD is split on spaces, without shell quoting.
+CMD does. CMD is one program, named or given by path, with no
+arguments of its own: a CMD with a space in it fails to start, exit 1.
 
 ### `--one-shot`
 
