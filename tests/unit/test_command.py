@@ -1358,6 +1358,12 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_a_negative_timeout_is_a_usage_error(self) -> None:
         assert '--timeout' in self.usage_error(['-t', '-1', 'key', 'a'])
 
+    def test_a_zero_warp_is_a_usage_error(self) -> None:
+        assert '--warp' in self.usage_error(['-w', '0', 'pause', '1'])
+
+    def test_a_negative_warp_is_a_usage_error(self) -> None:
+        assert '--warp' in self.usage_error(['-w', '-1', 'key', 'a'])
+
     def test_the_apple_input_wait_reaches_the_factory(self) -> None:
         self.parse(['--quirk-apple-input-wait', '4.5', 'key', 'a'])
         assert self.build_tool.return_value.apple_input_wait == 4.5

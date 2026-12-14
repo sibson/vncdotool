@@ -1,0 +1,1 @@
+`--warp` of 0 or less is a usage error, exit 2, instead of a traceback or a failed `pause` (@qixuancao, #641)
