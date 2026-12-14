@@ -1,6 +1,6 @@
 """Raw wire capture for the ``vnclog --capture-raw`` discovery kit.
 
-Records a synthetic ``none``-auth handshake; see ``docs/capture.rst``."""
+Records a synthetic ``none``-auth handshake; see ``docs/capture.md``."""
 
 from __future__ import annotations
 

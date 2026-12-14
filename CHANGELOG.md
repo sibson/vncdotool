@@ -1,4 +1,5 @@
 ## 2.0.1.dev0 (UNRELEASED)
+- Point three docstrings at the files they name: `vncdotool/capture.py` now says `docs/capture.md`, and `vncdotool/replay.py` and the `vncdo-replay` entry point in `vncdotool/command.py` say `docs/vncdo-replay.md` (@Beehtrix, #648)
 - `vncdo` and `vnclog` start about 70ms sooner: importing the client no longer loads every PIL image plugin up front (@sibson)
 
 ## 2.0.0 (2026-12-10)

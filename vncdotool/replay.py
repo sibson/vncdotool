@@ -1,4 +1,4 @@
-"""Serving a capture back at a real VNC client; see ``docs/capture.rst``."""
+"""Serving a capture back at a real VNC client; see ``docs/vncdo-replay.md``."""
 
 from __future__ import annotations
 

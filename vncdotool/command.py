@@ -1226,7 +1226,7 @@ def vncdo_replay() -> None:
 
     Two processes: --server serves the recorded bytes, and any client (this
     command without --server, a GUI viewer, or a hand-written vncdo line)
-    can drive the session against it. See docs/capture.rst."""
+    can drive the session against it. See docs/vncdo-replay.md."""
     from vncdotool import __version__
     from .replay import (
         DEFAULT_BIND,
