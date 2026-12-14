@@ -59,7 +59,9 @@ release: test-unit
 	mv CHANGELOG.md.new CHANGELOG.md
 	git rm -q --ignore-unmatch 'changes.d/*.txt'
 	sd '^## \S+ \(UNRELEASED\)$$' "## $(VERSION) ($(shell date +%Y-%m-%d))" CHANGELOG.md
-	git add pyproject.toml uv.lock CHANGELOG.md
+	printf 'vncdotool ($(VERSION)-1) unstable; urgency=low\n\n  * New upstream release.\n\n -- Marc Sibson <sibson+vncdotool@gmail.com>  $(shell date "+%a, %d %b %Y %H:%M:%S %z")\n\n' | cat - debian/changelog > debian/changelog.tmp
+	mv debian/changelog.tmp debian/changelog
+	git add pyproject.toml uv.lock CHANGELOG.md debian/changelog
 	git commit -m "Release $(VERSION)"
 	git tag v$(VERSION)
 	git push origin main v$(VERSION)

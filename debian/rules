@@ -1,4 +1,27 @@
 #!/usr/bin/make -f
 
+export PYBUILD_NAME=vncdotool
+
 %:
-	dh $@ --with 'python_support'
+	dh $@ --buildsystem=pybuild
+
+override_dh_auto_test:
+	PYBUILD_TEST_ARGS="tests/unit -p 'test_[!m]*.py'" dh_auto_test
+	PYBUILD_TEST_ARGS="tests/unit -p 'test_m[!c]*.py'" dh_auto_test
+
+override_dh_auto_install:
+	dh_auto_install
+	rm -f debian/vncdotool/usr/bin/vncdo-mcp
+
+override_dh_installman:
+	mkdir -p debian/man
+	help2man --no-info --name="send keyboard and mouse input to a VNC server and capture its screen" \
+		--output=debian/man/vncdo.1 --no-discard-stderr \
+		"env PYTHONPATH=$$(echo debian/vncdotool/usr/lib/python3*/dist-packages) python3 debian/vncdotool/usr/bin/vncdo"
+	help2man --no-info --name="record a VNC session" \
+		--output=debian/man/vnclog.1 --no-discard-stderr \
+		"env PYTHONPATH=$$(echo debian/vncdotool/usr/lib/python3*/dist-packages) python3 debian/vncdotool/usr/bin/vnclog"
+	help2man --no-info --name="replay a recorded VNC session as a server" \
+		--output=debian/man/vncdo-replay.1 --no-discard-stderr \
+		"env PYTHONPATH=$$(echo debian/vncdotool/usr/lib/python3*/dist-packages) python3 debian/vncdotool/usr/bin/vncdo-replay"
+	dh_installman debian/man/*.1
