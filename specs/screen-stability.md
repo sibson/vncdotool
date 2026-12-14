@@ -143,7 +143,7 @@ command exists to remove.
 ## Timeout
 
 `--timeout` covers it: exit status 40 (`ExitStatus.TIMEOUT`), documented under
-Exit Status in `docs/usage.md`. No second timeout argument on the command;
+Exit Status in `docs/vncdo.md`. No second timeout argument on the command;
 the Python API's `timeout=` is below.
 
 From 2.0 `--timeout` bounds each wait rather than the run, defaulting to 60

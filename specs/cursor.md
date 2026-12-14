@@ -1,7 +1,7 @@
 # The mouse pointer in a capture
 
 `vncdo --cursor` chooses one of three things a capture can do about the mouse
-pointer; `docs/usage.md` says what each captures. The default omits it, which
+pointer; `docs/vncdo.md` says what each captures. The default omits it, which
 is a change: captures used to contain whatever the server painted, at
 whatever position the last `move` left it. `none` and `local` offer `-239`
 and `-232`; `server` offers neither.

@@ -24,7 +24,7 @@ tracks the breaking changes this work found, since they must land in 2.0 or
 wait for 3.0:
 
 - #565: `-t/--timeout` limits **each blocking wait**, with a default, not
-  the whole run; `docs/usage.md` (Exit Status) says what it bounds. `vncdo`
+  the whole run; `docs/vncdo.md` (Exit Status) says what it bounds. `vncdo`
   passes it as each client wait's `timeout=`, the bound a library caller
   uses too. A new `--wait` flag was rejected: "wait" already names an
   action (`stable`, `pause`, the computer tools' `wait`). `stable` and
@@ -174,7 +174,7 @@ site root: an H1, an optional blockquote summary, then H2 sections of links.
 | Pointer state across steps | lost per invocation: `self.x, self.y` start at 0 and are only updated by a server that sends the cursor-position pseudo-encoding (`updatePointerPos`) | `vncdo click 1` after an earlier `vncdo move 100 100` clicks at the origin on most servers -- the single worst trap for a step-per-call agent |
 | Never block on a prompt | `getpass` prompts when the server wants a password and `-p` was not given (`VNCDoCLIFactory.requireCredentials`) | an agent shell has no TTY to answer it, and the call hangs |
 | Bounded calls | `--timeout` exists, default unbounded | an `expect` or `stable` that never matches hangs the agent's turn |
-| Machine-readable outcome | exit status grouped by cause (`docs/usage.md`, Exit Status) | stderr is prose; nothing on stdout says screen size, desktop name, where the pointer is, or which file was written |
+| Machine-readable outcome | exit status grouped by cause (`docs/vncdo.md`, Exit Status) | stderr is prose; nothing on stdout says screen size, desktop name, where the pointer is, or which file was written |
 | Persistent session | `api.connect()` keeps one, but only from Python | no CLI or tool-protocol surface for it |
 | Typing arbitrary text | `type` maps each character with `ord()` | right for Latin-1; wrong keysym for anything above U+00FF, where the X convention is `0x01000000 + codepoint` (rfbproto defers keysyms to the X Window System); a newline in `type` is not `enter` |
 | Scrolling | `click 4` / `click 5` (rfbproto: button 4 up, 5 down, 6 left, 7 right) | correct but undiscoverable; no `scroll` verb |
@@ -433,7 +433,7 @@ agent does this itself.
   common 1920x1080 desktop with no evidence it clicks better; and
   1280x800, safe for every documented model, at more cost in detail.
 - `--scale-down` (CLI, off by default) puts a session in one of two modes,
-  **native** or **scaled**, for its whole length; `docs/usage.md`
+  **native** or **scaled**, for its whole length; `docs/vncdo.md`
   (Screenshots for a Model) gives its values and what they scale. There is
   no per-command choice: two capture commands, one for the model and one
   for references, were rejected, since every caller would have to know
@@ -510,7 +510,7 @@ script needs no pruning.
 ### 7. `--json` for the CLI (impact medium, effort S-M)
 
 One JSON object on stdout when the run ends, success or failure; its
-fields are in `docs/usage.md` (Machine-Readable Output). Its `error` is the
+fields are in `docs/vncdo.md` (Machine-Readable Output). Its `error` is the
 shape the MCP server's errors take (item 4), so an agent parses one format
 whichever front end it uses. The exit status is unchanged; a separate
 `status` string was dropped as a restatement of it.

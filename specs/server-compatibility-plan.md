@@ -13,7 +13,7 @@ phased plan to close them.
 |---|---|---|
 | Protocol versions | 3.3, 3.7, 3.8 + quirks: 3.889 (Apple ARD), 4.0 (Intel AMT), 4.1/5.0 (RealVNC) | Unknown versions are logged but negotiation picks the highest known version ≤ server's |
 | Security types | None (1), VNC Authentication (2), VeNCrypt (19), ARD Diffie-Hellman (30) | VeNCrypt covers every TLS-backed subtype; bare Plain is refused as cleartext, SASL and Ident are unimplemented. Anything else → "no security type in common" and disconnect |
-| Encodings | Raw, CopyRect, RRE, CoRRE, Hextile, ZRLE, Tight | No TRLE; Tight's unimplemented parts are in `docs/usage.md` (Encodings) |
+| Encodings | Raw, CopyRect, RRE, CoRRE, Hextile, ZRLE, Tight | No TRLE; Tight's unimplemented parts are in `docs/vncdo.md` (Encodings) |
 | Pseudo-encodings | Cursor, PointerPos, DesktopSize, ExtendedDesktopSize, LastRect, QEMU Extended Key Event, JPEG Quality Level | Fence is answered but not offered, and never initiated; no ContinuousUpdates, Extended Clipboard |
 | Transports | TCP, Unix socket, WebSocket (`ws://`, `wss://`), TLS via VeNCrypt | An X509 certificate is verified against the address dialled, so VeNCrypt over a WebSocket URL has no hostname to check and is refused |
 

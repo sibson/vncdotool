@@ -11,7 +11,7 @@ can be written on a single line:
 `--delay MILLISECONDS` pauses between commands, and between the individual
 keypresses of `type` and `typefile`. `--warp FACTOR` divides the
 duration of every `pause`. A command that fails ends the session at that
-point; see [the exit status table](usage.md#exit-status) for what the codes mean.
+point; see [the exit status table](vncdo.md#exit-status) for what the codes mean.
 
 ## capture FILENAME
 
@@ -180,7 +180,7 @@ the clock or the blinking cursor, and the rest of the screen can settle.
 ## scale-down auto|WxH|N
 
 From this line on, work as `--scale-down` does (see
-[Screenshots for a Model](usage.md#screenshots-for-a-model)). A script written in that mode starts with it, so
+[Screenshots for a Model](vncdo.md#screenshots-for-a-model)). A script written in that mode starts with it, so
 it replays with no flag. One that contradicts `--scale-down` is a usage
 error.
 
