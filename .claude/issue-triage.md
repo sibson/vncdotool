@@ -88,16 +88,17 @@ is also the fix path for #66's years-old ClientFence request — a search for
 
 ## Step 7: design docs
 
-`docs/library.rst` holds the one that catches people: the api module runs the
+`docs/library.md` holds the one that catches people: the api module runs the
 Twisted reactor in a daemon thread, a reactor cannot be restarted, and the
-context manager deliberately does *not* shut it down on exit — so
-`api.shutdown()` is required or the process hangs at exit. Reports of hangs
-under threading or multiprocessing sit right on this line. Requiring
-`shutdown()` can be deliberate while hanging forever with no diagnostic when
-it's missed is still a defect, and "the reactor is per-process" invites the
-question of whether that's surfaced to the multiprocessing user before their
-workers deadlock. A design note in `docs/library.rst` doesn't help someone who
-only ever read the CLI examples in `docs/usage.rst`.
+context manager deliberately does *not* shut it down on exit. Since 1.4.0 the
+reactor and its worker threads are all daemon threads, so skipping
+`api.shutdown()` no longer hangs the process at exit; a hang-at-exit report
+against an earlier version is that, and not current evidence. Reports of hangs
+under threading or multiprocessing still sit on this line: "the reactor is
+per-process" invites the question of whether that's surfaced to the
+multiprocessing user before their workers deadlock. A design note in
+`docs/library.md` doesn't help someone who only ever read the CLI examples in
+`docs/usage.md`.
 
 ## Outcome C: the question that unlocks most threads
 
@@ -248,7 +249,8 @@ Triage file: `tests/unit/test_issue_NNN.py`. Homes, by what it touches:
 | RFB wire protocol — handshake, auth/security types, encodings, server messages | `tests/unit/test_rfb.py` |
 | `VNCDoToolClient` — key/mouse commands, capture and expect logic | `tests/unit/test_client.py` |
 | `vncdo` CLI — argument parsing, command dispatch | `tests/unit/test_command.py` |
-| `api.py` threaded wrapper, `loggingproxy.py` / `vnclog` | no unit file exists yet — say so in the PR |
+| `api.py` threaded wrapper | `tests/unit/test_api.py` |
+| `loggingproxy.py` / `vnclog` | `tests/unit/test_loggingproxy.py` |
 | Whole-client behaviour needing a live server | `tests/functional/` |
 
 ### Known harness limits
