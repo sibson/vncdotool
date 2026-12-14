@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import socket
 import unittest
 from struct import pack
 from unittest import TestCase, mock
@@ -234,6 +235,21 @@ class TestOutboundConnectDispatch(TestCase):
         mock_reactor.connectTCP.assert_called_once()
         host, port, client = mock_reactor.connectTCP.call_args.args
         self.assertEqual((host, port), ("localhost", 5900))
+        self.assertIs(client.server, self.server_proxy)
+
+    def test_a_unix_socket_dials_over_connectUNIX(self) -> None:
+        if not hasattr(socket, "AF_UNIX"):
+            self.skipTest("AF_UNIX not available")
+        self.factory.address_family = socket.AF_UNIX
+        self.factory.host = "/tmp/vnc.sock"
+
+        with mock.patch("vncdotool.loggingproxy.reactor") as mock_reactor:
+            self.server_proxy._connectOutbound()
+
+        mock_reactor.connectTCP.assert_not_called()
+        mock_reactor.connectUNIX.assert_called_once()
+        path, client = mock_reactor.connectUNIX.call_args.args
+        self.assertEqual(path, "/tmp/vnc.sock")
         self.assertIs(client.server, self.server_proxy)
 
     def test_a_websocket_url_dials_through_websocket_connect(self) -> None:

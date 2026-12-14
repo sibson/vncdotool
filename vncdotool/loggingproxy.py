@@ -333,6 +333,8 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
         if self.factory.address_family is websocket.WEBSOCKET:
             conn = websocket.connect(reactor, client, self.factory.host)
             conn.addErrback(lambda reason: client.clientConnectionFailed(None, reason))
+        elif hasattr(socket, "AF_UNIX") and self.factory.address_family == socket.AF_UNIX:
+            reactor.connectUNIX(self.factory.host, client)
         else:
             reactor.connectTCP(self.factory.host, self.factory.port, client)
 
