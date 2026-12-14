@@ -666,7 +666,7 @@ def build_proxy(options: argparse.Namespace) -> VNCLoggingServerFactory:
     factory.password_required = options.password_required
     factory.server_address = options.server
     factory.address_family = options.address_family
-    port = reactor.listenTCP(options.listen, factory)
+    port = reactor.listenTCP(options.listen, factory, interface=getattr(options, "bind", "127.0.0.1"))
     address = port.getHost()
     assert isinstance(address, (IPv4Address, IPv6Address))
     factory.listen_port = address.port
@@ -863,6 +863,12 @@ def vnclog() -> None:
         help="listen for client connections on PORT [%(default)s]",
     )
     parser.add_argument(
+        "--bind",
+        metavar="ADDR",
+        default="127.0.0.1",
+        help="interface to listen on [%(default)s], i.e. local connections only",
+    )
+    parser.add_argument(
         "--file-per-client",
         action="store_true",
         default=False,
@@ -931,7 +937,7 @@ def vnclog() -> None:
     factory = build_proxy(options)
     # stderr, because stdout may carry the recorded session (OUTPUT of `-`)
     print(
-        f"accepting connections on ::{factory.listen_port}",
+        f"accepting connections on {options.bind}::{factory.listen_port}",
         file=sys.stderr,
         flush=True,
     )
