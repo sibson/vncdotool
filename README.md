@@ -47,7 +47,7 @@ uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver
 <!-- mcp-name: io.github.sibson/vncdotool -->
 
 `-s` also takes a display, a port, IPv6, a Unix socket or a WebSocket URL; see
-[Server Addresses](https://vncdotool.readthedocs.io/en/latest/usage/#server-addresses).
+[Server Addresses](https://vncdotool.readthedocs.io/en/latest/vncdo/#-s-server).
 
 You can also take a screen capture with:
 

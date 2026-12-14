@@ -312,7 +312,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  0\tall actions completed\n"
             "  1\tunexpected error\n"
             "  2\tbad command line or unknown action\n"
-            "  3\tauthentication failed, or no terminal to ask for a password on\n"
+            "  3\tauthentication failed, or no terminal to ask for credentials on\n"
             "  10\tcould not connect: refused, unreachable, or name lookup failed\n"
             "  11\tconnection closed before the actions finished\n"
             "  20\tserver spoke something vncdo could not understand\n"

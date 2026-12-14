@@ -1,0 +1,473 @@
+# vncdo
+
+`vncdo` connects to one VNC server, runs a list of commands against it in
+order, and disconnects. Its options, environment and exit status are
+below; the commands and `.vdo` scripts are in the
+[Command Reference](commands.md), and [Usage](usage.md) goes by task.
+
+```
+vncdo [options] CMD CMDARGS... | FILE | -
+```
+
+Options go before the first command. Everything from the first command on is
+the command list, so an option written after a command is read as a command
+and exits 2 (`unknown cmd "--delay": options go before the commands`). A
+`--` ends the options explicitly.
+
+Each invocation is a new connection. The server's pointer stays where the
+last one left it, but vncdo does not know where that is and counts from
+(0, 0), so a `click` with no position is sent at (0, 0) and moves the
+pointer there. Give a pointer action its position in the same invocation:
+`vncdo click 1 100 100`, or `vncdo move 100 100 click 1`.
+
+`vncdotool` is the same program under another name. `mcp` as the first
+argument runs the [MCP server](mcp.md) instead, and everything after it is
+`vncdo-mcp`'s options.
+
+## Connecting
+
+### `-s`, `--server`
+
+`-s ADDRESS` names the server. The default is `VNCDOTOOL_SERVER`, or
+`127.0.0.1` (port 5900) when that is unset.
+
+--8<-- "docs/snippets/server-address.md"
+
+Quote an address the shell would otherwise read, such as brackets or a URL
+with a query:
+
+```
+> vncdo -s 10.11.12.13::5901 capture screen.png
+> vncdo -s '[::1]:3' capture screen.png
+> vncdo -s /run/user/1000/vnc.sock capture screen.png
+> vncdo -s 'ws://localhost:4444/vnc/c2ec57a?password=selenoid' capture screen.png
+> SSL_CERT_FILE=/etc/ssl/my-ca.pem vncdo -s wss://vnc.example.com/websockify capture screen.png
+```
+
+A server that refuses the connection, cannot be reached, or whose name does
+not resolve exits 10.
+
+### `-p`, `--password`
+
+`-p PASSWORD` is the password the server asks for. The default is
+`VNCDOTOOL_PASSWORD`. A password on the command line shows in `ps` and in
+the shell's history. Set the variable instead:
+
+```
+> export VNCDOTOOL_SERVER=10.11.12.13::5901 VNCDOTOOL_PASSWORD=sekrit
+> vncdo capture screen.png
+```
+
+A password the server rejects exits 3. A password given to a server that
+asks for none is not sent. When the server asks for a password and none
+was given, vncdo prompts for it, or exits 3 with no terminal to prompt on:
+see [Credentials Without a Terminal](#credentials-without-a-terminal).
+
+### `-u`, `--username`
+
+`-u USERNAME` is for servers that ask for a username as well as a password:
+the VeNCrypt subtypes `TLSPlain` and `X509Plain`, and macOS Screen Sharing.
+The default is `VNCDOTOOL_USERNAME`.
+
+### `-t`, `--timeout`
+
+`-t SECONDS` bounds each wait on the server, not the whole run: the
+handshake, and every `expect`, `rexpect`, `capture`, `rcapture` and
+`resize`, gives up after 60 seconds by default and names itself in the
+message, exiting 40. `stable` and `rstable` get that long beyond their
+window. `pause` is never bounded, and a run whose waits each finish in time
+can take as long as it needs. `VNCDOTOOL_TIMEOUT` sets a different default,
+`0` waits forever, and a negative number exits 2:
+
+```
+> vncdo -t 300 expect slow_boot.png
+> VNCDOTOOL_TIMEOUT=0 vncdo expect eventually.png
+```
+
+To cap a whole job, use your CI job's timeout or `timeout(1)`.
+
+### `--dialect`
+
+`--dialect NAME` speaks a variant of RFB that a server uses in place of the
+standard. It states the server's wire format rather than negotiating it,
+so a dialect the server does not use breaks the session: `--dialect
+kasmvnc` against TigerVNC loses the connection.
+
+| `--dialect` | for | what changes |
+|---|---|---|
+| `standard` (default) | every other server | nothing |
+| `kasmvnc` | KasmVNC | pointer events in KasmVNC's own format |
+| `vmware` | VMware consoles | handles a quirk in how VMware sends screen updates |
+
+KasmVNC stops answering after the first standard pointer event, so a
+KasmVNC server needs `--dialect kasmvnc` before it answers any pointer
+command. README's server support section says how far that gets.
+
+### `--quirk-apple-input-wait`
+
+`--quirk-apple-input-wait SECONDS` applies only to macOS Screen Sharing,
+recognised by the protocol version it announces (RFB 003.889). Screen
+Sharing drops input for a few seconds after it starts sending the screen,
+so against it vncdo asks for the screen as soon as it connects and waits
+SECONDS, 3 by default, before running the first command. `0` runs at once;
+a negative number exits 2. Other servers never wait.
+
+## Environment Variables
+
+Each of these supplies the default for an option. An option given on the
+command line wins over the environment.
+
+| Variable               | Option             |
+| ---------------------- | ------------------ |
+| `VNCDOTOOL_SERVER`     | [`-s`/`--server`](#-s-server)    |
+| `VNCDOTOOL_USERNAME`   | [`-u`/`--username`](#-u-username)  |
+| `VNCDOTOOL_PASSWORD`   | [`-p`/`--password`](#-p-password)  |
+| `VNCDOTOOL_DELAY`      | [`--delay`](#-delay)          |
+| `VNCDOTOOL_TIMEOUT`    | [`-t`/`--timeout`](#-t-timeout)   |
+| `VNCDOTOOL_SCALE_DOWN` | [`--scale-down`](#-scale-down)     |
+
+`SSL_CERT_FILE` names a PEM file of trust roots for `wss://` addresses; see
+[`-s`](#-s-server).
+
+## Credentials Without a Terminal
+
+When the server asks for a password, or a username and password, and they
+were not given, vncdo prompts for them on the terminal. With no terminal to
+prompt on -- CI, a container, a cron job -- it exits 3 at once instead,
+naming the options it needed. A piped script still gets its password
+prompt, since that reads the terminal, not stdin; a username is read from
+stdin, so with a piped script vncdo exits 3 asking for `-u` rather than
+take a line of the script. A VeNCrypt server that also offers a subtype
+needing no credentials gets that subtype rather than a prompt.
+
+## TLS, with VeNCrypt
+
+Servers that wrap the session in TLS offer the VeNCrypt *security type*.
+vncdo negotiates the subtypes `X509None`, `X509Vnc`, `X509Plain`,
+`TLSNone`, `TLSVnc` and `TLSPlain`, every one of which builds a TLS tunnel
+first. The bare `Plain` subtype puts the username and password on an
+unencrypted socket, so vncdo refuses it rather than offering a flag for it.
+SASL and Ident are not implemented. A server offering only subtypes vncdo
+declines ends the session naming each one and why.
+
+These options apply to VeNCrypt only. A `wss://` address is verified
+separately, as [`-s`](#-s-server) describes.
+
+### `--tls-ca-cert`
+
+`--tls-ca-cert FILE` verifies an X509 server certificate against the PEM
+trust roots in FILE instead of the system trust store. Either way the
+certificate must be issued for the address you dialled:
+
+```
+> vncdo --tls-ca-cert /etc/ssl/vnc-ca.pem -s $HOST -p $PASSWORD capture screen.png
+```
+
+### `--tls-insecure-skip-verify`
+
+The `TLS*` subtypes carry no certificate at all. vncdo refuses them, and
+refuses a certificate it cannot verify, unless given
+`--tls-insecure-skip-verify`. The traffic is still encrypted, but nothing
+tells the real server from a man in the middle:
+
+```
+> vncdo --tls-insecure-skip-verify -s $HOST -p $PASSWORD capture screen.png
+```
+
+## The Screen
+
+### `--encodings`
+
+By default vncdo offers `tight`, `zrle`, `hextile` and `raw`, all lossless,
+most compact first. `--encodings LIST` replaces that list, comma-separated,
+most preferred first, and the server picks from what you offered:
+
+```
+> vncdo --encodings tight,hextile,raw capture screen.png
+```
+
+Not every server speaks every encoding, so list several. The order is a
+preference: a server may send any encoding on the list, and one that has
+none of them sends raw, even when raw is not listed.
+
+The names are `raw`, `copyrect`, `rre`, `corre`, `hextile`, `zrle` and
+`tight`; any other exits 2, listing them. Two parts of tight are not
+implemented: the gradient filter and Tight Encoding Without Zlib. A rectangle
+using any of them ends the session with a message naming what arrived,
+exiting 20. The tight *security type*, which TightVNC servers want before
+they authenticate you, is not implemented either.
+
+### `--jpeg-quality`
+
+Some tight rectangles can be JPEG, which is lossy. vncdo decodes one only
+if it asked for a JPEG quality level; a rectangle arriving when it did not
+ends the session with a message naming it, exiting 20. A capture is
+therefore exact unless you request otherwise. `--jpeg-quality LEVEL` makes
+the request, on the RFB scale of 0 (low) to 9 (high):
+
+```
+> vncdo --encodings tight --jpeg-quality 8 capture screen.png
+```
+
+A level outside 0 to 9 exits 2, and so does `--jpeg-quality` with an
+`--encodings` list that leaves out `tight`, the only encoding that carries
+JPEG. It also turns on [`--blur`](#-blur) at radius 2: a JPEG frame
+differs from its target by more than a fuzz bound can tell from a wrong
+screen.
+
+### `--pixel-format`
+
+`--pixel-format FORMAT` asks the server to send pixels in FORMAT instead of
+the format it announces:
+
+| FORMAT | bits per pixel | layout |
+|---|---|---|
+| `bgrx8888` | 32 | 8 bits each of red, green and blue, blue in the low byte |
+| `rgbx8888` | 32 | 8 bits each of red, green and blue, red in the low byte |
+| `rgb565` | 16 | 5 bits red, 6 green, 5 blue |
+
+Without it vncdo accepts the server's format, and asks for `rgbx8888` only
+when it cannot decode the one announced. `rgb565` halves the bytes on the
+wire at the cost of color depth, and raises the default
+[fuzz](#-fuzz) to what 5- and 6-bit channels cannot express.
+
+### `-i`, `--incremental-refreshes`
+
+By default `capture` asks for the whole screen and saves once all of it has
+arrived. With `-i` it asks for an incremental update, which a server answers
+with only what changed, and saves as soon as the first update arrives.
+Whatever that update did not cover is saved as vncdo last held it: black,
+on a connection that has received nothing else. Only `capture` is affected.
+
+### `--disable-desktop-resizing`
+
+vncdo offers the DesktopSize and ExtendedDesktopSize pseudo-encodings, which
+let a server change the desktop's size during a session and tell the client.
+`--disable-desktop-resizing` leaves them out, for a server that mishandles
+them; a conforming server then keeps the desktop at its starting size for
+the session. [`resize`](commands.md#resize-width-height) needs
+ExtendedDesktopSize, so it cannot work with this option.
+
+## Captures and Matching
+
+### `--cursor`
+
+`--cursor MODE` says what a capture does about the mouse pointer:
+
+| `--cursor` | capture contains |
+|---|---|
+| `none` (default) | no pointer, on any server once a `move` has been sent |
+| `server` | whatever the server paints |
+| `local` | the shape the server sends, drawn by vncdo |
+
+```
+> vncdo --cursor local capture screenshot.png
+```
+
+vncdo asks for the cursor pseudo-encoding of RFC 6143 unless the mode is
+`server`. Servers such as x11vnc and libvncserver stop painting the pointer
+into the framebuffer once a client asks for that encoding, so with `none`
+they paint nothing, and on them `local` is pixel for pixel what `server`
+captures.
+TigerVNC and its forks, KasmVNC among them, paint the pointer into a
+client's framebuffer until that client sends a pointer event, so with
+`none` a connection that has not yet moved, clicked or dragged still
+captures it. Send a `move`, to any position, before the first `capture`,
+`expect` or `stable` to keep it out.
+
+`--localcursor` and `--nocursor` are still accepted, as aliases for
+`--cursor local` and `--cursor none`; given with a `--cursor` that says
+otherwise, or together, they exit 2.
+
+### `--fuzz`
+
+`--fuzz N` sets how far any one pixel may sit from its target for `expect`,
+`rexpect`, `stable` and `rstable` to call it a match, from 0 (exact) to 255.
+[`expect`](commands.md#expect-filename-fuzz) says what the bound measures. A
+FUZZ written after a command wins over `--fuzz` for that command. Without
+either, the bound is whatever the negotiated pixel format cannot express: 0
+for 8 bits a channel, more for [`rgb565`](#-pixel-format). A bound outside
+0 to 255 exits 2.
+
+```
+> vncdo --fuzz 16 expect somescreen.png
+```
+
+### `--blur`
+
+`--blur RADIUS` blurs both images by RADIUS before `expect`, `rexpect`,
+`stable` or `rstable` compares them, which is what carries a match through
+a lossy encoding. The default is 2 with [`--jpeg-quality`](#-jpeg-quality)
+and 0 without; `0` turns it off, and a negative radius exits 2.
+
+```
+> vncdo --blur 3 expect somescreen.png
+```
+
+### `--scale-down`
+
+A computer-use model is given screenshots within a pixel budget and answers
+in that screenshot's coordinates. `--scale-down auto|WxH|N` runs the whole
+session on a shrunk copy of the screen.
+
+--8<-- "docs/snippets/scale-down.md"
+
+Every `capture` and `rcapture` is shrunk by N; the coordinates are those
+`move`, `click`, `dclick`, `mousedown`, `mouseup`, `drag`, `scroll`,
+`rcapture`, `rstable` and `rexpect` take, and `pointer` and `--json` report
+the pointer back as the same point:
+
+```
+> vncdo --scale-down auto capture s.png
+> vncdo --scale-down auto click 1 640 400
+```
+
+Every invocation of a session has to agree on N, or a click lands at a
+point the model never saw. `VNCDOTOOL_SCALE_DOWN` makes it the default, so
+one left-out flag cannot switch a call back to native pixels:
+
+```
+> export VNCDOTOOL_SCALE_DOWN=auto
+> vncdo capture s.png
+> vncdo click 1 640 400
+```
+
+A scaled-down capture records N in the PNG. `expect` and `rexpect` compare at
+their reference's N: an unstamped (native) reference compares natively, a
+stamped one shrinks the screen to match. A native session accepts a
+reference at any N. A scaled session accepts an unstamped one or one at its
+own N, and refuses any other, naming both.
+
+A [`scale-down`](commands.md#scale-down-autowxhn) line in a script does the
+same from that line on, so a script written in scaled mode replays with no
+flag; a `--scale-down` or `VNCDOTOOL_SCALE_DOWN` that contradicts it is
+refused, exit 2. Any value but `auto`, a box such as `1280x800`, or a whole
+number of 1 or more also exits 2.
+
+## Input
+
+### `--delay`
+
+`--delay MILLISECONDS` pauses between commands, between the keypresses of
+`type` and `typefile`, and between the repeats of `key KEY N`. The default
+is 10, or `VNCDOTOOL_DELAY`; `0` sends everything without pausing. Raise it
+for a server or an application that drops input sent too fast.
+
+### `-w`, `--warp`
+
+`-w FACTOR` divides the duration of every `pause`, so `--warp 2` halves
+them and `--warp 0.5` doubles them, for replaying a recorded script faster
+or slower than it was recorded. FACTOR must be more than 0: a negative one
+is accepted but the first `pause` it scales fails, exit 30, and `0` ends in
+a traceback, exit 1. It does not
+change `--delay`, the steps of `drag`, or any wait on the server.
+
+### `--force-caps`
+
+Some servers type a capital letter's keysym as its lowercase letter.
+`--force-caps` sends each capital, and each of the shifted symbols of a US
+keyboard (`~!@#$%^&*()_+{}|:"<>?`), as `shift-` and the key, in every command
+that sends keys.
+
+## Running
+
+### `-C`, `--workdir`
+
+`-C DIR` runs vncdo from DIR, which must exist: a script file and the
+relative paths of `capture`, `rcapture`, `expect` and `rexpect` are read
+and written there, so `vncdo -C outputs test.vdo` replays a script whose
+lines name references bare. A DIR that does not exist exits 2.
+
+The MCP server takes `-C` too, with a different meaning: there it is the
+directory a `screenshot` may save into ([`vncdo-mcp`](mcp.md#leaving-a-script-behind)).
+
+### `--json`
+
+`--json` prints one JSON object on stdout when the run ends, whether it
+succeeded or not, for a script or an agent to parse instead of reading
+stderr:
+
+```
+> vncdo --json move 640 400 capture s.png
+{"exit_status": 0,
+ "desktop": {"name": "x11", "width": 1280, "height": 800, "scale_factor": 1},
+ "pointer": {"x": 640, "y": 400},
+ "captures": [{"path": "s.png", "width": 1280, "height": 800}],
+ "error": null}
+```
+
+(printed on one line; wrapped here). `exit_status` is the process's own exit
+status. `desktop` is null when the connection never completed, and
+`pointer` with it. `captures` lists every file written, with the size
+written. On failure `error` is `{"kind", "message", "command"}`: `kind` is
+the exit status's name from [the table](#exit-status), `message` what
+stderr says, and `command` the command that failed as typed
+(`expect done.png 5`), or null when none had started, written back as a
+shell would quote it. A failing `type` gives the length of its text rather
+than the text, which may be a password. A usage error found once the
+options are read, such as an unknown command, still prints the object, with
+`kind` `USAGE`; one in the options themselves, such as an unknown option,
+exits 2 with stdout empty, since `--json` was not yet known. With `--json`
+the `pointer` command prints nothing of its own; its answer is in the
+object.
+
+Without `--json`, vncdo prints nothing on stdout but what `pointer` asks
+for, `--version` and `-h`.
+
+### `-v`, `--verbose`
+
+`-v` logs what vncdo does to stderr: once for progress (connecting, the
+server's pixel format), twice for debugging detail. Errors are printed
+whatever the verbosity.
+
+### `--logfile`
+
+`--logfile FILE` sends the log to FILE instead of stderr, rotating it at
+5 MiB and keeping five old files beside it, and records there any error
+vncdo did not expect, with its traceback. It changes where the log goes,
+not how much of it there is: without `-v` little is logged. The error a
+failed run ends with is still printed on stderr, except an unexpected one
+(exit 1), whose traceback goes only to FILE.
+
+```
+> vncdo -vv --logfile vncdo.log expect login.png
+```
+
+### `--version`, `-h`, `--help`
+
+`--version` prints the version and exits. `-h` prints a one-line summary of
+each option, the common commands, and the exit codes.
+
+## Exit Status
+
+vncdo exits 0 when every action completed. Failures are grouped by cause, so
+a script can tell a server that is down from one that rejected the password:
+
+```
+> vncdo -s $HOST -p $PASSWORD type hello
+> case $? in
+>   0)  echo "done" ;;
+>   3)  echo "wrong password" ;;
+>   1?) echo "cannot reach $HOST" ;;
+>   *)  echo "failed" ;;
+> esac
+```
+
+| Code | Name | Meaning |
+| ---- | ---- | ------- |
+| 0    | `SUCCESS` | all actions completed |
+| 1    | `ERROR` | unexpected error |
+| 2    | `USAGE` | bad command line or unknown action |
+| 3    | `AUTHENTICATION_FAILED` | authentication failed, or no terminal to ask for credentials on |
+| 10   | `CONNECTION_FAILED` | could not connect: refused, unreachable, or name lookup failed |
+| 11   | `CONNECTION_LOST` | connection closed before the actions finished |
+| 20   | `PROTOCOL_ERROR` | server spoke something vncdo could not understand |
+| 30   | `COMMAND_FAILED` | an action failed, such as writing a capture to an unwritable path |
+| 40   | `TIMEOUT` | connecting, or a wait on the server, took longer than [`--timeout`](#-t-timeout) |
+
+The name is the `kind` that `--json` and the MCP server report. Apart from
+1, single digits are for things you supplied: the command line and the
+credentials.
+Failures out on the wire are grouped in tens by cause, so new codes can be
+added to a group later. Match on the group when you only care about the
+category.
