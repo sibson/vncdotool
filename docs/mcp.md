@@ -33,13 +33,23 @@ and for a client configured with JSON:
 }
 ```
 
-The machine is chosen when the server starts, never by a tool call: `-s`
-takes any [address `vncdo -s` does](vncdo.md#-s-server), and the password, username, server and
-timeout also come from `VNCDOTOOL_PASSWORD`, `VNCDOTOOL_USERNAME`,
-`VNCDOTOOL_SERVER` and `VNCDOTOOL_TIMEOUT`. The TLS options,
-`--dialect` and `--force-caps` are `vncdo`'s. A KasmVNC or VMware server
-needs its `--dialect` before any pointer tool works. A second machine is a
-second configured server.
+The machine is chosen when the server starts, never by a tool call. A
+second machine is a second configured server. The options are `vncdo`'s,
+with the same environment variables, and mean what
+[vncdo](vncdo.md) says they do, except where noted. It takes no others:
+
+| Option | Environment | |
+|---|---|---|
+| [`-s`, `--server`](vncdo.md#-s-server) | `VNCDOTOOL_SERVER` | |
+| [`-p`, `--password`](vncdo.md#-p-password) | `VNCDOTOOL_PASSWORD` | never prompted for; see [Errors](#errors) |
+| [`-u`, `--username`](vncdo.md#-u-username) | `VNCDOTOOL_USERNAME` | never prompted for |
+| [`-t`, `--timeout`](vncdo.md#-t-timeout) | `VNCDOTOOL_TIMEOUT` | bounds each wait a tool makes |
+| [`--scale-down`](vncdo.md#-scale-down) | `VNCDOTOOL_SCALE_DOWN` | `auto` by default, where `vncdo`'s is off |
+| [`--tls-ca-cert`](vncdo.md#-tls-ca-cert) | | |
+| [`--tls-insecure-skip-verify`](vncdo.md#-tls-insecure-skip-verify) | | |
+| [`--dialect`](vncdo.md#-dialect) | | a KasmVNC server needs it before it answers any pointer tool |
+| [`--force-caps`](vncdo.md#-force-caps) | | |
+| `-C`, `--workdir` | | not `vncdo`'s: the directory `screenshot` may save into, as [Leaving a Script Behind](#leaving-a-script-behind) describes |
 
 ## Tools
 
