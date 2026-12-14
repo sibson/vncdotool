@@ -53,7 +53,7 @@ apply.
 ## Running them
 
 Ask Claude: **"run the issue-triage evals"**. For each case it spawns two
-subagents in the same turn — one pointed at `.claude/skills/issue-triage/`, one
+subagents in the same turn — one pointed at the `issue-triage` skill, one
 with no skill as a baseline — saving outputs under
 `issue-triage-workspace/iteration-N/<eval-name>/{with_skill,without_skill}/`.
 Then it grades each assertion, aggregates, and shows the comparison.
@@ -129,11 +129,12 @@ Verified leads for future cases, not ground truth yet:
   stopped discriminating and is no longer earning its slot.
 - When a case fails, decide which is wrong — the skill or the expectation —
   before editing either.
-- **Baselines inside the repo can read the skill.** Iteration 1's case-3
-  baseline found `.claude/skills/issue-triage/` in the working tree, followed
-  it, and cited it — so that column measured nothing. Run `without_skill`
-  variants in a worktree with the skill directory removed, or treat baseline
-  parity with suspicion before retiring a case for non-discrimination.
+- **Baselines can reach the skill.** Every session lists it from
+  `~/.claude/skills/`, and `.claude/issue-triage.md` sits in the working tree.
+  Iteration 1's case-3 baseline followed the skill and cited it, so that
+  column measured nothing. Tell `without_skill` variants not to invoke the
+  skill or read the project file, and treat baseline parity with suspicion
+  before retiring a case for non-discrimination.
 - What actually separated skill from baseline in iteration 1 was not
   investigation quality (same model, same repo — the baselines matched) but
   the boundary behaviour: both baseline failures were draft comments that

@@ -1,7 +1,7 @@
 # issue-triage: vncdotool
 
-Project facts for the shared `issue-triage` skill, from the `agent-skills`
-plugin (sibson/agent-skills). The skill reads this file first. Edit the
+Project facts for the shared `issue-triage` skill from sibson/agent-skills.
+The skill reads this file first. Edit the
 process in that repo; edit this file here.
 
 ## Repository
