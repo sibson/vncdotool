@@ -5,10 +5,16 @@ vncdo-replay --server [options] CAPTURE.zip
 vncdo-replay [options] CAPTURE.zip [CMD CMDARGS...]
 ```
 
-Use `vncdo-replay` to reproduce a bug against a server you cannot run. The
-person who hit it records a capture against their server; vncdo-replay
-plays it back on a laptop, so vncdotool can be debugged, and a fix
-checked, against exactly what that server sent.
+vncdotool is tested against the VNC servers in `tests/servers/`. When it
+misbehaves against one that is not there -- RealVNC, Proxmox, a vendor's
+embedded server -- the user who hit the problem records the session with
+[`vnclog --capture-raw`](vnclog.md#-capture-raw) and attaches the archive
+to the issue. A maintainer replays it: `vncdo-replay --server` sends the
+bytes that server sent, and `vncdo-replay` without it sends the commands
+the original client sent, so vncdotool meets the same server responses on
+the maintainer's machine, where the bug can be debugged and a fix checked
+against it. The replay holds only what the original session asked for; see
+[What Replay Cannot Reproduce](#what-replay-cannot-reproduce).
 
 `vncdo-replay` plays back a capture archive, the `.zip` that
 [`vnclog --capture-raw`](vnclog.md#-capture-raw) writes. With `--server` it
