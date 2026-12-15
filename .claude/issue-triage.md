@@ -21,6 +21,12 @@ reach, but RFB is a byte protocol: when the report carries a `-v` log or a
 byte trace, the server's misbehaviour is often replayable as bytes fed
 straight into `RFBClient`.
 
+## Release
+
+Blockers: issues labelled `release-blocker`.
+due_months: 3
+overdue_months: 6
+
 ## Step 1: versions to pull out
 
 vncdotool, python and platform versions, and the VNC **server** and its
