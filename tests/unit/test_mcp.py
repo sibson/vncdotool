@@ -234,7 +234,7 @@ REFUSED_ARGV: dict[str, list[str]] = {
     "negative_timeout": ["--timeout", "-1"],
     "fractional_scale_factor": ["--scale-down", "1.5"],
     "unknown_dialect": ["--dialect", "rdp"],
-    "env_secret_source": ["--secret", "LOGIN=env:CI_LOGIN"],
+    "unknown_secret_source": ["--secret", "LOGIN=vault:x"],
     "secret_without_a_source": ["--secret", "LOGIN"],
 }
 

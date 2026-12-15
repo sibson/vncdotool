@@ -52,6 +52,7 @@ class TestSources(unittest.TestCase):
 
 
 FAILING_SOURCES: dict[str, str] = {
+    "unset_variable": "env:NO_SUCH_SECRET_615",
     "missing_file": "file:/nonexistent/615/login",
     "command_exits_non_zero": "cmd:" + python(f"print({VALUE!r}); raise SystemExit(3)"),
     "command_not_found": "cmd:no-such-command-615",
@@ -94,9 +95,10 @@ class TestDeclaring(unittest.TestCase):
     def test_the_environment_declares_a_secret_by_its_value(self) -> None:
         self.assertEqual(Secrets.declared([], {"VNCDOTOOL_SECRET_CI_LOGIN": VALUE}).value("CI_LOGIN"), VALUE)
 
-    def test_env_is_not_a_source(self) -> None:
-        with self.assertRaises(SecretError):
-            parse_declaration("LOGIN=env:CI_LOGIN")
+    def test_env_reads_the_prefixed_variable(self) -> None:
+        secrets = Secrets.declared(["LOGIN=env:CI_LOGIN"], {})
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_SECRET_CI_LOGIN": VALUE, "CI_LOGIN": "unprefixed"}):
+            self.assertEqual(secrets.value("LOGIN"), VALUE)
 
     def test_a_flag_beats_the_environment(self) -> None:
         secrets = Secrets.declared(["LOGIN=cmd:" + python("print('from-flag')")], {"VNCDOTOOL_SECRET_LOGIN": VALUE})
@@ -112,7 +114,7 @@ REFUSED_DECLARATIONS: dict[str, str] = {
     "empty_name": "=file:x",
     "name_with_a_dash": "MY-LOGIN=file:x",
     "unknown_source": "LOGIN=vault:x",
-    "env_source": "LOGIN=env:CI_LOGIN",
+    "env_not_a_name": "LOGIN=env:CI-LOGIN",
     "bare_value": "LOGIN=hunter2",
     "empty_source": "LOGIN=file:",
 }

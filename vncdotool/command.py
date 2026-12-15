@@ -769,8 +769,8 @@ def add_secret_option(parser: argparse.ArgumentParser) -> None:
         action="append",
         default=[],
         metavar="NAME=SOURCE",
-        help="declare a secret to type by NAME, read from file:PATH, keychain:SERVICE/ACCOUNT "
-        "or cmd:COMMAND; VNCDOTOOL_SECRET_NAME declares one by its value",
+        help="declare a secret to type by NAME, read from env:VAR (VNCDOTOOL_SECRET_VAR), file:PATH, "
+        "keychain:SERVICE/ACCOUNT or cmd:COMMAND; VNCDOTOOL_SECRET_NAME declares one by its value",
     )
 
 

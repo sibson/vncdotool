@@ -372,21 +372,24 @@ comes from. It may be given more than once. SOURCE is one of:
 
 | Source | Value |
 |---|---|
+| `env:VAR` | the environment variable `VNCDOTOOL_SECRET_VAR`; `VAR` is letters, digits and `_` |
 | `file:PATH` | the file's contents, with one trailing newline removed |
 | `keychain:SERVICE/ACCOUNT` | the OS credential store: macOS Keychain, Windows Credential Locker, Secret Service on Linux. Needs `pip install 'vncdotool[keyring]'` |
 | `cmd:COMMAND` | what COMMAND prints, with one trailing newline removed. It runs without a shell and with no input, for `op read op://...`, `pass show ...` or `vault kv get ...` |
 
-The environment variable `VNCDOTOOL_SECRET_NAME` declares the secret `NAME`
-with its value, with no flag: `VNCDOTOOL_SECRET_CI_LOGIN` is the secret
-`CI_LOGIN`. A `--secret` of the same name wins over it. A NAME is letters,
-digits and `_`.
+A secret's environment variable is always `VNCDOTOOL_SECRET_` and a name.
+`VNCDOTOOL_SECRET_LOGIN` declares the secret `LOGIN` with its value, with no
+flag. A `--secret` of the same name wins over it. A NAME is letters, digits
+and `_`.
 
 > vncdo --secret LOGIN=keychain:lab-vnc/admin login.vdo
 >
-> VNCDOTOOL_SECRET_LOGIN=$CI_LOGIN vncdo login.vdo
+> vncdo --secret LOGIN=env:CI_LOGIN login.vdo
+>
+> VNCDOTOOL_SECRET_LOGIN=hunter2 vncdo login.vdo
 
 The script `login.vdo` holds `typesecret LOGIN` and runs unchanged under
-both. Each value is read when the script is read, before connecting, and
+all three; the second reads `VNCDOTOOL_SECRET_CI_LOGIN`. Each value is read when the script is read, before connecting, and
 kept only in memory. A malformed `--secret`, or a source that fails (a
 missing file, no credential store entry, a command exiting non-zero), exits
 2 naming the secret and its source, never a value.

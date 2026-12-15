@@ -1019,11 +1019,19 @@ class TestVncdoArgvParameter(unittest.TestCase):
 
         assert raised.exception.code == command.ExitStatus.USAGE
 
-    def test_an_env_secret_source_is_a_usage_error(self, reactor, connect) -> None:
+    def test_a_malformed_secret_is_a_usage_error(self, reactor, connect) -> None:
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
-            command.vncdo(['--secret', 'LOGIN=env:CI_LOGIN', 'typesecret', 'LOGIN'])
+            command.vncdo(['--secret', 'LOGIN=vault:x', 'typesecret', 'LOGIN'])
 
         assert raised.exception.code == command.ExitStatus.USAGE
+
+    def test_an_env_secret_reads_the_prefixed_variable(self, reactor, connect) -> None:
+        with mock.patch.dict('os.environ', {'VNCDOTOOL_SECRET_CI_LOGIN': 'hunter2'}), \
+                mock.patch('vncdotool.command.build_tool') as build_tool:
+            with self.assertRaises(SystemExit):
+                command.vncdo(['--secret', 'LOGIN=env:CI_LOGIN', 'typesecret', 'LOGIN'])
+            options = build_tool.call_args.args[0]
+            self.assertEqual(options.secrets.value('LOGIN'), 'hunter2')
 
     def test_the_environment_declares_a_secret_for_typesecret(self, reactor, connect) -> None:
         with mock.patch.dict('os.environ', {'VNCDOTOOL_SECRET_CI_LOGIN': 'hunter2'}), \

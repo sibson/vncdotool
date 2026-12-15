@@ -8,7 +8,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 ENV_PREFIX = "VNCDOTOOL_SECRET_"
-SOURCES = ("file", "keychain", "cmd")
+SOURCES = ("env", "file", "keychain", "cmd")
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
@@ -23,11 +23,18 @@ def parse_declaration(text: str) -> tuple[str, str]:
     scheme, colon, rest = source.partition(":")
     if not colon or scheme not in SOURCES or not rest:
         raise SecretError(f"--secret {name}: the source is {', '.join(f'{s}:...' for s in SOURCES)}, not {source!r}")
+    if scheme == "env" and not NAME.match(rest):
+        raise SecretError(f"--secret {name}: env takes a NAME, read from {ENV_PREFIX}NAME, not {rest!r}")
     return name, source
 
 
 def read_source(source: str) -> str:
     scheme, _, rest = source.partition(":")
+    if scheme == "env":
+        variable = ENV_PREFIX + rest
+        if variable not in os.environ:
+            raise SecretError(f"{variable} is not set")
+        return os.environ[variable]
     if scheme == "file":
         try:
             return Path(rest).expanduser().read_text().removesuffix("\n")
