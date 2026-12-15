@@ -1157,6 +1157,8 @@ def vncdo(argv: list[str] | None = None) -> None:
         parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
     if options.quirk_apple_input_wait < 0:
         parser.error(f"--quirk-apple-input-wait takes 0 or more seconds, not {options.quirk_apple_input_wait:g}")
+    if not options.warp > 0:
+        parser.error(f"--warp takes a factor greater than 0, not {options.warp:g}")
 
     log.info("connecting to %s", format_address(options.host, options.port, options.address_family))
 
