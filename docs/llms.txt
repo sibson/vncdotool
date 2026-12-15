@@ -23,6 +23,7 @@
 ## Optional
 
 - [Installation](https://vncdotool.readthedocs.io/en/latest/install/)
+- [Upgrading](https://vncdotool.readthedocs.io/en/latest/upgrading/): what to change in a script or caller written for an older release
 - [vnclog](https://vncdotool.readthedocs.io/en/latest/vnclog/): record a session from a VNC viewer as a `.vdo` script
 - [Capturing a Session](https://vncdotool.readthedocs.io/en/latest/capture/): `vnclog --capture-raw`, recording a session's wire bytes for a bug report
 - [vncdo-replay](https://vncdotool.readthedocs.io/en/latest/vncdo-replay/): replaying such a capture

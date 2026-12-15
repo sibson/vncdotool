@@ -11,6 +11,13 @@ form `CHANGELOG.md` uses:
     Fix `vncdo` spinning at 100% CPU when an RFB 3.8 server refuses
     authentication with an empty reason string; it now exits 3 (@sibson, #262)
 
+A change that breaks a script, a `.vdo` file or a Python caller starts with
+`[BREAKING]`, says in one sentence what broke, and ends "see Upgrading",
+with no URL. The steps go under a heading in `docs/upgrading.md`, in its
+`## Unreleased` section (add the section if it is missing). `[WARNING]`
+marks a change users will notice that does not break what worked.
+`specs/docs-structure.md` has the rule.
+
 Wrap lines however you like; they are joined into one line and a leading `- `
 is added for you. `make changes-preview` shows the unreleased section with
 every fragment folded in. `make release` writes the fragments into

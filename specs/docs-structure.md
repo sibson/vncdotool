@@ -10,7 +10,8 @@ Every fact has one home. Any other page that needs the fact links to that
 home, or includes a shared fragment from `docs/snippets/` when the reader
 should not have to leave the page. Every page has one job, and the job decides
 which facts belong there. Docs describe how things work now; history goes in
-`CHANGELOG.md` and commit messages.
+`CHANGELOG.md` and commit messages. `upgrading.md` is the one page about the
+past, and only the part of it a user has to act on.
 
 ## Pages and their jobs
 
@@ -27,12 +28,33 @@ which facts belong there. Docs describe how things work now; history goes in
 | `capture.md` | task guide: a capture for a bug report | the steps, what the archive holds and strips; links to `vnclog.md` and `vncdo-replay.md` for flags |
 | `library.md` | task guide for Python callers | `api.connect`, the one-thread rule, waits and timeouts from Python |
 | `api.md` | generated API reference | mkdocstrings output, nothing hand-written |
+| `upgrading.md` | what to change when upgrading | one section per release with a breaking change, one heading per change: what changed, and what a script, `.vdo` file or Python caller does about it. Links to the reference for current behaviour. |
+| `CHANGELOG.md` (also `history.md`) | what changed in each release | one line per change; a breaking one is marked `[BREAKING]`, or `[WARNING]` when nothing that worked stops working, and ends "see Upgrading" instead of carrying the steps |
 | `docs/llms.txt` | index and instructions for models | links to the pages above, plus the guidance only a model needs, written as instructions; no facts restated |
 | `specs/*.md` | decisions and their reasons | what was chosen, what was rejected and why, measurements. Links to the docs for current behaviour rather than restating it. |
 
 The site nav groups these into Guides (usage, mcp, library, capture),
 Reference (vncdo, commands, vnclog, vncdo-replay, api), and the README,
-install, history and contributing pages around them.
+install, upgrading, history and contributing pages around them.
+
+## Breaking changes
+
+A breaking change gets a one-line `[BREAKING]` changelog fragment and a
+heading in `upgrading.md` under `## Unreleased`, which `make release`
+renames to the version. The fragment says in one sentence what broke and
+ends "see Upgrading"; the heading holds what to do, with an example where the
+fix is not a one-word rename. The fragment carries no URL: a changelog line
+is read in a terminal and a release note as often as on the site, and the
+page's headings follow the changelog's wording closely enough to find by
+eye. A removed option stays registered with its help
+suppressed and exits 2 with that heading's URL, so a script using it learns
+where to look rather than getting argparse's generic error.
+Headings are plain text, so their anchors stay stable when the section
+around them is renamed at release.
+
+`upgrading.md` starts at 1.4.0; earlier breaks, and dropping a Python
+version, which the package metadata already enforces at install time, are
+left to the changelog.
 
 ## Where the split falls
 
