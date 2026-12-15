@@ -123,6 +123,4 @@ claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver -
 An agent that should leave a replayable test appends each `vdo` once the
 step has worked to `DIR/test.vdo`, under a `scale-down` line giving the
 server's `--scale-down` value (`scale-down auto` by default), and
-`vncdo DIR/test.vdo`, run from the directory the server ran in, replays it
-with no model in the loop. `vncdo` reads every path from its working
-directory, not from the script's.
+`vncdo -C DIR test.vdo` replays it with no model in the loop.
