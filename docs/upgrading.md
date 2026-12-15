@@ -1,0 +1,100 @@
+# Upgrading
+
+Each release that breaks something a script, a `.vdo` file or a Python
+caller relies on has a section here, with what changed and what to change on
+your side. [Release History](history.md) gives each of these changes one
+line, marked `[BREAKING]` or `[WARNING]`. Upgrading across several releases,
+read every section from the one after yours up to the one you are installing.
+
+## 2.0.0
+
+### vncdo --timeout bounds each wait
+
+`--timeout` used to bound the whole run and had no default. It now bounds
+each wait on the server -- the handshake, `expect`, `rexpect`, `capture`,
+`rcapture` and `resize` -- and defaults to 60 seconds; a wait that runs out
+exits 40.
+
+- A run with one wait longer than a minute, such as a boot or an install,
+  needs `-t SECONDS` or `VNCDOTOOL_TIMEOUT`; `-t 0` waits forever.
+- A `-t` you set to cap a whole run now caps each wait instead. Cap the run
+  with your CI job's timeout or `timeout(1)`.
+
+See [`--timeout`](vncdo.md#-t-timeout).
+
+### expect matches pixel by pixel
+
+`expect` and `rexpect` used to compare histograms by their root-mean-square
+difference. They now compare pixel by pixel, and FUZZ is how far any one
+pixel may sit from its target, from 0 to 255
+([`expect`](commands.md#expect-filename-fuzz) says what the bound
+measures). `expect screen.png 0` still means an exact
+match, but a larger number is on a different scale: re-pick it, starting from
+the default, and add [`--blur`](vncdo.md#-blur) for a lossy encoding.
+
+From Python, `expectScreen` and `expectRegion` take `fuzz=` and `blur=`;
+`maxrms=` is gone and raises `TypeError`. See [`--fuzz`](vncdo.md#-fuzz).
+
+### RFBClient subclasses get a pixel format
+
+For a subclass of `RFBClient` or `VNCDoToolClient`:
+
+- `updateRectangle(x, y, width, height, data, pixel_format)` takes the
+  `PixelFormat` its bytes are in, and is called once per rectangle for every
+  encoding. `fillRectangle` is no longer called for them. Add the parameter
+  and decode `data` by it. A subclass overriding either method gets a
+  `FutureWarning` naming
+  [issue #385](https://github.com/sibson/vncdotool/issues/385), where to say
+  so if you cannot migrate.
+- `VNCDoToolClient.image_mode` is gone.
+- `vncdotool.rfb.Rect` is gone: annotate a rectangle as
+  `tuple[int, int, int, int]`.
+- Private message handlers such as `_handleServerCutText` and
+  `_handleServerFence` are no longer called. Override the public hooks
+  instead, such as `copy_text` and `bell`.
+
+### A password starting with a dash needs the attached spelling
+
+`vncdo -p -secret` now exits 2, reading `-secret` as an option. Write
+`-p-secret` or `--password=-secret`, or set `VNCDOTOOL_PASSWORD`.
+
+### vncdo-replay options go before the archive
+
+`vncdo-replay` reads its own options before the archive or after the
+command list, not between them: `vncdo-replay -v ARCHIVE CMD`, not
+`vncdo-replay ARCHIVE -v CMD`.
+
+### vncdo offers more encodings by default
+
+A `[WARNING]` rather than a break: vncdo offers `tight,zrle,hextile,raw`
+instead of Raw alone. All four are lossless, and need more CPU to decode
+than Raw. A server that mishandles one of them goes back to the old
+behaviour with `--encodings raw`. See [`--encodings`](vncdo.md#-encodings).
+
+### A bad command argument exits 2
+
+A `[WARNING]` rather than a break: a command missing an argument, or given a
+non-number where it takes one (`click`, `move 10`, `move a b`), exits 2 with
+a usage message instead of a traceback and exit 1. A script that checked for
+1 checks for 2.
+
+## 1.4.0
+
+### vncdo exit codes say what went wrong
+
+Exit codes are grouped by cause. A script reading them sees new values:
+
+| Case | Before | Now |
+|---|---|---|
+| authentication failed | 0 | 3 |
+| connection closed before the commands finished | 0 | 11 |
+| unknown command | 1 | 2 |
+
+A script that took 0 to mean success was already being told success for a
+failed login. See [Exit Status](vncdo.md#exit-status) for the groups.
+
+### vnclog --forever is renamed --file-per-client
+
+`--forever` now exits 2. Pass `--file-per-client`, which records each client
+connection to its own `.vdo` in OUTPUT, a directory. It never controlled how
+long vnclog ran: vnclog accepts connections until it is stopped.

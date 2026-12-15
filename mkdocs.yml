@@ -32,6 +32,7 @@ nav:
       - vnclog: vnclog.md
       - vncdo-replay: vncdo-replay.md
       - Python API: api.md
+  - Upgrading: upgrading.md
   - Release History: history.md
   - Contributing: contributing.md
 

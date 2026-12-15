@@ -1,0 +1,2 @@
+Add an Upgrading page to the docs: what to change in a script, `.vdo` file
+or Python caller for each breaking change since 1.4.0 (@sibson)
