@@ -82,8 +82,8 @@ def _diff(rows: List[Row], refs: Sequence[str]) -> None:
     else:
         raise SystemExit("need two records to diff")
 
-    counts_before: Dict[str, int] = before.get("calls", {})  # type: ignore[assignment]
-    counts_after: Dict[str, int] = after.get("calls", {})  # type: ignore[assignment]
+    counts_before: Dict[str, int] = before.get("calls", {})
+    counts_after: Dict[str, int] = after.get("calls", {})
     print(f"{str(before.get('commit'))[:7]} -> {str(after.get('commit'))[:7]}")
 
     changed = False

@@ -13,8 +13,6 @@ from unittest import TestCase, mock
 from vncdotool import replay
 from vncdotool.const import AuthTypes, MsgC2S, QemuClientMessage
 
-from tests.unit.utils import transport
-
 VERSION_33 = b"RFB 003.003\n"
 VERSION_38 = b"RFB 003.008\n"
 SERVER_INIT_640x480 = (
@@ -157,7 +155,7 @@ class TestReplayProtocol(TestCase):
         protocol = start(NONE_38)
 
         self.assertEqual(written(protocol), VERSION_38)
-        transport(protocol).loseConnection.assert_not_called()
+        protocol.transport.loseConnection.assert_not_called()
 
     def test_a_38_handshake_follows_the_client_replies(self) -> None:
         protocol = start(NONE_38)
@@ -218,7 +216,7 @@ class TestReplayProtocol(TestCase):
         protocol.dataReceived(UPDATE_REQUEST)
 
         self.assertEqual(written(protocol), before)
-        transport(protocol).loseConnection.assert_not_called()
+        protocol.transport.loseConnection.assert_not_called()
 
     def test_truncated_capture_sends_what_there_is_and_stops(self) -> None:
         """A corrupted capture must not blow up mid-connection."""
@@ -332,7 +330,7 @@ class TestVersionMatch(TestCase):
         with self.assertLogs(replay.log, "ERROR"):
             protocol.dataReceived(VERSION_33)
 
-        transport(protocol).loseConnection.assert_called_once()
+        protocol.transport.loseConnection.assert_called_once()
 
     def test_a_version_match_proceeds_as_normal(self) -> None:
         protocol = start(NONE_38, meta={"negotiated_version": [3, 8]})
@@ -343,7 +341,7 @@ class TestVersionMatch(TestCase):
         protocol.dataReceived(UPDATE_REQUEST)
 
         self.assertEqual(written(protocol), NONE_38)
-        transport(protocol).loseConnection.assert_not_called()
+        protocol.transport.loseConnection.assert_not_called()
 
     def test_an_archive_without_a_recorded_version_paces_off_the_live_reply(self) -> None:
         protocol = start(NONE_38)
@@ -354,4 +352,4 @@ class TestVersionMatch(TestCase):
         protocol.dataReceived(UPDATE_REQUEST)
 
         self.assertEqual(written(protocol), NONE_38)
-        transport(protocol).loseConnection.assert_not_called()
+        protocol.transport.loseConnection.assert_not_called()

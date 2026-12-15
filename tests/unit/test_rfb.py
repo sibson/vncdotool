@@ -435,13 +435,12 @@ class TestVeNCrypt(TestCase):
 
     def setUp(self) -> None:
         self.client = rfb.RFBClient()
-        self.transport = mock.Mock()
-        self.client.transport = self.transport
+        self.client.transport = mock.Mock()
         self.client.factory = rfb.RFBFactory(password="s3kr1t")
         self.client.factory.username = "alice"
         self.client.factory.tls_hostname = "vnc.example.com"
-        self.vncProtocolError = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
-        self.vncAuthFailed = self.enterContext(mock.patch.object(self.client, "vncAuthFailed"))
+        self.client.vncProtocolError = mock.Mock()
+        self.client.vncAuthFailed = mock.Mock()
 
     def feed(self, data: bytes) -> None:
         self.client._packet += data
@@ -449,7 +448,7 @@ class TestVeNCrypt(TestCase):
 
     def written(self) -> bytes:
         return b"".join(
-            call.args[0] for call in self.transport.write.call_args_list
+            call.args[0] for call in self.client.transport.write.call_args_list
         )
 
     def test_selects_x509_vnc_and_echoes_the_version_it_can_speak(self):
@@ -461,19 +460,19 @@ class TestVeNCrypt(TestCase):
             b"\x00\x02"  # VeNCrypt version the client speaks
             b"\x00\x00\x01\x05"  # VeNCryptSubtypes.X509_VNC
         )
-        self.vncProtocolError.assert_not_called()
+        self.client.vncProtocolError.assert_not_called()
 
     def test_x509_starts_tls_then_answers_the_challenge_inside_it(self):
         self.feed(vencrypt_offer(261))
         self.feed(b"\x01")  # TLS go-ahead
-        self.transport.startTLS.assert_called_once()
+        self.client.transport.startTLS.assert_called_once()
 
         self.feed(b"\x00" * 16)  # VNC authentication challenge
 
         assert self.written().endswith(
             rfb.des_encrypt(rfb._vnc_des("s3kr1t"), b"\x00" * 16)
         )
-        self.vncProtocolError.assert_not_called()
+        self.client.vncProtocolError.assert_not_called()
 
     def test_x509_none_finishes_at_the_security_result(self):
         self.client.factory.password = None
@@ -489,7 +488,7 @@ class TestVeNCrypt(TestCase):
     def test_plain_never_puts_the_credentials_on_an_unencrypted_socket(self):
         self.feed(vencrypt_offer(256))
 
-        self.transport.startTLS.assert_not_called()
+        self.client.transport.startTLS.assert_not_called()
         assert b"alices3kr1t" not in self.written()
         assert "in the clear" in self.reason()
         assert self.client._aborted
@@ -512,19 +511,19 @@ class TestVeNCrypt(TestCase):
         self.feed(vencrypt_offer(258))
         self.feed(b"\x01")  # TLS go-ahead
 
-        self.transport.startTLS.assert_called_once()
-        self.vncProtocolError.assert_not_called()
+        self.client.transport.startTLS.assert_called_once()
+        self.client.vncProtocolError.assert_not_called()
 
     def test_a_vnc_subtype_asks_for_the_password_when_none_was_given(self):
         self.client.factory.password = None
-        vncRequestPassword = self.enterContext(mock.patch.object(self.client, "vncRequestPassword"))
+        self.client.vncRequestPassword = mock.Mock()
 
         self.feed(vencrypt_offer(261))
         self.feed(b"\x01")  # TLS go-ahead
         self.feed(b"\x00" * 16)  # challenge
 
-        vncRequestPassword.assert_called_once_with()
-        self.vncProtocolError.assert_not_called()
+        self.client.vncRequestPassword.assert_called_once_with()
+        self.client.vncProtocolError.assert_not_called()
 
     def test_a_subtype_needing_no_credentials_is_preferred_to_asking(self):
         self.client.factory.password = None
@@ -558,7 +557,7 @@ class TestVeNCrypt(TestCase):
         self.feed(VENCRYPT_HEADER + b"\x00\x02" + b"\x00" + b"\x00")
 
         assert self.client._aborted
-        self.vncProtocolError.assert_called_once()
+        self.client.vncProtocolError.assert_called_once()
 
     def test_vencrypt_0_1_is_a_protocol_error(self):
         self.feed(VENCRYPT_HEADER + b"\x00\x01")
@@ -570,19 +569,19 @@ class TestVeNCrypt(TestCase):
         self.feed(VENCRYPT_HEADER + b"\x00\x02" + b"\x01")
 
         assert self.client._aborted
-        self.vncProtocolError.assert_called_once()
+        self.client.vncProtocolError.assert_called_once()
 
     def test_a_refused_subtype_is_a_protocol_error(self):
         self.feed(vencrypt_offer(261))
         self.feed(b"\x00")  # anything but 1 refuses
 
-        self.transport.startTLS.assert_not_called()
+        self.client.transport.startTLS.assert_not_called()
         assert self.client._aborted
 
     def test_bytes_arriving_before_the_tls_handshake_are_a_protocol_error(self):
         self.feed(vencrypt_offer(261) + b"\x01" + b"unexpected")
 
-        self.transport.startTLS.assert_not_called()
+        self.client.transport.startTLS.assert_not_called()
         assert self.client._aborted
 
     def test_a_failed_tls_handshake_is_reported_rather_than_waited_on(self):
@@ -599,7 +598,7 @@ class TestVeNCrypt(TestCase):
         self.feed(b"\x00" * 16)  # challenge
         self.feed(b"\x00\x00\x00\x01" + pack("!I", 6) + b"denied")
 
-        self.vncAuthFailed.assert_called_once_with(b"denied")
+        self.client.vncAuthFailed.assert_called_once_with(b"denied")
 
     def test_vencrypt_is_taken_over_a_plain_vnc_authentication(self):
         self.feed(
@@ -613,5 +612,5 @@ class TestVeNCrypt(TestCase):
         assert self.client._expected_len == 2
 
     def reason(self) -> str:
-        self.vncProtocolError.assert_called_once()
-        return self.vncProtocolError.call_args.args[0]
+        self.client.vncProtocolError.assert_called_once()
+        return self.client.vncProtocolError.call_args.args[0]

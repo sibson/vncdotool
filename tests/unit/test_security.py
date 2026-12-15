@@ -283,15 +283,15 @@ class ArdCredentialsFit:
 
     def test_server_reads_both_fields_back(self) -> None:
         exchange = ard_exchange(ard_client(self.username, self.password))
-        self.assertIs(exchange.outcome, True)  # type: ignore[attr-defined]
-        self.assertEqual(len(exchange.plaintext), 128)  # type: ignore[attr-defined]
+        self.assertIs(exchange.outcome, True)
+        self.assertEqual(len(exchange.plaintext), 128)
         for name, value, field in (
             ("username", self.username, exchange.plaintext[:64]),
             ("password", self.password, exchange.plaintext[64:]),
         ):
             encoded = value.encode("utf-8")
-            self.assertEqual(field[: len(encoded)], encoded, name)  # type: ignore[attr-defined]
-            self.assertEqual(field[len(encoded)], 0, f"{name} lost its terminator")  # type: ignore[attr-defined]
+            self.assertEqual(field[: len(encoded)], encoded, name)
+            self.assertEqual(field[len(encoded)], 0, f"{name} lost its terminator")
 
 
 class ArdCredentialsDoNotFit:
@@ -303,9 +303,9 @@ class ArdCredentialsDoNotFit:
 
     def test_nothing_reaches_the_wire(self) -> None:
         client = ard_client(self.username, self.password)
-        with self.assertRaises(security.SecurityError) as raised:  # type: ignore[attr-defined]
+        with self.assertRaises(security.SecurityError) as raised:
             ard_exchange(client)
-        self.assertIn(self.field, str(raised.exception))  # type: ignore[attr-defined]
+        self.assertIn(self.field, str(raised.exception))
         client.transport.write.assert_not_called()
 
 

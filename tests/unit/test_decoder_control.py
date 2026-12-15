@@ -25,6 +25,7 @@ class TestDesktopSize(unittest.TestCase):
         resize_rect = rect(0, 0, 8, 6, Encoding.PSEUDO_DESKTOP_SIZE)
         self.client.dataReceived(framebuffer_update([raw_rect, resize_rect]))
 
+        self.assertIsNotNone(self.client.screen)
         self.assertEqual(self.client.screen.size, (8, 6))
         self.assertEqual(self.client.rectanglePos, [(0, 0, 4, 4)])
 

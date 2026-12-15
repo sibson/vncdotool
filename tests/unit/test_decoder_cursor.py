@@ -40,14 +40,14 @@ class TestCursor(unittest.TestCase):
         self.assertEqual(self.client.rectanglePos, [(1, 1, 2, 2)])
 
     def test_a_cursor_larger_than_the_framebuffer_is_refused_before_buffering(self) -> None:
-        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
+        self.client.vncProtocolError = mock.Mock()
         handshake(self.client, 4, 4)
 
         self.client.dataReceived(
             framebuffer_update([rect(0, 0, 0xFFFF, 0xFFFF, Encoding.PSEUDO_CURSOR, b"")])
         )
 
-        protocol_error.assert_called_once()
+        self.client.vncProtocolError.assert_called_once()
 
 
 if __name__ == "__main__":

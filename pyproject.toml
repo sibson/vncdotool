@@ -93,6 +93,10 @@ module = ["tests.*"]
 strict_optional = false
 
 [[tool.mypy.overrides]]
+module = ["tests.unit.*"]
+disable_error_code = ["method-assign", "attr-defined"]
+
+[[tool.mypy.overrides]]
 module = ["Xlib", "Xlib.*"]
 ignore_missing_imports = true
 

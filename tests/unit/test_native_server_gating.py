@@ -44,7 +44,7 @@ class CIDetection:
     is_ci: bool
 
     def test_says_whether_this_is_ci(self) -> None:
-        self.assertEqual(running_in_ci(self.env), self.is_ci)  # type: ignore[attr-defined]
+        self.assertEqual(running_in_ci(self.env), self.is_ci)
 
 
 class NativeServerVerdict:
@@ -53,7 +53,7 @@ class NativeServerVerdict:
     is_ci: bool
 
     def test_skips_only_off_ci(self) -> None:
-        self.assertEqual(  # type: ignore[attr-defined]
+        self.assertEqual(
             absent_server_skips(self.server, self.env),
             not self.is_ci,
             f"{self.server.name} absent: a CI run must report a failure, a "
@@ -66,7 +66,7 @@ class ContainerServerVerdict:
     env: Mapping[str, str]
 
     def test_never_skips(self) -> None:
-        self.assertFalse(  # type: ignore[attr-defined]
+        self.assertFalse(
             absent_server_skips(self.server, self.env),
             f"{self.server.name} is started by `make servers-up`, so a run "
             "without it must fail rather than pass as green",

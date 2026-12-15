@@ -14,8 +14,6 @@ from vncdotool.client import VNCDoToolClient
 from vncdotool.const import Encoding
 from vncdotool.pixelformat import TPIXEL_FORMAT
 
-from tests.unit.utils import transport
-
 FIXTURE = (
     Path(__file__).resolve().parent
     / "fixtures" / "goldens" / "tigervnc-raw-bgrx8888"
@@ -104,17 +102,17 @@ class TestDecodeErrorHandling(TestCase):
 
     def test_decode_error_reports_and_disconnects(self) -> None:
         client = self.client
-        vncProtocolError = self.enterContext(mock.patch.object(client, "vncProtocolError"))
+        client.vncProtocolError = mock.Mock()
 
         def failing() -> Generator[int, bytes, None]:
             raise decoders.DecodeError("bogus subencoding")
-            yield 0  # pragma: no cover - never reached
+            yield  # pragma: no cover - never reached
 
         client._pump(None, failing(), lambda outcome: None, "this rectangle")
 
-        vncProtocolError.assert_called_once()
-        self.assertIn("bogus subencoding", vncProtocolError.call_args.args[0])
-        transport(client).loseConnection.assert_called_once()
+        client.vncProtocolError.assert_called_once()
+        self.assertIn("bogus subencoding", client.vncProtocolError.call_args.args[0])
+        client.transport.loseConnection.assert_called_once()
 
 
 class TestMultiYieldDecoders(TestCase):
@@ -123,7 +121,7 @@ class TestMultiYieldDecoders(TestCase):
 
     def test_a_decoder_is_resumed_with_each_block_in_turn(self) -> None:
         client = self.client
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.updateRectangle = mock.Mock()
         seen = []
 
         class TwoStep(decoders.PixelDecoder):
@@ -137,11 +135,11 @@ class TestMultiYieldDecoders(TestCase):
         client.dataReceived(b"cde")
 
         self.assertEqual(seen, [b"ab", b"cde"])
-        updateRectangle.assert_called_once()
+        client.updateRectangle.assert_called_once()
 
     def test_malformed_input_that_raises_from_unpack_is_diagnosed(self) -> None:
         client = self.client
-        vncProtocolError = self.enterContext(mock.patch.object(client, "vncProtocolError"))
+        client.vncProtocolError = mock.Mock()
 
         class Bogus(decoders.PixelDecoder):
             def decodePixels(self, target, pixel_format):
@@ -151,8 +149,8 @@ class TestMultiYieldDecoders(TestCase):
         pump(client, Bogus(), 0, 0, 1, 1)
         client.dataReceived(b"ab")
 
-        vncProtocolError.assert_called_once()
-        transport(client).loseConnection.assert_called_once()
+        client.vncProtocolError.assert_called_once()
+        client.transport.loseConnection.assert_called_once()
 
 
 class TestAbort(TestCase):
@@ -166,9 +164,9 @@ class TestAbort(TestCase):
 
     def _failing_client(self) -> rfb.RFBClient:
         client = self.client
-        self.vncProtocolError = self.enterContext(mock.patch.object(client, "vncProtocolError"))
-        self.updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
-        self.commitUpdate = self.enterContext(mock.patch.object(client, "commitUpdate"))
+        client.vncProtocolError = mock.Mock()
+        client.updateRectangle = mock.Mock()
+        client.commitUpdate = mock.Mock()
 
         class Failing(decoders.PixelDecoder):
             def decodePixels(self, target, pixel_format):
@@ -183,9 +181,9 @@ class TestAbort(TestCase):
 
         client.dataReceived(b"ab" + b"CDEFGHIJKLMNOP")
 
-        self.vncProtocolError.assert_called_once()
-        self.updateRectangle.assert_not_called()
-        self.commitUpdate.assert_not_called()
+        client.vncProtocolError.assert_called_once()
+        client.updateRectangle.assert_not_called()
+        client.commitUpdate.assert_not_called()
 
     def test_bytes_arriving_after_a_failed_decode_are_discarded(self) -> None:
         client = self._failing_client()
@@ -193,12 +191,12 @@ class TestAbort(TestCase):
 
         client.dataReceived(b"more bytes the server had already sent")
 
-        self.updateRectangle.assert_not_called()
-        self.assertEqual(self.vncProtocolError.call_count, 1)
+        client.updateRectangle.assert_not_called()
+        self.assertEqual(client.vncProtocolError.call_count, 1)
 
     def test_a_decoder_asking_for_a_negative_count_is_refused(self) -> None:
         client = self.client
-        vncProtocolError = self.enterContext(mock.patch.object(client, "vncProtocolError"))
+        client.vncProtocolError = mock.Mock()
 
         class Backwards(decoders.PixelDecoder):
             def decodePixels(self, target, pixel_format):
@@ -206,8 +204,8 @@ class TestAbort(TestCase):
 
         pump(client, Backwards(), 0, 0, 1, 1)
 
-        vncProtocolError.assert_called_once()
-        transport(client).loseConnection.assert_called_once()
+        client.vncProtocolError.assert_called_once()
+        client.transport.loseConnection.assert_called_once()
 
 
 class TestRectBufferValidation(TestCase):
@@ -227,8 +225,8 @@ class TestRectBufferValidation(TestCase):
         """
         client = self.client
         client.width, client.height = 64, 48
-        vncProtocolError = self.enterContext(mock.patch.object(client, "vncProtocolError"))
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.vncProtocolError = mock.Mock()
+        client.updateRectangle = mock.Mock()
 
         class Ordinary(decoders.PixelDecoder):
             def decodePixels(self, target, pixel_format):
@@ -236,9 +234,9 @@ class TestRectBufferValidation(TestCase):
 
         pump(client, Ordinary(), 0, 0, 65, 10)
 
-        vncProtocolError.assert_called_once()
-        transport(client).loseConnection.assert_called_once()
-        updateRectangle.assert_not_called()
+        client.vncProtocolError.assert_called_once()
+        client.transport.loseConnection.assert_called_once()
+        client.updateRectangle.assert_not_called()
 
     def test_a_zero_dimension_rectangle_is_not_an_error(self) -> None:
         client = self.client
@@ -264,29 +262,29 @@ class TestCopyRectPump(TestCase):
     def test_copyRectangle_called_with_wire_source_and_no_paint(self) -> None:
         client = self.client
         client.width, client.height = 64, 48
-        copyRectangle = self.enterContext(mock.patch.object(client, "copyRectangle"))
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.copyRectangle = mock.Mock()
+        client.updateRectangle = mock.Mock()
         decoder = client._decoders[Encoding.COPY_RECTANGLE]
 
         pump(client, decoder, 5, 6, 10, 20)
         client.dataReceived(pack("!HH", 1, 2))  # srcx, srcy
 
-        copyRectangle.assert_called_once_with(1, 2, 5, 6, 10, 20)
-        updateRectangle.assert_not_called()
+        client.copyRectangle.assert_called_once_with(1, 2, 5, 6, 10, 20)
+        client.updateRectangle.assert_not_called()
 
     def test_a_copy_from_outside_the_framebuffer_is_refused(self) -> None:
         client = self.client
         client.width, client.height = 64, 48
-        copyRectangle = self.enterContext(mock.patch.object(client, "copyRectangle"))
-        vncProtocolError = self.enterContext(mock.patch.object(client, "vncProtocolError"))
+        client.copyRectangle = mock.Mock()
+        client.vncProtocolError = mock.Mock()
 
         decoder = client._decoders[Encoding.COPY_RECTANGLE]
         pump(client, decoder, 0, 0, 10, 10)
         client.dataReceived(pack("!HH", 60, 0))
 
-        copyRectangle.assert_not_called()
-        vncProtocolError.assert_called_once()
-        transport(client).loseConnection.assert_called_once()
+        client.copyRectangle.assert_not_called()
+        client.vncProtocolError.assert_called_once()
+        client.transport.loseConnection.assert_called_once()
 
 
 class TestOnePastePerRectangle(TestCase):
@@ -299,30 +297,30 @@ class TestOnePastePerRectangle(TestCase):
 
     def test_single_call_with_negotiated_pixel_format(self) -> None:
         client = self.client
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.updateRectangle = mock.Mock()
         decoder = client._decoders[Encoding.RAW]
         width, height = 4, 3
         pixels = bytes(range(width * height * client.bypp))
 
         pump(client, decoder, 0, 0, width, height)
         client.dataReceived(pixels[:5])
-        updateRectangle.assert_not_called()
+        client.updateRectangle.assert_not_called()
         client.dataReceived(pixels[5:])
 
-        updateRectangle.assert_called_once_with(
+        client.updateRectangle.assert_called_once_with(
             0, 0, width, height, pixels, client.pixel_format
         )
 
     def test_the_rectangle_lands_where_the_wire_said(self) -> None:
         client = self.client
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.updateRectangle = mock.Mock()
         decoder = client._decoders[Encoding.RAW]
         pixels = bytes(range(2 * 2 * client.bypp))
 
         pump(client, decoder, 7, 9, 2, 2)
         client.dataReceived(pixels)
 
-        updateRectangle.assert_called_once_with(7, 9, 2, 2, pixels, client.pixel_format)
+        client.updateRectangle.assert_called_once_with(7, 9, 2, 2, pixels, client.pixel_format)
 
 
 class TestRectBufferReuse(TestCase):
@@ -361,7 +359,7 @@ class TestDecodersThatSkipTheBuffer(TestCase):
 
     def test_a_buffered_decoder_still_decodes(self) -> None:
         client = make_pump_client()
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.updateRectangle = mock.Mock()
 
         class Ordinary(decoders.PixelDecoder):
             def decodePixels(self, target, pixel_format):
@@ -372,7 +370,7 @@ class TestDecodersThatSkipTheBuffer(TestCase):
         pump(client, Ordinary(), 0, 0, 2, 2)
         client.dataReceived(pixels)
 
-        updateRectangle.assert_called_once_with(
+        client.updateRectangle.assert_called_once_with(
             0, 0, 2, 2, pixels, client.pixel_format
         )
         self.assertNotEqual(client._rect_backing, bytearray())
@@ -382,13 +380,13 @@ class TestDecodersThatSkipTheBuffer(TestCase):
         this holds the shortcut in place.
         """
         client = make_pump_client()
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.updateRectangle = mock.Mock()
 
         pixels = bytes(range(2 * 2 * client.bypp))
         pump(client, client._decoders[Encoding.RAW], 0, 0, 2, 2)
         client.dataReceived(pixels)
 
-        updateRectangle.assert_called_once_with(
+        client.updateRectangle.assert_called_once_with(
             0, 0, 2, 2, pixels, client.pixel_format
         )
         self.assertEqual(client._rect_backing, bytearray())
@@ -400,15 +398,15 @@ class TestDecodersThatSkipTheBuffer(TestCase):
         """
         client = make_pump_client()
         client.width, client.height = 64, 48
-        vncProtocolError = self.enterContext(mock.patch.object(client, "vncProtocolError"))
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.vncProtocolError = mock.Mock()
+        client.updateRectangle = mock.Mock()
 
         decoder = client._decoders[Encoding.RAW]
         pump(client, decoder, 0, 0, 65, 10)
 
-        vncProtocolError.assert_called_once()
-        transport(client).loseConnection.assert_called_once()
-        updateRectangle.assert_not_called()
+        client.vncProtocolError.assert_called_once()
+        client.transport.loseConnection.assert_called_once()
+        client.updateRectangle.assert_not_called()
 
 
 class TestWholeRectPump(TestCase):
@@ -417,68 +415,68 @@ class TestWholeRectPump(TestCase):
 
     def test_the_rectangle_carries_the_decoders_format_not_the_negotiated_one(self) -> None:
         client = self.client
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.updateRectangle = mock.Mock()
 
         pump(client, FakeWholeRect(), 3, 4, 2, 2)
         client.dataReceived(b"\x10\x20\x30\x00")
 
-        updateRectangle.assert_called_once_with(
+        client.updateRectangle.assert_called_once_with(
             3, 4, 2, 2, b"\x10\x20\x30" * 4, TPIXEL_FORMAT
         )
         self.assertNotEqual(TPIXEL_FORMAT.bypp, client.pixel_format.bypp)
 
     def test_no_buffer_is_allocated(self) -> None:
         client = self.client
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.updateRectangle = mock.Mock()
 
         pump(client, FakeWholeRect(), 0, 0, 8, 8)
         client.dataReceived(b"\x10\x20\x30\x00")
 
-        updateRectangle.assert_called_once()
+        client.updateRectangle.assert_called_once()
         self.assertEqual(client._rect_backing, bytearray())
 
     def test_nothing_is_painted_until_the_rectangle_is_complete(self) -> None:
         client = self.client
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.updateRectangle = mock.Mock()
 
         pump(client, FakeWholeRect(), 0, 0, 2, 2)
         client.dataReceived(b"\x10\x20\x30")
 
-        updateRectangle.assert_not_called()
+        client.updateRectangle.assert_not_called()
 
         client.dataReceived(b"\x01")
 
-        updateRectangle.assert_called_once_with(
+        client.updateRectangle.assert_called_once_with(
             0, 0, 2, 2, b"\xef\xdf\xcf" * 4, TPIXEL_FORMAT
         )
 
     def test_the_rectangle_is_recorded_and_the_update_continues(self) -> None:
         client = self.client
-        self.enterContext(mock.patch.object(client, "updateRectangle"))
-        commitUpdate = self.enterContext(mock.patch.object(client, "commitUpdate"))
+        client.updateRectangle = mock.Mock()
+        client.commitUpdate = mock.Mock()
 
         pump(client, FakeWholeRect(), 3, 4, 2, 2)
         client.dataReceived(b"\x10\x20\x30\x00")
 
         self.assertEqual(client.rectanglePos, [(3, 4, 2, 2)])
-        commitUpdate.assert_called_once_with([(3, 4, 2, 2)])
+        client.commitUpdate.assert_called_once_with([(3, 4, 2, 2)])
 
     def test_a_rectangle_larger_than_the_framebuffer_is_refused(self) -> None:
         client = self.client
         client.width, client.height = 64, 48
-        vncProtocolError = self.enterContext(mock.patch.object(client, "vncProtocolError"))
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.vncProtocolError = mock.Mock()
+        client.updateRectangle = mock.Mock()
 
         pump(client, FakeWholeRect(), 0, 0, 65, 10)
 
-        vncProtocolError.assert_called_once()
-        transport(client).loseConnection.assert_called_once()
-        updateRectangle.assert_not_called()
+        client.vncProtocolError.assert_called_once()
+        client.transport.loseConnection.assert_called_once()
+        client.updateRectangle.assert_not_called()
 
     def test_a_decode_error_aborts_rather_than_propagating(self) -> None:
         client = self.client
-        vncProtocolError = self.enterContext(mock.patch.object(client, "vncProtocolError"))
-        updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.vncProtocolError = mock.Mock()
+        client.updateRectangle = mock.Mock()
 
         class Failing(decoders.WholeRectDecoder):
             def decodeRect(self, width, height, pixel_format):
@@ -488,12 +486,12 @@ class TestWholeRectPump(TestCase):
         pump(client, Failing(), 0, 0, 2, 2)
         client.dataReceived(b"\x10\x20\x30")
 
-        vncProtocolError.assert_called_once()
+        client.vncProtocolError.assert_called_once()
         self.assertIn(
-            "unknown compression control byte", vncProtocolError.call_args.args[0]
+            "unknown compression control byte", client.vncProtocolError.call_args.args[0]
         )
-        transport(client).loseConnection.assert_called_once()
-        updateRectangle.assert_not_called()
+        client.transport.loseConnection.assert_called_once()
+        client.updateRectangle.assert_not_called()
 
 
 class TestWholeRectLength(TestCase):
@@ -503,8 +501,8 @@ class TestWholeRectLength(TestCase):
 
     def _abort_for(self, produced: bytes) -> rfb.RFBClient:
         client = make_pump_client()
-        self.vncProtocolError = self.enterContext(mock.patch.object(client, "vncProtocolError"))
-        self.updateRectangle = self.enterContext(mock.patch.object(client, "updateRectangle"))
+        client.vncProtocolError = mock.Mock()
+        client.updateRectangle = mock.Mock()
 
         class WrongLength(decoders.WholeRectDecoder):
             def decodeRect(self, width, height, pixel_format):
@@ -518,9 +516,9 @@ class TestWholeRectLength(TestCase):
     def test_too_few_bytes_is_refused(self) -> None:
         client = self._abort_for(bytes(2 * 2 * TPIXEL_FORMAT.bypp - 1))
 
-        self.vncProtocolError.assert_called_once()
-        transport(client).loseConnection.assert_called_once()
-        self.updateRectangle.assert_not_called()
+        client.vncProtocolError.assert_called_once()
+        client.transport.loseConnection.assert_called_once()
+        client.updateRectangle.assert_not_called()
 
     def test_a_refused_rectangle_is_not_recorded_as_a_screen_change(self) -> None:
         client = self._abort_for(bytes(2 * 2 * TPIXEL_FORMAT.bypp - 1))
@@ -530,18 +528,18 @@ class TestWholeRectLength(TestCase):
     def test_too_many_bytes_is_refused(self) -> None:
         client = self._abort_for(bytes(2 * 2 * TPIXEL_FORMAT.bypp + 1))
 
-        self.vncProtocolError.assert_called_once()
-        transport(client).loseConnection.assert_called_once()
-        self.updateRectangle.assert_not_called()
+        client.vncProtocolError.assert_called_once()
+        client.transport.loseConnection.assert_called_once()
+        client.updateRectangle.assert_not_called()
 
     def test_the_exact_length_is_accepted(self) -> None:
         """The refusals above pass just as well against a check that
         rejects everything.
         """
-        self._abort_for(bytes(2 * 2 * TPIXEL_FORMAT.bypp))
+        client = self._abort_for(bytes(2 * 2 * TPIXEL_FORMAT.bypp))
 
-        self.vncProtocolError.assert_not_called()
-        self.updateRectangle.assert_called_once()
+        client.vncProtocolError.assert_not_called()
+        client.updateRectangle.assert_called_once()
 
 
 class TestWholeRectSegmentation(TestCase):

@@ -571,8 +571,8 @@ class TestRFBServer(TestCase):
         server.transport = mock.Mock()
         server.buffer = bytearray()
         server._handler = (server._handle_protocol, 1)
-        server.handle_clientFence = mock.Mock()  # type: ignore[method-assign]
-        server.handle_keyEvent = mock.Mock()  # type: ignore[method-assign]
+        server.handle_clientFence = mock.Mock()
+        server.handle_keyEvent = mock.Mock()
 
         fence = pack("!BxxxIB", MsgC2S.CLIENT_FENCE, int(FenceFlags.REQUEST), 3) + b"abc"
         key_event = pack("!BBxxI", MsgC2S.KEY_EVENT, 1, ord("a"))
@@ -594,17 +594,17 @@ class TestProxyCaptureWiring(TestCase):
 
     def setUp(self) -> None:
         self.server_proxy = VNCLoggingServerProxy()
-        self.server_proxy.transport = self.server_transport = mock.Mock()
+        self.server_proxy.transport = mock.Mock()
         self.server_proxy.buffer = bytearray()
         self.server_proxy._handler = (self.server_proxy._handle_version, 12)
         self.server_proxy.recorder = mock.Mock()
 
         self.client_proxy = VNCLoggingClientProxy()
-        self.client_proxy.transport = self.client_transport = mock.Mock()
+        self.client_proxy.transport = mock.Mock()
         # startLogging drags in the whole VNCDoToolClient/recorder machinery,
         # which is exercised elsewhere (test_client.py); stub it out here so
         # this test stays focused on the capture tap.
-        self.startLogging = self.enterContext(mock.patch.object(self.client_proxy, "startLogging"))
+        self.client_proxy.startLogging = mock.Mock()
 
         self.server_proxy.peer = self.client_proxy
         self.client_proxy.peer = self.server_proxy
@@ -631,10 +631,10 @@ class TestProxyCaptureWiring(TestCase):
 
         # Unscrubbed bytes still reach the peer transports: capture must
         # never mutate what the proxy forwards.
-        self.server_transport.write.assert_any_call(VERSION_33)
-        self.client_transport.write.assert_any_call(RESPONSE)
+        sp.transport.write.assert_any_call(VERSION_33)
+        cp.transport.write.assert_any_call(RESPONSE)
 
-        self.startLogging.assert_called_once_with(sp)
+        cp.startLogging.assert_called_once_with(sp)
 
     def test_no_capture_configured_is_a_no_op(self) -> None:
         sp, cp = self.server_proxy, self.client_proxy
@@ -663,7 +663,7 @@ class TestProxyCaptureWiring(TestCase):
         self.assertEqual(bytes(sp.capture.c2s), VERSION_38 + NONE_CHOICE + b"\x01")
         self.assertEqual(bytes(sp.capture.s2c), VERSION_38 + NONE_OFFER + SECURITY_RESULT_OK)
 
-        self.startLogging.assert_called_once_with(sp)
+        cp.startLogging.assert_called_once_with(sp)
 
     def test_unstrippable_auth_aborts_and_writes_nothing(self) -> None:
         """Chosen on the client side (3.7+), so it surfaces in the c2s tap."""
@@ -677,7 +677,7 @@ class TestProxyCaptureWiring(TestCase):
         sp.dataReceived(bytes([AuthTypes.TIGHT]))
 
         self.assertIsNone(sp.capture, "the capture must be dropped, not written")
-        self.server_transport.loseConnection.assert_called_once()
+        sp.transport.loseConnection.assert_called_once()
         self.assertFalse(os.path.exists(sp.factory.capture_path))
 
     def test_unstrippable_auth_chosen_by_a_pre37_server_also_aborts(self) -> None:
@@ -690,7 +690,7 @@ class TestProxyCaptureWiring(TestCase):
         cp.dataReceived(b"\x00\x00\x00" + bytes([AuthTypes.TIGHT]))
 
         self.assertIsNone(sp.capture)
-        self.server_transport.loseConnection.assert_called_once()
+        sp.transport.loseConnection.assert_called_once()
         self.assertFalse(os.path.exists(sp.factory.capture_path))
 
     def test_encodings_are_tallied_from_what_the_server_sent(self) -> None:
@@ -757,7 +757,7 @@ class TestProxyCaptureWiring(TestCase):
         self.assertEqual(bytes(sp.capture.c2s), expected_c2s)
 
         # forwarding still happened despite the parser raising
-        self.client_transport.write.assert_any_call(garbage)
+        cp.transport.write.assert_any_call(garbage)
 
     def test_second_connection_refused_when_capture_already_claimed(self) -> None:
         """One session per directory: a second connection is refused rather

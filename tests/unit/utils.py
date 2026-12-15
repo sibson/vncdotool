@@ -10,10 +10,7 @@ from __future__ import annotations
 
 import unittest
 from struct import pack
-from typing import cast
 from unittest import mock
-
-from twisted.internet.protocol import Protocol
 
 from vncdotool import rfb
 from vncdotool.client import VNCDoToolClient
@@ -32,10 +29,6 @@ def _pixel(r: int, g: int, b: int) -> bytes:
     return bytes((r, g, b, 0))
 
 
-def transport(protocol: Protocol) -> mock.Mock:
-    return cast(mock.Mock, protocol.transport)
-
-
 def make_client() -> VNCDoToolClient:
     client = VNCDoToolClient()
     client.transport = mock.Mock()
@@ -48,6 +41,7 @@ def make_client() -> VNCDoToolClient:
     client.factory.pseudodesktop = False
     client.factory.last_rect = False
     client.factory.qemu_extended_key = False
+    client.setEncodings = mock.Mock()
     return client
 
 

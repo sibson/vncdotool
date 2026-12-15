@@ -16,7 +16,6 @@ from PIL import Image
 from twisted.internet.error import ConnectionRefusedError
 from twisted.python.failure import Failure
 
-from tests import TestCaseMixin
 from vncdotool.api import ProxyTimeoutError
 from vncdotool.client import (
     AuthenticationError,
@@ -55,8 +54,6 @@ class FakeProtocol:
 
 class FakeClient:
     scale_factor = 2
-    keyPress: Callable[..., Any]
-    pause: Callable[..., Any]
 
     def __init__(self) -> None:
         self.calls: list[tuple[Any, ...]] = []
@@ -188,7 +185,7 @@ BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
 }
 
 
-class RefusesBadArguments(TestCaseMixin):
+class RefusesBadArguments:
     attempt: Callable[[Session], Any]
 
     def test_raises_a_usage_error_and_sends_nothing(self) -> None:
@@ -210,7 +207,7 @@ ERROR_KINDS: dict[str, tuple[BaseException, ExitStatus]] = {
 }
 
 
-class NamesItsErrorKind(TestCaseMixin):
+class NamesItsErrorKind:
     error: BaseException
     kind: ExitStatus
 
@@ -225,7 +222,7 @@ REFUSED_ARGV: dict[str, list[str]] = {
 }
 
 
-class RefusesBadOptions(TestCaseMixin):
+class RefusesBadOptions:
     argv: list[str]
 
     def test_exits_with_a_usage_error(self) -> None:
@@ -244,7 +241,7 @@ REFUSED_SAVES: dict[str, str] = {
 }
 
 
-class RefusesToSave(TestCaseMixin):
+class RefusesToSave:
     name: str
 
     def test_raises_a_usage_error_and_captures_nothing(self) -> None:
@@ -297,7 +294,7 @@ VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
 }
 
 
-class ReturnsItsVdoLine(TestCaseMixin):
+class ReturnsItsVdoLine:
     tool: str
     arguments: dict[str, Any]
     line: str
@@ -514,7 +511,7 @@ class TestServer(unittest.TestCase):
 
     def test_a_settle_the_proxy_gave_up_on_is_an_error_not_unsettled(self) -> None:
         fake = FakeClient()
-        self.enterContext(mock.patch.object(fake, "stableScreen", side_effect=proxy_timeout()))
+        fake.stableScreen = mock.Mock(side_effect=proxy_timeout())
         with mock.patch("vncdotool.mcp.drop"):
             _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1}))
         self.assertTrue(clicked.is_error)

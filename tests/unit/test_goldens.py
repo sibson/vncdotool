@@ -13,7 +13,6 @@ from unittest import mock
 
 from PIL import Image
 
-from tests import TestCaseMixin
 from vncdotool import imagematch, pixelformat
 from vncdotool.client import VNCDoToolClient
 from vncdotool.cursor import CursorMode
@@ -114,7 +113,7 @@ class TestGoldens(unittest.TestCase):
         self.assertTrue(fixtures(), f"no golden fixtures under {FIXTURE_ROOT}; capture one with `make goldens`")
 
 
-class GoldenReplay(TestCaseMixin):
+class GoldenReplay:
     fixture: Fixture
 
     def test_says_which_kind_of_tolerance_it_carries(self) -> None:

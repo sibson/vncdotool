@@ -43,7 +43,6 @@ def hextile_rect(x: int, y: int, w: int, h: int, tiles: list[bytes]) -> bytes:
 class TestHextile(unittest.TestCase):
     def setUp(self) -> None:
         self.client = make_client()
-        self.transport = self.client.transport = mock.Mock()
 
     GRID_4X4 = [
         (10, 20, 30), (40, 50, 60), (70, 80, 90), (100, 110, 120),
@@ -208,7 +207,7 @@ class TestHextile(unittest.TestCase):
         """
         width, height = 48, 16
         handshake(self.client, width, height)
-        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
+        self.client.vncProtocolError = mock.Mock()
 
         raw_pixels = b"".join(_pixel(1, 2, 3) for _ in range(16 * 16))
         tiles = [
@@ -221,8 +220,8 @@ class TestHextile(unittest.TestCase):
         ]
         self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, tiles)]))
 
-        protocol_error.assert_called_once()
-        self.transport.loseConnection.assert_called_once()
+        self.client.vncProtocolError.assert_called_once()
+        self.client.transport.loseConnection.assert_called_once()
 
     def test_hextile_a_tile_declaring_no_subrects_needs_no_foreground(self) -> None:
         """AnySubrects with a count of zero is redundant but well-formed, and
@@ -313,7 +312,7 @@ class TestHextile(unittest.TestCase):
     def test_hextile_subrect_past_tile_edge_is_a_protocol_error(self) -> None:
         width = height = 8
         handshake(self.client, width, height)
-        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
+        self.client.vncProtocolError = mock.Mock()
 
         bg = (0, 0, 255)
         fg = (255, 0, 0)
@@ -334,21 +333,21 @@ class TestHextile(unittest.TestCase):
             framebuffer_update([hextile_rect(0, 0, width, height, [tile])])
         )
 
-        protocol_error.assert_called_once()
-        self.transport.loseConnection.assert_called_once()
+        self.client.vncProtocolError.assert_called_once()
+        self.client.transport.loseConnection.assert_called_once()
 
     def test_hextile_first_tile_without_background_is_a_protocol_error(self) -> None:
         width = height = 8
         handshake(self.client, width, height)
-        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
+        self.client.vncProtocolError = mock.Mock()
 
         tile = hextile_tile(HextileEncoding(0))
         self.client.dataReceived(
             framebuffer_update([hextile_rect(0, 0, width, height, [tile])])
         )
 
-        protocol_error.assert_called_once()
-        self.transport.loseConnection.assert_called_once()
+        self.client.vncProtocolError.assert_called_once()
+        self.client.transport.loseConnection.assert_called_once()
 
 
 if __name__ == "__main__":

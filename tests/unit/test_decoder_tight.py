@@ -56,7 +56,7 @@ def basic(
     filter_id: Optional[int] = None,
     palette: Sequence[bytes] = (),
     reset: int = 0,
-    compressor: Optional[zlib._Compress] = None,
+    compressor: Optional[object] = None,
 ) -> bytes:
     """A BasicCompression rectangle carrying *payload*, the bytes the filter
     produces: TPIXELs for the copy filter, palette indices for the palette one.
@@ -89,18 +89,17 @@ def decode_rect(
     many bytes it took.
     """
     generator = (decoder or TightDecoder()).decodeRect(width, height, pixel_format)
-    consumed = 0
-    try:
-        size = next(generator)
-        while True:
-            block = wire[consumed:consumed + size]
-            if len(block) != size:
-                raise AssertionError(f"decoder asked for {size} bytes at offset {consumed}, {len(block)} left")
-            consumed += size
+    consumed, block = 0, None
+    while True:
+        try:
             size = generator.send(block)
-    except StopIteration as stop:
-        pixels, output_format = stop.value
-        return pixels, output_format, consumed
+        except StopIteration as stop:
+            pixels, output_format = stop.value
+            return pixels, output_format, consumed
+        block = wire[consumed:consumed + size]
+        if len(block) != size:
+            raise AssertionError(f"decoder asked for {size} bytes at offset {consumed}, {len(block)} left")
+        consumed += size
 
 
 def decode(
@@ -115,15 +114,14 @@ def decode(
 
 def compact_length(data: bytes) -> int:
     generator = TightDecoder()._compactLength()
-    offset = 0
-    try:
-        size = next(generator)
-        while True:
-            block = data[offset:offset + size]
-            offset += size
+    block, offset = None, 0
+    while True:
+        try:
             size = generator.send(block)
-    except StopIteration as stop:
-        return stop.value
+        except StopIteration as stop:
+            return stop.value
+        block = data[offset:offset + size]
+        offset += size
 
 
 def pack_mono(rows: Sequence[Sequence[int]], width: int) -> bytes:
@@ -271,7 +269,7 @@ class TestStreamResets(unittest.TestCase):
     PAYLOAD = bytes(i % 3 for i in range(12))
     PALETTE = [RED, GREEN, BLUE]
 
-    def _rect(self, compressor: zlib._Compress, reset: int = 0) -> bytes:
+    def _rect(self, compressor: object, reset: int = 0) -> bytes:
         return basic(
             self.PAYLOAD, stream=2, filter_id=FILTER_PALETTE, palette=self.PALETTE,
             reset=reset, compressor=compressor,

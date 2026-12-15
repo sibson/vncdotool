@@ -47,8 +47,7 @@ class ProxyPair(TestCase):
         self.factory.password_required = False
 
         self.server_proxy = VNCLoggingServerProxy()
-        self.server_transport = mock.Mock()
-        self.server_proxy.transport = self.server_transport
+        self.server_proxy.transport = mock.Mock()
         self.server_proxy.factory = self.factory
         self.client_proxy = VNCLoggingClientProxy()
         self.client_proxy.transport = mock.Mock()
@@ -125,7 +124,7 @@ class TestObserverEncodingsOffered(ProxyPair):
 
     def setUp(self) -> None:
         super().setUp()
-        self.encodingsOffered = self.enterContext(mock.patch.object(self.observer, "encodingsOffered"))
+        self.observer.encodingsOffered = mock.Mock()
 
     def test_a_pseudo_encoding_reaches_the_observer(self) -> None:
         """Encoding types are signed on the wire and every pseudo-encoding is
@@ -134,7 +133,7 @@ class TestObserverEncodingsOffered(ProxyPair):
         """
         self.setEncodings(Encoding.TIGHT, Encoding.PSEUDO_CURSOR)
 
-        self.encodingsOffered.assert_called_once_with(
+        self.observer.encodingsOffered.assert_called_once_with(
             frozenset({Encoding.TIGHT, Encoding.PSEUDO_CURSOR})
         )
 
@@ -142,7 +141,7 @@ class TestObserverEncodingsOffered(ProxyPair):
         """A client may offer a vendor encoding this enum has never heard of."""
         self.setEncodings(Encoding.RAW, 0x12345678)
 
-        self.encodingsOffered.assert_called_once_with(
+        self.observer.encodingsOffered.assert_called_once_with(
             frozenset({Encoding.RAW})
         )
 
@@ -164,7 +163,7 @@ class TestObserverFailureIsReported(ProxyPair):
         )
         self.assertTrue(self.observer._aborted)
         # The byte still reached the real client: only the observer gave up.
-        self.server_transport.write.assert_any_call(unknown_message)
+        self.server_proxy.transport.write.assert_any_call(unknown_message)
 
 
 class TestClientCutText(ProxyPair):
@@ -173,53 +172,53 @@ class TestClientCutText(ProxyPair):
         _handle_protocol forever on this message; this must drain the
         buffer and reach the handler instead.
         """
-        handle_clientCutText = self.enterContext(mock.patch.object(self.server_proxy, "handle_clientCutText"))
+        self.server_proxy.handle_clientCutText = mock.Mock()
         text = b"hello clipboard"
 
         self.server_proxy.dataReceived(
             pack("!BxxxI", MsgC2S.CLIENT_CUT_TEXT, len(text)) + text
         )
 
-        handle_clientCutText.assert_called_once_with(text)
+        self.server_proxy.handle_clientCutText.assert_called_once_with(text)
         self.assertEqual(self.server_proxy.buffer, bytearray())
 
     def test_text_arriving_after_the_header_is_still_delivered(self) -> None:
-        handle_clientCutText = self.enterContext(mock.patch.object(self.server_proxy, "handle_clientCutText"))
+        self.server_proxy.handle_clientCutText = mock.Mock()
         text = b"split clipboard"
 
         self.server_proxy.dataReceived(pack("!BxxxI", MsgC2S.CLIENT_CUT_TEXT, len(text)))
-        handle_clientCutText.assert_not_called()
+        self.server_proxy.handle_clientCutText.assert_not_called()
         self.server_proxy.dataReceived(text)
 
-        handle_clientCutText.assert_called_once_with(text)
+        self.server_proxy.handle_clientCutText.assert_called_once_with(text)
 
 
 class TestQemuClientMessage(ProxyPair):
     def test_extended_key_event_parses_without_raising(self) -> None:
         """QEMU_CLIENT_MESSAGE is 2 bytes (type + subtype); a TYPE_LEN of 1
         starved unpack() of the subtype byte and raised struct.error."""
-        handle_keyEventExtended = self.enterContext(mock.patch.object(self.server_proxy, "handle_keyEventExtended"))
+        self.server_proxy.handle_keyEventExtended = mock.Mock()
 
         self.server_proxy.dataReceived(
             pack("!BB", MsgC2S.QEMU_CLIENT_MESSAGE, QemuClientMessage.EXTENDED_KEY_EVENT)
             + pack("!HII", 1, 0xFFE1, 42)
         )
 
-        handle_keyEventExtended.assert_called_once_with(0xFFE1, 1, 42)
+        self.server_proxy.handle_keyEventExtended.assert_called_once_with(0xFFE1, 1, 42)
 
 
 class TestMessageSplitAcrossReads(ProxyPair):
     def test_a_message_split_across_two_reads_is_not_stalled_on_an_extra_byte(self) -> None:
         """_handle_protocol staged nbytes + 1 for a short read, so a message
         that arrived complete still waited for one more, unrelated byte."""
-        handle_keyEvent = self.enterContext(mock.patch.object(self.server_proxy, "handle_keyEvent"))
+        self.server_proxy.handle_keyEvent = mock.Mock()
         message = pack("!BBxxI", MsgC2S.KEY_EVENT, 1, 65)  # 8 bytes total
 
         self.server_proxy.dataReceived(message[:7])
-        handle_keyEvent.assert_not_called()
+        self.server_proxy.handle_keyEvent.assert_not_called()
         self.server_proxy.dataReceived(message[7:])
 
-        handle_keyEvent.assert_called_once_with(65, 1)
+        self.server_proxy.handle_keyEvent.assert_called_once_with(65, 1)
 
 
 class TestOutboundConnectDispatch(TestCase):
@@ -342,13 +341,13 @@ class MsgC2STypeLenCheck:
 
     def test_type_len_entry_matches_support_status(self) -> None:
         if self.member in UNSUPPORTED_C2S:
-            self.assertNotIn(  # type: ignore[attr-defined]
+            self.assertNotIn(
                 self.member, TYPE_LEN,
                 f"{self.member!r} is listed as unsupported but also has a "
                 "TYPE_LEN entry; drop it from UNSUPPORTED_C2S",
             )
         else:
-            self.assertIn(  # type: ignore[attr-defined]
+            self.assertIn(
                 self.member, TYPE_LEN,
                 f"{self.member!r} has no TYPE_LEN entry and is not listed in "
                 "UNSUPPORTED_C2S -- give it a length or document why not",

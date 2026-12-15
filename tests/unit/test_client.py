@@ -13,7 +13,6 @@ from twisted.internet.defer import maybeDeferred, succeed
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
-from tests import TestCaseMixin
 from vncdotool import decoders, pixelformat, rfb
 from vncdotool.client import (
     APPLE_INPUT_WAIT_SECONDS,
@@ -60,44 +59,44 @@ class TestVNCDoToolClient(TestCase):
         self.client.transport = mock.Mock()
         self.client.factory = mock.Mock()
 
-        self.framebufferUpdateRequest = self.enterContext(mock.patch.object(self.client, "framebufferUpdateRequest"))
-        self.pointerEvent = self.enterContext(mock.patch.object(self.client, "pointerEvent"))
-        self.keyEvent = self.enterContext(mock.patch.object(self.client, "keyEvent"))
-        self.setEncodings = self.enterContext(mock.patch.object(self.client, "setEncodings"))
+        self.client.framebufferUpdateRequest = mock.Mock()
+        self.client.pointerEvent = mock.Mock()
+        self.client.keyEvent = mock.Mock()
+        self.client.setEncodings = mock.Mock()
 
     def test_mouseScroll_presses_and_releases_the_wheel_button_per_notch(self) -> None:
         self.client.mouseMove(7, 8)
-        self.pointerEvent.reset_mock()
+        self.client.pointerEvent.reset_mock()
 
         self.client.mouseScroll("down", 2)
 
         self.assertEqual(
-            [c.args + tuple(c.kwargs.values()) for c in self.pointerEvent.call_args_list],
+            [c.args + tuple(c.kwargs.values()) for c in self.client.pointerEvent.call_args_list],
             [(7, 8, 1 << 4), (7, 8, 0)] * 2,
         )
 
     def test_mouseScroll_buttons_follow_rfbproto(self) -> None:
         for direction, button in (("up", 4), ("down", 5), ("left", 6), ("right", 7)):
-            self.pointerEvent.reset_mock()
+            self.client.pointerEvent.reset_mock()
             self.client.mouseScroll(direction)
             self.assertEqual(
-                self.pointerEvent.call_args_list[0].kwargs["buttonmask"],
+                self.client.pointerEvent.call_args_list[0].kwargs["buttonmask"],
                 1 << (button - 1),
                 direction,
             )
 
     def test_mouseMove_refuses_a_position_the_wire_cannot_carry_and_keeps_the_last_one(self) -> None:
         self.client.mouseMove(7, 8)
-        self.pointerEvent.reset_mock()
+        self.client.pointerEvent.reset_mock()
 
         for x, y in ((-1, 8), (7, -1), (65536, 8), (7, 65536)):
             with self.subTest(x=x, y=y), self.assertRaises(ValueError):
                 self.client.mouseMove(x, y)
 
         self.assertEqual(self.client.pointer, (7, 8))
-        self.pointerEvent.assert_not_called()
+        self.client.pointerEvent.assert_not_called()
         self.client.mouseMove(65535, 0)
-        self.pointerEvent.assert_called_once_with(65535, 0, 0)
+        self.client.pointerEvent.assert_called_once_with(65535, 0, 0)
 
     def test_mouseDown_refuses_a_button_outside_1_to_8_and_holds_nothing(self) -> None:
         for button in (0, 9, -1):
@@ -105,32 +104,32 @@ class TestVNCDoToolClient(TestCase):
                 self.client.mouseDown(button)
 
         self.assertEqual(self.client.buttons, 0)
-        self.pointerEvent.assert_not_called()
+        self.client.pointerEvent.assert_not_called()
         self.client.mouseDown(8)
-        self.assertEqual(self.pointerEvent.call_args.kwargs["buttonmask"], 0x80)
+        self.assertEqual(self.client.pointerEvent.call_args.kwargs["buttonmask"], 0x80)
 
     def test_mouseUp_refuses_a_button_outside_1_to_8_and_releases_nothing(self) -> None:
         self.client.mouseDown(1)
-        self.pointerEvent.reset_mock()
+        self.client.pointerEvent.reset_mock()
 
         for button in (0, 9):
             with self.subTest(button=button), self.assertRaises(ValueError):
                 self.client.mouseUp(button)
 
         self.assertEqual(self.client.buttons, 1)
-        self.pointerEvent.assert_not_called()
+        self.client.pointerEvent.assert_not_called()
 
     def test_mouseDrag_refuses_an_unreachable_target_before_moving(self) -> None:
         self.client.mouseMove(7, 8)
         self.client.mouseDown(1)
-        self.pointerEvent.reset_mock()
+        self.client.pointerEvent.reset_mock()
 
         failures: list = []
         self.client.mouseDrag(-5, 8).addErrback(failures.append)
 
         self.assertEqual([f.type for f in failures], [ValueError])
         self.assertEqual(self.client.pointer, (7, 8))
-        self.pointerEvent.assert_not_called()
+        self.client.pointerEvent.assert_not_called()
 
     def drag_events(self, x: int, y: int, *step: int) -> tuple[list[tuple[int, int]], list[float]]:
         pauses: list[float] = []
@@ -139,11 +138,11 @@ class TestVNCDoToolClient(TestCase):
             pauses.append(duration)
             return succeed(self.client)
 
-        self.enterContext(mock.patch.object(self.client, "pause", pause))
+        self.client.pause = pause
         self.client.mouseMove(0, 0)
-        self.pointerEvent.reset_mock()
+        self.client.pointerEvent.reset_mock()
         self.client.mouseDrag(x, y, *step)
-        return [c.args[:2] for c in self.pointerEvent.call_args_list], pauses
+        return [c.args[:2] for c in self.client.pointerEvent.call_args_list], pauses
 
     def test_mouseDrag_crosses_a_long_distance_in_even_steps(self) -> None:
         events, pauses = self.drag_events(400, 200)
@@ -164,7 +163,7 @@ class TestVNCDoToolClient(TestCase):
         failures: list = []
         self.client.mouseDrag(5, 5, 0).addErrback(failures.append)
         self.assertEqual([f.type for f in failures], [ValueError])
-        self.pointerEvent.assert_not_called()
+        self.client.pointerEvent.assert_not_called()
 
     def test_connectionLost_accepts_twisted_calling_it_with_no_reason(self):
         self.client.connectionLost()
@@ -226,7 +225,7 @@ class TestVNCDoToolClient(TestCase):
         client._handleServerInit(self.MSG_INIT)
         factory = client.factory
         factory.clientConnectionMade.assert_called_once_with(client)
-        self.setEncodings.assert_called_once_with([
+        self.client.setEncodings.assert_called_once_with([
             *decoders.DEFAULT_ENCODINGS,
             rfb.Encoding.PSEUDO_CURSOR,
             rfb.Encoding.PSEUDO_POINTER_POS,
@@ -381,18 +380,18 @@ class TestVNCDoToolClient(TestCase):
     def test_keyPress_unknown_name_raises_and_sends_nothing(self):
         with self.assertRaisesRegex(UnknownKeyError, r'^unknown key "Foo": '):
             self.client.keyPress('ctrl-Foo')
-        self.keyEvent.assert_not_called()
+        self.client.keyEvent.assert_not_called()
 
     def test_force_caps_leaves_a_capitalised_name_alone(self):
         self.client.factory.force_caps = True
         self.client.keyPress('ESC')
-        self.keyEvent.assert_any_call(Key.Escape, down=1)
-        self.keyEvent.assert_any_call(Key.Escape, down=0)
+        self.client.keyEvent.assert_any_call(Key.Escape, down=1)
+        self.client.keyEvent.assert_any_call(Key.Escape, down=0)
 
     def test_force_caps_shifts_a_capital(self):
         self.client.factory.force_caps = True
         self.client.keyPress('A')
-        self.assertEqual(self.keyEvent.call_args_list[:2],
+        self.assertEqual(self.client.keyEvent.call_args_list[:2],
                          [mock.call(Key.ShiftLeft, down=True), mock.call(ord('A'), down=True)])
 
     @mock.patch('vncdotool.client.Deferred')
@@ -715,12 +714,12 @@ class TestVNCDoToolClient(TestCase):
         d = client.refreshScreen()
         fired: list = []
         d.addCallback(fired.append)
-        self.framebufferUpdateRequest.reset_mock()
+        client.framebufferUpdateRequest.reset_mock()
 
         client.dataReceived(self.MSG_FBU_DESKTOP_SIZE_ONLY)
 
         self.assertEqual(fired, [])
-        self.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+        client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
 
     def test_cursor_only_update_rerequests_instead_of_completing(self) -> None:
         client = self.client
@@ -729,12 +728,12 @@ class TestVNCDoToolClient(TestCase):
         d = client.refreshScreen()
         fired: list = []
         d.addCallback(fired.append)
-        self.framebufferUpdateRequest.reset_mock()
+        client.framebufferUpdateRequest.reset_mock()
 
         client.dataReceived(self.MSG_FBU_CURSOR_ONLY)
 
         self.assertEqual(fired, [])
-        self.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+        client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
 
     MSG_FBU_EXTENDED_DESKTOP_SIZE_ONLY = (
         b"\x00"  # FRAMEBUFFER_UPDATE
@@ -752,12 +751,12 @@ class TestVNCDoToolClient(TestCase):
         d = client.refreshScreen()
         fired: list = []
         d.addCallback(fired.append)
-        self.framebufferUpdateRequest.reset_mock()
+        client.framebufferUpdateRequest.reset_mock()
 
         client.dataReceived(self.MSG_FBU_EXTENDED_DESKTOP_SIZE_ONLY)
 
         self.assertEqual(fired, [])
-        self.framebufferUpdateRequest.assert_called_once_with(incremental=True)
+        client.framebufferUpdateRequest.assert_called_once_with(incremental=True)
 
     def test_refresh_completes_once_pixel_data_arrives(self) -> None:
         client = self.client
@@ -817,6 +816,7 @@ class TestScale(TestCase):
         client.scale_down = scale_down
         client.updateDesktopSize(width, height)
         client.screen = Image.new("RGB", (width, height), "white")
+        client.pointerEvent = mock.Mock()
         return client
 
     def test_the_scale_factor_is_set_from_the_size_the_server_sends_on_connecting(self) -> None:
@@ -902,12 +902,11 @@ class TestScale(TestCase):
 
     def test_a_drag_maps_its_target_once(self) -> None:
         client = self.client(2000, 1000, 2)
-        self.enterContext(mock.patch.object(client, "pause", lambda duration: succeed(client)))
-        pointer = self.enterContext(mock.patch.object(client, "pointerEvent"))
+        client.pause = lambda duration: succeed(client)
         client.mouseMove(0, 0)
         client.mouseDrag(10, 5)
         self.assertEqual((client.x, client.y), (21, 11))
-        self.assertEqual(pointer.call_args.args[:2], (21, 11))
+        self.assertEqual(client.pointerEvent.call_args.args[:2], (21, 11))
 
     def test_a_region_is_given_in_scaled_space(self) -> None:
         client = self.client(2000, 1000, 2)
@@ -921,7 +920,7 @@ class TestScale(TestCase):
         protocol = factory.buildProtocol(None)
         self.assertIsInstance(protocol, VNCDoToolScaledClient)
         self.assertIsInstance(protocol, KasmVNCClient)
-        self.assertEqual(protocol.scale_down, (800, 600))  # type: ignore[attr-defined]
+        self.assertEqual(protocol.scale_down, (800, 600))
 
     def test_the_base_client_does_not_scale(self) -> None:
         for name in ("scale_down", "scale_factor", "toNative", "toScaled", "regionToNative", "scaleImage"):
@@ -934,22 +933,20 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         client = TestScale.client(40, 20, scale_down)
         client.screen = Image.new("RGB", (40, 20), "black")
         client.screen.paste((255, 0, 0), (20, 0, 40, 20))
-        self.enterContext(mock.patch.object(client, "framebufferUpdateRequest"))
+        client.framebufferUpdateRequest = mock.Mock()
         return client
 
-    def reference(self, size, scale_factor=None) -> str:
+    def reference(self, size, scale_factor=None) -> io.BytesIO:
         image = Image.new("RGB", size, "black")
         image.paste((255, 0, 0), (size[0] // 2, 0, size[0], size[1]))
+        out = io.BytesIO()
         info = None
         if scale_factor is not None:
             info = PngImagePlugin.PngInfo()
             info.add_text("vncdotool-scale-factor", str(scale_factor))
-        return self.save(image, info)
-
-    def save(self, image: Image.Image, info: PngImagePlugin.PngInfo | None) -> str:
-        path = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "reference.png")
-        image.save(path, format="PNG", pnginfo=info)
-        return path
+        image.save(out, format="PNG", pnginfo=info)
+        out.seek(0)
+        return out
 
     def assertMatched(self, d, client) -> None:
         fired: list = []
@@ -958,24 +955,24 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
 
     def test_an_unstamped_reference_compares_natively(self) -> None:
         client = self.client()
-        self.assertMatched(client.expectScreen(self.reference((40, 20)), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((40, 20)), 0), client)  # type: ignore[arg-type]
 
     def test_a_stamped_reference_compares_shrunk_in_a_native_session(self) -> None:
         client = self.client()
-        self.assertMatched(client.expectScreen(self.reference((20, 10), 2), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((20, 10), 2), 0), client)  # type: ignore[arg-type]
 
     def test_a_stamped_reference_compares_in_its_own_scaled_session(self) -> None:
         client = self.client(2)
-        self.assertMatched(client.expectScreen(self.reference((20, 10), 2), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((20, 10), 2), 0), client)  # type: ignore[arg-type]
 
     def test_an_unstamped_reference_still_compares_natively_in_a_scaled_session(self) -> None:
         client = self.client(2)
-        self.assertMatched(client.expectScreen(self.reference((40, 20)), 0), client)
+        self.assertMatched(client.expectScreen(self.reference((40, 20)), 0), client)  # type: ignore[arg-type]
 
     def test_a_reference_at_another_scale_factor_is_refused_naming_both(self) -> None:
         client = self.client(2)
         with self.assertRaisesRegex(ScaleError, r"scale factor 4.*at 2"):
-            client.expectScreen(self.reference((10, 5), 4), 0)
+            client.expectScreen(self.reference((10, 5), 4), 0)  # type: ignore[arg-type]
 
     def test_a_refused_reference_file_is_closed(self) -> None:
         client = self.client(2)
@@ -992,10 +989,13 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
 
     def test_a_region_reference_is_placed_in_its_own_space(self) -> None:
         client = self.client()
+        reference = Image.new("RGB", (5, 5), (255, 0, 0))
+        out = io.BytesIO()
         info = PngImagePlugin.PngInfo()
         info.add_text("vncdotool-scale-factor", "2")
-        reference = self.save(Image.new("RGB", (5, 5), (255, 0, 0)), info)
-        self.assertMatched(client.expectRegion(reference, 10, 0, 0), client)
+        reference.save(out, format="PNG", pnginfo=info)
+        out.seek(0)
+        self.assertMatched(client.expectRegion(out, 10, 0, 0), client)  # type: ignore[arg-type]
 
 
 def client_box(client: VNCDoToolScaledClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
@@ -1167,7 +1167,7 @@ class TestKasmVNCDialect(TestCase):
 
     def setUp(self) -> None:
         self.client = KasmVNCClient()
-        self.transport = self.client.transport = mock.Mock()
+        self.client.transport = mock.Mock()
 
     def test_the_factory_serves_the_dialect(self) -> None:
         self.assertIs(KasmVNCFactory.protocol, KasmVNCClient)
@@ -1175,14 +1175,14 @@ class TestKasmVNCDialect(TestCase):
     def test_pointer_event_carries_a_u16_mask_and_scroll_deltas(self) -> None:
         self.client.pointerEvent(20, 30, buttonmask=1)
 
-        self.transport.write.assert_called_once_with(
+        self.client.transport.write.assert_called_once_with(
             struct.pack("!BHHHhh", rfb.MsgC2S.POINTER_EVENT, 1, 20, 30, 0, 0)
         )
 
     def test_the_message_is_eleven_bytes(self) -> None:
         self.client.pointerEvent(20, 30)
 
-        (payload,), _ = self.transport.write.call_args
+        (payload,), _ = self.client.transport.write.call_args
         self.assertEqual(len(payload), 11)
 
 
@@ -1210,10 +1210,10 @@ class TestVMWareClient(TestCase):
 
     def setUp(self) -> None:
         self.client = VMWareClient()
-        self.transport = self.client.transport = mock.Mock()
+        self.client.transport = mock.Mock()
         self.client.factory = mock.Mock()
-        self.framebufferUpdateRequest = self.enterContext(mock.patch.object(self.client, "framebufferUpdateRequest"))
-        self.handler = self.client._handler = mock.Mock()
+        self.client.framebufferUpdateRequest = mock.Mock()
+        self.client._handler = mock.Mock()
 
     def test_dataReceived_recognizes_single_pixel_update(self) -> None:
         payload = struct.pack(
@@ -1229,8 +1229,8 @@ class TestVMWareClient(TestCase):
 
         self.client.dataReceived(payload)
 
-        self.framebufferUpdateRequest.assert_called_once_with()
-        self.handler.assert_called_once_with()
+        self.client.framebufferUpdateRequest.assert_called_once_with()
+        self.client._handler.assert_called_once_with()
 
 
 class TestRequestedPixelFormat(TestCase):
@@ -1268,11 +1268,11 @@ class TestFullScreenRefresh(TestCase):
 
     def setUp(self) -> None:
         self.client = VNCDoToolClient()
-        self.transport = self.client.transport = mock.Mock()
+        self.client.transport = mock.Mock()
         self.client.factory = mock.Mock()
         self.client.factory.nocursor = False
-        self.framebufferUpdateRequest = self.enterContext(mock.patch.object(self.client, "framebufferUpdateRequest"))
-        self.setEncodings = self.enterContext(mock.patch.object(self.client, "setEncodings"))
+        self.client.framebufferUpdateRequest = mock.Mock()
+        self.client.setEncodings = mock.Mock()
 
         self.client._packet = bytearray(TestVNCDoToolClient.MSG_HANDSHAKE)
         self.client._handleInitial()
@@ -1285,7 +1285,7 @@ class TestFullScreenRefresh(TestCase):
         outcome: list = []
         d = self.client.refreshScreen(incremental)
         d.addCallbacks(outcome.append, outcome.append)
-        self.framebufferUpdateRequest.reset_mock()
+        self.client.framebufferUpdateRequest.reset_mock()
         return outcome
 
     def update(self, *rects: bytes) -> None:
@@ -1326,7 +1326,7 @@ class TestFullScreenRefresh(TestCase):
         self.update(self.raw(0, 0, self.WIDTH, 2))
 
         self.assertEqual(outcome, [])
-        self.framebufferUpdateRequest.assert_called_once_with()
+        self.client.framebufferUpdateRequest.assert_called_once_with()
 
     def test_the_refresh_completes_when_a_later_update_paints_the_rest(self) -> None:
         outcome = self.refresh()
@@ -1383,7 +1383,7 @@ class TestFullScreenRefresh(TestCase):
         self.update(self.cursor(2, 2))
 
         self.assertEqual(outcome, [], "completed on a framebuffer nothing painted")
-        self.assertEqual(self.framebufferUpdateRequest.call_count, 2)
+        self.assertEqual(self.client.framebufferUpdateRequest.call_count, 2)
 
     def test_the_refresh_completes_once_the_paint_follows_the_pseudo_rectangles(self) -> None:
         outcome = self.refresh()
@@ -1417,7 +1417,7 @@ class TestFullScreenRefresh(TestCase):
 
         self.update(self.raw(0, 0, self.WIDTH, 2))
 
-        self.framebufferUpdateRequest.assert_called_once_with()
+        self.client.framebufferUpdateRequest.assert_called_once_with()
 
     def test_a_covered_framebuffer_warns_about_nothing(self) -> None:
         outcome = self.refresh()
@@ -1447,7 +1447,7 @@ class TestScreenSharingInputWait(TestCase):
         self.client.factory = VNCDoToolFactory()
         self.connected: list = []
         self.client.factory.deferred.addCallback(self.connected.append)
-        self.setEncodings = self.enterContext(mock.patch.object(self.client, "setEncodings"))
+        self.client.setEncodings = mock.Mock()
         self.wait = APPLE_INPUT_WAIT_SECONDS
 
     def connect(self, handshake: bytes) -> None:
@@ -1460,10 +1460,10 @@ class TestScreenSharingInputWait(TestCase):
         return b"".join(c.args[0] for c in self.wire.write.call_args_list)
 
     def test_screen_sharing_is_asked_for_the_screen_and_connects_after_the_wait(self) -> None:
-        self.framebufferUpdateRequest = self.enterContext(mock.patch.object(self.client, "framebufferUpdateRequest"))
+        self.client.framebufferUpdateRequest = mock.Mock()
         self.connect(self.SCREEN_SHARING)
 
-        self.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
         self.clock.advance(self.wait - 0.01)
         self.assertEqual(self.connected, [])
 
@@ -1472,16 +1472,16 @@ class TestScreenSharingInputWait(TestCase):
 
     def test_a_zero_wait_connects_at_once(self) -> None:
         self.client.factory.apple_input_wait = 0
-        self.framebufferUpdateRequest = self.enterContext(mock.patch.object(self.client, "framebufferUpdateRequest"))
+        self.client.framebufferUpdateRequest = mock.Mock()
         self.connect(self.SCREEN_SHARING)
 
-        self.framebufferUpdateRequest.assert_not_called()
+        self.client.framebufferUpdateRequest.assert_not_called()
         self.assertEqual(self.connected, [self.client])
 
     def test_zrle_is_still_offered_to_screen_sharing(self) -> None:
         self.connect(self.SCREEN_SHARING)
 
-        (offered,) = self.setEncodings.call_args[0]
+        (offered,) = self.client.setEncodings.call_args[0]
         self.assertIn(rfb.Encoding.ZRLE, offered)
 
     def test_other_servers_connect_at_once(self) -> None:
@@ -1505,9 +1505,9 @@ class TestStableScreen(TestCase):
         self.addCleanup(patcher.stop)
 
         self.client = VNCDoToolClient()
-        self.transport = self.client.transport = mock.Mock()
+        self.client.transport = mock.Mock()
         self.client.factory = mock.Mock()
-        self.framebufferUpdateRequest = self.enterContext(mock.patch.object(self.client, "framebufferUpdateRequest"))
+        self.client.framebufferUpdateRequest = mock.Mock()
         self.client.screen = Image.new("RGB", (4, 4), "black")
 
     def waitStable(self, seconds, fuzz, region=None):
@@ -1584,18 +1584,18 @@ class TestStableScreen(TestCase):
 
     def test_keeps_a_request_outstanding_while_it_waits(self) -> None:
         self.waitStable(1.0, 0)
-        self.framebufferUpdateRequest.reset_mock()
+        self.client.framebufferUpdateRequest.reset_mock()
 
         self.paint("white")
 
-        self.framebufferUpdateRequest.assert_called_once_with(incremental=True)
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=True)
 
     def test_asks_for_a_whole_screen_when_it_has_no_baseline(self) -> None:
         self.client.screen = None
 
         self.waitStable(1.0, 0)
 
-        self.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
         assert not self.clock.getDelayedCalls()
 
     def test_starts_the_window_once_a_first_frame_arrives(self) -> None:
@@ -1611,11 +1611,11 @@ class TestStableScreen(TestCase):
     def test_stops_requesting_once_it_has_settled(self) -> None:
         self.waitStable(1.0, 0)
         self.clock.advance(1.1)
-        self.framebufferUpdateRequest.reset_mock()
+        self.client.framebufferUpdateRequest.reset_mock()
 
         self.paint("white")
 
-        assert not self.framebufferUpdateRequest.called
+        assert not self.client.framebufferUpdateRequest.called
 
     def test_a_region_ignores_a_change_outside_it(self) -> None:
         self.client.screen = Image.new("RGB", (8, 8), "black")
@@ -1660,9 +1660,9 @@ class TestWaitTimeout(TestCase):
         self.addCleanup(patcher.stop)
 
         self.client = VNCDoToolClient()
-        self.transport = self.client.transport = mock.Mock()
+        self.client.transport = mock.Mock()
         self.client.factory = mock.Mock()
-        self.framebufferUpdateRequest = self.enterContext(mock.patch.object(self.client, "framebufferUpdateRequest"))
+        self.client.framebufferUpdateRequest = mock.Mock()
         self.client.screen = Image.new("RGB", (4, 4), "black")
 
     def outcome(self, d):
@@ -1750,9 +1750,9 @@ class TestResize(TestCase):
         self.addCleanup(patcher.stop)
 
         self.client = VNCDoToolClient()
-        self.transport = self.client.transport = mock.Mock()
+        self.client.transport = mock.Mock()
         self.client.factory = mock.Mock()
-        self.framebufferUpdateRequest = self.enterContext(mock.patch.object(self.client, "framebufferUpdateRequest"))
+        self.client.framebufferUpdateRequest = mock.Mock()
         self.client.width, self.client.height = 256, 192
 
     def advertise(self) -> None:
@@ -1784,7 +1784,7 @@ class TestResize(TestCase):
         assert len(fired) == 1 and fired[0].check(TimeoutError)
         self.assertEqual(fired[0].getErrorMessage(), "resize 320 240: no answer within 5s")
         self.assertEqual(self.clock.getDelayedCalls(), [])
-        self.transport.loseConnection.assert_called_once_with()
+        self.client.transport.loseConnection.assert_called_once_with()
 
     def test_an_answered_resize_keeps_the_connection(self) -> None:
         self.advertise()
@@ -1793,7 +1793,7 @@ class TestResize(TestCase):
         self.answer(rfb.DesktopSizeResult.SUCCESS)
         self.clock.advance(5)
 
-        self.transport.loseConnection.assert_not_called()
+        self.client.transport.loseConnection.assert_not_called()
 
     def test_a_granted_resize_fires_the_result(self) -> None:
         self.advertise()
@@ -1811,14 +1811,14 @@ class TestResize(TestCase):
         preserved, x/y zeroed, the new size in place of the old.
         """
         self.advertise()
-        self.setDesktopSize = self.enterContext(mock.patch.object(self.client, "setDesktopSize"))
+        self.client.setDesktopSize = mock.Mock()
 
         self.client.resizeScreen(320, 240)
 
-        self.setDesktopSize.assert_called_once_with(
+        self.client.setDesktopSize.assert_called_once_with(
             320, 240, [rfb.Screen(0x6B8B4567, 0, 0, 320, 240, 0)]
         )
-        self.framebufferUpdateRequest.assert_called_once_with(incremental=True)
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=True)
 
     def test_a_refused_resize_fails_rather_than_going_quiet(self) -> None:
         self.advertise()
@@ -1833,8 +1833,8 @@ class TestResize(TestCase):
     def test_an_unadvertised_server_is_asked_before_being_told(self) -> None:
         fired = self.outcome(self.client.resizeScreen(320, 240))
 
-        self.framebufferUpdateRequest.assert_called_once_with(incremental=False)
-        self.transport.write.assert_not_called()
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+        self.client.transport.write.assert_not_called()
 
         self.client.updateExtendedDesktopSize(
             rfb.DesktopSizeReason.SERVER,
@@ -1843,7 +1843,7 @@ class TestResize(TestCase):
             192,
             [self.SCREEN],
         )
-        self.transport.write.assert_called_once()
+        self.client.transport.write.assert_called_once()
 
         self.answer(rfb.DesktopSizeResult.SUCCESS)
         self.assertEqual(fired, [self.client])
@@ -1862,7 +1862,7 @@ class TestResize(TestCase):
                 [self.SCREEN],
             )
 
-        self.transport.write.assert_called_once()
+        self.client.transport.write.assert_called_once()
 
     def test_a_silent_server_is_left_pending_not_timed_out(self) -> None:
         """No command in this file manufactures its own deadline; a server
@@ -1881,7 +1881,7 @@ class TestResize(TestCase):
         fired = self.outcome(self.client.resizeScreen(256, 192))
 
         self.assertEqual(fired, [self.client])
-        self.transport.write.assert_not_called()
+        self.client.transport.write.assert_not_called()
         self.assertEqual(self.clock.getDelayedCalls(), [])
 
     def test_a_lost_connection_fails_a_pending_resize(self) -> None:
@@ -1915,7 +1915,7 @@ class TestJpegQualityIsOptional(TestCase):
         assert not [enc for enc in offered if -32 <= enc <= -23]
 
 
-class JpegQualityLevel(TestCaseMixin):
+class JpegQualityLevel:
     level: int
 
     def test_offers_the_pseudo_encoding_that_carries_it(self) -> None:
@@ -1947,7 +1947,7 @@ DECODED_KEYS = {
 }
 
 
-class DecodesKey(TestCaseMixin):
+class DecodesKey:
     combo: str
     keysyms: list[int]
 
@@ -1964,7 +1964,7 @@ SCALED_SCREENS = (
 )
 
 
-class ScaledScreen(TestCaseMixin):
+class ScaledScreen:
     native: tuple[int, int]
     box: tuple[int, int]
 
@@ -2004,7 +2004,7 @@ COMMANDS_AFTER_CONNECTION_LOST = (
 )
 
 
-class CommandAfterConnectionLost(TestCaseMixin):
+class CommandAfterConnectionLost:
     command: str
     args: tuple
 

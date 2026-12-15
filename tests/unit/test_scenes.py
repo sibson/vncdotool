@@ -5,7 +5,6 @@ import unittest
 
 from PIL import Image
 
-from tests import TestCaseMixin
 from tests.goldens import click_targets, scenes
 from vncdotool import pixelformat
 
@@ -97,7 +96,7 @@ class TestClickTargets(unittest.TestCase):
         self.assertEqual(click_targets.SCREEN, scenes.SIZE)
 
 
-class ClickTargetRoundTrip(TestCaseMixin):
+class ClickTargetRoundTrip:
     key: str
 
     def test_a_target_selects_its_own_scene(self) -> None:
@@ -111,7 +110,7 @@ class ClickTargetRoundTrip(TestCaseMixin):
         self.assertTrue(0 <= y < height, f"y {y} outside {height}")
 
 
-class JpegRoundTrip(TestCaseMixin):
+class JpegRoundTrip:
     """The glyph read back off a scene a lossy encoder has been through.
 
     Tight offers JPEG once a quality level is advertised, so a captured frame
@@ -130,7 +129,7 @@ class JpegRoundTrip(TestCaseMixin):
         self.assertEqual(scenes.read_patch(Image.open(buffer)), self.key)
 
 
-class PatchRoundTrip(TestCaseMixin):
+class PatchRoundTrip:
     key: str
     pixel_format_name: str
 
