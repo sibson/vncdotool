@@ -1519,6 +1519,21 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
     def test_a_non_numeric_listen_port_is_a_usage_error(self) -> None:
         assert '--listen' in self.usage_error(['--listen', 'soon', 'out.vdo'])
 
+    def test_viewer_arguments_reach_the_viewer(self) -> None:
+        self.build_proxy.return_value.listen_port = 5910
+        self.parse(['--viewer', "vncviewer -Encoding 'Raw'", '-'])
+        _, executable, args = command.reactor.spawnProcess.call_args.args[:3]
+        assert executable == 'vncviewer'
+        assert args == ['vncviewer', '-Encoding', 'Raw', 'localhost::5910']
+
+    def test_a_viewer_that_cannot_start_is_a_usage_error(self) -> None:
+        self.build_proxy.return_value.listen_port = 5910
+        command.reactor.spawnProcess.side_effect = FileNotFoundError(2, 'No such file or directory')
+        assert '--viewer' in self.usage_error(['--viewer', 'novncviewer', '-'])
+
+    def test_an_unbalanced_viewer_quote_is_a_usage_error(self) -> None:
+        assert '--viewer' in self.usage_error(['--viewer', "vncviewer 'Raw", '-'])
+
 
 class TestVncdoReplayArgumentParsing(CLIParsingTestCase):
     """`vncdo-replay` reads options on either side of the archive, but the

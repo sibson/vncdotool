@@ -870,7 +870,7 @@ def vnclog() -> None:
     parser.add_argument(
         "--viewer",
         metavar="CMD",
-        help="launch an interactive client using CMD [%(default)s]",
+        help="launch a viewer: CMD, split as a shell would, with localhost::PORT appended",
     )
     # ideally we wouldn't need this, VNCLoggingClient should sniff and set this properly
     parser.add_argument(
@@ -926,6 +926,13 @@ def vnclog() -> None:
     else:
         output = args[0]
 
+    viewer: list[str] = []
+    if options.viewer:
+        try:
+            viewer = shlex.split(options.viewer)
+        except ValueError as exc:
+            parser.error(f"--viewer: {exc}")
+
     factory = build_proxy(options)
     # stderr, because stdout may carry the recorded session (OUTPUT of `-`)
     print(
@@ -950,14 +957,16 @@ def vnclog() -> None:
 
     factory.password = options.password
 
-    if options.viewer:
-        cmdline = f"{options.viewer} localhost::{factory.listen_port}"
-        reactor.spawnProcess(
-            ExitingProcess(),
-            options.viewer,
-            cmdline.split(),
-            env=os.environ,
-        )
+    if viewer:
+        try:
+            reactor.spawnProcess(
+                ExitingProcess(),
+                viewer[0],
+                viewer + [f"localhost::{factory.listen_port}"],
+                env=os.environ,
+            )
+        except OSError as exc:
+            parser.error(f"--viewer: cannot start {viewer[0]}: {exc.strerror}")
     reactor.run()
     if factory.capture_failed:
         # Aborted or unwritable capture: the contributor has no archive, so

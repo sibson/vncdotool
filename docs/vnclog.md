@@ -89,8 +89,10 @@ vnclog has no option to listen on one interface only. On start vnclog prints the
 ### `--viewer`
 
 `--viewer CMD` starts CMD with `localhost::PORT` appended, and exits when
-CMD does. CMD is one program, named or given by path, with no
-arguments of its own: a CMD with a space in it fails to start, exit 1.
+CMD does. CMD is split into a program and its arguments as a shell would,
+so quote it as one option: `--viewer "vncviewer -PreferredEncoding raw"`.
+It is not run through a shell, so it cannot use pipes or variables. A CMD
+that cannot be started exits 2.
 
 ### `--one-shot`
 
