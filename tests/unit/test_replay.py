@@ -13,6 +13,8 @@ from unittest import TestCase, mock
 from vncdotool import replay
 from vncdotool.const import AuthTypes, MsgC2S, QemuClientMessage
 
+from tests.unit.utils import transport
+
 VERSION_33 = b"RFB 003.003\n"
 VERSION_38 = b"RFB 003.008\n"
 SERVER_INIT_640x480 = (
@@ -32,11 +34,6 @@ NONE_38_NAMED = VERSION_38 + bytes([1, AuthTypes.NONE]) + pack("!I", 0) + SERVER
 
 def written(protocol) -> bytes:
     return b"".join(call.args[0] for call in protocol.transport.write.call_args_list)
-
-
-def transport(protocol: replay.ReplayProtocol) -> mock.Mock:
-    assert isinstance(protocol.transport, mock.Mock)
-    return protocol.transport
 
 
 def start(s2c: bytes, meta: dict | None = None, client_timeout: float | None = None, **kwargs) -> replay.ReplayProtocol:

@@ -9,9 +9,11 @@ where that happens.
 from __future__ import annotations
 
 import unittest
-from collections.abc import Collection
 from struct import pack
+from typing import cast
 from unittest import mock
+
+from twisted.internet.protocol import Protocol
 
 from vncdotool import rfb
 from vncdotool.client import VNCDoToolClient
@@ -30,13 +32,12 @@ def _pixel(r: int, g: int, b: int) -> bytes:
     return bytes((r, g, b, 0))
 
 
-class _FixtureClient(VNCDoToolClient):
-    def setEncodings(self, list_of_encodings: Collection[Encoding]) -> None:
-        pass
+def transport(protocol: Protocol) -> mock.Mock:
+    return cast(mock.Mock, protocol.transport)
 
 
 def make_client() -> VNCDoToolClient:
-    client = _FixtureClient()
+    client = VNCDoToolClient()
     client.transport = mock.Mock()
     client.factory = mock.Mock()
     client.factory.shared = 0

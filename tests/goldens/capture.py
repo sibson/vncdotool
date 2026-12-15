@@ -50,15 +50,13 @@ def _start_vnclog(archive: Path, server: VNCServer) -> subprocess.Popen:
          "--capture-raw", str(archive)],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
     )
-    stderr = proxy.stderr
-    assert stderr is not None
     deadline = time.monotonic() + PROXY_STARTUP_DEADLINE
     ready = False
     while time.monotonic() < deadline and not ready:
         if proxy.poll() is not None:
             break
-        rlist, _, _ = select.select([stderr], [], [], 0.2)
-        if rlist and "accepting connections" in stderr.readline():
+        rlist, _, _ = select.select([proxy.stderr], [], [], 0.2)
+        if rlist and "accepting connections" in proxy.stderr.readline():
             ready = True
     if not ready:
         proxy.kill()
@@ -68,13 +66,12 @@ def _start_vnclog(archive: Path, server: VNCServer) -> subprocess.Popen:
 
 
 def _measured_fuzz(steps: list[distill.Step]) -> int:
-    deltas = []
-    for step in steps:
-        assert step.screen is not None
-        deltas.append(imagematch.worst_delta(
+    worst = max(
+        imagematch.worst_delta(
             step.screen, Image.open(scenes.OUT_DIR / f"{step.key}.png"), LOSSY_BLUR
-        ))
-    worst = max(deltas)
+        )
+        for step in steps
+    )
     return math.ceil(worst) + JPEG_FUZZ_MARGIN
 
 

@@ -807,21 +807,17 @@ class TestVNCDoToolClient(TestCase):
         assert 'unknown encoding' in str(reason.value)
 
 
-def scaled_client(test: TestCase, width: int, height: int, scale_down=None) -> VNCDoToolScaledClient:
-    client = VNCDoToolScaledClient()
-    client.factory = mock.Mock(cursor=CursorMode.OMIT)
-    client.transport = mock.Mock()
-    client.scale_down = scale_down
-    client.updateDesktopSize(width, height)
-    client.screen = Image.new("RGB", (width, height), "white")
-    test.enterContext(mock.patch.object(client, "pointerEvent"))
-    return client
-
-
 class TestScale(TestCase):
 
-    def client(self, width: int, height: int, scale_down=None) -> VNCDoToolScaledClient:
-        return scaled_client(self, width, height, scale_down)
+    @staticmethod
+    def client(width: int, height: int, scale_down=None) -> VNCDoToolScaledClient:
+        client = VNCDoToolScaledClient()
+        client.factory = mock.Mock(cursor=CursorMode.OMIT)
+        client.transport = mock.Mock()
+        client.scale_down = scale_down
+        client.updateDesktopSize(width, height)
+        client.screen = Image.new("RGB", (width, height), "white")
+        return client
 
     def test_the_scale_factor_is_set_from_the_size_the_server_sends_on_connecting(self) -> None:
         client = VNCDoToolScaledClient()
@@ -923,9 +919,9 @@ class TestScale(TestCase):
         factory = KasmVNCFactory()
         apply_scale_down(factory, (800, 600))
         protocol = factory.buildProtocol(None)
-        assert isinstance(protocol, VNCDoToolScaledClient)
+        self.assertIsInstance(protocol, VNCDoToolScaledClient)
         self.assertIsInstance(protocol, KasmVNCClient)
-        self.assertEqual(protocol.scale_down, (800, 600))
+        self.assertEqual(protocol.scale_down, (800, 600))  # type: ignore[attr-defined]
 
     def test_the_base_client_does_not_scale(self) -> None:
         for name in ("scale_down", "scale_factor", "toNative", "toScaled", "regionToNative", "scaleImage"):
@@ -935,7 +931,7 @@ class TestScale(TestCase):
 class TestExpectAtTheReferenceScaleFactor(TestCase):
 
     def client(self, scale_down=None) -> VNCDoToolScaledClient:
-        client = scaled_client(self, 40, 20, scale_down)
+        client = TestScale.client(40, 20, scale_down)
         client.screen = Image.new("RGB", (40, 20), "black")
         client.screen.paste((255, 0, 0), (20, 0, 40, 20))
         self.enterContext(mock.patch.object(client, "framebufferUpdateRequest"))
@@ -1973,8 +1969,7 @@ class ScaledScreen(TestCaseMixin):
     box: tuple[int, int]
 
     def test_the_whole_scaled_screen_maps_onto_the_screen(self) -> None:
-        client = scaled_client(self, *self.native, self.box)
-        assert client.screen is not None
+        client = TestScale.client(*self.native, self.box)
         width, height = client.scaleImage(client.screen).size
         self.assertLessEqual((width, height), self.box)
         nx, ny, nw, nh = client.regionToNative(0, 0, width, height)
@@ -1982,8 +1977,7 @@ class ScaledScreen(TestCaseMixin):
         self.assertLessEqual(ny + nh, self.native[1])
 
     def test_every_scaled_point_maps_back_to_itself(self) -> None:
-        client = scaled_client(self, *self.native, self.box)
-        assert client.screen is not None
+        client = TestScale.client(*self.native, self.box)
         width, height = client.scaleImage(client.screen).size
         for x, y in ((0, 0), (width - 1, height - 1), (width // 2, height // 3)):
             native = client.toNative(x, y)

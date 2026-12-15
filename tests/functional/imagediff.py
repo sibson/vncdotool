@@ -36,10 +36,8 @@ class Difference:
         # round away to nothing.
         red, green, blue = self.delta.split()
         worst_band = ImageChops.lighter(ImageChops.lighter(red, green), blue)
-        worst = worst_band.getextrema()[1]
-        assert isinstance(worst, int)
-        self.worst: int = worst
-        self.pixels: int = sum(worst_band.histogram()[1:])
+        self.worst: int = worst_band.getextrema()[1]  # type: ignore[assignment]
+        self.pixels = sum(worst_band.histogram()[1:])
 
     @property
     def gain(self) -> int:

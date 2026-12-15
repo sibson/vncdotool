@@ -89,6 +89,10 @@ include = [
 plugins = ["mypy_zope:plugin"]
 
 [[tool.mypy.overrides]]
+module = ["tests.*"]
+strict_optional = false
+
+[[tool.mypy.overrides]]
 module = ["Xlib", "Xlib.*"]
 ignore_missing_imports = true
 

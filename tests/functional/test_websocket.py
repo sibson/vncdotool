@@ -40,7 +40,6 @@ class WebSocketTests(TestCaseMixin):
     server: VNCServer
 
     def env(self) -> Optional[Dict[str, str]]:
-        assert self.server.address is not None
         if not self.server.address.startswith("wss://"):
             return None
         # SSL_CERT_FILE is how OpenSSL, and so Twisted's platform trust, is
@@ -108,7 +107,6 @@ class TLSWebSocketTests(WebSocketTests):
 
 
 def _bases(server: VNCServer) -> tuple:
-    assert server.address is not None
     bases: list[type] = []
     if server not in SUPPORTED_SERVERS:
         bases.append(BasicWebSocketTests)

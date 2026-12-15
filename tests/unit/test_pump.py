@@ -14,6 +14,8 @@ from vncdotool.client import VNCDoToolClient
 from vncdotool.const import Encoding
 from vncdotool.pixelformat import TPIXEL_FORMAT
 
+from tests.unit.utils import transport
+
 FIXTURE = (
     Path(__file__).resolve().parent
     / "fixtures" / "goldens" / "tigervnc-raw-bgrx8888"
@@ -45,11 +47,6 @@ def make_pump_client() -> rfb.RFBClient:
     client.rectangles = 0
     client.rectanglePos = []
     return client
-
-
-def transport(client: rfb.RFBClient) -> mock.Mock:
-    assert isinstance(client.transport, mock.Mock)
-    return client.transport
 
 
 def raw_update(x: int, y: int, width: int, height: int, pixels: bytes) -> bytes:

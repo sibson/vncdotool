@@ -1718,11 +1718,8 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
                 command.build_tool(options, ['pause', '0'])
             self.assertFalse(os.path.exists(options.workdir))
-        assert report.error is not None
         self.assertEqual(report.error['kind'], 'USAGE')
-        message = report.error['message']
-        assert isinstance(message, str)
-        self.assertIn('--workdir', message)
+        self.assertIn('--workdir', report.error['message'])  # type: ignore[arg-type]
 
     def test_a_failing_command_is_named_as_typed(self, reactor, connect) -> None:
         report = command.JSONReport()
@@ -1746,7 +1743,6 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             factory.deferred.callback(client)
 
-        assert report.error is not None
         self.assertEqual(report.error['command'], "type '<7 characters>'")
 
     def test_pointer_prints_nothing_of_its_own(self, reactor, connect) -> None:

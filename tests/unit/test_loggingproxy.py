@@ -68,9 +68,8 @@ class ProxyPair(TestCase):
             pack("!HH16sI", 2, 1, NATIVE.to_bytes(), 4) + b"test"
         )
 
-        observer = self.client_proxy.vnclog
-        assert observer is not None
-        self.observer = observer
+        self.observer = self.client_proxy.vnclog
+        assert self.observer is not None
 
     def setPixelFormat(self, pixel_format: pixelformat.PixelFormat) -> None:
         self.server_proxy.dataReceived(

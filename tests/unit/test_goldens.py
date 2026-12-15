@@ -144,7 +144,7 @@ class GoldenReplay(TestCaseMixin):
             client.dataReceived(gzip.decompress(step.read_bytes()))
             key = step.name.removesuffix(".bin.gz").split("-", 2)[2]
             expected = Image.open(SCENES_DIR / f"{key}.png")
-            assert client.screen is not None, f"{step.name}: no framebuffer after the update"
+            self.assertIsNotNone(client.screen, f"{step.name}: no framebuffer after the update")
             mismatch = fixture.mismatch(client.screen, expected)
             if mismatch is not None:
                 self.fail(f"{fixture.name} {step.name}: {mismatch}")

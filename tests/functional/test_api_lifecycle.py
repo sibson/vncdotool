@@ -24,9 +24,7 @@ from unittest import mock
 
 from twisted.internet import reactor
 from twisted.internet.error import ConnectError
-from twisted.internet.address import IPv4Address
-from twisted.internet.interfaces import IReactorThreads
-from twisted.internet.protocol import Protocol, ServerFactory
+from twisted.internet.protocol import Factory, Protocol
 from twisted.python import threadable
 
 from vncdotool import api
@@ -208,19 +206,15 @@ class _SilentListener:
         ready: "queue.Queue[None]" = queue.Queue()
 
         def _listen() -> None:
-            factory: ServerFactory = ServerFactory()
-            factory.protocol = _SilentProtocol
-            self._port = reactor.listenTCP(0, factory, interface=HOST)
+            self._port = reactor.listenTCP(0, Factory.forProtocol(_SilentProtocol), interface=HOST)  # type: ignore[arg-type]
             ready.put(None)
 
-        IReactorThreads(reactor).callFromThread(_listen)
+        reactor.callFromThread(_listen)  # type: ignore[attr-defined]
         ready.get(timeout=REACTOR_CALL_TIMEOUT)
-        address = self._port.getHost()
-        assert isinstance(address, IPv4Address)
-        self.port = address.port
+        self.port = self._port.getHost().port  # type: ignore[attr-defined]
 
     def stop(self) -> None:
-        IReactorThreads(reactor).callFromThread(self._port.stopListening)
+        reactor.callFromThread(self._port.stopListening)  # type: ignore[attr-defined]
 
 
 def _closed_port() -> int:

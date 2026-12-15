@@ -744,8 +744,6 @@ def capture_through_vnclog(
              "--capture-raw", str(archive)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
         )
-        assert proxy.stdout is not None
-        assert proxy.stderr is not None
         with proxy.stdout, proxy.stderr:
             deadline = time.monotonic() + VNCLOG_STARTUP_DEADLINE
             ready = False
@@ -798,8 +796,6 @@ def start_replay_server(
     # Not kill(): Twisted's SIGTERM handler stops the reactor, so the
     # process exits through atexit and flushes what it still owes.
     testcase.addCleanup(_terminate, server)
-    assert server.stdout is not None
-    assert server.stderr is not None
     testcase.addCleanup(server.stdout.close)
     testcase.addCleanup(server.stderr.close)
 

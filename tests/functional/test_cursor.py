@@ -132,7 +132,6 @@ class TestLocalCursor(CaptureHelper, FleetTestCase):
             "--localcursor capture is pixel-identical to the default at the "
             "same pointer position; no cursor was decoded and composited",
         )
-        assert bbox is not None
         # CURSOR_NEAR plus slack for the cursor's extent and hotspot offset.
         left, top, _, _ = bbox
         self.assertLess(left, CURSOR_NEAR[0] + 32, f"diff region {bbox} is not near the pointer")
