@@ -1,0 +1,3 @@
+Fix the replay command `docs/mcp.md` gives for a test an agent leaves behind:
+`vncdo -C DIR test.vdo`, since `vncdo DIR/test.vdo` looks for its `expect`
+references outside DIR (@sibson, #646)
