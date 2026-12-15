@@ -68,10 +68,17 @@ with the same environment variables, and mean what
 | `resize` | `width, height` | `{width, height, scale_factor}` |
 
 `type_secret` types a password the launch command declared, as
-[`typesecret`](commands.md#typesecret-name) does, so its value never passes
-through the agent: the agent knows the name, from its user, and never the
-value. A tool call can name a secret but not say where its value comes
-from, so it cannot read a file or a keychain entry onto the screen.
+[`typesecret`](commands.md#typesecret-name) does. The agent sends the name,
+learned from its user, and never holds the value: it is in no tool call,
+result, error, `vdo` line or log. A tool call can name a secret but not say
+where its value comes from, so it cannot read a file or a keychain entry
+onto the screen.
+
+The screen is the one way back. Every screenshot shows what the desktop
+draws, so a secret typed into a field that does not mask it, such as a
+search box, a chat or a terminal, is in the next screenshot and reaches the
+agent from there. Declare a secret only for an agent you trust to type it
+into the field meant for it.
 
 ```
 claude mcp add vncdotool -e VNCDOTOOL_SECRET_LOGIN=hunter2 -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver
