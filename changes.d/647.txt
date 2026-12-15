@@ -1,0 +1,1 @@
+`docs/mcp.md` warns that a `type` tool's `vdo` line carries the typed text, so a password typed over MCP must be left out of a saved `.vdo` script (@sibson, #647)
