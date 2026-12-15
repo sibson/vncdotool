@@ -618,10 +618,10 @@ class VNCDoToolClient(rfb.RFBClient):
     def _expectFramebuffer(
         self, filename: str, x: int, y: int, fuzz: int | None, blur: int | None
     ) -> Deferred:
-        image = Image.open(filename)
-        n = self._referenceScaleFactor(image)
-        w, h = image.size
-        self.expected_image = image.convert("RGB")
+        with Image.open(filename) as image:
+            n = self._referenceScaleFactor(image)
+            w, h = image.size
+            self.expected_image = image.convert("RGB")
 
         box = (x * n, y * n, (x + w) * n, (y + h) * n)
         self._requireOnScreen(box)
