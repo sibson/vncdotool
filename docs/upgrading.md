@@ -6,6 +6,28 @@ your side. [Release History](history.md) gives each of these changes one
 line, marked `[BREAKING]` or `[WARNING]`. Upgrading across several releases,
 read every section from the one after yours up to the one you are installing.
 
+## Unreleased
+
+### vncdo --incremental-refreshes is removed
+
+`vncdo -i` and `vncdo --incremental-refreshes` exit 2. An incremental
+capture saved the first change the server sent over what vncdo already
+held. A new connection holds nothing, so whatever that change did not cover
+came out black, and on a still screen no change comes at all
+([RFC 6143 §7.5.3](https://www.rfc-editor.org/rfc/rfc6143#section-7.5.3)).
+
+Drop the option: `capture` saves the whole screen. To capture once the
+screen has reacted to your input, wait for it first:
+
+```
+> vncdo move 100 200 stable 1 capture hover.png
+> vncdo key enter expect login.png capture login-full.png
+```
+
+From Python the `incremental` argument of `refreshScreen`, `captureScreen`
+and `captureRegion` stays, since one connection there spans many calls; see
+[Incremental Refreshes](library.md#incremental-refreshes).
+
 ## 2.0.0
 
 ### vncdo --timeout bounds each wait

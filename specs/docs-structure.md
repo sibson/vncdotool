@@ -133,7 +133,7 @@ The `vncdotool` console script, an alias of `vncdo`, gets one line in
    Environment, Server Addresses, Encodings, TLS, Exit Status, the rules of
    Screenshots for a Model, Machine-Readable Output, the `--cursor` table.
    Then write a full entry for every option `vncdo --help` lists, seeded from
-   its help line. Today `--pixel-format`, `--incremental-refreshes` and
+   its help line. Today `--pixel-format` and
    `--logfile` are in no doc page, `--dialect` and `--quirk-apple-input-wait`
    are only in README (`--dialect` also in `mcp.md`), and `--delay`, `--warp` and `--force-caps` are only mentioned in
    passing in `commands.md`.

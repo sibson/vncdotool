@@ -131,9 +131,8 @@ With no baseline (`self.screen` is `None` on a fresh connection), the first
 request is non-incremental to establish one, and the window starts after it
 lands. `_expectCompare` already carries this shape.
 
-`--incremental-refreshes` does not reach this command. The flag sets the
-`incremental` argument to `captureScreen`; here the flag's
-value is dictated by correctness, not preference, so `stable` chooses its own.
+`stable` chooses each request's `incremental` flag itself: its value is
+dictated by correctness, not preference, so no option reaches it.
 
 `--warp` does not scale SECONDS either, though it scales `pause`. A pause is a scripted delay and replaying it at speed is
 the point of the flag; this window is a threshold below which the screen is
