@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import io
 import json
+import logging
 import shlex
 import tempfile
 import threading
@@ -39,6 +40,7 @@ from vncdotool.mcp import (
     error_kind,
     parse_args,
 )
+from vncdotool.secret import SecretError, Secrets
 
 
 def proxy_timeout() -> ProxyTimeoutError:
@@ -154,6 +156,18 @@ class TestSession(unittest.TestCase):
         presses = [call[1] for call in self.fake.calls if call[0] == "keyPress"]
         self.assertEqual(presses, ["a", "minus", "enter"])
 
+    def test_a_secret_is_typed_by_name(self) -> None:
+        session = session_for(self.fake, secrets=Secrets(values={"LOGIN": "hunter2"}))
+        session.type_secret("LOGIN", 0, False)
+        self.assertEqual(self.fake.calls[1:], [("typeSecret", "hunter2")])
+
+    def test_an_undeclared_secret_connects_to_nothing(self) -> None:
+        connect = mock.Mock()
+        session = Session(Config(secrets=Secrets(values={"DB": "x"})), connect=connect)
+        with self.assertRaisesRegex(SecretError, "^no secret 'LOGIN' was declared"):
+            session.type_secret("LOGIN", 0, False)
+        connect.assert_not_called()
+
     def test_a_region_shot_is_scaled_back(self) -> None:
         shot = self.session.shot([0, 0, 10, 8])
         self.assertEqual((shot.width, shot.height), (10, 8))
@@ -197,6 +211,7 @@ class RefusesBadArguments:
 
 ERROR_KINDS: dict[str, tuple[BaseException, ExitStatus]] = {
     "usage": (UsageError("x"), ExitStatus.USAGE),
+    "secret": (SecretError("x"), ExitStatus.USAGE),
     "off_screen_region": (RegionError("x"), ExitStatus.USAGE),
     "unknown_key": (UnknownKeyError("x"), ExitStatus.USAGE),
     "timeout": (TimeoutError(), ExitStatus.TIMEOUT),
@@ -219,6 +234,8 @@ REFUSED_ARGV: dict[str, list[str]] = {
     "negative_timeout": ["--timeout", "-1"],
     "fractional_scale_factor": ["--scale-down", "1.5"],
     "unknown_dialect": ["--dialect", "rdp"],
+    "env_secret_source": ["--secret", "LOGIN=env:CI_LOGIN"],
+    "secret_without_a_source": ["--secret", "LOGIN"],
 }
 
 
@@ -288,6 +305,7 @@ VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
     "scroll": ("scroll", {"x": 1, "y": 2, "direction": "down"}, "scroll down 3 1 2 stable 0.5"),
     "key": ("key", {"combo": "ctrl-c", "settle": 1.5}, "key ctrl-c stable 1.5"),
     "type": ("type", {"text": "it's #1\r\n", "settle": 0}, "type 'it'\"'\"'s #1\n'"),
+    "type_secret": ("type_secret", {"name": "LOGIN"}, "typesecret LOGIN stable 0.5"),
     "stable": ("stable", {"seconds": 2.0}, "stable 2"),
     "stable_region": ("stable", {"seconds": 1.0, "region": [1, 2, 3, 4]}, "rstable 1 1 2 3 4"),
     "resize": ("resize", {"width": 800, "height": 600}, "resize 800 600"),
@@ -300,7 +318,8 @@ class ReturnsItsVdoLine:
     line: str
 
     def test_the_summary_carries_the_script_line(self) -> None:
-        _, called = call_tools(session_for(FakeClient()), (self.tool, self.arguments))
+        _, called = call_tools(session_for(FakeClient(), secrets=Secrets(values={"LOGIN": "x"})),
+                               (self.tool, self.arguments))
         self.assertFalse(called.is_error, called.content)
         self.assertEqual(json.loads(called.content[-1].text)["vdo"], self.line)
 
@@ -333,6 +352,12 @@ class TestParseArgs(unittest.TestCase):
         self.assertTrue(Session(config).factory_class().force_caps)
         self.assertFalse(Session(Config()).factory_class().force_caps)
 
+    def test_secrets_are_declared_by_flag_and_by_environment(self) -> None:
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_SECRET_CI_LOGIN": "hunter2"}, clear=True):
+            secrets = parse_args(["--secret", "DB=cmd:true"]).secrets
+        self.assertEqual(secrets.sources, {"DB": "cmd:true"})
+        self.assertEqual(secrets.value("CI_LOGIN"), "hunter2")
+
     def test_the_scale_down_comes_from_the_environment_and_the_flag_beats_it(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_SCALE_DOWN": "1"}, clear=True):
             self.assertEqual(parse_args([]).scale_down, 1)
@@ -360,7 +385,7 @@ class TestServer(unittest.TestCase):
         listed, shot = call_tools(session_for(FakeClient()), ("screenshot", {}))
         self.assertEqual(
             sorted(tool.name for tool in listed.tools),
-            ["click", "drag", "key", "move", "resize", "screenshot", "scroll", "stable", "type"],
+            ["click", "drag", "key", "move", "resize", "screenshot", "scroll", "stable", "type", "type_secret"],
         )
         self.assertFalse(shot.is_error)
         self.assertEqual([content.type for content in shot.content], ["image", "text"])
@@ -413,6 +438,28 @@ class TestServer(unittest.TestCase):
         lex = shlex.shlex(json.loads(typed.content[-1].text)["vdo"], posix=True)
         lex.whitespace_split = True
         self.assertEqual(list(lex), ["type", text])
+
+    def test_a_secret_value_reaches_no_result_error_or_log(self) -> None:
+        fake = FakeClient()
+        fake.typeSecret = mock.Mock(side_effect=[fake, ConnectionLostError("gone")])
+        session = session_for(fake, secrets=Secrets(values={"LOGIN": "hunter2"}))
+        with self.assertLogs(level="DEBUG") as logs, mock.patch("vncdotool.mcp.drop"):
+            logging.getLogger().debug("marker")
+            listed, typed, undeclared, lost = call_tools(
+                session,
+                ("type_secret", {"name": "LOGIN"}),
+                ("type_secret", {"name": "ADMIN"}),
+                ("type_secret", {"name": "LOGIN", "screenshot": False}),
+            )
+        fake.typeSecret.assert_called_with("hunter2")
+        texts = [content.text for result in (typed, undeclared, lost) for content in result.content
+                 if content.type == "text"]
+        self.assertFalse(typed.is_error)
+        self.assertEqual(json.loads(undeclared.content[0].text)["kind"], "USAGE")
+        self.assertTrue(lost.is_error)
+        self.assertEqual(json.loads(lost.content[0].text)["command"], "type_secret(name='LOGIN')")
+        for text in texts + logs.output + [tool.description for tool in listed.tools]:
+            self.assertNotIn("hunter2", text)
 
     def test_an_unsettled_action_is_not_a_tool_error(self) -> None:
         fake = FakeClient()

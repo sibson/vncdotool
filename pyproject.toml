@@ -42,6 +42,9 @@ dependencies = [
 mcp = [
     "mcp>=2.3,<3",
 ]
+keyring = [
+    "keyring",
+]
 docs = [
     "mkdocs",
     "mkdocs-material",
@@ -66,7 +69,7 @@ dev = [
     "flake8",
     "mypy",
     "mypy-zope",  # understands zope.interface, which Twisted is built on
-    "vncdotool[docs,mcp]",
+    "vncdotool[docs,keyring,mcp]",
 ]
 
 [tool.hatch.build.targets.wheel]

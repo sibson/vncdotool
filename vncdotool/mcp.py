@@ -9,7 +9,7 @@ import os
 import shlex
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Union
 
@@ -28,10 +28,12 @@ from .client import (
     apply_scale_down,
 )
 from .command import (
-    AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, TYPED_KEY_NAMES, ExitStatus, connect_failure_message, parse_scale_down,
+    AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, ExitStatus, add_secret_option, connect_failure_message, declared_secrets,
+    parse_scale_down,
 )
 from .cursor import CursorMode
-from .keys import UnknownKeyError, decode_key
+from .keys import TYPED_KEY_NAMES, UnknownKeyError, decode_key
+from .secret import SecretError, Secrets
 
 try:
     from mcp.server.mcpserver import MCPServer
@@ -64,7 +66,9 @@ DESCRIPTIONS = {
     "move": "Move the pointer to x, y without clicking.",
     "drag": "Press button at x1, y1, move to x2, y2 and release it there.",
     "scroll": "Turn the mouse wheel amount notches up, down, left or right at x, y.",
-    "type": "Type text as keypresses; a newline presses Enter and a tab Tab.",
+    "type": "Type text as keypresses; a newline presses Enter and a tab Tab. Never a password: use type_secret.",
+    "type_secret": "Type the secret the server was launched with as name, such as a password the user named, "
+                   "without its value passing through this conversation, the vdo line or the log.",
     "key": "Press a key or combination count times: enter, tab, esc, f5, Page_Down, ctrl-c, ctrl+shift+t, "
            "ctrl-alt-del.",
     "stable": "Wait until the screen, or the region, has gone seconds without changing; then screenshot it.",
@@ -91,6 +95,7 @@ class Config:
     dialect: str = "standard"
     force_caps: bool = False
     workdir: str | None = None
+    secrets: Secrets = field(default_factory=Secrets)
 
 
 @dataclass
@@ -104,7 +109,7 @@ class Shot:
 
 
 def error_kind(exc: BaseException) -> ExitStatus:
-    if isinstance(exc, (UsageError, RegionError, UnknownKeyError)):
+    if isinstance(exc, (UsageError, SecretError, RegionError, UnknownKeyError)):
         return ExitStatus.USAGE
     if isinstance(exc, ConnectionLostError):
         return ExitStatus.CONNECTION_LOST
@@ -330,6 +335,11 @@ class Session:
                 client.keyPress(TYPED_KEY_NAMES.get(char, char))
         return self.after_action(settle, screenshot)
 
+    def type_secret(self, name: str, settle: float, screenshot: bool) -> Acted:
+        value = self.config.secrets.value(name)
+        self.client().typeSecret(value)
+        return self.after_action(settle, screenshot)
+
     def key(self, combo: str, count: int, settle: float, screenshot: bool) -> Acted:
         if count < 1:
             raise UsageError(f"count takes 1 or more presses, not {count}")
@@ -446,6 +456,11 @@ def build_server(session: Session) -> Any:
                           [["type", text.replace("\r", "")]], settle)
 
     @tool
+    async def type_secret(name: str, screenshot: bool = True, settle: float = SETTLE) -> CallToolResult:
+        return await call("type_secret", {"name": name}, lambda: session.type_secret(name, settle, screenshot),
+                          [["typesecret", name]], settle)
+
+    @tool
     async def key(combo: str, count: int = 1, screenshot: bool = True, settle: float = SETTLE) -> CallToolResult:
         return await call("key", {"combo": combo, "count": count},
                           lambda: session.key(combo, count, settle, screenshot), key_script(combo, count), settle)
@@ -490,7 +505,9 @@ def parse_args(argv: list[str] | None = None) -> Config:
     parser.add_argument("-C", "--workdir", metavar="DIR",
                         help="let screenshot save reference images, at paths inside DIR, the directory a replay "
                              "runs from with vncdo -C DIR; without it nothing is written")
+    add_secret_option(parser)
     options = parser.parse_args(argv)
+    secrets = declared_secrets(parser, options.secret)
     if options.timeout < 0:
         parser.error(f"--timeout takes 0 or more seconds, not {options.timeout:g}")
     if options.workdir is not None and not os.path.isdir(options.workdir):
@@ -506,6 +523,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         dialect=options.dialect,
         force_caps=options.force_caps,
         workdir=options.workdir,
+        secrets=secrets,
     )
 
 

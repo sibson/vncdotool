@@ -1,0 +1,4 @@
+`--secret NAME=SOURCE` (a file, the OS keychain through the new `vncdotool[keyring]` extra,
+or a command's output) and `VNCDOTOOL_SECRET_NAME` declare secrets that `vncdo-mcp` types
+with `type_secret` and a `.vdo` script with `typesecret NAME`, so a password stays out of the
+model's context, the `vdo` line, the script and the debug log (@sibson, #615)

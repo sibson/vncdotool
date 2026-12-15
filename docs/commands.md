@@ -211,7 +211,8 @@ gives up `--timeout` seconds after the window, exit 40; a window longer than
 
 Send TEXT as one keypress per character, with `--delay` between them.
 Newlines are sent as `enter`, tabs as `tab`, `-` as `minus`, and carriage
-returns are dropped. Use `key` for named keys and combinations.
+returns are dropped. Use `key` for named keys and combinations, and
+[`typesecret`](#typesecret-name) for a password.
 
 TEXT is one argument, on the command line and in a script alike, so text
 with spaces is quoted: `type "Grace Hopper"`. Unquoted, the second word is
@@ -229,6 +230,16 @@ Type out the contents of FILENAME exactly as `type` would, with `--delay`
 between keypresses, so a CRLF file types the same as an LF one. `-` reads
 from stdin. Slow for anything large; `pastefile` sends the same text in one
 message, if it is all Latin-1.
+
+## typesecret NAME
+
+Type the secret declared as NAME when `vncdo` started, exactly as `type`
+would type its value, `--delay` and `--force-caps` included. The script
+holds only the name, and the keys it sends are not logged, even with `-vv`.
+The value comes from [`--secret`](vncdo.md#-secret) or
+`VNCDOTOOL_SECRET_NAME`, so a script written against the keychain on one
+machine replays in CI from an environment variable. A NAME nothing declared
+exits 2 before connecting. `--json` names the command `typesecret NAME`.
 
 ## Reading commands from a file or stdin
 
