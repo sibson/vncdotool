@@ -1,0 +1,2 @@
+Type `api.connect` so mypy accepts `username=`, `cursor=` and `timeout=`
+passed by keyword without the arguments before them (@sibson, #433)
