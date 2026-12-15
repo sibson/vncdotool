@@ -93,22 +93,6 @@ except TimeoutError as e:
     print(e)  # expect login.png: no match within 30s
 ```
 
-`refreshScreen()` asks the server for the whole screen and returns once all
-of it has arrived. `refreshScreen(incremental=True)`, and the same flag on
-`captureScreen` and `captureRegion`, asks only for what changes, and a
-server need not answer that until part of the screen changes
-([RFC 6143 §7.5.3](https://www.rfc-editor.org/rfc/rfc6143#section-7.5.3)).
-Calls run one at a time, so on a still screen every call after it waits
-too -- a `mouseMove` meant to cause the change never gets sent. Send the
-input first and refresh incrementally afterwards, to pick up what it
-changed; when you need an answer straight away, refresh without
-`incremental`.
-
-```python
-client.mouseMove(100, 200)
-client.refreshScreen(incremental=True)  # returns once the hover redraws
-```
-
 Once the connection has dropped, every wait on the server and every key,
 pointer or paste command raises `vncdotool.client.ConnectionLostError`,
 including a wait already in progress.
@@ -138,4 +122,22 @@ client.disconnect()
 # continue with your testing session or other work
 
 api.shutdown()
+```
+
+## Incremental Refreshes
+
+`refreshScreen()` asks the server for the whole screen and returns once all
+of it has arrived. `refreshScreen(incremental=True)`, and the same flag on
+`captureScreen` and `captureRegion`, asks only for what changes, and a
+server need not answer that until part of the screen changes
+([RFC 6143 §7.5.3](https://www.rfc-editor.org/rfc/rfc6143#section-7.5.3)).
+Calls run one at a time, so on a still screen every call after it waits
+too -- a `mouseMove` meant to cause the change never gets sent. Send the
+input first and refresh incrementally afterwards, to pick up what it
+changed; when you need an answer straight away, refresh without
+`incremental`.
+
+```python
+client.mouseMove(100, 200)
+client.refreshScreen(incremental=True)  # returns once the hover redraws
 ```

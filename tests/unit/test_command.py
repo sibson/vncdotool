@@ -254,7 +254,7 @@ class TestBuildCommandList(unittest.TestCase):
         command.SUPPORTED_FORMATS = ('png',)
         command.os.path.splitext.return_value = 'capture', '.png'
         self.call_build_commands_list('capture foo.png')
-        self.assertEqual(self.added(), [(self.client.captureScreen, 'foo.png', 0)])
+        self.assertEqual(self.added(), [(self.client.captureScreen, 'foo.png')])
 
     def test_capture_not_supported(self):
         command.SUPPORTED_FORMATS = ('png',)
@@ -907,7 +907,6 @@ class TestBuildTool(unittest.TestCase):
             verbose=False,
             delay=None,
             warp=1.0,
-            incremental_refreshes=0,
             server='127.0.0.1',
             host='127.0.0.1',
             port=5900,
@@ -1364,6 +1363,14 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_a_negative_warp_is_a_usage_error(self) -> None:
         assert '--warp' in self.usage_error(['-w', '-1', 'key', 'a'])
 
+    def test_incremental_refreshes_is_removed_with_a_pointer_to_the_docs(self) -> None:
+        message = self.usage_error(['--incremental-refreshes', 'capture', 'x.png'])
+        assert 'removed' in message
+        assert 'upgrading/#vncdo-incremental-refreshes-is-removed' in message
+
+    def test_the_short_incremental_flag_is_removed_too(self) -> None:
+        assert 'upgrading/#vncdo-incremental-refreshes-is-removed' in self.usage_error(['-i', 'capture', 'x.png'])
+
     def test_the_apple_input_wait_reaches_the_factory(self) -> None:
         self.parse(['--quirk-apple-input-wait', '4.5', 'key', 'a'])
         assert self.build_tool.return_value.apple_input_wait == 4.5
@@ -1409,7 +1416,6 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
         assert not options.localcursor
         assert not options.nocursor
         assert not options.disable_desktop_resizing
-        assert not options.incremental_refreshes
 
     def test_no_command_is_a_usage_error(self) -> None:
         assert 'no command provided' in self.usage_error([])
@@ -1673,7 +1679,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
 
     def options(self, report) -> mock.Mock:
         return mock.Mock(
-            verbose=False, delay=None, warp=1.0, incremental_refreshes=0, host='127.0.0.1',
+            verbose=False, delay=None, warp=1.0, host='127.0.0.1',
             port=5900, address_family=socket.AF_INET, timeout=0, report=report, scale_down=None, workdir=None,
         )
 
@@ -1850,7 +1856,6 @@ class TestScreenSharingInputWait(unittest.TestCase):
             output_dir=None,
             delay=None,
             warp=1.0,
-            incremental_refreshes=0,
             host='10.0.0.5',
             port=5900,
             address_family=socket.AF_INET,
@@ -1905,7 +1910,6 @@ class TestHandshakeTimeout(unittest.TestCase):
             workdir=None,
             delay=None,
             warp=1.0,
-            incremental_refreshes=0,
             host='10.0.0.5',
             port=5900,
             address_family=socket.AF_INET,

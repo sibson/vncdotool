@@ -1,3 +1,3 @@
-Document incremental refreshes: `refreshScreen(incremental=True)` and
-`vncdo -i` wait until part of the screen changes, which stalls later
-synchronous `api` calls on a still screen (@sibson, #201)
+Document incremental refreshes in the library guide:
+`refreshScreen(incremental=True)` waits until part of the screen changes,
+which stalls later synchronous `api` calls on a still screen (@sibson, #201)

@@ -1,0 +1,2 @@
+[BREAKING] `vncdo -i`/`--incremental-refreshes` is removed and exits 2; see
+Upgrading (@sibson, #201)

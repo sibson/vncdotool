@@ -428,7 +428,6 @@ def build_command_list(
     args: list[str],
     delay: float | None = None,
     warp: float = 1.0,
-    incremental_refreshes: bool = False,
     timeout: float | None = None,
     report: Report = Report(),
 ) -> None:
@@ -499,7 +498,7 @@ def build_command_list(
                     f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
                 )
             factory.deferred.addCallback(
-                client.captureScreen, filename, int(incremental_refreshes), timeout=bound
+                client.captureScreen, filename, timeout=bound
             )
             factory.deferred.addCallback(report.captured, filename)
         elif cmd == "expect":
@@ -643,7 +642,6 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             args,
             options.delay,
             options.warp,
-            options.incremental_refreshes,
             options.timeout,
             factory.report,
         )
@@ -1117,7 +1115,7 @@ def vncdo(argv: list[str] | None = None) -> None:
         "--incremental-refreshes",
         action="store_true",
         default=False,
-        help='set the "incremental" flag',
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--scale-down",
@@ -1147,6 +1145,11 @@ def vncdo(argv: list[str] | None = None) -> None:
     options = parser.parse_args(args=argv)
     options.report = parser.report = JSONReport() if options.json else Report()
     args = trailing_args(options)
+    if options.incremental_refreshes:
+        parser.error(
+            "-i/--incremental-refreshes has been removed; see "
+            "https://vncdotool.readthedocs.io/en/latest/upgrading/#vncdo-incremental-refreshes-is-removed"
+        )
     if not len(args):
         parser.error("no command provided")
 
