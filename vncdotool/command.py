@@ -52,7 +52,7 @@ from .client import (
 )
 from .keys import UnknownKeyError, decode_key
 from .loggingproxy import VNCLoggingServerFactory
-from .replay import Capture
+from .replay import DEFAULT_BIND, Capture
 
 log = logging.getLogger()
 
@@ -661,12 +661,26 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     return factory
 
 
+WILDCARD_BINDS = {"", "0.0.0.0", "::"}
+
+
+def listen_address(bind: str, port: int) -> str:
+    host = bind or "0.0.0.0"
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{host}::{port}"
+
+
+def viewer_address(bind: str, port: int) -> str:
+    return listen_address("localhost" if bind in WILDCARD_BINDS else bind, port)
+
+
 def build_proxy(options: argparse.Namespace) -> VNCLoggingServerFactory:
     factory = VNCLoggingServerFactory(options.host, int(options.port))
     factory.password_required = options.password_required
     factory.server_address = options.server
     factory.address_family = options.address_family
-    port = reactor.listenTCP(options.listen, factory)
+    port = reactor.listenTCP(options.listen, factory, interface=options.bind)
     address = port.getHost()
     assert isinstance(address, (IPv4Address, IPv6Address))
     factory.listen_port = address.port
@@ -863,6 +877,14 @@ def vnclog() -> None:
         help="listen for client connections on PORT [%(default)s]",
     )
     parser.add_argument(
+        "--bind",
+        metavar="ADDR",
+        default=DEFAULT_BIND,
+        help="interface to listen on [%(default)s], i.e. local connections only. vnclog "
+        "forwards a viewer to the server past nothing but the server's own authentication, "
+        "so opening this up, with 0.0.0.0 or ::, is a deliberate call to make.",
+    )
+    parser.add_argument(
         "--file-per-client",
         action="store_true",
         default=False,
@@ -931,7 +953,7 @@ def vnclog() -> None:
     factory = build_proxy(options)
     # stderr, because stdout may carry the recorded session (OUTPUT of `-`)
     print(
-        f"accepting connections on ::{factory.listen_port}",
+        f"accepting connections on {listen_address(options.bind, factory.listen_port)}",
         file=sys.stderr,
         flush=True,
     )
@@ -953,7 +975,7 @@ def vnclog() -> None:
     factory.password = options.password
 
     if options.viewer:
-        cmdline = f"{options.viewer} localhost::{factory.listen_port}"
+        cmdline = f"{options.viewer} {viewer_address(options.bind, factory.listen_port)}"
         reactor.spawnProcess(
             ExitingProcess(),
             options.viewer,
@@ -1231,7 +1253,6 @@ def vncdo_replay() -> None:
     can drive the session against it. See docs/vncdo-replay.md."""
     from vncdotool import __version__
     from .replay import (
-        DEFAULT_BIND,
         DEFAULT_CLIENT_TIMEOUT,
         DEFAULT_PORT,
         DEFAULT_SERVER,
@@ -1336,7 +1357,7 @@ def vncdo_replay() -> None:
         forever=options.forever,
     )
     reactor.listenTCP(options.listen, factory, interface=options.bind)
-    log.info("listening on %s:%s", options.bind, options.listen)
+    log.info("listening on %s", listen_address(options.bind, options.listen))
     reactor.run()
 
 

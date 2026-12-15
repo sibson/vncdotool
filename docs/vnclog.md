@@ -81,10 +81,18 @@ the session; a viewer speaking 3.7 or 3.8 needs no option.
 
 ### `--listen`
 
-`--listen PORT` is the port vnclog accepts viewers on, 5902 by default, on
-every interface, so any host that can reach vnclog can reach the server.
-vnclog has no option to listen on one interface only. On start vnclog prints the port to stderr
-(`accepting connections on ::5902`); `--listen 0` picks a free one.
+`--listen PORT` is the port vnclog accepts viewers on, 5902 by default. On
+start vnclog prints the address to stderr
+(`accepting connections on 127.0.0.1::5902`); `--listen 0` picks a free port.
+
+### `--bind`
+
+`--bind ADDR` is the interface vnclog listens on, `127.0.0.1` by default, so
+only viewers on the same machine can connect. vnclog forwards a viewer to the
+server with nothing in between but the server's own authentication, so
+`--bind 0.0.0.0` (or `::`), which lets any host that can reach vnclog reach
+the server, is a deliberate call to make. A recording made from a viewer on
+another machine needs it.
 
 ### `--viewer`
 
