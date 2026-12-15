@@ -9,6 +9,7 @@ where that happens.
 from __future__ import annotations
 
 import unittest
+from collections.abc import Collection
 from struct import pack
 from unittest import mock
 
@@ -29,8 +30,13 @@ def _pixel(r: int, g: int, b: int) -> bytes:
     return bytes((r, g, b, 0))
 
 
+class _FixtureClient(VNCDoToolClient):
+    def setEncodings(self, list_of_encodings: Collection[Encoding]) -> None:
+        pass
+
+
 def make_client() -> VNCDoToolClient:
-    client = VNCDoToolClient()
+    client = _FixtureClient()
     client.transport = mock.Mock()
     client.factory = mock.Mock()
     client.factory.shared = 0
@@ -41,7 +47,6 @@ def make_client() -> VNCDoToolClient:
     client.factory.pseudodesktop = False
     client.factory.last_rect = False
     client.factory.qemu_extended_key = False
-    client.setEncodings = mock.Mock()
     return client
 
 

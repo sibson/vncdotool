@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import unittest
 
 from PIL import Image, ImageDraw
@@ -89,7 +90,7 @@ class TestMatches(unittest.TestCase):
     def test_a_blur_lets_a_small_change_pass_a_fuzz_it_would_otherwise_fail(self) -> None:
         base = solid((30, 30, 30))
         changed = patched(base, (255, 0, 0))
-        fuzz = imagematch.worst_delta(base, changed, blur=2)
+        fuzz = math.ceil(imagematch.worst_delta(base, changed, blur=2))
         self.assertTrue(imagematch.matches(base, changed, fuzz, blur=2))
         self.assertFalse(imagematch.matches(base, changed, fuzz))
 

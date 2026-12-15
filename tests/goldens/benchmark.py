@@ -91,7 +91,8 @@ def call_counts(fixture: Fixture) -> Dict[str, int]:
     profiler.disable()
 
     counts: Dict[str, int] = {}
-    for (filename, _lineno, funcname), (_cc, nc, _tt, _ct, _cal) in pstats.Stats(profiler).stats.items():
+    stats = pstats.Stats(profiler).stats  # type: ignore[attr-defined]
+    for (filename, _lineno, funcname), (_cc, nc, _tt, _ct, _cal) in stats.items():
         try:
             relative = Path(filename).resolve().relative_to(PACKAGE_ROOT)
         except ValueError:

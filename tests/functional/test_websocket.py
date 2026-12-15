@@ -15,6 +15,8 @@ from typing import Dict, Optional
 
 from PIL import Image
 
+from tests import TestCaseMixin
+
 from .utils import (
     HOST,
     QEMU_TLS,
@@ -28,7 +30,7 @@ from .utils import (
 )
 
 
-class WebSocketTests:
+class WebSocketTests(TestCaseMixin):
     """Test body every server runs.
 
     Not a TestCase itself, so the loader reaches it only through the
@@ -38,6 +40,7 @@ class WebSocketTests:
     server: VNCServer
 
     def env(self) -> Optional[Dict[str, str]]:
+        assert self.server.address is not None
         if not self.server.address.startswith("wss://"):
             return None
         # SSL_CERT_FILE is how OpenSSL, and so Twisted's platform trust, is
@@ -105,7 +108,8 @@ class TLSWebSocketTests(WebSocketTests):
 
 
 def _bases(server: VNCServer) -> tuple:
-    bases = []
+    assert server.address is not None
+    bases: list[type] = []
     if server not in SUPPORTED_SERVERS:
         bases.append(BasicWebSocketTests)
         if not server.skip_pointer_tests:

@@ -15,6 +15,7 @@ from unittest import TestCase
 
 from PIL import Image
 
+from tests import TestCaseMixin
 from vncdotool import pixelformat
 
 from .imagediff import assert_images_match
@@ -53,13 +54,14 @@ def capture(
         return Image.open(path).convert("RGB").copy(), result.stderr
 
 
-class RendersTheScene:
+class RendersTheScene(TestCaseMixin):
     """One format against one image the server was shown.
 
     Not a TestCase itself, so the loader collects it only through the
     subclasses load_tests builds.
     """
 
+    server: VNCServer
     pixel_format: str
     scene: str
 
@@ -74,7 +76,8 @@ class RendersTheScene:
         )
 
 
-class Negotiation:
+class Negotiation(TestCaseMixin):
+    server: VNCServer
     pixel_format: str
 
     def test_the_server_sends_the_format_it_is_asked_for(self) -> None:

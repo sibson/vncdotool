@@ -15,9 +15,9 @@ from PIL import Image, ImageChops
 
 _HERE = Path(__file__).resolve().parent
 # Allow running straight from a checkout, without vncdotool installed.
-sys.path[:0] = [str(_HERE), str(_HERE.parents[1])]
+sys.path[:0] = [str(_HERE.parents[1])]
 
-from utils import (  # noqa: E402
+from tests.functional.utils import (  # noqa: E402
     CURSOR_FAR,
     CURSOR_NEAR,
     VNCServer,

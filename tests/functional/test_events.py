@@ -84,6 +84,7 @@ class TestVNCEVSink(TestCase):
         up = re.search(r"up:.*\(0x78\)", logs)
         self.assertIsNotNone(down, f"no keydown seen in vncev logs:\n{logs}")
         self.assertIsNotNone(up, f"no keyup seen in vncev logs:\n{logs}")
+        assert down is not None and up is not None
         self.assertLess(down.start(), up.start(), f"keyup seen before keydown in vncev logs:\n{logs}")
 
     def test_special_keys_seen_by_vncev(self) -> None:
@@ -111,6 +112,7 @@ class TestVNCEVSink(TestCase):
         ctrl_down = re.search(r"down:.*\(0xffe3\)", logs)
         c_down = re.search(r"down:.*\(0x63\)", logs)
         ctrl_up = re.search(r"up:.*\(0xffe3\)", logs)
+        assert ctrl_down is not None and c_down is not None and ctrl_up is not None
         self.assertLess(ctrl_down.start(), c_down.start(), f"ctrl pressed after c:\n{logs}")
         self.assertLess(c_down.start(), ctrl_up.start(), f"ctrl released before c:\n{logs}")
 
@@ -227,6 +229,7 @@ class TestVNCEVSink(TestCase):
         for pattern in patterns:
             match = re.compile(pattern, re.MULTILINE).search(logs, position)
             self.assertIsNotNone(match, f"{pattern!r} not seen after offset {position} in vncev logs:\n{logs}")
+            assert match is not None
             position = match.end()
 
 

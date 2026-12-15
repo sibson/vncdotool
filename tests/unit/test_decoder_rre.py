@@ -19,6 +19,7 @@ from tests.unit.utils import (
 class TestRRE(unittest.TestCase):
     def setUp(self) -> None:
         self.client = make_client()
+        self.transport = self.client.transport = mock.Mock()
 
     def test_rre_zero_subrects_fills_the_rectangle_with_the_background(self) -> None:
         width = height = 4
@@ -111,7 +112,7 @@ class TestRRE(unittest.TestCase):
     def test_rre_subrect_past_rectangle_edge_is_a_protocol_error(self) -> None:
         width = height = 4
         handshake(self.client, width, height)
-        self.client.vncProtocolError = mock.Mock()
+        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
 
         bg = (0, 0, 255)
         fg = (255, 0, 0)
@@ -121,13 +122,13 @@ class TestRRE(unittest.TestCase):
             framebuffer_update([rect(0, 0, width, height, Encoding.RRE, body)])
         )
 
-        self.client.vncProtocolError.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
+        protocol_error.assert_called_once()
+        self.transport.loseConnection.assert_called_once()
 
     def test_rre_subrect_count_larger_than_rectangle_pixels_is_a_protocol_error(self) -> None:
         width = height = 4
         handshake(self.client, width, height)
-        self.client.vncProtocolError = mock.Mock()
+        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
 
         bg = (0, 0, 255)
         body = pack("!I", width * height + 1) + _pixel(*bg)
@@ -135,13 +136,14 @@ class TestRRE(unittest.TestCase):
             framebuffer_update([rect(0, 0, width, height, Encoding.RRE, body)])
         )
 
-        self.client.vncProtocolError.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
+        protocol_error.assert_called_once()
+        self.transport.loseConnection.assert_called_once()
 
 
 class TestCoRRE(unittest.TestCase):
     def setUp(self) -> None:
         self.client = make_client()
+        self.transport = self.client.transport = mock.Mock()
 
     def test_corre_zero_subrects_fills_the_rectangle_with_the_background(self) -> None:
         width = height = 4
@@ -230,7 +232,7 @@ class TestCoRRE(unittest.TestCase):
     def test_corre_subrect_past_rectangle_edge_is_a_protocol_error(self) -> None:
         width = height = 4
         handshake(self.client, width, height)
-        self.client.vncProtocolError = mock.Mock()
+        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
 
         bg = (0, 0, 255)
         fg = (255, 0, 0)
@@ -240,13 +242,13 @@ class TestCoRRE(unittest.TestCase):
             framebuffer_update([rect(0, 0, width, height, Encoding.CORRE, body)])
         )
 
-        self.client.vncProtocolError.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
+        protocol_error.assert_called_once()
+        self.transport.loseConnection.assert_called_once()
 
     def test_corre_subrect_count_larger_than_rectangle_pixels_is_a_protocol_error(self) -> None:
         width = height = 4
         handshake(self.client, width, height)
-        self.client.vncProtocolError = mock.Mock()
+        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
 
         bg = (0, 0, 255)
         body = pack("!I", width * height + 1) + _pixel(*bg)
@@ -254,8 +256,8 @@ class TestCoRRE(unittest.TestCase):
             framebuffer_update([rect(0, 0, width, height, Encoding.CORRE, body)])
         )
 
-        self.client.vncProtocolError.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
+        protocol_error.assert_called_once()
+        self.transport.loseConnection.assert_called_once()
 
 
 if __name__ == "__main__":

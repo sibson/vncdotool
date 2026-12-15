@@ -47,18 +47,20 @@ def _start_vnclog(listen_port: int, server: str, *recorder_args: str) -> subproc
         stdin=subprocess.DEVNULL,
         text=True,
     )
+    stderr = proxy.stderr
+    assert stderr is not None
     deadline = time.monotonic() + PROXY_STARTUP_DEADLINE
     ready = False
     while time.monotonic() < deadline and not ready:
         if proxy.poll() is not None:
             break
-        rlist, _, _ = select.select([proxy.stderr], [], [], 0.2)
-        if rlist and "accepting connections" in proxy.stderr.readline():
+        rlist, _, _ = select.select([stderr], [], [], 0.2)
+        if rlist and "accepting connections" in stderr.readline():
             ready = True
     if not ready:
         proxy.kill()
         proxy.wait(timeout=PROXY_SHUTDOWN_TIMEOUT)
-        raise AssertionError(f"vnclog never listened on {listen_port}; stderr:\n{proxy.stderr.read()}")
+        raise AssertionError(f"vnclog never listened on {listen_port}; stderr:\n{stderr.read()}")
     return proxy
 
 
@@ -259,6 +261,7 @@ class TestVNCLOGCaptureWebSocket(TestCase):
                 "start the servers first with `make servers-up`"
             )
         self.capture = Path(tempfile.mkdtemp()) / "capture.zip"
+        assert QEMU.address is not None
         self.proxy = _start_vnclog(CAPTURE_WS_PROXY_PORT, QEMU.address, "--capture-raw", str(self.capture))
 
     def tearDown(self) -> None:

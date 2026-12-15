@@ -18,6 +18,8 @@ from typing import Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops
 
+from tests import TestCaseMixin
+
 from .utils import (
     CURSOR_FAR,
     CURSOR_NEAR,
@@ -35,7 +37,7 @@ from .utils import (
 )
 
 
-class CaptureHelper:
+class CaptureHelper(TestCaseMixin):
     """Deliberately not a TestCase, or `unittest discover` would collect this
     shared base as its own serverless case.
     """
@@ -130,6 +132,7 @@ class TestLocalCursor(CaptureHelper, FleetTestCase):
             "--localcursor capture is pixel-identical to the default at the "
             "same pointer position; no cursor was decoded and composited",
         )
+        assert bbox is not None
         # CURSOR_NEAR plus slack for the cursor's extent and hotspot offset.
         left, top, _, _ = bbox
         self.assertLess(left, CURSOR_NEAR[0] + 32, f"diff region {bbox} is not near the pointer")

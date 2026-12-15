@@ -13,6 +13,7 @@ from unittest import mock
 
 from PIL import Image
 
+from tests import TestCaseMixin
 from vncdotool import imagematch, pixelformat
 from vncdotool.client import VNCDoToolClient
 from vncdotool.cursor import CursorMode
@@ -35,7 +36,7 @@ class Fixture:
         return red, green, blue
 
     @property
-    def fuzz(self) -> float:
+    def fuzz(self) -> int:
         return self.conditions["fuzz"]
 
     @property
@@ -113,19 +114,19 @@ class TestGoldens(unittest.TestCase):
         self.assertTrue(fixtures(), f"no golden fixtures under {FIXTURE_ROOT}; capture one with `make goldens`")
 
 
-class GoldenReplay:
+class GoldenReplay(TestCaseMixin):
     fixture: Fixture
 
     def test_says_which_kind_of_tolerance_it_carries(self) -> None:
         fixture = self.fixture
-        self.assertIn(  # type: ignore[attr-defined]
+        self.assertIn(
             fixture.tolerance_kind, TOLERANCE_KINDS,
             "a fixture must say whether its tolerance bounds the format's "
             "quantization or a lossy encoding's error; the two are unrelated "
             "numbers and only one of them falls out of the pixel format",
         )
         if fixture.tolerance_kind == "format-quantization":
-            self.assertEqual(  # type: ignore[attr-defined]
+            self.assertEqual(
                 fixture.tolerance,
                 pixelformat.channel_tolerance(
                     pixelformat.PIXEL_FORMATS[fixture.conditions["pixel_format"]]
@@ -133,8 +134,8 @@ class GoldenReplay:
                 "a format-quantization tolerance is the format's own, never a chosen number",
             )
         else:
-            self.assertIsInstance(fixture.fuzz, (int, float))  # type: ignore[attr-defined]
-            self.assertIsInstance(fixture.blur, int)  # type: ignore[attr-defined]
+            self.assertIsInstance(fixture.fuzz, (int, float))
+            self.assertIsInstance(fixture.blur, int)
 
     def test_decodes_to_its_oracle(self) -> None:
         fixture = self.fixture
@@ -143,7 +144,7 @@ class GoldenReplay:
             client.dataReceived(gzip.decompress(step.read_bytes()))
             key = step.name.removesuffix(".bin.gz").split("-", 2)[2]
             expected = Image.open(SCENES_DIR / f"{key}.png")
-            self.assertIsNotNone(client.screen, f"{step.name}: no framebuffer after the update")
+            assert client.screen is not None, f"{step.name}: no framebuffer after the update"
             mismatch = fixture.mismatch(client.screen, expected)
             if mismatch is not None:
                 self.fail(f"{fixture.name} {step.name}: {mismatch}")

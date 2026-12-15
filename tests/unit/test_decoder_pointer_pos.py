@@ -130,11 +130,11 @@ class TestPointerPos(unittest.TestCase):
         self.client.mouseMove(10, 20)
         settled(self.client)
         self.client.dataReceived(framebuffer_update([POINTER_POS]))
-        self.client.pointerEvent = mock.Mock()
+        pointer = self.enterContext(mock.patch.object(self.client, "pointerEvent"))
 
         self.client.mouseDown(1)
 
-        self.client.pointerEvent.assert_called_once_with(150, 120, buttonmask=1)
+        pointer.assert_called_once_with(150, 120, buttonmask=1)
 
     def test_a_report_racing_our_own_move_is_ignored(self) -> None:
         """The position the client asked for wins over one that predates it."""
@@ -149,11 +149,11 @@ class TestPointerPos(unittest.TestCase):
         handshake(self.client, 400, 400)
         self.client.mouseMove(10, 20)
         self.client.dataReceived(framebuffer_update([POINTER_POS]))
-        self.client.pointerEvent = mock.Mock()
+        pointer = self.enterContext(mock.patch.object(self.client, "pointerEvent"))
 
         self.client.mouseDown(1)
 
-        self.client.pointerEvent.assert_called_once_with(10, 20, buttonmask=1)
+        pointer.assert_called_once_with(10, 20, buttonmask=1)
 
     def test_the_shape_is_drawn_where_the_script_aimed_while_a_move_settles(self) -> None:
         handshake(self.client, 400, 400)

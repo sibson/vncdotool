@@ -21,7 +21,7 @@ import socket
 import sys
 import tempfile
 from collections.abc import Callable
-from typing import NoReturn
+from typing import NoReturn, cast
 from types import TracebackType
 
 from twisted.internet import protocol, reactor
@@ -664,7 +664,7 @@ def build_proxy(options: argparse.Namespace) -> VNCLoggingServerFactory:
     factory.password_required = options.password_required
     factory.server_address = options.server
     factory.address_family = options.address_family
-    port = reactor.listenTCP(options.listen, factory)
+    port = reactor.listenTCP(options.listen, cast(protocol.ServerFactory, factory))
     address = port.getHost()
     assert isinstance(address, (IPv4Address, IPv6Address))
     factory.listen_port = address.port

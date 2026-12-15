@@ -88,6 +88,10 @@ include = [
 [tool.mypy]
 plugins = ["mypy_zope:plugin"]
 
+[[tool.mypy.overrides]]
+module = ["Xlib", "Xlib.*"]
+ignore_missing_imports = true
+
 [tool.coverage.run]
 branch = true
 parallel = true

@@ -4,6 +4,7 @@ from unittest import TestCase
 
 from PIL import Image
 
+from tests import TestCaseMixin
 from vncdotool.command import ExitStatus
 
 from .utils import (
@@ -27,7 +28,7 @@ NO_PASSWORD = VENCRYPT._replace(password=None)
 ANON_NO_PASSWORD = VENCRYPT_ANON._replace(password=None)
 
 
-class _VeNCryptTestMixin:
+class _VeNCryptTestMixin(TestCaseMixin):
     server = VENCRYPT
 
     def setUp(self) -> None:

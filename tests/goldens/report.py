@@ -11,12 +11,12 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 RECORD_PATH = REPO_ROOT / "bench.jsonl"
 
-Row = Dict[str, object]
+Row = Dict[str, Any]
 
 
 def _load(path: Path) -> List[Row]:

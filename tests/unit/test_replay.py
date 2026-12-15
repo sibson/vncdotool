@@ -34,6 +34,11 @@ def written(protocol) -> bytes:
     return b"".join(call.args[0] for call in protocol.transport.write.call_args_list)
 
 
+def transport(protocol: replay.ReplayProtocol) -> mock.Mock:
+    assert isinstance(protocol.transport, mock.Mock)
+    return protocol.transport
+
+
 def start(s2c: bytes, meta: dict | None = None, client_timeout: float | None = None, **kwargs) -> replay.ReplayProtocol:
     factory = replay.ReplayFactory(
         capture=replay.Capture(s2c=s2c, session_vdo=b"", meta=meta),
@@ -155,7 +160,7 @@ class TestReplayProtocol(TestCase):
         protocol = start(NONE_38)
 
         self.assertEqual(written(protocol), VERSION_38)
-        protocol.transport.loseConnection.assert_not_called()
+        transport(protocol).loseConnection.assert_not_called()
 
     def test_a_38_handshake_follows_the_client_replies(self) -> None:
         protocol = start(NONE_38)
@@ -216,7 +221,7 @@ class TestReplayProtocol(TestCase):
         protocol.dataReceived(UPDATE_REQUEST)
 
         self.assertEqual(written(protocol), before)
-        protocol.transport.loseConnection.assert_not_called()
+        transport(protocol).loseConnection.assert_not_called()
 
     def test_truncated_capture_sends_what_there_is_and_stops(self) -> None:
         """A corrupted capture must not blow up mid-connection."""
@@ -330,7 +335,7 @@ class TestVersionMatch(TestCase):
         with self.assertLogs(replay.log, "ERROR"):
             protocol.dataReceived(VERSION_33)
 
-        protocol.transport.loseConnection.assert_called_once()
+        transport(protocol).loseConnection.assert_called_once()
 
     def test_a_version_match_proceeds_as_normal(self) -> None:
         protocol = start(NONE_38, meta={"negotiated_version": [3, 8]})
@@ -341,7 +346,7 @@ class TestVersionMatch(TestCase):
         protocol.dataReceived(UPDATE_REQUEST)
 
         self.assertEqual(written(protocol), NONE_38)
-        protocol.transport.loseConnection.assert_not_called()
+        transport(protocol).loseConnection.assert_not_called()
 
     def test_an_archive_without_a_recorded_version_paces_off_the_live_reply(self) -> None:
         protocol = start(NONE_38)
@@ -352,4 +357,4 @@ class TestVersionMatch(TestCase):
         protocol.dataReceived(UPDATE_REQUEST)
 
         self.assertEqual(written(protocol), NONE_38)
-        protocol.transport.loseConnection.assert_not_called()
+        transport(protocol).loseConnection.assert_not_called()

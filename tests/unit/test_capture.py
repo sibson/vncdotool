@@ -254,7 +254,7 @@ class TestHandshakeScrubber(TestCase):
         s.s2c.feed(VERSION_38)
         s.c2s.feed(b"NOT-A-VERSION\n"[:12])
 
-        self.assertIsNotNone(s.abort_reason)
+        assert s.abort_reason is not None
         self.assertIn("--capture-raw-unsafe", s.abort_reason)
 
     def test_unparseable_version_reply_allowed_when_opted_in(self) -> None:
@@ -291,9 +291,10 @@ class TestHandshakeScrubber(TestCase):
         s.s2c.feed(bytes([1, AuthTypes.TIGHT]))
         s.c2s.feed(bytes([AuthTypes.TIGHT]))
 
-        self.assertIsNotNone(s.abort_reason)
+        assert s.abort_reason is not None
         self.assertIn("tight", s.abort_reason)
         self.assertIn("--capture-raw-unsafe", s.abort_reason)
+        assert s.unstrippable_auth is not None
         self.assertIn("tight", s.unstrippable_auth)
         self.assertIn("16", s.unstrippable_auth)
 
@@ -305,6 +306,7 @@ class TestHandshakeScrubber(TestCase):
         s.c2s.feed(bytes([AuthTypes.TIGHT]))
 
         self.assertIsNone(s.abort_reason)
+        assert s.unstrippable_auth is not None
         self.assertIn("tight", s.unstrippable_auth)
         # key exchange passes through verbatim -- that is what was opted into
         exchange = b"\x01\x02\x03\x04"
@@ -501,6 +503,7 @@ class TestCaptureWriter(TestCase):
         cw.feed_c2s(bytes([AuthTypes.TIGHT]))
 
         self.assertIsNone(cw.abort_reason, "the opt-in must not abort")
+        assert cw.scrubber.unstrippable_auth is not None
         self.assertIn("tight", cw.scrubber.unstrippable_auth)
         self.assertEqual(cw.meta("9.9.9")["auth"], "preserved")
 
@@ -594,17 +597,19 @@ class TestProxyCaptureWiring(TestCase):
 
     def setUp(self) -> None:
         self.server_proxy = VNCLoggingServerProxy()
-        self.server_proxy.transport = mock.Mock()
+        self.server_transport = mock.Mock()
+        self.server_proxy.transport = self.server_transport
         self.server_proxy.buffer = bytearray()
         self.server_proxy._handler = (self.server_proxy._handle_version, 12)
         self.server_proxy.recorder = mock.Mock()
 
         self.client_proxy = VNCLoggingClientProxy()
-        self.client_proxy.transport = mock.Mock()
+        self.client_transport = mock.Mock()
+        self.client_proxy.transport = self.client_transport
         # startLogging drags in the whole VNCDoToolClient/recorder machinery,
         # which is exercised elsewhere (test_client.py); stub it out here so
         # this test stays focused on the capture tap.
-        self.client_proxy.startLogging = mock.Mock()  # type: ignore[method-assign]
+        self.startLogging = self.enterContext(mock.patch.object(self.client_proxy, "startLogging"))
 
         self.server_proxy.peer = self.client_proxy
         self.client_proxy.peer = self.server_proxy
@@ -626,15 +631,16 @@ class TestProxyCaptureWiring(TestCase):
         cp.dataReceived(b"\x00\x00\x00\x00")  # auth OK
         sp.dataReceived(b"\x01")  # clientInit shared=1
 
+        assert sp.capture is not None
         self.assertEqual(bytes(sp.capture.s2c), VERSION_33 + NONE_AUTH_33)
         self.assertEqual(bytes(sp.capture.c2s), VERSION_33 + b"\x01")
 
         # Unscrubbed bytes still reach the peer transports: capture must
         # never mutate what the proxy forwards.
-        sp.transport.write.assert_any_call(VERSION_33)
-        cp.transport.write.assert_any_call(RESPONSE)
+        self.server_transport.write.assert_any_call(VERSION_33)
+        self.client_transport.write.assert_any_call(RESPONSE)
 
-        cp.startLogging.assert_called_once_with(sp)
+        self.startLogging.assert_called_once_with(sp)
 
     def test_no_capture_configured_is_a_no_op(self) -> None:
         sp, cp = self.server_proxy, self.client_proxy
@@ -660,10 +666,11 @@ class TestProxyCaptureWiring(TestCase):
         cp.dataReceived(b"\x00\x00\x00\x00")  # security result OK
         sp.dataReceived(b"\x01")  # ClientInit: shared=1
 
+        assert sp.capture is not None
         self.assertEqual(bytes(sp.capture.c2s), VERSION_38 + NONE_CHOICE + b"\x01")
         self.assertEqual(bytes(sp.capture.s2c), VERSION_38 + NONE_OFFER + SECURITY_RESULT_OK)
 
-        cp.startLogging.assert_called_once_with(sp)
+        self.startLogging.assert_called_once_with(sp)
 
     def test_unstrippable_auth_aborts_and_writes_nothing(self) -> None:
         """Chosen on the client side (3.7+), so it surfaces in the c2s tap."""
@@ -677,7 +684,7 @@ class TestProxyCaptureWiring(TestCase):
         sp.dataReceived(bytes([AuthTypes.TIGHT]))
 
         self.assertIsNone(sp.capture, "the capture must be dropped, not written")
-        sp.transport.loseConnection.assert_called_once()
+        self.server_transport.loseConnection.assert_called_once()
         self.assertFalse(os.path.exists(sp.factory.capture_path))
 
     def test_unstrippable_auth_chosen_by_a_pre37_server_also_aborts(self) -> None:
@@ -690,7 +697,7 @@ class TestProxyCaptureWiring(TestCase):
         cp.dataReceived(b"\x00\x00\x00" + bytes([AuthTypes.TIGHT]))
 
         self.assertIsNone(sp.capture)
-        sp.transport.loseConnection.assert_called_once()
+        self.server_transport.loseConnection.assert_called_once()
         self.assertFalse(os.path.exists(sp.factory.capture_path))
 
     def test_encodings_are_tallied_from_what_the_server_sent(self) -> None:
@@ -754,10 +761,11 @@ class TestProxyCaptureWiring(TestCase):
         sp.dataReceived(garbage)  # RFBServer._handle_protocol raises ProtocolError(250) here
 
         expected_c2s = VERSION_38 + bytes([AuthTypes.NONE]) + b"\x01" + garbage
+        assert sp.capture is not None
         self.assertEqual(bytes(sp.capture.c2s), expected_c2s)
 
         # forwarding still happened despite the parser raising
-        cp.transport.write.assert_any_call(garbage)
+        self.client_transport.write.assert_any_call(garbage)
 
     def test_second_connection_refused_when_capture_already_claimed(self) -> None:
         """One session per directory: a second connection is refused rather

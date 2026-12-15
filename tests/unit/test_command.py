@@ -454,12 +454,12 @@ class TestSessionVdoRoundTrip(unittest.TestCase):
     def record_keys(self, chars: str) -> str:
         sp = VNCLoggingServerProxy()
         sp.last_event = 0.0
-        recorded: list[str] = []
-        sp.recorder = recorded.append
+        recorded = io.StringIO()
+        sp.recorder = recorded.write
         for ch in chars:
             sp.handle_keyEvent(ord(ch), True)
             sp.handle_keyEvent(ord(ch), False)
-        return "".join(recorded)
+        return recorded.getvalue()
 
     def build_from_script(self, script_text: str) -> mock.Mock:
         factory = mock.Mock(protocol=command.VNCDoToolClient)
@@ -813,7 +813,7 @@ class TestVNCDoCLIFactory(unittest.TestCase):
 
     def test_clean_close_before_commands_run(self, reactor) -> None:
         # the server hanging up cleanly is not evidence the commands ran
-        self.factory.clientConnectionLost(None, Failure(ConnectionDone()))
+        self.factory.clientConnectionLost(None, Failure(ConnectionDone()))  # type: ignore[arg-type]
 
         assert self.factory.exit_status == command.ExitStatus.CONNECTION_LOST
 
@@ -834,7 +834,7 @@ class TestVNCDoCLIFactory(unittest.TestCase):
 
     def test_clean_close_after_commands_run_keeps_success(self, reactor) -> None:
         self.factory.done(command.ExitStatus.SUCCESS)
-        self.factory.clientConnectionLost(None, Failure(ConnectionDone()))
+        self.factory.clientConnectionLost(None, Failure(ConnectionDone()))  # type: ignore[arg-type]
 
         assert self.factory.exit_status == command.ExitStatus.SUCCESS
 
@@ -1215,7 +1215,7 @@ class CLIParsingTestCase(unittest.TestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.patch('vncdotool.command.reactor', new_callable=mock.MagicMock)
+        self.reactor = self.patch('vncdotool.command.reactor', new_callable=mock.MagicMock)
         self.patch('vncdotool.command.setup_logging')
 
     def assertUsageError(self, call) -> str:
@@ -1522,13 +1522,13 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
     def test_viewer_arguments_reach_the_viewer(self) -> None:
         self.build_proxy.return_value.listen_port = 5910
         self.parse(['--viewer', "vncviewer -Encoding 'Raw'", '-'])
-        _, executable, args = command.reactor.spawnProcess.call_args.args[:3]
+        _, executable, args = self.reactor.spawnProcess.call_args.args[:3]
         assert executable == 'vncviewer'
         assert args == ['vncviewer', '-Encoding', 'Raw', 'localhost::5910']
 
     def test_a_viewer_that_cannot_start_is_a_usage_error(self) -> None:
         self.build_proxy.return_value.listen_port = 5910
-        command.reactor.spawnProcess.side_effect = FileNotFoundError(2, 'No such file or directory')
+        self.reactor.spawnProcess.side_effect = FileNotFoundError(2, 'No such file or directory')
         assert '--viewer' in self.usage_error(['--viewer', 'novncviewer', '-'])
 
     def test_an_unbalanced_viewer_quote_is_a_usage_error(self) -> None:
@@ -1560,7 +1560,7 @@ class TestVncdoReplayArgumentParsing(CLIParsingTestCase):
         self.run_replay(['--server', 'capture.zip', '--listen', '5999', '--forever'])
         options = self.factory.call_args.kwargs
         assert options['forever'] is True
-        assert command.reactor.listenTCP.call_args.args[0] == 5999
+        assert self.reactor.listenTCP.call_args.args[0] == 5999
 
     def test_commands_follow_the_archive(self) -> None:
         self.run_replay(['-s', '127.0.0.1::5999', 'capture.zip', 'capture', 'out.png'])
@@ -1680,7 +1680,7 @@ class TestJSONReport(unittest.TestCase):
 
     def test_the_first_failure_is_the_one_reported(self) -> None:
         report = command.JSONReport()
-        report.running(None, ['expect done.png 5'])
+        report.running(None, ['expect done.png 5'])  # type: ignore[arg-type]
         report.failed(command.ExitStatus.TIMEOUT, 'expect done.png: no match within 60s')
         report.failed(command.ExitStatus.CONNECTION_LOST, 'gone')
         self.assertEqual(self.rendered(report, command.ExitStatus.TIMEOUT)['error'], {
@@ -1718,8 +1718,11 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
                 command.build_tool(options, ['pause', '0'])
             self.assertFalse(os.path.exists(options.workdir))
+        assert report.error is not None
         self.assertEqual(report.error['kind'], 'USAGE')
-        self.assertIn('--workdir', report.error['message'])
+        message = report.error['message']
+        assert isinstance(message, str)
+        self.assertIn('--workdir', message)
 
     def test_a_failing_command_is_named_as_typed(self, reactor, connect) -> None:
         report = command.JSONReport()
@@ -1743,6 +1746,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             factory.deferred.callback(client)
 
+        assert report.error is not None
         self.assertEqual(report.error['command'], "type '<7 characters>'")
 
     def test_pointer_prints_nothing_of_its_own(self, reactor, connect) -> None:
@@ -1947,4 +1951,4 @@ class TestHandshakeTimeout(unittest.TestCase):
         self.reactor.advance(59)
         factory.deferred.callback(mock.Mock())
 
-        assert not [c for c in self.reactor.getDelayedCalls() if c.func != self.reactor.stop]
+        assert not [c for c in self.reactor.calls if c.func != self.reactor.stop]

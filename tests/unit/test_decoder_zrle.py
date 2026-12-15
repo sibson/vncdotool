@@ -77,6 +77,7 @@ def zrle_rect(x: int, y: int, w: int, h: int, tile_bytes: bytes, stream: ZRLEStr
 class TestZRLE(unittest.TestCase):
     def setUp(self) -> None:
         self.client = make_client()
+        self.transport = self.client.transport = mock.Mock()
 
     GRID_4X4 = [
         (10, 20, 30), (40, 50, 60), (70, 80, 90), (100, 110, 120),
@@ -104,7 +105,7 @@ class TestZRLE(unittest.TestCase):
         """
         width = height = 2
         handshake(self.client, width, height)
-        self.client.vncProtocolError = mock.Mock()
+        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
 
         # A real 4-bytes-per-pixel encoder's raw tile, decoded as if it were
         # the usual 3: the low 3 bytes of each pixel look like valid CPIXELs,
@@ -114,8 +115,8 @@ class TestZRLE(unittest.TestCase):
             framebuffer_update([zrle_rect(0, 0, width, height, body)])
         )
 
-        self.client.vncProtocolError.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
+        protocol_error.assert_called_once()
+        self.transport.loseConnection.assert_called_once()
 
     def test_zrle_solid_tile_fills_the_tile(self) -> None:
         width = height = 4
@@ -391,7 +392,7 @@ class TestZRLE(unittest.TestCase):
     def test_zrle_packed_palette_index_past_the_palette_is_a_protocol_error(self) -> None:
         width, height = 3, 1
         handshake(self.client, width, height)
-        self.client.vncProtocolError = mock.Mock()
+        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
 
         palette = [(i * 10, 0, 0) for i in range(5)]
         # The third nibble is a pixel, not padding, and index 9 is past a
@@ -405,13 +406,13 @@ class TestZRLE(unittest.TestCase):
             framebuffer_update([zrle_rect(0, 0, width, height, body)])
         )
 
-        self.client.vncProtocolError.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
+        protocol_error.assert_called_once()
+        self.transport.loseConnection.assert_called_once()
 
     def test_zrle_rle_palette_index_past_the_palette_is_a_protocol_error(self) -> None:
         width, height = 4, 1
         handshake(self.client, width, height)
-        self.client.vncProtocolError = mock.Mock()
+        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
 
         palette = [(1, 0, 0), (0, 1, 0)]
         body = (
@@ -423,26 +424,26 @@ class TestZRLE(unittest.TestCase):
             framebuffer_update([zrle_rect(0, 0, width, height, body)])
         )
 
-        self.client.vncProtocolError.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
+        protocol_error.assert_called_once()
+        self.transport.loseConnection.assert_called_once()
 
     def test_zrle_palette_over_16_is_a_protocol_error(self) -> None:
         width = height = 8
         handshake(self.client, width, height)
-        self.client.vncProtocolError = mock.Mock()
+        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
 
         body = pack("!B", 17)
         self.client.dataReceived(
             framebuffer_update([zrle_rect(0, 0, width, height, body)])
         )
 
-        self.client.vncProtocolError.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
+        protocol_error.assert_called_once()
+        self.transport.loseConnection.assert_called_once()
 
     def test_zrle_truncated_tile_data_is_a_protocol_error(self) -> None:
         width = height = 8
         handshake(self.client, width, height)
-        self.client.vncProtocolError = mock.Mock()
+        protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
 
         # Declares a raw tile but the compressed payload has nothing after
         # the subencoding byte.
@@ -451,8 +452,8 @@ class TestZRLE(unittest.TestCase):
             framebuffer_update([zrle_rect(0, 0, width, height, body)])
         )
 
-        self.client.vncProtocolError.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
+        protocol_error.assert_called_once()
+        self.transport.loseConnection.assert_called_once()
 
 
 class TestZRLEBounds(unittest.TestCase):
@@ -460,7 +461,7 @@ class TestZRLEBounds(unittest.TestCase):
 
     def setUp(self) -> None:
         self.client = make_client()
-        self.client.vncProtocolError = mock.Mock()
+        self.protocol_error = self.enterContext(mock.patch.object(self.client, "vncProtocolError"))
 
     def receive_within_budget(self, wire: bytes) -> None:
         tracemalloc.start()
@@ -480,7 +481,7 @@ class TestZRLEBounds(unittest.TestCase):
             framebuffer_update([rect(0, 0, width, height, Encoding.ZRLE, pack("!L", 0xFFFFFFFF))])
         )
 
-        self.client.vncProtocolError.assert_called_once()
+        self.protocol_error.assert_called_once()
 
     def test_a_block_inflating_past_the_rectangle_is_refused_without_inflating_it(self) -> None:
         width, height = 16, 4
@@ -492,7 +493,7 @@ class TestZRLEBounds(unittest.TestCase):
             framebuffer_update([rect(0, 0, width, height, Encoding.ZRLE, pack("!L", len(compressed)) + compressed)])
         )
 
-        self.client.vncProtocolError.assert_called_once()
+        self.protocol_error.assert_called_once()
 
     def test_a_run_past_the_tile_is_refused_before_it_is_expanded(self) -> None:
         width = height = 64
@@ -503,7 +504,7 @@ class TestZRLEBounds(unittest.TestCase):
             framebuffer_update([zrle_rect(0, 0, width, height, body)])
         )
 
-        self.client.vncProtocolError.assert_called_once()
+        self.protocol_error.assert_called_once()
 
 
 if __name__ == "__main__":
