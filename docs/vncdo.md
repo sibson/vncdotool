@@ -239,6 +239,10 @@ arrived. With `-i` it asks for an incremental update, which a server answers
 with only what changed, and saves as soon as the first update arrives.
 Whatever that update did not cover is saved as vncdo last held it: black,
 on a connection that has received nothing else. Only `capture` is affected.
+A server need not answer an incremental request until part of the screen
+changes ([RFC 6143 §7.5.3](https://www.rfc-editor.org/rfc/rfc6143#section-7.5.3)),
+so on a still screen an `-i` capture waits for the next change, up to
+[`--timeout`](#-t-timeout).
 
 ### `--disable-desktop-resizing`
 
