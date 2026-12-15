@@ -1,8 +1,12 @@
 from unittest import TestCase, mock
+import gc
 import io
+import os
 import struct
 import sys
+import tempfile
 import unittest
+import warnings
 
 from PIL import Image, PngImagePlugin
 from twisted.internet.defer import maybeDeferred, succeed
@@ -197,7 +201,7 @@ class TestVNCDoToolClient(TestCase):
         client._handleInitial()
         client._handleServerInit(self.MSG_INIT)
         client.vncConnectionMade()
-        image_open.return_value.size = (11, 22)
+        image_open.return_value.__enter__.return_value.size = (11, 22)
 
         fired: list = []
         client.expectScreen("something.png").addErrback(fired.append)
@@ -435,14 +439,16 @@ class TestVNCDoToolClient(TestCase):
         fname = 'something.png'
 
         region = (0, 0, 11, 22)
-        Image.open.return_value.size = region[2:]
+        image = image_open.return_value.__enter__.return_value
+        image.size = region[2:]
 
         _ = client.expectScreen(fname, 5)
         assert client.framebufferUpdateRequest.called
 
         image_open.assert_called_once_with(fname)
+        image_open.return_value.__exit__.assert_called_once()
 
-        assert client.expected_image == Image.open.return_value.convert.return_value
+        assert client.expected_image == image.convert.return_value
         Deferred.return_value.addCallback.assert_called_once_with(client._expectCompare, region, 5, 0, 1)
 
     def _comparing(self, target, screen):
@@ -966,6 +972,19 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         client = self.client(2)
         with self.assertRaisesRegex(ScaleError, r"scale factor 4.*at 2"):
             client.expectScreen(self.reference((10, 5), 4), 0)
+
+    def test_a_refused_reference_file_is_closed(self) -> None:
+        client = self.client(2)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "reference.png")
+            with open(path, "wb") as f:
+                f.write(self.reference((10, 5), 4).getvalue())
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always", ResourceWarning)
+                with self.assertRaises(ScaleError):
+                    client.expectScreen(path, 0)
+                gc.collect()
+        self.assertEqual([w for w in caught if issubclass(w.category, ResourceWarning)], [])
 
     def test_a_region_reference_is_placed_in_its_own_space(self) -> None:
         client = self.client()
@@ -1990,7 +2009,7 @@ class CommandAfterConnectionLost:
 
     @mock.patch("PIL.Image.open")
     def test_fails_with_ConnectionLostError_and_sends_nothing(self, image_open) -> None:
-        image_open.return_value.size = (11, 22)
+        image_open.return_value.__enter__.return_value.size = (11, 22)
         client = VNCDoToolClient()
         transport = client.transport = mock.Mock()
         client.factory = mock.Mock()

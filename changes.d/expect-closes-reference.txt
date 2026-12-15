@@ -1,0 +1,1 @@
+`expectScreen` and `expectRegion` close the reference image file, including when the reference is refused for its scale factor, instead of leaking the handle until garbage collection (@sibson)
