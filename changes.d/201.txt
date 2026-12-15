@@ -1,3 +1,2 @@
-Document incremental refreshes in the library guide:
-`refreshScreen(incremental=True)` waits until part of the screen changes,
-which stalls later synchronous `api` calls on a still screen (@sibson, #201)
+[BREAKING] `vncdo -i`/`--incremental-refreshes` is removed and exits 2; see
+Upgrading (@sibson, #201)
