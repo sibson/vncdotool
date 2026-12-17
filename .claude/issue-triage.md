@@ -92,6 +92,44 @@ list_pull_requests     state=open
 is also the fix path for #66's years-old ClientFence request — a search for
 `66` returns nothing. Skim the open list, ignoring dependabot.
 
+## Running a contributor PR in the review container
+
+Dependencies go into a named volume once, with network, from the default
+branch's tree; rebuild it when `pyproject.toml`'s dependencies change on
+`main`:
+
+```
+docker run --rm -v vncdotool-review-deps:/deps -v <main checkout>:/src:ro python:3.13-slim \
+  pip install --quiet --root-user-action=ignore --target /deps "/src[mcp]" flake8
+```
+
+The PR's tree is exported, never checked out:
+
+```
+git fetch origin pull/NNN/head:refs/review/NNN
+git archive --output=<scratch>/pr-NNN.tar refs/review/NNN
+tar -xf <scratch>/pr-NNN.tar -C <scratch>/pr-NNN
+```
+
+and run with no network and nothing writable but an executable `/tmp`:
+
+```
+docker run --rm --network none --read-only --tmpfs /tmp:exec \
+  -v vncdotool-review-deps:/deps:ro -v <scratch>/pr-NNN:/src:ro -w /src \
+  -e PYTHONPATH=/src:/deps -e PYTHONDONTWRITEBYTECODE=1 \
+  python:3.13 python -m unittest discover -q tests/unit
+```
+
+A CLI counterexample runs the same way with `python -c "import sys; from
+vncdotool.command import vncdo; sys.argv=['vncdo', ...]; vncdo()"`; with no
+network, a command that gets past option parsing ends in exit 10 (cannot
+connect), which tells a usage error (exit 2) from an accepted address.
+
+`python:3.13`, not `-slim`: `test_fleet_tag` needs `git`, and `fleet-tag.sh`
+needs `/tmp` mounted `exec`. Anything needing a VNC server is out of reach
+here: the fleet is on the network the container doesn't have. Delete the
+`refs/review/NNN` ref and the scratch tree afterwards.
+
 ## Step 7: design docs
 
 `docs/library.md` holds the one that catches people: the api module runs the
