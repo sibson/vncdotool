@@ -430,7 +430,7 @@ class TestServer(unittest.TestCase):
 
     def test_a_failed_connection_is_retried_on_the_next_call(self) -> None:
         fake = FakeClient()
-        attempts = [ConnectionRefusedError(), fake]
+        attempts: list[Exception | FakeClient] = [ConnectionRefusedError(), fake]
 
         def connect(*args: Any, **kwargs: Any) -> FakeClient:
             outcome = attempts.pop(0)

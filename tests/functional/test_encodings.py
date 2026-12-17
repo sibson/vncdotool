@@ -16,6 +16,7 @@ from unittest import TestCase
 
 from PIL import Image
 
+from tests import TestCaseMixin
 from vncdotool import decoders
 
 from .utils import (
@@ -92,13 +93,14 @@ def draw_on_qemu(test: TestCase, screen: str) -> Image.Image:
     return _DRAWN[screen]
 
 
-class RendersTheScene:
+class RendersTheScene(TestCaseMixin):
     """One encoding against one image the server was shown.
 
     Not a TestCase itself, so the loader collects it only through the
     subclasses load_tests builds.
     """
 
+    server: VNCServer
     encoding: str
     scene: str
 
@@ -129,7 +131,7 @@ class RendersTheScene:
         )
 
 
-class RenderMatchesRaw:
+class RenderMatchesRaw(TestCaseMixin):
     """One encoding against QEMU's own Raw, on a screen the shell was told to draw."""
 
     server = QEMU

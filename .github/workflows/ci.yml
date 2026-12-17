@@ -109,7 +109,7 @@ jobs:
       - name: Run mypy
         run: |
           set +e
-          uv run mypy vncdotool | tee mypy.log
+          make typecheck | tee mypy.log
           echo "MYPY_EXIT_CODE=${PIPESTATUS[0]}" >> "$GITHUB_ENV"
           exit 0
 

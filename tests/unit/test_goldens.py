@@ -35,7 +35,7 @@ class Fixture:
         return red, green, blue
 
     @property
-    def fuzz(self) -> float:
+    def fuzz(self) -> int:
         return self.conditions["fuzz"]
 
     @property
@@ -118,14 +118,14 @@ class GoldenReplay:
 
     def test_says_which_kind_of_tolerance_it_carries(self) -> None:
         fixture = self.fixture
-        self.assertIn(  # type: ignore[attr-defined]
+        self.assertIn(
             fixture.tolerance_kind, TOLERANCE_KINDS,
             "a fixture must say whether its tolerance bounds the format's "
             "quantization or a lossy encoding's error; the two are unrelated "
             "numbers and only one of them falls out of the pixel format",
         )
         if fixture.tolerance_kind == "format-quantization":
-            self.assertEqual(  # type: ignore[attr-defined]
+            self.assertEqual(
                 fixture.tolerance,
                 pixelformat.channel_tolerance(
                     pixelformat.PIXEL_FORMATS[fixture.conditions["pixel_format"]]
@@ -133,8 +133,8 @@ class GoldenReplay:
                 "a format-quantization tolerance is the format's own, never a chosen number",
             )
         else:
-            self.assertIsInstance(fixture.fuzz, (int, float))  # type: ignore[attr-defined]
-            self.assertIsInstance(fixture.blur, int)  # type: ignore[attr-defined]
+            self.assertIsInstance(fixture.fuzz, (int, float))
+            self.assertIsInstance(fixture.blur, int)
 
     def test_decodes_to_its_oracle(self) -> None:
         fixture = self.fixture

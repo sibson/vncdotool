@@ -38,9 +38,12 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def proxy(self, factory: _Factory) -> api.ThreadedVNCClientProxy:
+        return api.ThreadedVNCClientProxy(factory, timeout=0.01)  # type: ignore[arg-type]
+
     def test_a_timed_out_call_does_not_answer_the_next_one(self) -> None:
         protocol = _Protocol()
-        client = api.ThreadedVNCClientProxy(_Factory(protocol), timeout=0.01)
+        client = self.proxy(_Factory(protocol))
 
         with self.assertRaises(TimeoutError):
             client.slow()
@@ -50,7 +53,7 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
     def test_a_call_returning_something_else_leaves_the_next_call_on_the_client(self) -> None:
         protocol = _Protocol()
-        client = api.ThreadedVNCClientProxy(_Factory(protocol), timeout=0.01)
+        client = self.proxy(_Factory(protocol))
 
         self.assertEqual(client.fast(), "fast")
 
@@ -58,7 +61,7 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
     def test_a_failed_call_leaves_the_next_call_on_the_client(self) -> None:
         protocol = _Protocol()
-        client = api.ThreadedVNCClientProxy(_Factory(protocol), timeout=0.01)
+        client = self.proxy(_Factory(protocol))
 
         with self.assertRaises(ValueError):
             client.fail()
@@ -67,7 +70,7 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
     def test_a_timed_out_call_that_finishes_with_something_else_leaves_the_next_call_on_the_client(self) -> None:
         protocol = _Protocol()
-        client = api.ThreadedVNCClientProxy(_Factory(protocol), timeout=0.01)
+        client = self.proxy(_Factory(protocol))
 
         with self.assertRaises(TimeoutError):
             client.slow()
@@ -77,14 +80,14 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
     def test_a_timeout_is_a_ProxyTimeoutError(self) -> None:
         protocol = _Protocol()
-        client = api.ThreadedVNCClientProxy(_Factory(protocol), timeout=0.01)
+        client = self.proxy(_Factory(protocol))
 
         with self.assertRaises(api.ProxyTimeoutError):
             client.slow()
 
     def test_a_timed_out_call_is_cancelled_so_the_next_call_runs(self) -> None:
         protocol = _Protocol()
-        client = api.ThreadedVNCClientProxy(_Factory(protocol), timeout=0.01)
+        client = self.proxy(_Factory(protocol))
 
         with self.assertRaises(TimeoutError):
             client.slow()
@@ -96,7 +99,7 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
         protocol = _Protocol()
         factory = _Factory(protocol)
         factory.deferred = Deferred()
-        client = api.ThreadedVNCClientProxy(factory, timeout=0.01)
+        client = self.proxy(factory)
 
         with self.assertRaises(TimeoutError):
             client.slow()
@@ -109,7 +112,7 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
         factory = _Factory(_Protocol())
         factory.deferred = fail(ConnectionRefusedError("refused"))
         self.addCleanup(factory.deferred.addErrback, lambda _: None)
-        client = api.ThreadedVNCClientProxy(factory, timeout=0.01)
+        client = self.proxy(factory)
 
         for _ in range(2):
             with self.assertRaises(ConnectionRefusedError):

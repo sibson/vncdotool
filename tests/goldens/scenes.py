@@ -251,6 +251,7 @@ def read_patch(image: Image.Image) -> Optional[str]:
             left + column * GLYPH_CELL + GLYPH_CELL // 2,
             top + row * GLYPH_CELL + GLYPH_CELL // 2,
         ))
+        assert isinstance(pixel, tuple)
         return "#" if sum(pixel) < _INK_THRESHOLD else " "
 
     read = tuple("".join(cell(column, row) for column in range(columns)) for row in range(rows))

@@ -12,6 +12,7 @@ from typing import Any
 from mcp import Client, StdioServerParameters
 from PIL import Image
 
+from tests import TestCaseMixin
 from vncdotool.client import VNCDoToolClient
 
 from .imagediff import assert_images_match
@@ -22,6 +23,7 @@ from .utils import (
     SUBPROCESS_TIMEOUT_HEADROOM,
     VNCDO,
     FleetTestCase,
+    VNCServer,
     awaiting,
     run_vncdo,
     vncdo_argv,
@@ -32,7 +34,8 @@ SCALE_BOX = "128x128"
 SCENES = ("c", "d")
 
 
-class DrivesTheServer:
+class DrivesTheServer(TestCaseMixin):
+    server: VNCServer
     scene: str
 
     def mcp_argv(self) -> list[str]:
@@ -45,8 +48,8 @@ class DrivesTheServer:
             self.assertFalse(pressed.is_error, f"{self.server.name}: key {self.scene}: {pressed.content}")
             shot = await client.call_tool("stable", {"seconds": 1.0})
             self.assertFalse(shot.is_error, f"{self.server.name}: stable after {self.scene}: {shot.content}")
-            image = Image.open(io.BytesIO(base64.b64decode(shot.content[0].data))).convert("RGB")
-            return json.loads(shot.content[1].text), image
+            image = Image.open(io.BytesIO(base64.b64decode(shot.content[0].data))).convert("RGB")  # type: ignore[union-attr]
+            return json.loads(shot.content[1].text), image  # type: ignore[union-attr]
 
     def test_a_screenshot_through_mcp_is_the_scene_scaled_down(self) -> None:
         reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
@@ -69,7 +72,7 @@ class DrivesTheServer:
             for tool, arguments in steps:
                 called = await client.call_tool(tool, arguments)
                 self.assertFalse(called.is_error, f"{self.server.name}: {tool}: {called.content}")
-                lines.append(json.loads(called.content[-1].text)["vdo"])
+                lines.append(json.loads(called.content[-1].text)["vdo"])  # type: ignore[union-attr]
         return lines
 
     def test_the_vdo_lines_and_saved_reference_replay_through_vncdo(self) -> None:

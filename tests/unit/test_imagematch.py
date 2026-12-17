@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import unittest
 
 from PIL import Image, ImageDraw
@@ -89,7 +90,7 @@ class TestMatches(unittest.TestCase):
     def test_a_blur_lets_a_small_change_pass_a_fuzz_it_would_otherwise_fail(self) -> None:
         base = solid((30, 30, 30))
         changed = patched(base, (255, 0, 0))
-        fuzz = imagematch.worst_delta(base, changed, blur=2)
+        fuzz = math.ceil(imagematch.worst_delta(base, changed, blur=2))
         self.assertTrue(imagematch.matches(base, changed, fuzz, blur=2))
         self.assertFalse(imagematch.matches(base, changed, fuzz))
 
@@ -121,7 +122,7 @@ class FormatFuzz:
         target = Image.new("RGB", (32, 24))
         target.putdata([(x * 8 % 256, y * 10 % 256, (x + y) * 6 % 256) for y in range(24) for x in range(32)])
         fuzz = imagematch.fuzz_for_format(self.pixel_format)
-        self.assertTrue(  # type: ignore[attr-defined]
+        self.assertTrue(
             imagematch.matches(quantized(target, tolerance), target, fuzz),
             f"{self.name} cannot express its own screen within {fuzz}",
         )
@@ -130,7 +131,7 @@ class FormatFuzz:
         target = solid((200, 100, 50))
         swapped = solid((50, 100, 200))
         fuzz = imagematch.fuzz_for_format(self.pixel_format)
-        self.assertFalse(  # type: ignore[attr-defined]
+        self.assertFalse(
             imagematch.matches(swapped, target, fuzz),
             f"{self.name} accepted a swapped channel within {fuzz}",
         )

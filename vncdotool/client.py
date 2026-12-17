@@ -13,14 +13,15 @@ import time
 from functools import partial
 from pathlib import Path
 from struct import pack
-from typing import IO, Any, Callable, Generator, NoReturn, Sequence, TypeVar, Union, cast
+from typing import IO, Any, Callable, Generator, Iterable, NoReturn, Sequence, TypeVar, Union, cast
 
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred, inlineCallbacks, returnValue, succeed
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
-from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport
+from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport, ITransport
 from twisted.internet.protocol import connectionDone
 from twisted.python.failure import Failure
+from zope.interface import implementer
 
 from . import decoders, pixelformat, rfb, websocket
 from .const import JPEG_QUALITY_ENCODINGS
@@ -235,6 +236,7 @@ class _PendingResize:
         self.target: tuple[int, int] | None = target
 
 
+@implementer(ITransport)
 class _ClosedTransport:
     def __init__(self, transport: Any) -> None:
         self._transport = transport
@@ -242,7 +244,7 @@ class _ClosedTransport:
     def write(self, data: bytes) -> None:
         raise ConnectionLostError("connection lost before sending to the server")
 
-    def writeSequence(self, data: Sequence[bytes]) -> None:
+    def writeSequence(self, data: Iterable[bytes]) -> None:
         self.write(b"".join(data))
 
     def __getattr__(self, name: str) -> Any:

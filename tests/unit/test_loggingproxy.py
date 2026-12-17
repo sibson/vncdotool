@@ -258,7 +258,7 @@ class TestOutboundConnectDispatch(TestCase):
 
         with mock.patch("vncdotool.loggingproxy.reactor"), \
                 mock.patch("vncdotool.loggingproxy.UNIXClientEndpoint") as mock_endpoint:
-            deferred = Deferred()
+            deferred: Deferred[None] = Deferred()
             mock_endpoint.return_value.connect.return_value = deferred
             self.server_proxy._connectOutbound()
 
@@ -290,7 +290,7 @@ class TestOutboundConnectDispatch(TestCase):
 
         with mock.patch("vncdotool.loggingproxy.reactor"), \
                 mock.patch("vncdotool.loggingproxy.websocket.connect") as mock_connect:
-            deferred = Deferred()
+            deferred: Deferred[None] = Deferred()
             mock_connect.return_value = deferred
             self.server_proxy._connectOutbound()
 
@@ -341,13 +341,13 @@ class MsgC2STypeLenCheck:
 
     def test_type_len_entry_matches_support_status(self) -> None:
         if self.member in UNSUPPORTED_C2S:
-            self.assertNotIn(  # type: ignore[attr-defined]
+            self.assertNotIn(
                 self.member, TYPE_LEN,
                 f"{self.member!r} is listed as unsupported but also has a "
                 "TYPE_LEN entry; drop it from UNSUPPORTED_C2S",
             )
         else:
-            self.assertIn(  # type: ignore[attr-defined]
+            self.assertIn(
                 self.member, TYPE_LEN,
                 f"{self.member!r} has no TYPE_LEN entry and is not listed in "
                 "UNSUPPORTED_C2S -- give it a length or document why not",

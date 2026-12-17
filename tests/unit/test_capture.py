@@ -571,8 +571,8 @@ class TestRFBServer(TestCase):
         server.transport = mock.Mock()
         server.buffer = bytearray()
         server._handler = (server._handle_protocol, 1)
-        server.handle_clientFence = mock.Mock()  # type: ignore[method-assign]
-        server.handle_keyEvent = mock.Mock()  # type: ignore[method-assign]
+        server.handle_clientFence = mock.Mock()
+        server.handle_keyEvent = mock.Mock()
 
         fence = pack("!BxxxIB", MsgC2S.CLIENT_FENCE, int(FenceFlags.REQUEST), 3) + b"abc"
         key_event = pack("!BBxxI", MsgC2S.KEY_EVENT, 1, ord("a"))
@@ -604,7 +604,7 @@ class TestProxyCaptureWiring(TestCase):
         # startLogging drags in the whole VNCDoToolClient/recorder machinery,
         # which is exercised elsewhere (test_client.py); stub it out here so
         # this test stays focused on the capture tap.
-        self.client_proxy.startLogging = mock.Mock()  # type: ignore[method-assign]
+        self.client_proxy.startLogging = mock.Mock()
 
         self.server_proxy.peer = self.client_proxy
         self.client_proxy.peer = self.server_proxy

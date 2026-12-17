@@ -161,22 +161,24 @@ class ThreadedVNCClientProxy:
 
 
 @overload
-def connect(server: str) -> ThreadedVNCClientProxy: ...
-@overload
-def connect(server: str, password: str | None) -> ThreadedVNCClientProxy: ...
-@overload
-def connect(server: str, password: str | None, factory_class: type[VNCDoToolFactory]) -> ThreadedVNCClientProxy: ...
-@overload
-def connect(server: str, password: str | None, factory_class: type[VNCDoToolFactory], proxy: type[TProxy]) -> TProxy: ...
+def connect(
+    server: str,
+    password: str | None = ...,
+    factory_class: type[VNCDoToolFactory] = ...,
+    *,
+    timeout: float | None = ...,
+    username: str | None = ...,
+    cursor: CursorMode | str = ...,
+) -> ThreadedVNCClientProxy: ...
 @overload  # noqa: E302
 def connect(
-    server: str, password: str | None, factory_class: type[VNCDoToolFactory],
-    proxy: type[TProxy], timeout: float | None,
-) -> TProxy: ...
-@overload  # noqa: E302
-def connect(
-    server: str, password: str | None, factory_class: type[VNCDoToolFactory],
-    proxy: type[TProxy], timeout: float | None, username: str | None,
+    server: str,
+    password: str | None = ...,
+    factory_class: type[VNCDoToolFactory] = ...,
+    proxy: type[TProxy] = ...,
+    timeout: float | None = ...,
+    username: str | None = ...,
+    cursor: CursorMode | str = ...,
 ) -> TProxy: ...
 
 

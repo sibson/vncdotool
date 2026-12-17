@@ -46,6 +46,7 @@ from unittest import TestCase
 
 from PIL import Image, ImageChops
 
+from tests import TestCaseMixin
 from vncdotool import api
 
 HOST = "127.0.0.1"
@@ -809,7 +810,7 @@ def start_replay_server(
     testcase.fail(f"vncdo-replay --server never listened on {port}: {server.communicate()[1]}")
 
 
-class _VNCServerTestMixin:
+class _VNCServerTestMixin(TestCaseMixin):
     """Shared test body, parameterized per-server by register_server_tests().
 
     Deliberately does NOT subclass TestCase, or `unittest discover` would
@@ -940,7 +941,7 @@ def parse_wire_log(path: Path) -> List[Rectangle]:
     ]
 
 
-class CursorShapeOffered:
+class CursorShapeOffered(TestCaseMixin):
     """Deliberately not a TestCase: discovery would collect the shared base itself."""
 
     server: VNCServer
@@ -1013,7 +1014,7 @@ def assert_pointer_position_is_invisible(
         )
 
 
-class CursorPositionIndependent:
+class CursorPositionIndependent(TestCaseMixin):
     """The pointer-independence case, for servers test_cursor.py doesn't reach.
 
     Opted into register_server_tests() for any server not already in
@@ -1022,6 +1023,7 @@ class CursorPositionIndependent:
     """
 
     server: VNCServer
+    run_vncdo_ok: Callable[..., subprocess.CompletedProcess]
 
     def capture_at_pointer(self, label: str, position: Tuple[int, int]) -> Image.Image:
         """Park the pointer at `position`, capture, and keep the wire log.

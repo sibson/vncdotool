@@ -4,6 +4,7 @@ generators", "One paste per rectangle" and "Errors, not hangs".
 from __future__ import annotations
 
 import gzip
+from collections.abc import Generator
 from pathlib import Path
 from struct import pack, unpack
 from unittest import TestCase, mock
@@ -103,7 +104,7 @@ class TestDecodeErrorHandling(TestCase):
         client = self.client
         client.vncProtocolError = mock.Mock()
 
-        def failing() -> object:
+        def failing() -> Generator[int, bytes, None]:
             raise decoders.DecodeError("bogus subencoding")
             yield  # pragma: no cover - never reached
 

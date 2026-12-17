@@ -11,12 +11,12 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 RECORD_PATH = REPO_ROOT / "bench.jsonl"
 
-Row = Dict[str, object]
+Row = Dict[str, Any]
 
 
 def _load(path: Path) -> List[Row]:
@@ -82,8 +82,8 @@ def _diff(rows: List[Row], refs: Sequence[str]) -> None:
     else:
         raise SystemExit("need two records to diff")
 
-    counts_before: Dict[str, int] = before.get("calls", {})  # type: ignore[assignment]
-    counts_after: Dict[str, int] = after.get("calls", {})  # type: ignore[assignment]
+    counts_before: Dict[str, int] = before.get("calls", {})
+    counts_after: Dict[str, int] = after.get("calls", {})
     print(f"{str(before.get('commit'))[:7]} -> {str(after.get('commit'))[:7]}")
 
     changed = False

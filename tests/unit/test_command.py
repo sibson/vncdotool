@@ -209,7 +209,7 @@ class TestBuildCommandList(unittest.TestCase):
         self.assertNotIn(self.client.mouseMove, called)
 
     def test_a_scale_line_sets_the_mode_from_there_on(self) -> None:
-        self.factory.protocol = type(scaled_cli_client(None))  # type: ignore[arg-type]
+        self.factory.protocol = type(scaled_cli_client(None))
         self.call_build_commands_list('scale-down 2')
         self.assertCalled(VNCDoToolScaledClient.setScaleDown, 2)
 
@@ -232,7 +232,7 @@ class TestBuildCommandList(unittest.TestCase):
             self.call_build_commands_list('scale-down 3')
 
     def test_a_fractional_scale_line_is_a_parse_error(self) -> None:
-        self.factory.protocol = type(scaled_cli_client(None))  # type: ignore[arg-type]
+        self.factory.protocol = type(scaled_cli_client(None))
         with self.assertRaisesRegex(command.CommandParseError, 'whole scale factor'):
             self.call_build_commands_list('scale-down 0.5')
 
@@ -645,7 +645,7 @@ class TestCLICredentials(unittest.TestCase):
     def setUp(self) -> None:
         self.client = command.VNCDoToolClient()
         self.client.factory = command.VNCDoCLIFactory()
-        self.client.factory.clientConnectionFailed = mock.Mock()  # type: ignore[method-assign]
+        self.client.factory.clientConnectionFailed = mock.Mock()
 
     @mock.patch('sys.stdin', new_callable=io.StringIO)
     @mock.patch('vncdotool.command.has_terminal', return_value=True)
@@ -1719,7 +1719,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
                 command.build_tool(options, ['pause', '0'])
             self.assertFalse(os.path.exists(options.workdir))
         self.assertEqual(report.error['kind'], 'USAGE')
-        self.assertIn('--workdir', report.error['message'])
+        self.assertIn('--workdir', report.error['message'])  # type: ignore[arg-type]
 
     def test_a_failing_command_is_named_as_typed(self, reactor, connect) -> None:
         report = command.JSONReport()

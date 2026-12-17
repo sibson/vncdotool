@@ -8,6 +8,7 @@ from unittest import TestCase
 
 from PIL import Image
 
+from tests import TestCaseMixin
 from tests.goldens import click_targets, scenes
 
 from .utils import (
@@ -64,7 +65,7 @@ REPAINT_DEADLINE = 10.0
 REPAINT_POLL = 0.3
 
 
-class ClickSelectsAScene:
+class ClickSelectsAScene(TestCaseMixin):
     server: VNCServer
 
     def _capture(self, *args: str) -> Image.Image:

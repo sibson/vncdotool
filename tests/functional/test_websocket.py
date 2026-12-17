@@ -15,6 +15,8 @@ from typing import Dict, Optional
 
 from PIL import Image
 
+from tests import TestCaseMixin
+
 from .utils import (
     HOST,
     QEMU_TLS,
@@ -28,7 +30,7 @@ from .utils import (
 )
 
 
-class WebSocketTests:
+class WebSocketTests(TestCaseMixin):
     """Test body every server runs.
 
     Not a TestCase itself, so the loader reaches it only through the
@@ -105,7 +107,7 @@ class TLSWebSocketTests(WebSocketTests):
 
 
 def _bases(server: VNCServer) -> tuple:
-    bases = []
+    bases: list[type] = []
     if server not in SUPPORTED_SERVERS:
         bases.append(BasicWebSocketTests)
         if not server.skip_pointer_tests:

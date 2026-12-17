@@ -18,6 +18,8 @@ from typing import Dict, List, Optional, Tuple
 
 from PIL import Image, ImageChops
 
+from tests import TestCaseMixin
+
 from .utils import (
     CURSOR_FAR,
     CURSOR_NEAR,
@@ -35,7 +37,7 @@ from .utils import (
 )
 
 
-class CaptureHelper:
+class CaptureHelper(TestCaseMixin):
     """Deliberately not a TestCase, or `unittest discover` would collect this
     shared base as its own serverless case.
     """

@@ -206,15 +206,15 @@ class _SilentListener:
         ready: "queue.Queue[None]" = queue.Queue()
 
         def _listen() -> None:
-            self._port = reactor.listenTCP(0, Factory.forProtocol(_SilentProtocol), interface=HOST)
+            self._port = reactor.listenTCP(0, Factory.forProtocol(_SilentProtocol), interface=HOST)  # type: ignore[arg-type]
             ready.put(None)
 
-        reactor.callFromThread(_listen)
+        reactor.callFromThread(_listen)  # type: ignore[attr-defined]
         ready.get(timeout=REACTOR_CALL_TIMEOUT)
-        self.port = self._port.getHost().port
+        self.port = self._port.getHost().port  # type: ignore[attr-defined]
 
     def stop(self) -> None:
-        reactor.callFromThread(self._port.stopListening)
+        reactor.callFromThread(self._port.stopListening)  # type: ignore[attr-defined]
 
 
 def _closed_port() -> int:

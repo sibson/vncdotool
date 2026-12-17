@@ -10,11 +10,11 @@ from pathlib import Path
 from typing import List
 
 _HERE = Path(__file__).resolve().parent
-# This module's own directory, for utils, plus the repo root, so the
-# script works from a checkout without vncdotool having been pip installed.
-sys.path[:0] = [str(_HERE), str(_HERE.parents[1])]
+# The repo root, so the script works from a checkout without vncdotool
+# having been pip installed.
+sys.path[:0] = [str(_HERE.parents[1])]
 
-from utils import fleet_mismatch, select_servers, wait_until_ready  # noqa: E402
+from tests.functional.utils import fleet_mismatch, select_servers, wait_until_ready  # noqa: E402
 
 from vncdotool import api  # noqa: E402
 
