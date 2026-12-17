@@ -56,7 +56,7 @@ def parse_url(server: str) -> tuple[str, int]:
     if scheme not in DEFAULT_PORTS:
         raise ValueError(server)
     if not parts.hostname:
-        raise ValueError(server)
+        raise ValueError("missing host")
 
     port = parts.port or DEFAULT_PORTS[scheme]
     netloc = f"{parts.hostname}:{port}"
@@ -77,7 +77,11 @@ def redact(address: str) -> str:
     """Hide anything a URL query string may carry, such as Selenoid's ?password=."""
     if not is_websocket_url(address):
         return address
-    parts = urlsplit(address)
+    try:
+        parts = urlsplit(address)
+    except ValueError:
+        head, _, query = address.partition("#")[0].partition("?")
+        return head + REDACTED if query else head
     query = REDACTED if parts.query else ""
     return urlunsplit((parts.scheme, parts.netloc, parts.path, "", "")) + query
 
