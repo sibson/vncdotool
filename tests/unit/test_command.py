@@ -5,6 +5,8 @@ import json
 import logging
 import os
 import socket
+import subprocess
+import sys
 import tempfile
 import unittest
 from struct import pack
@@ -1225,6 +1227,147 @@ class CLIParsingTestCase(unittest.TestCase):
                 call()
         assert raised.exception.code == command.ExitStatus.USAGE, stderr.getvalue()
         return stderr.getvalue()
+
+
+class TestLogfileUnexpectedError(unittest.TestCase):
+    """`--logfile` must not hide the error a user most needs to see."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.patcher = mock.patch("vncdotool.command.PythonLoggingObserver")
+        self.patcher.start()
+        self.addCleanup(self.patcher.stop)
+        self.root = logging.getLogger()
+        self.handlers = self.root.handlers[:]
+        self.level = self.root.level
+        self.hook = sys.excepthook
+        self.addCleanup(self._restore_logging)
+
+    def _restore_logging(self) -> None:
+        sys.excepthook = self.hook
+        for handler in self.root.handlers[:]:
+            if handler not in self.handlers:
+                handler.close()
+                self.root.removeHandler(handler)
+        self.root.setLevel(self.level)
+
+    def test_an_unexpected_error_prints_one_line_and_keeps_the_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "vncdo.log")
+            command.setup_logging(argparse.Namespace(logfile=path, verbose=0))
+            self.assertIs(sys.excepthook, command.log_exceptions)
+
+            stderr = io.StringIO()
+            try:
+                raise RuntimeError("boom")
+            except RuntimeError:
+                with contextlib.redirect_stderr(stderr):
+                    sys.excepthook(*sys.exc_info())
+            for handler in self.root.handlers:
+                handler.flush()
+
+            printed = stderr.getvalue().strip()
+            assert printed == "RuntimeError: boom"
+            assert "Traceback" not in stderr.getvalue()
+            with open(path, encoding="utf-8") as logged_file:
+                logged = logged_file.read()
+            assert "boom" in logged
+            assert "Traceback" in logged
+
+    def test_an_empty_message_has_no_trailing_colon(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "vncdo.log")
+            command.setup_logging(argparse.Namespace(logfile=path, verbose=0))
+
+            stderr = io.StringIO()
+            try:
+                raise RuntimeError()
+            except RuntimeError:
+                with contextlib.redirect_stderr(stderr):
+                    sys.excepthook(*sys.exc_info())
+
+            assert stderr.getvalue() == "RuntimeError\n"
+
+    def test_keyboard_interrupt_leaves_stderr_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "vncdo.log")
+            command.setup_logging(argparse.Namespace(logfile=path, verbose=0))
+
+            stderr = io.StringIO()
+            try:
+                raise KeyboardInterrupt()
+            except KeyboardInterrupt:
+                with contextlib.redirect_stderr(stderr):
+                    sys.excepthook(*sys.exc_info())
+            for handler in self.root.handlers:
+                handler.flush()
+
+            assert stderr.getvalue() == ""
+            with open(path, encoding="utf-8") as logged_file:
+                assert "KeyboardInterrupt" in logged_file.read()
+
+    def test_none_stderr_leaves_stdout_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "vncdo.log")
+            command.setup_logging(argparse.Namespace(logfile=path, verbose=0))
+
+            stdout = io.StringIO()
+            try:
+                raise RuntimeError("boom")
+            except RuntimeError:
+                with contextlib.redirect_stdout(stdout), mock.patch.object(sys, "stderr", None):
+                    sys.excepthook(*sys.exc_info())
+            for handler in self.root.handlers:
+                handler.flush()
+
+            assert stdout.getvalue() == ""
+            with open(path, encoding="utf-8") as logged_file:
+                assert "Traceback" in logged_file.read()
+
+    def _run_unhandled_in_subprocess(self, logfile: str, **kwargs) -> subprocess.CompletedProcess:
+        script = (
+            "import argparse, sys; "
+            "from vncdotool import command; "
+            "command.setup_logging(argparse.Namespace(logfile=sys.argv[1], verbose=0)); "
+            "raise RuntimeError('boom')"
+        )
+        return subprocess.run(
+            [sys.executable, "-c", script, logfile],
+            stdout=subprocess.PIPE,
+            text=True,
+            **kwargs,
+        )
+
+    @skipUnless(os.name == "posix", reason="POSIX fd closing via preexec_fn")
+    def test_closed_stderr_fd_leaves_stdout_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "vncdo.log")
+            result = self._run_unhandled_in_subprocess(
+                path, stderr=subprocess.PIPE, preexec_fn=lambda: os.close(2)
+            )
+            assert result.returncode == 1
+            assert result.stdout == ""
+            with open(path, encoding="utf-8") as logged_file:
+                assert "Traceback" in logged_file.read()
+
+    @skipUnless(os.name == "posix", reason="POSIX broken pipe stderr")
+    def test_broken_pipe_stderr_exits_one_and_keeps_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "vncdo.log")
+            read_fd, write_fd = os.pipe()
+            os.close(read_fd)
+            try:
+                result = self._run_unhandled_in_subprocess(path, stderr=write_fd)
+            finally:
+                os.close(write_fd)
+            assert result.returncode == 1
+            assert result.stdout == ""
+            with open(path, encoding="utf-8") as logged_file:
+                assert "Traceback" in logged_file.read()
+
+    def test_without_a_logfile_the_exception_hook_is_left_alone(self) -> None:
+        command.setup_logging(argparse.Namespace(logfile=None, verbose=0))
+        self.assertIs(sys.excepthook, self.hook)
 
 
 class TestVncdoArgumentParsing(CLIParsingTestCase):
