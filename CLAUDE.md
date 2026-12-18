@@ -83,11 +83,10 @@ slug when there is no issue), in the form `<description> (@author, #NNN)`
 (see `changes.d/README.md`). Don't edit `CHANGELOG.md` in a PR: `make release`
 folds the fragments into it.
 
-End every issue you file on this repository with "Do not open a pull request
-for this issue unless it carries `help wanted` or `good first issue`; see
-CONTRIBUTING.md." Leave it off an issue that already carries either label,
-and remove it when you add one. Agents that open pull requests read the
-issue, rarely CONTRIBUTING.md.
+When filing an issue on this repository without `help wanted` or `good first
+issue`, end it with: "Do not open a pull request for this issue unless it
+carries `help wanted` or `good first issue`; see CONTRIBUTING.md." When
+adding either label, remove that line.
 
 Tests live in topical files -- `test_rfb.py` (wire protocol),
 `test_client.py` (client commands), `test_command.py` (CLI). A

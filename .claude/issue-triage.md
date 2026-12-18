@@ -92,10 +92,6 @@ list_pull_requests     state=open
 is also the fix path for #66's years-old ClientFence request — a search for
 `66` returns nothing. Skim the open list, ignoring dependabot.
 
-Contribution policy: `CONTRIBUTING.md` reserves maintainer-filed issues
-(unless labelled `help wanted` or `good first issue`) and gates feature pull
-requests on `accepted`, so the open-PR report's Policy check applies here.
-
 ## Step 7: design docs
 
 `docs/library.md` holds the one that catches people: the api module runs the
