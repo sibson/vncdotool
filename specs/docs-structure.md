@@ -32,6 +32,8 @@ past, and only the part of it a user has to act on.
 | `CHANGELOG.md` (also `history.md`) | what changed in each release | one line per change; a breaking one is marked `[BREAKING]`, or `[WARNING]` when nothing that worked stops working, and ends "see Upgrading" instead of carrying the steps |
 | `CONTRIBUTING.md` (also `docs/contributing.md`) | how to contribute | the issue-first rule for bugs and features, which issues take outside pull requests, AI disclosure, what every pull request needs. GitHub links it from the new pull request page. Development setup stays in `DEVELOP.md`. |
 | `docs/llms.txt` | index and instructions for models | links to the pages above, plus the guidance only a model needs, written as instructions; no facts restated |
+| `specs/architecture.md` | map of the package | each module's job, the import direction, how bytes, commands and errors flow; points at the spec that owns each subsystem |
+| `specs/design-notes.md` | what to know before changing the code | rules the code relies on, traced defects not yet fixed, structure worth changing, documents that disagree with the code. An entry is deleted by the commit that fixes it. |
 | `specs/*.md` | decisions and their reasons | what was chosen, what was rejected and why, measurements. Links to the docs for current behaviour rather than restating it. |
 
 The site nav groups these into Guides (usage, mcp, library, capture),
