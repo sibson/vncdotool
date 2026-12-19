@@ -1,9 +1,9 @@
 # Design notes
 
 What a full read of the package turned up that the code does not say on
-its face, by module: the rules each part relies on, defects traced but not
-yet fixed, and structure worth changing. `specs/architecture.md` is the
-map; read it first, then the section here for the module you are touching.
+its face, by module: defects traced but not yet fixed, and structure worth
+changing. The rules each part relies on are in `specs/architecture.md`;
+read it first, then the section here for the module you are touching.
 
 Every entry describes the code as it stands. Fixing one means deleting it
 here in the same commit. Each defect was traced through the code by a
@@ -15,24 +15,6 @@ ones.
 ## Parser: `rfb.py`, `decoders/`, `security/`, `messages/`
 
 `rfb.py` is vendored; weigh each structural change against that.
-
-**Rules**
-
-- A handler called by `_handleExpected` must end by calling `expect` or
-  `abortConnection`. Returning without either leaves the old handler
-  parked, and the next bytes re-enter it.
-- `_pump` catches only the tuple it is passed (`_DECODE_ERRORS`,
-  `_SECURITY_ERRORS`). A decoder or handler that can fail on server data
-  raises `DecodeError` or `SecurityError`, never `ValueError`.
-- `_pump` runs `on_done` outside that guard. Anything `updateRectangle`
-  raises leaves `dataReceived` as a bare exception with no
-  `abortConnection`.
-- Rectangles decode strictly in arrival order and each yield is satisfied
-  in full. `ZRLEDecoder` and `TightDecoder` zlib streams depend on both.
-- Bound every server-declared size before allocating: `requireFits`,
-  `requirePayload`, `rectBuffer`.
-- `self.pixel_format` is what the client last asked for. Nothing checks
-  that the server honoured it.
 
 **Defects**
 
@@ -61,23 +43,6 @@ ones.
 
 ## Client: `client.py`
 
-**Rules**
-
-- One `_refresh` and one `_resize` at a time. `refreshScreen` overwrites
-  the slot; it does not queue.
-- Command methods return the client, or a Deferred firing with it. The
-  `factory.deferred` chain, the `api` proxy and `build_command_list` all
-  depend on that.
-- `screen` is always RGB and holds server pixels only. The cursor is
-  composited in `_render`, never painted into `screen`.
-- `Image.crop` pads out-of-range boxes silently, so every crop goes
-  through `_requireOnScreen` first.
-- `CursorMode` is compared by identity. A string must be converted before
-  it reaches the factory.
-- A dialect mixin may override hooks, not command methods: `vncdo`
-  applies dialects after `build_command_list` has read
-  `factory.protocol`. `specs/architecture.md` (Variants) has the timing.
-
 **Defects**
 
 | Symbol | Input | Result |
@@ -101,16 +66,6 @@ ones.
    the mid-parse class swap in the `scale-down` command goes.
 
 ## Front ends: `command.py` (`vncdo`), `api.py`, `mcp.py`
-
-**Rules**
-
-- `vncdo` and `build_tool` mutate the factory after `factory_connect` has
-  been called. That is safe only because `reactor.run()` comes last.
-- `EXIT_STATUS_FOR_ERROR` is ordered; the first matching class wins.
-- Each MCP tool's `.vdo` line (`click_script`, `drag_script`,
-  `key_script`) is written separately from the `Session` method that
-  performs it. Change both or the emitted script stops reproducing the
-  action. `tests/unit/test_mcp.py` pins the string, not the equivalence.
 
 **Defects**
 
@@ -142,15 +97,6 @@ ones.
    drifted (`HostnameEndpoint` against `connectTCP`).
 
 ## Recording: `loggingproxy.py` (`vnclog`), `capture.py`, `replay.py`
-
-**Rules**
-
-- `VNCLoggingServerFactory` stands in for a `VNCDoToolFactory` to the
-  embedded `VNCLoggingClient`. Any new `self.factory.<attr>` read in
-  `client.py` or `rfb.py` needs a matching class attribute there, or the
-  observer fails with an `AttributeError` that the proxy logs and swallows.
-- `HandshakeScrubber` is shared by capture and replay. A grammar change
-  alters both the archive written and how a replay is paced.
 
 **Defects**
 

@@ -77,9 +77,11 @@ The handshake and message framing are callback states. `expect(handler,
 size, *args)` parks one continuation, and `_handleExpected` calls it once
 `size` bytes are buffered. `__init__` installs `_handleInitial`
 (banner and version) as `_handler` directly; from there each state parks
-the next: 
-`_handleSecurityTypes` or `_handleAuth`, then `_handleServerInit`,
-`_handleServerName`, and from there `_handleConnection` for every message.
+the next: `_handleSecurityTypes` or `_handleAuth`, then
+`_handleServerInit`, `_handleServerName`, and from there
+`_handleConnection` for every message. Each state must end by calling
+`expect` or `abortConnection`; one that returns without either leaves
+itself parked, and the next bytes re-enter it.
 
 Security handlers, message handlers and decoders are generators. Each
 yields a byte count and is resumed with exactly that many bytes; it never
@@ -88,6 +90,21 @@ for all three. It satisfies yields from `_packet` while bytes suffice, parks
 itself through `expect` on a shortfall, hands the generator's return value
 to an `on_done` callback, and turns the errors it is told to expect into
 `abortConnection`.
+
+What the pump relies on:
+
+- It catches only the tuple it is passed (`_DECODE_ERRORS`,
+  `_SECURITY_ERRORS`). A generator that can fail on server data raises
+  `DecodeError` or `SecurityError`, never `ValueError`.
+- `on_done` runs outside that guard. Anything `updateRectangle` raises
+  leaves `dataReceived` as a bare exception with no `abortConnection`.
+- Rectangles decode strictly in arrival order and each yield is satisfied
+  in full; the zlib streams of `ZRLEDecoder` and `TightDecoder` depend on
+  both.
+- Every server-declared size is bounded before anything is allocated
+  (`requireFits`, `requirePayload`, `rectBuffer`).
+- `self.pixel_format` is what the client last asked for. Nothing checks
+  that the server honoured it.
 
 Three registries feed the pump. Each is a dict of classes keyed by a class
 attribute, and each has a `for_connection()` that instantiates every entry,
@@ -146,13 +163,19 @@ settings ask for, and fires `factory.deferred` with the protocol.
 only. `updateRectangle` unpacks a paste with `Image.frombytes` and pastes
 it; `copyRectangle` crops and pastes. The cursor is an overlay: in
 `CursorMode.LOCAL`, `updateCursor` stores the shape and `_render`
-composites it onto a copy. `specs/cursor.md` owns that.
+composites it onto a copy, never into `screen`. `Image.crop` pads an
+out-of-range box silently, so every crop goes through `_requireOnScreen`
+first. `CursorMode` is compared by identity, so a string must be
+converted before it reaches the factory. `specs/cursor.md` owns the
+cursor.
 
 **Refresh.** Updates are pulled, never free-running. `refreshScreen` sends
 one FramebufferUpdateRequest and installs a `_PendingRefresh` in the single
 `_refresh` slot. Its `_FullScreenReceived` is a 1-bit mask of the area not
 yet painted. `commitUpdate` re-requests while a full refresh is incomplete
-and still progressing, then fires the refresh's Deferred.
+and still progressing, then fires the refresh's Deferred. There is one
+`_refresh` and one `_resize` at a time: a second `refreshScreen`
+overwrites the slot rather than queueing.
 
 **Waits.** `captureScreen` is a refresh then a save. `expectScreen` loops
 in `_expectCompare`: compare, and on a miss request an incremental refresh
@@ -188,7 +211,9 @@ either receives it in `VNCDoToolFactory.buildProtocol`
 `requested_jpeg_quality`, `fuzz`, `blur`) or reads `self.factory.<attr>`
 when it needs it (`cursor`, `pseudodesktop`, `force_caps`, `fence`,
 `username`, `password`). `VNCLoggingServerFactory` stands in for the
-factory of `vnclog`'s observer client and must carry the same attributes.
+factory of `vnclog`'s observer client and must carry the same attributes:
+a new `self.factory.<attr>` read without one there fails the observer
+with an `AttributeError` that the proxy logs and swallows.
 
 ## Commands as a Deferred chain
 
@@ -202,9 +227,16 @@ Deferred run in order, each waiting for the last.
   and a positioned click add several), with a
   `report.running` callback ahead of each and `client.pause` between them
   under `--delay`. `build_tool` then appends the disconnect and
-  `factory.done`.
+  `factory.done`. `build_tool` and `vncdo()` keep configuring the factory
+  after `factory_connect`, which is safe only because `reactor.run()`
+  comes last.
 - `api`: each proxy call appends one callback and waits for it.
 - `vncdo-mcp`: each tool makes `api` proxy calls from the worker thread.
+  A tool that acts also returns its `.vdo` line (`click_script`,
+  `drag_script`, `key_script`), written separately from the `Session`
+  method that acts; change both, or the emitted script stops reproducing
+  the action. `tests/unit/test_mcp.py` pins the string, not the
+  equivalence.
 
 ### Timeouts
 
@@ -237,7 +269,8 @@ Two independent layers, and a caller can hit either:
 | `api.ProxyTimeoutError` | the caller's wait expired | raised in the caller; the reactor-side call is cancelled |
 
 `VNCDoCLIFactory.done` and `.error` are first-outcome-wins.
-`status_for` walks `EXIT_STATUS_FOR_ERROR` in insertion order to pick an
+`status_for` walks `EXIT_STATUS_FOR_ERROR` in insertion order, first
+match wins, to pick an
 `ExitStatus`; `mcp.error_kind` walks the same table after its own cases.
 `Report` and `JSONReport` receive the same events and differ only in what
 they print. `docs/vncdo.md` owns the exit-status table.
@@ -265,7 +298,9 @@ exchange, failing closed on a type it cannot follow. On replay
 server bytes when the grammar wants them and waiting for the live client
 when it wants those, then sends the remainder on the first
 FramebufferUpdateRequest. `vncdo-replay`'s client mode writes the archive's
-`session.vdo` out and calls `vncdo` in-process.
+`session.vdo` out and calls `vncdo` in-process. Because capture and
+replay share the scrubber, a grammar change alters both the archive
+written and how a replay is paced.
 
 `docs/capture.md` and `docs/vncdo-replay.md` own the archive layout and
 the user-visible behaviour; `specs/testing-framework.md` owns what
