@@ -6,7 +6,7 @@ ends with the spec that owns the detail; this page does not restate them.
 
 ## Layers
 
-Imports point downward only, with the two exceptions marked.
+Imports point downward only, except the one marked.
 
 ```
 front ends    command.py (vncdo, vnclog, vncdo-replay)   mcp.py (vncdo-mcp)
@@ -47,9 +47,8 @@ vocabulary    const.py   pixelformat.py   keys.py   cursor.py
 
 Nothing below `rfb.py` imports Twisted except `websocket.py`, `vencrypt.py`
 and `security/` (for `startTLS` and logging). `decoders/` and `messages/`
-import only `const` and `pixelformat`. Pillow is optional at the client
-layer: `client.py` substitutes a sentinel that raises on first use, so key
-and pointer commands work without it.
+import only `const` and `pixelformat`, except `decoders/tight.py`, which
+imports Pillow to decode JPEG. Pillow is a required dependency.
 
 ## Threads
 
@@ -76,7 +75,9 @@ Two styles of parser share that buffer.
 
 The handshake and message framing are callback states. `expect(handler,
 size, *args)` parks one continuation, and `_handleExpected` calls it once
-`size` bytes are buffered: `_handleInitial` (banner and version), then
+`size` bytes are buffered. `__init__` installs `_handleInitial`
+(banner and version) as `_handler` directly; from there each state parks
+the next: 
 `_handleSecurityTypes` or `_handleAuth`, then `_handleServerInit`,
 `_handleServerName`, and from there `_handleConnection` for every message.
 
@@ -123,26 +124,12 @@ _finishRectangle       updateRectangle(x, y, w, h, pixels, pixel_format)
                        repeat, then commitUpdate(rectangles)
 ```
 
-A decoder subclasses one of four bases, each of which implements `decode`
-and names the one method to override:
-
-| Base | Override | Used by |
-|---|---|---|
-| `PixelDecoder` | `decodePixels(target, pixel_format)` paints a `RectBuffer` | Hextile, RRE, CoRRE, ZRLE |
-| `WholeRectDecoder` | `decodeRect(w, h, pixel_format)` returns bytes and their format | Tight |
-| `ClientDecoder` | `decodeForClient(client, rect, pixel_format)` calls a client hook | CopyRect, Cursor |
-| `ControlDecoder` | `decodeForControl(client, x, y, w, h)` reads no bytes | DesktopSize, PointerPos, QEMU extended key |
-
-`RawDecoder` and `ExtendedDesktopSizeDecoder` override `decode` directly.
-`Paste` carries its own `PixelFormat` because Tight emits 3-byte RGB
-whatever the connection's format.
-
-A decoder may ask the client for `requireFits`, `rectBuffer` and
-`requirePayload`, all of which bound a server-declared size before
-anything is allocated and raise `DecodeError`. `rectBuffer` reuses one
-backing `bytearray` across rectangles. `specs/decoder-architecture.md`
-owns the decoder contract; `specs/pixel-format.md`, `specs/tight-encoding.md`
-and `specs/cpixel-depth-quirk.md` own the formats.
+A decoder subclasses one of four bases and overrides one method; it
+returns a `Paste` of pixels in a stated `PixelFormat`, or reports through
+a client hook. `specs/decoder-architecture.md` owns the bases, the
+contract and the size bounds a decoder must apply; `specs/pixel-format.md`,
+`specs/tight-encoding.md` and `specs/cpixel-depth-quirk.md` own the
+formats.
 
 ## The client
 
@@ -181,6 +168,28 @@ override one wire detail. `apply_scale_down` and `apply_dialect` call
 `_mixInto`, which replaces `factory.protocol` with a new subclass of
 `(mixin, factory.protocol)`, so a caller's own client subclass survives.
 
+A mixin's override of a command method reaches `vncdo` only if the mixin
+is applied before `build_command_list` reads `factory.protocol`. Scaling
+is (in `build_tool`, or by the `scale-down` command itself); dialects are
+not, since `vncdo()` applies them after `build_tool` returns, so a
+dialect may override hooks only. Commands in `KEY_ACTIONS`,
+`BUTTON_ACTIONS` and `type` bind `VNCDoToolClient` methods directly and
+see no override at all. `api` and MCP look methods up on the live
+instance, so every override reaches them.
+
+## Settings
+
+A connection setting travels option → factory → protocol. Each has a
+class-attribute default on `VNCDoToolFactory`; a front end sets it on its
+factory instance (`vncdo`, `build_tool`) or on a generated subclass
+(`mcp.Session.factory_class`, from `mcp.Config`). The protocol then
+either receives it in `VNCDoToolFactory.buildProtocol`
+(`requested_pixel_format`, `requested_encodings`,
+`requested_jpeg_quality`, `fuzz`, `blur`) or reads `self.factory.<attr>`
+when it needs it (`cursor`, `pseudodesktop`, `force_caps`, `fence`,
+`username`, `password`). `VNCLoggingServerFactory` stands in for the
+factory of `vnclog`'s observer client and must carry the same attributes.
+
 ## Commands as a Deferred chain
 
 `factory.deferred` is the command queue for every front end. It fires with
@@ -189,14 +198,31 @@ the client or a Deferred firing with it, so callbacks added to that one
 Deferred run in order, each waiting for the last.
 
 - `vncdo`: `build_command_list` walks the command words before the
-  reactor starts and appends one callback per command, with a
+  reactor starts and appends each command's callbacks (`key N`, `dclick`
+  and a positioned click add several), with a
   `report.running` callback ahead of each and `client.pause` between them
   under `--delay`. `build_tool` then appends the disconnect and
   `factory.done`.
 - `api`: each proxy call appends one callback and waits for it.
 - `vncdo-mcp`: each tool makes `api` proxy calls from the worker thread.
 
-`_withTimeout` bounds the waiting commands; input commands are unbounded.
+### Timeouts
+
+Two independent layers, and a caller can hit either:
+
+- **The command's own `timeout=`.** Each wait (`captureScreen`,
+  `expectScreen`, `stableScreen`, `resizeScreen` and their region forms)
+  passes it to `_withTimeout`, which cancels the wait and fails it with
+  `TimeoutError`. For `stable` the bound is `seconds + timeout`
+  (`_past`). Input commands take none. `vncdo --timeout` supplies it to
+  every wait and also arms one reactor timer on the handshake
+  (`_arm_timeout`).
+- **The `api` proxy's wait.** `ThreadedVNCClientProxy.timeout` bounds how
+  long the calling thread blocks on any call, then raises
+  `ProxyTimeoutError` and cancels the reactor-side Deferred. `api.connect`
+  passes `None` unless given `timeout=`. MCP sets the proxy's wait to the
+  command's window plus `Config.timeout` plus `PROXY_MARGIN`, so the
+  command's own `TimeoutError` arrives first.
 
 ## Errors and exit statuses
 
@@ -205,7 +231,7 @@ Deferred run in order, each waiting for the last.
 | `decoders.DecodeError` | malformed, oversized or unsupported server data | `abortConnection`, then `vncProtocolError` |
 | `security.SecurityError` | negotiation cannot proceed | the same |
 | rejected credentials | `security_result` | `vncAuthFailed` |
-| `client.ProtocolError`, `AuthenticationError` | the two above, at the client layer | errback on `factory.deferred` |
+| `client.ProtocolError`, `AuthenticationError` | the two above, at the client layer | `factory.clientConnectionFailed`: an errback on `factory.deferred` before `vncConnectionMade`; after it, only the connection loss that follows |
 | `ConnectionLostError` | a command after the drop, via `_ClosedTransport.write`; a wait in flight | failure of that command |
 | `RegionError`, `ScaleError`, `DesktopResizeError`, `TimeoutError` | a command's own failure | failure of that command |
 | `api.ProxyTimeoutError` | the caller's wait expired | raised in the caller; the reactor-side call is cancelled |
@@ -222,8 +248,11 @@ they print. `docs/vncdo.md` owns the exit-status table.
 unchanged in both directions. Three things watch the traffic as it passes:
 
 - `RFBServer`, mixed into `VNCLoggingServerProxy`, parses the viewer's
-  messages and writes them as `.vdo` lines (`handle_keyEvent`,
-  `handle_pointerEvent`).
+  messages and calls an empty `handle_*` stub per message.
+  `VNCLoggingServerProxy` overrides the stubs: `handle_keyEvent` and
+  `handle_pointerEvent` write `.vdo` lines through `recorder`, and
+  `handle_setPixelFormat` and `handle_setEncodings` tell the observer
+  what the viewer asked for.
 - `VNCLoggingClient`, a `VNCDoToolClient` on a `NullTransport`, decodes
   the server's stream from ServerInit onward.
 - With `--capture-raw`, a `CaptureWriter` keeps both streams.
@@ -244,11 +273,53 @@ captures are for.
 
 ## Adding things
 
-| To add | Write | Register |
-|---|---|---|
-| an encoding | a `Decoder` subclass with `ENCODING` | the tuple in `decoders/__init__.py`; `ENCODING_NAMES` if users may name it |
-| a security type | a `SecurityHandler` with `SECURITY_TYPE` | the tuple in `security/__init__.py` |
-| a server message | a `MessageHandler` with `MESSAGE` | the tuple in `messages/__init__.py` |
-| a server quirk | a mixin over `rfb.RFBClient` | `client.DIALECTS` |
-| a `vncdo` command | a `VNCDoToolClient` method returning the client | a branch in `build_command_list`; `docs/commands.md` |
-| an exit status | an `ExitStatus` member | `EXIT_STATUS_FOR_ERROR`, in precedence order; `docs/vncdo.md` |
+Every item also needs a changelog fragment in `changes.d/` if users can
+see it.
+
+**An encoding.** `specs/decoder-architecture.md` has the checklist.
+
+**A security type.** `specs/security-handler-architecture.md` has the
+checklist.
+
+**A server message.** A `MessageHandler` with `MESSAGE`; the
+`const.MsgS2C` member; the tuple in `messages/__init__.py`; a case in
+`tests/unit/test_messages.py`.
+
+**A server quirk.** A mixin over `rfb.RFBClient` that overrides hooks
+only (see Variants); an entry in `client.DIALECTS`; `--dialect` picks it
+up in `vncdo` and `vncdo-mcp`.
+
+**A `vncdo` command.**
+1. A `VNCDoToolClient` method returning the client or a Deferred firing
+   with it, through `_withTimeout` if it waits; test in
+   `tests/unit/test_client.py`.
+2. A branch in `build_command_list`, passing `timeout=bound` to a wait;
+   test in `tests/unit/test_command.py`.
+3. The hard-coded list in `VNCDoToolArgumentParser.format_help`, and
+   `docs/commands.md`.
+4. If an agent should have it, an MCP tool (below).
+
+**An MCP tool.** A `Session` method doing the work through the `api`
+proxy; a `DESCRIPTIONS` entry and an `@tool` function in `build_server`;
+if it changes the screen, a `*_script` function giving its `.vdo` line,
+which must stay equivalent to the `Session` method; `docs/mcp.md`;
+`tests/unit/test_mcp.py`.
+
+**A connection option shared by `vncdo` and `vncdo-mcp`.** Following
+Settings above: a class attribute on `VNCDoToolFactory` and the same on
+`VNCLoggingServerFactory`; the argument in `vncdo()` (or
+`add_standard_options` if `vnclog` takes it too) and its assignment in
+`vncdo()`; separately, a `Config` field, the argument in
+`mcp.parse_args` and its use in `Session.factory_class`; `docs/vncdo.md`
+and `docs/mcp.md`.
+
+**A recorded `vnclog` event.** The message's length in
+`loggingproxy.TYPE_LEN` and in `replay.client_message_length`; a parse
+branch in `RFBServer._handle_protocol` calling a new empty `handle_*`
+stub; the override on `VNCLoggingServerProxy` writing through `recorder`;
+`docs/vnclog.md`; `tests/unit/test_loggingproxy.py`.
+
+**An exit status.** An `ExitStatus` member; its place in
+`EXIT_STATUS_FOR_ERROR`, in precedence order; a case in `mcp.error_kind`
+if MCP should report it differently; the status table in
+`VNCDoToolArgumentParser.format_help`; `docs/vncdo.md`.
