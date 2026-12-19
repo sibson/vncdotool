@@ -394,6 +394,40 @@ class TestVNCDoToolClient(TestCase):
         self.assertEqual(self.client.keyEvent.call_args_list[:2],
                          [mock.call(Key.ShiftLeft, down=True), mock.call(ord('A'), down=True)])
 
+    def presses(self, act) -> list:
+        self.client.keyEvent.reset_mock()
+        act()
+        return self.client.keyEvent.call_args_list
+
+    def test_typeSecret_sends_what_typing_each_character_sends(self):
+        typed = self.presses(lambda: [self.client.keyPress(key) for key in ("p", "minus", "W", "enter")])
+        self.assertEqual(self.presses(lambda: self.client.typeSecret("p-W\r\n")), typed)
+
+    def test_typeSecret_logs_no_key(self):
+        with self.assertLogs("vncdotool.client", "DEBUG") as logs:
+            log.debug("marker")
+            self.client.typeSecret("hunter2")
+        self.assertEqual(logs.output, ["DEBUG:vncdotool.client:marker"])
+
+    def test_typeSecret_shifts_a_capital_under_force_caps(self):
+        self.client.factory.force_caps = True
+        self.assertEqual(self.presses(lambda: self.client.typeSecret("A"))[:2],
+                         [mock.call(Key.ShiftLeft, down=True), mock.call(ord('A'), down=True)])
+
+    def test_typeSecret_pauses_between_keys_given_a_delay(self):
+        clock = Clock()
+        with mock.patch('vncdotool.client.reactor', clock):
+            typed = self.client.typeSecret("ab", 0.5)
+            self.assertEqual([c.args[0] for c in self.client.keyEvent.call_args_list], [ord('a'), ord('a')])
+            clock.advance(0.5)
+        self.assertEqual([c.args[0] for c in self.client.keyEvent.call_args_list], [ord(c) for c in "aabb"])
+        self.assertIs(self.successResultOf(typed), self.client)
+
+    def successResultOf(self, deferred):
+        results: list = []
+        deferred.addCallback(results.append)
+        return results[0]
+
     @mock.patch('vncdotool.client.Deferred')
     def test_captureScreen(self, Deferred):
         client = self.client

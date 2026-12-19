@@ -49,6 +49,7 @@ with the same environment variables, and mean what
 | [`--tls-insecure-skip-verify`](vncdo.md#-tls-insecure-skip-verify) | | |
 | [`--dialect`](vncdo.md#-dialect) | | a KasmVNC server needs it before it answers any pointer tool |
 | [`--force-caps`](vncdo.md#-force-caps) | | |
+| [`--secret`](vncdo.md#-secret) | `VNCDOTOOL_SECRET_<NAME>` | what `type_secret` types; each value is read the first time it is typed |
 | `-C`, `--workdir` | | not `vncdo`'s: the directory `screenshot` may save into, as [Leaving a Script Behind](#leaving-a-script-behind) describes |
 
 ## Tools
@@ -61,9 +62,27 @@ with the same environment variables, and mean what
 | `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
 | `scroll` | `x, y, direction, amount=3` | screenshot after settle |
 | `type` | `text` | screenshot after settle |
+| `type_secret` | `name` | screenshot after settle |
 | `key` | `combo` (`enter`, `Page_Down`, `ctrl-c`, `ctrl+s`, `ctrl-alt-del`), `count=1` | screenshot after settle |
 | `stable` | `seconds=1, region?` | screenshot |
 | `resize` | `width, height` | `{width, height, scale_factor}` |
+
+`type_secret` types a password the launch command declared, as
+[`typesecret`](commands.md#typesecret-name) does. The agent sends the name,
+learned from its user, and never holds the value: it is in no tool call,
+result, error, `vdo` line or log. A tool call can name a secret but not say
+where its value comes from, so it cannot read a file or a keychain entry
+onto the screen.
+
+The screen is the one way back. Every screenshot shows what the desktop
+draws, so a secret typed into a field that does not mask it, such as a
+search box, a chat or a terminal, is in the next screenshot and reaches the
+agent from there. Declare a secret only for an agent you trust to type it
+into the field meant for it.
+
+```
+claude mcp add vncdotool -e VNCDOTOOL_SECRET_LOGIN=hunter2 -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver
+```
 
 A region is `[x, y, width, height]`. Every acting tool takes
 `screenshot=true` and `settle=0.5`: after acting it waits until the screen
@@ -91,8 +110,10 @@ server closes the connection, the next call connects again.
 The server never prompts, since stdin carries MCP. A server that asks for
 a credential the configuration lacks, such as the username macOS Screen
 Sharing wants, fails the call with `AUTHENTICATION_FAILED`. A point off
-the screen, a button other than 1-3, or a `click` `count` other than 1-3, is a `USAGE` error and sends
-nothing.
+the screen, a button other than 1-3, a `click` `count` other than 1-3, or
+a `type_secret` name that was not declared or whose source fails, is a
+`USAGE` error and sends nothing. The error never carries a secret's value,
+nor the names of the other secrets.
 
 ## Leaving a Script Behind
 
@@ -101,10 +122,9 @@ under the same `--scale-down` value. `click(x=640, y=400)` returns
 `"vdo": "click 1 640 400 stable 0.5"`, the `stable` standing for the settle
 wait, which is left out when the screen never settled. `move`,
 `stable` and `resize` return theirs too; a plain `screenshot` has none.
-A `type` line carries the text it typed, in plain text: a password typed
-through `type` lands in any script its `vdo` is saved to. Leave such a
-step out of the saved script, or replace its line before the file is
-committed or shared.
+A `type` line carries the text it typed, in plain text, so type a password
+with `type_secret`: its line is `typesecret LOGIN`, which replays under
+`vncdo` with `LOGIN` declared there too.
 
 `screenshot(save="dialog.png")` writes the PNG it returns as
 `DIR/dialog.png`, a reference image, and answers with its path inside

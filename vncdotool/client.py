@@ -26,7 +26,7 @@ from zope.interface import implementer
 from . import decoders, pixelformat, rfb, websocket
 from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
-from .keys import decode_key
+from .keys import TYPED_KEY_NAMES, decode_key
 from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
@@ -322,12 +322,27 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         keys = self._decodeKey(key)
         log.debug("keyPress %s", keys)
+        self._press(keys)
+        return self
+
+    def _press(self, keys: list[int]) -> None:
         for k in keys:
             self.keyEvent(k, down=True)
         for k in reversed(keys):
             self.keyEvent(k, down=False)
 
-        return self
+    def typeSecret(self: TClient, text: str, delay: float = 0.0) -> TClient | Deferred:
+        presses = [self._decodeKey(TYPED_KEY_NAMES.get(char, char)) for char in text if char != "\r"]
+        if not delay:
+            for keys in presses:
+                self._press(keys)
+            return self
+        typed: Deferred = succeed(None)
+        for index, keys in enumerate(presses):
+            if index:
+                typed.addCallback(lambda _: self.pause(delay))
+            typed.addCallback(lambda _, pressed: self._press(pressed), keys)
+        return typed.addCallback(lambda _: self)
 
     def keyDown(self: TClient, key: str) -> TClient:
         keys = self._decodeKey(key)

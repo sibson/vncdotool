@@ -50,9 +50,10 @@ from .client import (
     apply_scale_down,
     factory_connect,
 )
-from .keys import UnknownKeyError, decode_key
+from .keys import TYPED_KEY_NAMES, UnknownKeyError, decode_key
 from .loggingproxy import VNCLoggingServerFactory
 from .replay import Capture
+from .secret import SecretError, Secrets
 
 log = logging.getLogger()
 
@@ -280,6 +281,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  key KEY [N]\t\tpress KEY N times, alphanumeric or keysym: ctrl-c, del\n"
             "  type TEXT\t\tsend alphanumeric string of TEXT\n"
             "  typefile FILENAME\t\ttype out the contents of FILENAME\n"
+            "  typesecret NAME\t\ttype the secret --secret declared as NAME\n"
             "  move X Y\t\tmove the mouse cursor to position X,Y\n"
             "  click BUTTON [X Y]\tsend a mouse BUTTON click, at X,Y if given\n"
             "  scroll DIR [N] [X Y]\tturn the wheel N notches up, down, left or right\n"
@@ -395,9 +397,6 @@ KEY_ACTIONS: dict[str, Callable[..., object]] = {
 }
 
 
-TYPED_KEY_NAMES = {"\n": "enter", "\t": "tab", "-": "minus"}
-
-
 def _type_text(factory: VNCDoCLIFactory, text: str, delay: float | None) -> None:
     for char in text:
         if char == "\r":
@@ -430,8 +429,10 @@ def build_command_list(
     warp: float = 1.0,
     timeout: float | None = None,
     report: Report = Report(),
+    secrets: Secrets | None = None,
 ) -> None:
     client = factory.protocol
+    secrets = secrets or Secrets()
     bound = timeout or None
 
     if delay:
@@ -481,6 +482,12 @@ def build_command_list(
             factory.deferred.addCallback(report.pointer)
         elif cmd == "type":
             _type_text(factory, args.pop(0), delay)
+        elif cmd == "typesecret":
+            try:
+                secret = secrets.value(args.pop(0))
+            except SecretError as exc:
+                raise CommandParseError(f"typesecret: {exc}") from None
+            factory.deferred.addCallback(VNCDoToolClient.typeSecret, secret, delay or 0.0)
         elif cmd == "typefile":
             filename = args.pop(0)
             with open(filename) if filename != "-" else sys.stdin as f:
@@ -644,6 +651,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             options.warp,
             options.timeout,
             factory.report,
+            getattr(options, "secrets", None),
         )
     except CommandParseError as exc:
         usage_exit(factory.report, str(exc))
@@ -753,6 +761,24 @@ def parse_scale_down(text: str) -> ScaleDown:
     raise argparse.ArgumentTypeError(
         f"takes auto, a box WIDTHxHEIGHT such as 1280x800, or a whole scale factor N such as 2, not {text!r}"
     )
+
+
+def add_secret_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--secret",
+        action="append",
+        default=[],
+        metavar="NAME=SOURCE",
+        help="declare a secret to type by NAME, read from env:VAR (VNCDOTOOL_SECRET_VAR), file:PATH, "
+        "keychain:SERVICE/ACCOUNT or cmd:COMMAND; VNCDOTOOL_SECRET_NAME declares one by its value",
+    )
+
+
+def declared_secrets(parser: argparse.ArgumentParser, declarations: list[str]) -> Secrets:
+    try:
+        return Secrets.declared(declarations)
+    except SecretError as exc:
+        parser.error(str(exc))
 
 
 def _parse_scale_down_command(text: str, client: type[VNCDoToolClient]) -> ScaleDown:
@@ -1150,9 +1176,11 @@ def vncdo(argv: list[str] | None = None) -> None:
         help="when the run ends, print one JSON object on stdout: exit_status, "
         "desktop, pointer, captures and error",
     )
+    add_secret_option(parser)
 
     options = parser.parse_args(args=argv)
     options.report = parser.report = JSONReport() if options.json else Report()
+    options.secrets = declared_secrets(parser, options.secret)
     args = trailing_args(options)
     if options.incremental_refreshes:
         parser.error(

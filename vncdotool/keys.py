@@ -183,6 +183,8 @@ KEY_NAMES: dict[str, int] = {
 
 COMBO_SEPARATOR = re.compile(r"(?<=.)[-+](?=.)")
 
+TYPED_KEY_NAMES = {"\n": "enter", "\t": "tab", "-": "minus"}
+
 
 class UnknownKeyError(ValueError):
     pass

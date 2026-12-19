@@ -28,6 +28,7 @@ from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
 from vncdotool.loggingproxy import VNCLoggingServerProxy
 from vncdotool.replay import Capture
+from vncdotool.secret import Secrets
 from vncdotool.security import SecurityError
 
 
@@ -249,6 +250,21 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_type_missing(self) -> None:
         pass
+
+    def test_typesecret_types_the_declared_value(self) -> None:
+        secrets = Secrets(values={'LOGIN': 'hunter2'})
+        command.build_command_list(self.factory, ['typesecret', 'LOGIN', 'key', 'enter'], delay=20, secrets=secrets)
+        self.assertEqual(self.added()[0], (self.client.typeSecret, 'hunter2', 0.02))
+
+    def test_typesecret_of_an_undeclared_name_is_refused_while_parsing(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, "^typesecret: no secret 'LOGIN' was declared"):
+            command.build_command_list(self.factory, ['typesecret', 'LOGIN'], secrets=Secrets(values={'DB': 'x'}))
+        self.assertEqual(self.added(), [])
+
+    def test_typesecret_of_a_failing_source_is_refused_while_parsing(self) -> None:
+        secrets = Secrets({'LOGIN': 'file:/nonexistent/615'})
+        with self.assertRaisesRegex(command.CommandParseError, '^typesecret: secret LOGIN from file:/nonexistent/615: '):
+            command.build_command_list(self.factory, ['typesecret', 'LOGIN'], secrets=secrets)
 
     def test_capture(self):
         command.SUPPORTED_FORMATS = ('png',)
@@ -1003,6 +1019,28 @@ class TestVncdoArgvParameter(unittest.TestCase):
 
         assert raised.exception.code == command.ExitStatus.USAGE
 
+    def test_a_malformed_secret_is_a_usage_error(self, reactor, connect) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            command.vncdo(['--secret', 'LOGIN=vault:x', 'typesecret', 'LOGIN'])
+
+        assert raised.exception.code == command.ExitStatus.USAGE
+
+    def test_an_env_secret_reads_the_prefixed_variable(self, reactor, connect) -> None:
+        with mock.patch.dict('os.environ', {'VNCDOTOOL_SECRET_CI_LOGIN': 'hunter2'}), \
+                mock.patch('vncdotool.command.build_tool') as build_tool:
+            with self.assertRaises(SystemExit):
+                command.vncdo(['--secret', 'LOGIN=env:CI_LOGIN', 'typesecret', 'LOGIN'])
+            options = build_tool.call_args.args[0]
+            self.assertEqual(options.secrets.value('LOGIN'), 'hunter2')
+
+    def test_the_environment_declares_a_secret_for_typesecret(self, reactor, connect) -> None:
+        with mock.patch.dict('os.environ', {'VNCDOTOOL_SECRET_CI_LOGIN': 'hunter2'}), \
+                mock.patch('vncdotool.command.build_tool') as build_tool, self.assertRaises(SystemExit):
+            command.vncdo(['typesecret', 'CI_LOGIN'])
+
+        options = build_tool.call_args.args[0]
+        self.assertEqual(options.secrets.value('CI_LOGIN'), 'hunter2')
+
     def test_no_argv_reports_missing_command(self, reactor, connect) -> None:
         with self.assertRaises(SystemExit) as raised:
             command.vncdo([])
@@ -1744,6 +1782,31 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
             factory.deferred.callback(client)
 
         self.assertEqual(report.error['command'], "type '<7 characters>'")
+
+    def test_a_failing_typesecret_is_named_by_its_secret(self, reactor, connect) -> None:
+        report = command.JSONReport()
+        options = self.options(report)
+        options.secrets = Secrets(values={'LOGIN': 'hunter2'})
+        factory = command.build_tool(options, ['typesecret', 'LOGIN'])
+        client = mock.Mock()
+        client._decodeKey.side_effect = ValueError('refused')
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            factory.deferred.callback(client)
+
+        self.assertEqual(report.error['command'], 'typesecret LOGIN')
+        self.assertNotIn('hunter2', json.dumps(report.error))
+
+    def test_an_undeclared_secret_exits_2_before_connecting(self, reactor, connect) -> None:
+        report = command.JSONReport()
+        options = self.options(report)
+        options.secrets = Secrets(values={'DB': 'hunter2'})
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err, \
+                self.assertRaises(SystemExit) as raised:
+            command.build_tool(options, ['typesecret', 'LOGIN'])
+        self.assertEqual(raised.exception.code, command.ExitStatus.USAGE)
+        connect.assert_not_called()
+        self.assertNotIn('DB', err.getvalue())
 
     def test_pointer_prints_nothing_of_its_own(self, reactor, connect) -> None:
         factory = command.build_tool(self.options(command.JSONReport()), ['pointer'])

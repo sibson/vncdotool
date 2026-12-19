@@ -6,16 +6,21 @@ that into a real X event". Both are polled through `docker compose logs`,
 the only handle either sink offers.
 """
 
+import asyncio
+import json
 import re
 import shutil
 import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import List
+from typing import Any, List
 from unittest import TestCase
 
-from .utils import HOST, VNCEV, X11VNC, port_open, run_vncdo
+from mcp import Client, StdioServerParameters
+
+from .test_mcp import VNCDO_MCP
+from .utils import HOST, SUBPROCESS_TIMEOUT_HEADROOM, VNCEV, X11VNC, port_open, run_vncdo, vncdo_argv
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_FILE = ROOT / "tests" / "servers" / "docker-compose.yml"
@@ -198,6 +203,34 @@ class TestVNCEVSink(TestCase):
         self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
 
         events = [rf"{edge}:.*\({k}\)" for k in ("0x61", "0x62", "0x63") for edge in ("down", "up")]
+        logs = wait_for_log_line("vncev", events, offset=offset)
+        self.assertInOrder(logs, events)
+
+    def test_typesecret_seen_by_vncev_and_not_logged(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(VNCEV, "typesecret", "CI_LOGIN", options=("-vv",),
+                           env={"VNCDOTOOL_SECRET_CI_LOGIN": "aZ-"})
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+
+        events = [rf"{edge}:.*\({k}\)" for k in ("0x61", "0x5a", "0x2d") for edge in ("down", "up")]
+        logs = wait_for_log_line("vncev", events, offset=offset)
+        self.assertInOrder(logs, events)
+        self.assertNotIn("keyPress", result.stderr)
+
+    def test_type_secret_through_mcp_seen_by_vncev(self) -> None:
+        offset = len(_compose_logs("vncev"))
+        argv = [VNCDO_MCP, *vncdo_argv(VNCEV)[1:]]
+        params = StdioServerParameters(command=argv[0], args=argv[1:], env={"VNCDOTOOL_SECRET_LOGIN": "bq"})
+
+        async def type_secret() -> Any:
+            async with Client(params) as client:
+                return await client.call_tool("type_secret", {"name": "LOGIN", "screenshot": False, "settle": 0})
+
+        typed = asyncio.run(asyncio.wait_for(type_secret(), VNCEV.timeout + SUBPROCESS_TIMEOUT_HEADROOM))
+        self.assertFalse(typed.is_error, typed.content)
+        self.assertEqual(json.loads(typed.content[0].text), {"vdo": "typesecret LOGIN"})
+
+        events = [rf"{edge}:.*\({k}\)" for k in ("0x62", "0x71") for edge in ("down", "up")]
         logs = wait_for_log_line("vncev", events, offset=offset)
         self.assertInOrder(logs, events)
 
