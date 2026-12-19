@@ -464,12 +464,16 @@ def build_command_list(
             position = _trailing_position(args, cmd)
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
+            else:
+                factory.deferred.addCallback(client.ensurePointerPos)
             for action in BUTTON_ACTIONS[cmd]:
                 factory.deferred.addCallback(action, button)
         elif cmd == "scroll":
             direction, amount, position = _parse_scroll(args)
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
+            else:
+                factory.deferred.addCallback(client.ensurePointerPos)
             factory.deferred.addCallback(client.mouseScroll, direction, amount)
         elif cmd == "scale-down":
             scale_down = _parse_scale_down_command(args.pop(0) if args else "", client)
@@ -478,6 +482,7 @@ def build_command_list(
                 client = factory.protocol
             factory.deferred.addCallback(VNCDoToolScaledClient.setScaleDown, scale_down)
         elif cmd == "pointer":
+            factory.deferred.addCallback(client.ensurePointerPos)
             factory.deferred.addCallback(report.pointer)
         elif cmd == "type":
             _type_text(factory, args.pop(0), delay)
