@@ -34,7 +34,7 @@ dependencies = [
     # certificate.
     "Twisted[tls]",
     "Pillow",
-    "cryptography>=43",
+    "cryptography>=51.0.1",
     "autobahn",
 ]
 
