@@ -1,6 +1,6 @@
 # Conventions
 
-Before changing code under `vncdotool/`, read `specs/architecture.md`:
+Before changing code under `vncdotool/`, read `ARCHITECTURE.md`:
 the module map, the data flow, and the rules each part relies on. The
 section of `specs/design-notes.md` for the module you are touching lists
 its traced defects and the refactors already scoped. A commit that fixes

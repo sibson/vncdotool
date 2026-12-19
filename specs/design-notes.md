@@ -2,7 +2,7 @@
 
 What a full read of the package turned up that the code does not say on
 its face, by module: defects traced but not yet fixed, and structure worth
-changing. The rules each part relies on are in `specs/architecture.md`;
+changing. The rules each part relies on are in `ARCHITECTURE.md`;
 read it first, then the section here for the module you are touching.
 
 Every entry describes the code as it stands. Fixing one means deleting it

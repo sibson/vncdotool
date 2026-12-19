@@ -306,55 +306,29 @@ written and how a replay is paced.
 the user-visible behaviour; `specs/testing-framework.md` owns what
 captures are for.
 
-## Adding things
+## Where new pieces plug in
 
-Every item also needs a changelog fragment in `changes.d/` if users can
-see it.
+| A new | Plugs into | Spec |
+|---|---|---|
+| encoding | `decoders.DECODERS` | `specs/decoder-architecture.md` |
+| security type | `security.HANDLERS` | `specs/security-handler-architecture.md` |
+| server message | `messages.HANDLERS` | |
+| server quirk | `client.DIALECTS`, hooks only (see Variants) | |
+| `vncdo` command | a `VNCDoToolClient` method and `build_command_list` | `docs/commands.md` |
+| MCP tool | a `Session` method and `build_server` | `specs/agent-friendly.md` |
+| connection option | Settings, above | |
+| exit status | `EXIT_STATUS_FOR_ERROR` | `docs/vncdo.md` |
 
-**An encoding.** `specs/decoder-architecture.md` has the checklist.
+Some facts are still written in two places that no test ties together,
+so a change to one silently misses the other:
 
-**A security type.** `specs/security-handler-architecture.md` has the
-checklist.
+- the command list in `VNCDoToolArgumentParser.format_help` and the
+  branches of `build_command_list`;
+- the options `vncdo()` and `mcp.parse_args` both declare;
+- `loggingproxy.TYPE_LEN` and `replay.client_message_length`;
+- each MCP `*_script` function and its `Session` method;
+- a `DECODERS` entry, its `const.Encoding` member and `ENCODING_NAMES`;
+- a `VNCDoToolFactory` attribute and `VNCLoggingServerFactory`'s copy.
 
-**A server message.** A `MessageHandler` with `MESSAGE`; the
-`const.MsgS2C` member; the tuple in `messages/__init__.py`; a case in
-`tests/unit/test_messages.py`.
-
-**A server quirk.** A mixin over `rfb.RFBClient` that overrides hooks
-only (see Variants); an entry in `client.DIALECTS`; `--dialect` picks it
-up in `vncdo` and `vncdo-mcp`.
-
-**A `vncdo` command.**
-1. A `VNCDoToolClient` method returning the client or a Deferred firing
-   with it, through `_withTimeout` if it waits; test in
-   `tests/unit/test_client.py`.
-2. A branch in `build_command_list`, passing `timeout=bound` to a wait;
-   test in `tests/unit/test_command.py`.
-3. The hard-coded list in `VNCDoToolArgumentParser.format_help`, and
-   `docs/commands.md`.
-4. If an agent should have it, an MCP tool (below).
-
-**An MCP tool.** A `Session` method doing the work through the `api`
-proxy; a `DESCRIPTIONS` entry and an `@tool` function in `build_server`;
-if it changes the screen, a `*_script` function giving its `.vdo` line,
-which must stay equivalent to the `Session` method; `docs/mcp.md`;
-`tests/unit/test_mcp.py`.
-
-**A connection option shared by `vncdo` and `vncdo-mcp`.** Following
-Settings above: a class attribute on `VNCDoToolFactory` and the same on
-`VNCLoggingServerFactory`; the argument in `vncdo()` (or
-`add_standard_options` if `vnclog` takes it too) and its assignment in
-`vncdo()`; separately, a `Config` field, the argument in
-`mcp.parse_args` and its use in `Session.factory_class`; `docs/vncdo.md`
-and `docs/mcp.md`.
-
-**A recorded `vnclog` event.** The message's length in
-`loggingproxy.TYPE_LEN` and in `replay.client_message_length`; a parse
-branch in `RFBServer._handle_protocol` calling a new empty `handle_*`
-stub; the override on `VNCLoggingServerProxy` writing through `recorder`;
-`docs/vnclog.md`; `tests/unit/test_loggingproxy.py`.
-
-**An exit status.** An `ExitStatus` member; its place in
-`EXIT_STATUS_FOR_ERROR`, in precedence order; a case in `mcp.error_kind`
-if MCP should report it differently; the status table in
-`VNCDoToolArgumentParser.format_help`; `docs/vncdo.md`.
+A test that fails when the two disagree, or one source for both, removes
+the entry here.
