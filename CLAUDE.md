@@ -1,10 +1,7 @@
 # Conventions
 
 Before changing code under `vncdotool/`, read `ARCHITECTURE.md`:
-the module map, the data flow, and the rules each part relies on. The
-section of `specs/design-notes.md` for the module you are touching lists
-its traced defects and the refactors already scoped. A commit that fixes
-or invalidates an entry there deletes it.
+the module map, the data flow, and the rules each part relies on.
 
 Tests are stdlib `unittest`, not pytest. Run the unit suite with `make test`
 (`python -m unittest discover tests/unit`) -- note the path: discovery over

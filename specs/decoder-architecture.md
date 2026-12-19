@@ -1,9 +1,9 @@
 # Pluggable Decoders
 
 `vncdotool/decoders/` holds one decoder per RFB encoding, outside `rfb.py`.
-`specs/architecture.md` places the package in the framebuffer-update path;
+`ARCHITECTURE.md` places the package in the framebuffer-update path;
 this page owns the contract a decoder meets, why it has that shape, and how
-to add one. Defects and scoped refactors live in `specs/design-notes.md`.
+to add one.
 
 The server-message handlers in `vncdotool/messages/` and the security
 handlers in `vncdotool/security/` use the same model: a generator that yields

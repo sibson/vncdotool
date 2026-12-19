@@ -1,10 +1,9 @@
 # Security Handlers
 
 `vncdotool/security/` holds one `SecurityHandler` per RFB security type
-(RFC 6143 section 7.2). `specs/architecture.md` places the package in the
+(RFC 6143 section 7.2). `ARCHITECTURE.md` places the package in the
 handshake; this page owns the contract a handler meets and why it has that
-shape. Defects and scoped refactors in this area live in
-`specs/design-notes.md`.
+shape.
 
 ## Selection and dispatch
 
