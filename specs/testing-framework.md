@@ -337,8 +337,9 @@ and can proceed while 3–5 follow.
 - **macOS Screen Sharing input is not asserted to land**: its key and
   pointer tests check only that the session survives the event (#593).
 - **Input-reactive test surface**: nothing in the fleet reacts to input at
-  a known screen position (`tests/servers/draw-content.sh` paints static
-  content once at start-up), so a keyboard/mouse test can only assert "some
+  a known screen position (`tests/servers/scene-player.sh` runs the scene
+  player, which repaints whole scenes chosen by key), so a keyboard/mouse
+  test can only assert "some
   repaint happened" or "the session didn't disconnect," never "the right
   pixels changed." Needs a deterministic reactive surface in the container
   desktop (for example, a full-screen `xterm` echoing keystrokes at a fixed

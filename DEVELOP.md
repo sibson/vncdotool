@@ -168,7 +168,6 @@ we do about it.
 
 ## Preparing a Release
 
-1. ensure CHANGELOG.md contains correct version
-1. `make version-new-version-number`
-1. `make release`
+1. `make release` from `main`; the Release Process section of `CLAUDE.md`
+   says what it does
 1. blog post/twitter

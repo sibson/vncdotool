@@ -1,5 +1,8 @@
 # Conventions
 
+Before changing code under `vncdotool/`, read `ARCHITECTURE.md`:
+the module map, the data flow, and the rules each part relies on.
+
 Tests are stdlib `unittest`, not pytest. Run the unit suite with `make test`
 (`python -m unittest discover tests/unit`) -- note the path: discovery over
 plain `tests` also collects `tests/functional/`, whose tests need the Docker
@@ -35,7 +38,7 @@ A comment carries one fact from outside this file -- a server's behaviour, a
 constraint the language does not express, a bound another system imposes --
 not a pointer to where that fact lives. A doc findable from `specs/` needs no
 signpost in the source. The other direction holds too: specs and docs name
-the function or class (`_expectCompare`, `VNCDoCLIFactory.requirePassword`),
+the function or class (`_expectCompare`, `VNCDoCLIFactory.requireCredentials`),
 never a `file.py:NNN` line, which goes stale with the next edit above it.
 Why the design is this rather than something else goes in the commit body.
 Sweep the diff before committing, not the branch before opening a PR.

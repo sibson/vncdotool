@@ -2,23 +2,19 @@
 
 Status: built. Sibling of the `expect` matching design; this is the "Not in
 scope" item from it: blocking until the screen stops changing, with no
-reference image. The `scene-lossy.vdo` golden migration noted below is not
-done.
+reference image.
 
 ## Problem
 
 `expect FILE FUZZ` blocks until the screen matches a picture you already have.
-Nothing blocks until the screen merely stops changing, and two callers want
-exactly that.
+Nothing blocks until the screen merely stops changing.
 
-`tests/goldens/scene-lossy.vdo` fakes it with `pause 1.5` between keystrokes
-plus throwaway `capture step.png` calls, from when no fuzz separated a JPEG
-rendering of the right scene from the wrong one. The metric that fixed that is
-in [expect-matching.md](expect-matching.md), but a pause is still a guess: too
-short and the capture tears, too long and the golden run pays for it eight
-times over. Neither is a question about a reference image.
+The golden capture does not need it: `tests/goldens/scene.vdo` paces each
+keystroke with `expect` against the scene it should produce, lossy captures
+included, since the metric in [expect-matching.md](expect-matching.md)
+separates a JPEG rendering of the right scene from the wrong one.
 
-The stronger case is outside the test suite. An agent driving `vncdo` captures
+The case is outside the test suite. An agent driving `vncdo` captures
 a PNG and inspects it out of process; it cannot sit inside the reactor's
 `expect` poll loop, because each turn through that loop costs it a model call.
 What it needs before looking is "the screen has settled," which is a question
@@ -44,8 +40,8 @@ Two properties follow, and both belong in the user documentation:
   early. rfbproto's *FramebufferUpdateRequest* section says of an incremental
   request that "there may be an indefinite period between the
   *FramebufferUpdateRequest* and the *FramebufferUpdate*", so silence and
-  slowness are the same observation. `stable 1.5` costs at least as much as the
-  `pause 1.5` it replaces.
+  slowness are the same observation. `stable 1.5` costs at least as much as a
+  `pause 1.5`.
 - **There is no upper bound.** Each qualifying change restarts the window, so
   the win over `pause` is at the top end, not the bottom: `pause 1.5` returns at
   1.5 s whether or not the repaint finished, where `stable 1.5` waits out however
@@ -218,10 +214,6 @@ whole-screen update. Proving the settling behaviour end to end needs a fixture
 that animates and then stops, which the scene player is not. The two scene
 tests in the suite are therefore smoke over a live server, and say so.
 
-Then `tests/goldens/scene-lossy.vdo` loses its `pause 1.5` and its throwaway
-`capture step.png` pairs, which is the change that shows whether any of this
-works.
-
 `CHANGELOG.md` gets an entry under `(UNRELEASED)`.
 
 ## Open questions
@@ -234,5 +226,3 @@ works.
   framebuffer. Not yet checked against the fleet.
 - A fixture that animates and then stops, so the settling behaviour can be
   asserted end to end rather than only in unit tests.
-- The `scene-lossy.vdo` migration below is not done; it needs the goldens
-  regenerated, which is its own change.

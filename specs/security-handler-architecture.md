@@ -1,169 +1,163 @@
-# Pluggable Security Handlers
+# Security Handlers
 
-`specs/decoder-architecture.md` is the design this mirrors. Read that first;
-this document only records where authentication differs from rectangle
-decoding, and what the migration has to preserve.
+`vncdotool/security/` holds one `SecurityHandler` per RFB security type
+(RFC 6143 section 7.2). `ARCHITECTURE.md` places the package in the
+handshake; this page owns the contract a handler meets and why it has that
+shape.
 
-## The handshake is a trampoline
+## Selection and dispatch
 
-Every security type in `rfb.py` is a chain of `expect(callback, n)` hops, each
-method parking the next:
+`security.HANDLERS` maps each `AuthTypes` member to its handler class, built
+from the class tuple in `security/__init__.py` and keyed by each class's
+`SECURITY_TYPE`. `RFBClient.SUPPORTED_AUTHS` is the registry's key set, so
+registering a handler is also what makes the client offer to speak it.
+`security.for_connection()` gives each `RFBClient` its own instances, held
+in `_security`.
 
-| Security type | Methods |
-|---|---|
-| None | `_handleSecurityTypes` inline, version-dependent |
-| VNC Authentication (2) | `_handleVNCAuth` |
-| ARD Diffie-Hellman (30) | `_handleDHAuth`, `_handleDHAuthKey`, `_handleDHAuthCert`, `_encryptArd` |
-| shared tail | `_handleVNCAuthResult`, `_handleAuthFailed`, `_handleAuthFailedMessage` |
+The security type is settled before a handler runs:
 
-Two costs, and neither is line count:
+- From RFB 3.7, `_handleSecurityTypes` intersects the server's list with
+  `SUPPORTED_AUTHS`, writes the numerically largest, and calls
+  `_startSecurity`.
+- On 3.3, `_handleAuth` reads the type the server dictates and calls
+  `_startSecurity` without writing anything. `AuthTypes.INVALID` there is a
+  connection failure, not a security type, and goes to `_handleConnFailed`.
 
-**Handler-local state is stored on the client.** `self._challenge`,
-`self.generator`, `self.keyLen`, `self.modulus`, `self.serverKey` exist only
-because a callback cannot keep a local variable alive across a hop. They are
-live on `RFBClient` for the whole session, long after the handshake that used
-them, and nothing stops a later method reading a stale one.
-
-**The shared tail is hardcoded at six call sites.** `expect(self._handleVNCAuthResult, 4)`
-appears once per path that ends in a SecurityResult. Whether a SecurityResult
-follows at all is a protocol rule — RFB 3.3 and 3.7 send none after security
-type None — and that rule is currently spelled out wherever someone remembered
-it.
-
-## `_pump` already does this, at any phase
-
-`RFBClient._pump` takes any generator, an `on_done`, and a description; it is
-built on `expect` and knows nothing about rectangles. `messages/base.py`
-already defines the contract it drives:
-
-```python
-def handle(self, client: Any) -> Generator[int, bytes, None]:
-    """Yield the byte counts this message needs, each satisfied in full."""
-```
-
-Nothing binds that to the post-handshake loop. A security handler can be the
-same generator, driven by the same pump, during the handshake. No new
-machinery — this migration adds a package and a base class, not a mechanism.
-
-## Reads are sequenced, writes are not
-
-The generator suspends only on *reads*. Writes are ordinary side effects a
-handler performs whenever it likes, including from code the handler does not
-control.
-
-This is what makes VNC authentication migratable without breaking its public
-API. `rfb.py` documents `vncRequestPassword` as an override point that calls
-`sendPassword` — the three in-tree implementations all call it synchronously,
-but the docstring invites a subclass to call it later, out of band. The
-handler must therefore **not** model the password as something it yields for.
-It stashes the challenge, calls `client.vncRequestPassword()`, and goes
-straight to waiting for the next read. Whenever `sendPassword` fires, it
-writes; the generator neither knows nor cares.
-
-**Do not change that contract in this migration.** `vncRequestPassword`,
-`sendPassword`, `requestCredentials` and `vncAuthFailed` keep their present
-signatures and semantics. They are published, and `docs/library.md` documents
-subclassing.
+`_startSecurity` hands `handler.handle(self)` to `RFBClient._pump` with
+`_finishSecurity` as `on_done`, `_SECURITY_ERRORS` as the error set and
+"negotiate" as the verb. `_finishSecurity(True)` sends ClientInit
+(`_doClientInitialization`); `False` does nothing further.
 
 ## The contract
 
-`vncdotool/security/base.py`:
-
 ```python
 class SecurityHandler:
-    """One RFB security type: RFC 6143 section 7.2."""
-
     SECURITY_TYPE: ClassVar[AuthTypes]
 
-    def handle(self, client: Any) -> Generator[int, bytes, bool]:
-        """Yield the byte counts this security type needs, each satisfied in
-        full, and return whether the connection proceeds to initialisation.
-        The security-type byte has already been written.
-        """
-        raise NotImplementedError
+    def handle(self, client: Any) -> Generator[int, bytes, bool]: ...
 ```
 
-The return value is what `messages/base.py` does not need. A message handler
-that finishes has nothing left to say; a security handler has to tell the pump
-whether authentication succeeded, because on failure the old code's signal was
-simply not calling `_doClientInitialization`. A `None` return cannot carry
-that. The alternatives are all worse: a flag on the client recreates the
-handler-state-on-the-client problem this package exists to remove, an
-exception routes through `abortConnection` and changes behaviour, and calling
-`_doClientInitialization` from inside a handler hands it a private client
-method. Decoders already return an `Outcome` through this same pump.
+**What it yields.** A byte count; `_pump` resumes the generator with exactly
+that many bytes, waiting across reads if it must. A handler never sees the
+transport's read side or a partial read. This is the same pump that drives
+decoders and message handlers.
 
-Registry mirrors `messages/__init__.py`: a `HANDLERS` dict keyed on
-`AuthTypes`, and `for_connection()` returning fresh instances.
+**Reads are sequenced, writes are not.** The generator suspends only to
+read. Writes (`client.transport.write`) are ordinary side effects made
+whenever the handler likes, including from code it does not control. That
+is what lets VNC authentication keep its published API: `vncRequestPassword`
+may call `sendPassword` synchronously or long after it returns (a subclass
+is invited to), so the handler stores the challenge, calls
+`vncRequestPassword()`, and goes straight on to read the SecurityResult. It
+never yields for the password.
 
-### SecurityResult is a generator handlers compose with
+**What it returns.** Whether the connection proceeds to initialisation.
+Unlike a message handler, a security handler has something to say when it
+finishes: on failure the client must not send ClientInit. The bool carries
+that without a flag on the client, without routing a rejected password
+through `abortConnection`, and without giving handlers
+`_doClientInitialization`.
 
-The shared tail becomes one generator that handlers `yield from` where the
-protocol says a SecurityResult follows:
+**How it fails.** Three ways, each reaching the user differently:
 
-```python
-def security_result(client) -> Generator[int, bytes, bool]:
-    (result,) = unpack("!I", (yield 4))
-    ...
-```
+| Case | Mechanism | Becomes |
+|---|---|---|
+| server rejects the credentials | `security_result` returns False | `vncAuthFailed`, then `loseConnection` |
+| negotiation cannot proceed (bad version, no usable subtype, refused ack) | raise `security.SecurityError`; a short read raises `struct.error` | `_pump` closes the generator and calls `abortConnection("cannot negotiate the <type> security type: ...")` |
+| TLS handshake fails after `startTLS` | `_tls_handshake_pending` still set at `connectionLost` | `vncProtocolError` naming the subtype and the certificate flags |
 
-That is the payoff the callback chain cannot express. `None` on RFB < 3.8
-simply does not `yield from` it. The rule lives next to the code that depends
-on it instead of at six call sites.
+Anything else a handler raises escapes `_pump`, so a handler that can fail
+on server data raises `SecurityError`.
 
-Failure handling (`_handleAuthFailed`, `_handleAuthFailedMessage`) folds into
-the same generator — it is a length-prefixed read followed by
-`client.vncAuthFailed(...)`.
+### `security_result`
 
-## Scope of the first pass
+`security.security_result(client)` is the SecurityResult tail (RFC 6143
+section 7.1.3) as a generator handlers `yield from` wherever the protocol
+says one follows. It reads the 4-byte result and returns True on 0. On 1
+or 2 it reports the failure through `client.vncAuthFailed` (a fixed string
+before 3.8; from 3.8 the server's length-prefixed reason, bounded by
+`client.requirePayload` before it is read), closes the transport, and
+returns False. Any other value is logged and the transport closed, without
+`vncAuthFailed`.
 
-Migrate **None, VNC Authentication (2), and ARD Diffie-Hellman (30)**, plus
-the shared SecurityResult tail. This is pre-existing debt being paid before
-new code lands on top of it.
+Whether a SecurityResult follows is a per-type protocol rule, so it lives in
+the handler: `NoneHandler` returns True at once below 3.8 and composes
+`security_result` from 3.8; every other handler always composes it.
 
-VeNCrypt (19) is outside the first pass and runs under this contract as
-`VeNCryptHandler`. `_handleSecurityTypes` dispatches per security type, so
-any one type can move onto the registry without the others knowing.
+## Client state handlers touch
 
-Out of scope, deliberately:
+A handler's own state is generator locals (`DiffieHellmanHandler` keeps the
+DH generator, key length, modulus and server key that way), so an instance
+holds nothing between connections. What crosses into the client:
 
-- `_handleInitial`, `_handleNumberSecurityTypes`, `_handleSecurityTypes`,
-  `_doClientInitialization`, `_handleServerInit`. Version negotiation and
-  ClientInit are not security types.
-- `_usableAuths` and the `max(valid_types)` choice. Selection policy stays put.
-- The `input()`/`getpass()` calls in `requestCredentials`, which block the
-  reactor. Real, pre-existing, and not this change.
-- The `AuthTypes.INVALID` / `_handleConnFailed` path from the RFB 3.3
-  `_handleAuth`, which is a connection failure rather than a security type.
+| Reads | |
+|---|---|
+| `client._version` | negotiated RFB version; decides None's SecurityResult and the 3.8 reason string |
+| `client.factory.username`, `.password` | credentials, after `requestCredentials` has filled any gaps |
+| `client.factory.tls_hostname`, `.tls_ca_certs`, `.tls_allow_unverified` | VeNCrypt's `TLSPolicy` |
+| `client._packet` | VeNCrypt checks it is empty before `startTLS` |
 
-## What tells us it worked
+| Writes | |
+|---|---|
+| `client._challenge` | the 16-byte VNC challenge, read later by `sendPassword` |
+| `client._vencrypt_subtype` | the chosen subtype, named in the TLS-failure message |
+| `client._tls_handshake_pending` | set before `startTLS`; `dataReceived` clears it on the first decrypted bytes |
 
-`self.generator`, `self.keyLen`, `self.modulus` and `self.serverKey` are gone
-from `RFBClient`, having become locals in the handlers that use them. If they
-are still attributes at the end, the migration recreated the trampoline with
-extra files.
+| Calls | |
+|---|---|
+| `vncRequestPassword()` | VNC authentication and VeNCrypt's VNC subtypes |
+| `requestCredentials(username=...)` | ARD and VeNCrypt's Plain subtypes; may prompt |
+| `vncAuthFailed(reason)` | from `security_result` only |
+| `requirePayload(n)` | bounds a server-declared length before reading it |
+| `transport.write`, `.loseConnection`, `.startTLS` | |
 
-`self._challenge` is the exception and has to stay. `sendPassword` reads it,
-`sendPassword` is published, and its docstring invites a subclass to call it
-out of band — after the handler that would own the local has already returned.
-Nothing reachable from the client can see a handler's locals, so the challenge
-lives on the client or the published contract breaks.
+`_challenge` stays on the client rather than in a local because
+`sendPassword` is published and may run after the handler that read the
+challenge has returned; nothing reachable from the client can see a
+handler's locals. `vncRequestPassword`, `sendPassword`,
+`requestCredentials` and `vncAuthFailed` are documented override points in
+`docs/library.md`, so their signatures and timing are part of the contract.
 
-`_pump`'s except clause catches decoder-flavoured exceptions
-(`decoders.DecodeError`, `StructError`, `MemoryError`, `zlib.error`) and
-reports `cannot decode {describe}`. A security handler wants its own verb and
-its own error set; widen or parameterise rather than reporting a failed
-handshake as a decode error.
+## VeNCrypt
 
-## Testing
+VeNCrypt (19) is split by concern:
 
-Unit tests only; `tests/unit/test_rfb.py` is the topical home and already
-drives the handshake with a mocked transport. Behaviour must not move: the
-existing auth tests should pass unchanged, and a diff that edits them is a
-diff that changed behaviour. New tests cover the handlers directly — a
-generator can be driven with `send()` without a transport at all, which is the
-other reason to do this.
+- `security.VeNCryptHandler` does the wire exchange: version (0.2 only),
+  subtype list, the client's choice and its ack, then the inner
+  authentication and `security_result`.
+- `vncdotool/vencrypt.py` holds the policy and knows nothing of the wire:
+  `PREFERENCE` orders subtypes most protected first, `unusable` says why one
+  is refused, `choose` picks the first usable one given a `TLSPolicy` and
+  `Credentials`, `refusal` builds the `SecurityError` text, and
+  `client_options` builds the TLS context.
+- The upgrade is `transport.startTLS(options)` on the live connection; every
+  later yield is satisfied with decrypted bytes.
 
-`tests/functional/` needs nothing new. The fleet already exercises None
-(`tigervnc`) and VNC authentication (`tigervnc-auth`); ARD has no server to
-test against, which is exactly why its tests must not be disturbed.
+The handler first chooses with the credentials it has, then again as if
+both were present, so a subtype needing a password is still picked when
+`requestCredentials` can prompt for it. Bytes already buffered when
+`startTLS` is called would have bypassed TLS, so the handler refuses rather
+than read them.
+
+## Adding a security type
+
+1. Add the type's number to `AuthTypes` in `vncdotool/const.py` if it is
+   not there.
+2. Write a `SecurityHandler` subclass in its own module under
+   `vncdotool/security/`, with `SECURITY_TYPE` set and `handle` yielding
+   reads, writing replies, and ending in `yield from security_result(client)`
+   unless the protocol sends none.
+3. Raise `SecurityError` for anything the server sends that makes the
+   exchange impossible; keep per-connection state in locals.
+4. Add the class to the tuple in `security/__init__.py`. That also adds the
+   type to `SUPPORTED_AUTHS`, and from 3.7 the client prefers the
+   numerically largest common type, so check which existing type it now
+   outranks.
+5. Unit tests in `tests/unit/test_security.py`, driving the generator
+   directly with `send()` and a `mock.Mock()` client (its `drive` helper),
+   including a failure path. Handshake behaviour through `RFBClient` with a
+   mocked transport goes in `tests/unit/test_rfb.py`; policy with no wire in
+   it, as for VeNCrypt, gets its own file like `tests/unit/test_vencrypt.py`.
+6. If a server in `tests/servers/docker-compose.yml` speaks the type, a
+   functional scenario against it. ARD has none, which is why its unit
+   tests check the exchange against an independent server-side computation.
