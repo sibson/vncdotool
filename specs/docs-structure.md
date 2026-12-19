@@ -30,6 +30,7 @@ past, and only the part of it a user has to act on.
 | `api.md` | generated API reference | mkdocstrings output, nothing hand-written |
 | `upgrading.md` | what to change when upgrading | one section per release with a breaking change, one heading per change: what changed, and what a script, `.vdo` file or Python caller does about it. Links to the reference for current behaviour. |
 | `CHANGELOG.md` (also `history.md`) | what changed in each release | one line per change; a breaking one is marked `[BREAKING]`, or `[WARNING]` when nothing that worked stops working, and ends "see Upgrading" instead of carrying the steps |
+| `CONTRIBUTING.md` (also `docs/contributing.md`) | how to contribute | the issue-first rule for bugs and features, which issues take outside pull requests, AI disclosure, what every pull request needs. GitHub links it from the new pull request page. Development setup stays in `DEVELOP.md`. |
 | `docs/llms.txt` | index and instructions for models | links to the pages above, plus the guidance only a model needs, written as instructions; no facts restated |
 | `specs/*.md` | decisions and their reasons | what was chosen, what was rejected and why, measurements. Links to the docs for current behaviour rather than restating it. |
 
