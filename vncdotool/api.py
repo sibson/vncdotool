@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import socket
 import sys
@@ -45,6 +46,25 @@ _THREAD: threading.Thread | None = None
 
 class ProxyTimeoutError(TimeoutError):
     pass
+
+
+def _reset_reactor_in_child() -> None:
+    # fork() copies the reactor but not the thread running it, so the child
+    # sees ``reactor.running`` and never starts a thread; every call it makes
+    # waits on a reactor nothing is driving. Build a fresh one in place so the
+    # child's first connect() starts its own thread.
+    global _THREAD
+    if _THREAD is None:
+        return
+    _THREAD = None
+    reactor.threadpool = None  # type: ignore[attr-defined]
+    reactor._threadpoolStartupID = None  # type: ignore[attr-defined]
+    reactor.threadpoolShutdownID = None  # type: ignore[attr-defined]
+    type(reactor).__init__(reactor)  # type: ignore[call-arg]
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_reactor_in_child)
 
 
 def shutdown() -> None:
