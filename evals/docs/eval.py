@@ -1,16 +1,16 @@
 import argparse
 import json
+import os
 import random
 import re
 import subprocess
-import tempfile
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 CONDS = "AB"
-FIX_TOOLS = ("Read Edit Write Glob Grep Bash(uv run *) Bash(make *) Bash(git diff *) Bash(git status *) "
-             "Bash(git log *) Bash(git show *) Bash(rg *) Bash(fd *) Bash(ls *)")
-Q_TOOLS = "Read Glob Grep Bash(rg *) Bash(fd *) Bash(ls *) Bash(git log *) Bash(git show *)"
+FIX_TOOLS = "Read Edit Write Glob Grep Bash(uv run *) Bash(make *) Bash(git diff *) Bash(git status *) Bash(ls *)"
+Q_TOOLS = "Read Glob Grep"
 FIX_SUFFIX = ("\n\nFix this in the checkout in the current directory, with a unit test for it, "
               "and run the relevant unit tests. Do not commit, push or open a pull request.")
 Q_SUFFIX = ("\n\nAnswer from this repository's code and docs, in under 150 words, "
@@ -222,7 +222,10 @@ def main():
     ap.add_argument("--src", default=str(here.parent.parent))
     ap.add_argument("--out")
     a = ap.parse_args()
-    out = a.out or str(Path(tempfile.gettempdir()) / "docs-eval" / Path(a.tasks).stem)
+    out = Path(a.out) if a.out else Path.home() / ".cache" / "docs-eval" / Path(a.tasks).stem
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if out.stat().st_uid != os.getuid():
+        sys.exit(f"{out} belongs to another user")
     getattr(Eval(a.tasks, a.src, out), a.step)()
 
 

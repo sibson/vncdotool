@@ -15,8 +15,9 @@ is this repo's.
 
 `--src` names the checkout the tasks come from, so another repository's task
 file runs from here with `--src` pointing at its checkout. Worktrees and
-results land outside the repo, under the system temp directory, unless
-`--out` says otherwise. A pass over `vncdotool.json` is 80 runs and 10
+results land outside the repo, in `~/.cache/docs-eval/<task file>`, unless
+`--out` says otherwise. Fix agents may run `uv run` and `make`, so they can
+run any code; question agents get only Read, Glob and Grep. A pass over `vncdotool.json` is 80 runs and 10
 grader runs, about $25.
 
 ## Tasks
