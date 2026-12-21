@@ -169,7 +169,8 @@ pump method per base class, chosen by an `isinstance` chain, would have needed
 one for `WholeRectDecoder`, a decoder that hands over its own bytes in its own
 format ([tight-encoding.md](tight-encoding.md), R1).
 
-Decoders import nothing from `rfb.py`: driving generators, advancing the
+Decoders import nothing from `rfb.py` at runtime (the `RFBClient` import is
+for type checking only): driving generators, advancing the
 connection and turning a failure into a disconnect stay with the pump. What a
 decoder is handed is the client, and what it may ask of it is the hooks the
 codebase already uses (`updateRectangle`, `copyRectangle`, `updateCursor`,

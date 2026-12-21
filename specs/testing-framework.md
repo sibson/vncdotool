@@ -336,18 +336,15 @@ and can proceed while 3–5 follow.
   whichever server lists it belongs in.
 - **macOS Screen Sharing input is not asserted to land**: its key and
   pointer tests check only that the session survives the event (#593).
-- **Input-reactive test surface**: nothing in the fleet reacts to input at
-  a known screen position (`tests/servers/scene-player.sh` runs the scene
-  player, which repaints whole scenes chosen by key), so a keyboard/mouse
-  test can only assert "some
-  repaint happened" or "the session didn't disconnect," never "the right
-  pixels changed." Needs a deterministic reactive surface in the container
-  desktop (for example, a full-screen `xterm` echoing keystrokes at a fixed
-  position, plus a pointer-tracking app), which is image work with real
-  flakiness risk (font rendering, timing) and its own spike. The scene player
-  does not cover it: it paints the image its key names, whatever that key
-  was, so it cannot answer "which keysym arrived," which is what the KEYMAP
-  issues need.
+- **Keysym-echo test surface**: the scene player
+  (`tests/servers/scene-player.sh`) repaints a whole scene for each key that
+  names one and for each click on a `click_targets` region, so a test can
+  assert the exact pixels for those inputs. A key with no scene paints
+  nothing, so the fleet cannot answer "which keysym arrived" for an
+  arbitrary key, which is what the KEYMAP issues need. That needs a surface
+  echoing every keystroke at a fixed position (for example, a full-screen
+  `xterm`), which is image work with real flakiness risk (font rendering,
+  timing) and its own spike.
 - **Phase 1 interplay**: once "fail loudly, never hang" lands in the
   client, per-test subprocess timeouts can tighten, and the in-process API
   suite can grow adversarial cases (misbehaving-server lifecycle) using the

@@ -77,7 +77,8 @@ The handshake and message framing are callback states. `expect(handler,
 size, *args)` parks one continuation, and `_handleExpected` calls it once
 `size` bytes are buffered. `__init__` installs `_handleInitial`
 (banner and version) as `_handler` directly; from there each state parks
-the next: `_handleSecurityTypes` or `_handleAuth`, then
+the next: `_handleNumberSecurityTypes` then `_handleSecurityTypes` from
+3.7, `_handleAuth` below it, then
 `_handleServerInit`, `_handleServerName`, and from there
 `_handleConnection` for every message. Each state must end by calling
 `expect` or `abortConnection`; one that returns without either leaves
@@ -94,17 +95,18 @@ to an `on_done` callback, and turns the errors it is told to expect into
 What the pump relies on:
 
 - It catches only the tuple it is passed (`_DECODE_ERRORS`,
-  `_SECURITY_ERRORS`). A generator that can fail on server data raises
-  `DecodeError` or `SecurityError`, never `ValueError`.
+  `_SECURITY_ERRORS`).
 - `on_done` runs outside that guard. Anything `updateRectangle` raises
   leaves `dataReceived` as a bare exception with no `abortConnection`.
 - Rectangles decode strictly in arrival order and each yield is satisfied
   in full; the zlib streams of `ZRLEDecoder` and `TightDecoder` depend on
   both.
-- Every server-declared size is bounded before anything is allocated
-  (`requireFits`, `requirePayload`, `rectBuffer`).
 - `self.pixel_format` is what the client last asked for. Nothing checks
   that the server honoured it.
+
+What a generator raises on bad server data, and how sizes are bounded, is
+owned by `specs/decoder-architecture.md` (R6) and
+`specs/security-handler-architecture.md` ("How it fails").
 
 Three registries feed the pump. Each is a dict of classes keyed by a class
 attribute, and each has a `for_connection()` that instantiates every entry,
@@ -119,9 +121,9 @@ because some carry per-connection state:
 ### Handshake
 
 `_handleInitial` answers with the highest version in
-`SUPPORTED_SERVER_VERSIONS` not above the server's, capped at 3.8. Below
-3.7 the server names the security type; from 3.7 the client picks the
-numerically largest type both sides support. A handler returning true leads
+`SUPPORTED_SERVER_VERSIONS` not above the server's, capped at 3.8.
+`specs/security-handler-architecture.md` owns how the security type is
+chosen. A handler returning true leads
 to ClientInit, ServerInit, and `vncConnectionMade`.
 
 VeNCrypt spans three places: `security.VeNCryptHandler` does the wire
@@ -164,8 +166,9 @@ only. `updateRectangle` unpacks a paste with `Image.frombytes` and pastes
 it; `copyRectangle` crops and pastes. The cursor is an overlay: in
 `CursorMode.LOCAL`, `updateCursor` stores the shape and `_render`
 composites it onto a copy, never into `screen`. `Image.crop` pads an
-out-of-range box silently, so every crop goes through `_requireOnScreen`
-first. `CursorMode` is compared by identity, so a string must be
+out-of-range box silently, so every command's crop goes through
+`_requireOnScreen` first, and `CopyRectDecoder` bounds the source against
+the framebuffer size before `copyRectangle` crops. `CursorMode` is compared by identity, so a string must be
 converted before it reaches the factory. `specs/cursor.md` owns the
 cursor.
 
@@ -245,13 +248,12 @@ Two independent layers, and a caller can hit either:
 - **The command's own `timeout=`.** Each wait (`captureScreen`,
   `expectScreen`, `stableScreen`, `resizeScreen` and their region forms)
   passes it to `_withTimeout`, which cancels the wait and fails it with
-  `TimeoutError`. For `stable` the bound is `seconds + timeout`
-  (`_past`). Input commands take none. `vncdo --timeout` supplies it to
+  `TimeoutError`. Input commands take none. `vncdo --timeout` supplies it to
   every wait and also arms one reactor timer on the handshake
   (`_arm_timeout`).
 - **The `api` proxy's wait.** `ThreadedVNCClientProxy.timeout` bounds how
-  long the calling thread blocks on any call, then raises
-  `ProxyTimeoutError` and cancels the reactor-side Deferred. `api.connect`
+  long the calling thread blocks on any call (`docs/library.md` owns what
+  the caller sees). `api.connect`
   passes `None` unless given `timeout=`. MCP sets the proxy's wait to the
   command's window plus `Config.timeout` plus `PROXY_MARGIN`, so the
   command's own `TimeoutError` arrives first.
@@ -263,8 +265,8 @@ Two independent layers, and a caller can hit either:
 | `decoders.DecodeError` | malformed, oversized or unsupported server data | `abortConnection`, then `vncProtocolError` |
 | `security.SecurityError` | negotiation cannot proceed | the same |
 | rejected credentials | `security_result` | `vncAuthFailed` |
-| `client.ProtocolError`, `AuthenticationError` | the two above, at the client layer | `factory.clientConnectionFailed`: an errback on `factory.deferred` before `vncConnectionMade`; after it, only the connection loss that follows |
-| `ConnectionLostError` | a command after the drop, via `_ClosedTransport.write`; a wait in flight | failure of that command |
+| `client.ProtocolError`, `AuthenticationError` | the two above, at the client layer | `factory.clientConnectionFailed`: in `VNCDoToolFactory`, an errback on `factory.deferred` before `vncConnectionMade` and nothing after it; `VNCDoCLIFactory` reports it as the exit status either way |
+| `ConnectionLostError` | a command after the drop, via `_ClosedTransport.write`; a refresh in flight | failure of that command; an in-flight `resizeScreen` fails with `DesktopResizeError` instead |
 | `RegionError`, `ScaleError`, `DesktopResizeError`, `TimeoutError` | a command's own failure | failure of that command |
 | `api.ProxyTimeoutError` | the caller's wait expired | raised in the caller; the reactor-side call is cancelled |
 

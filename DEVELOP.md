@@ -168,6 +168,6 @@ we do about it.
 
 ## Preparing a Release
 
-1. `make release` from `main`; the Release Process section of `CLAUDE.md`
+1. `make release`; the Release Process section of `CLAUDE.md`
    says what it does
 1. blog post/twitter
