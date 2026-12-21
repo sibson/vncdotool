@@ -2,22 +2,27 @@
 
 ## Layers
 
-Imports point downward only, except the one marked.
+An arrow is an import. An import that a longer path already implies is left
+out, and so are `const.py`, `pixelformat.py`, `keys.py` and `cursor.py`,
+which any module may use.
 
-```
-front ends    command.py (vncdo, vnclog, vncdo-replay)   mcp.py (vncdo-mcp)
-                  |          \                              |
-library           |           api.py  <---------------------+
-                  |             |  (api imports command.parse_server: upward)
-recording     loggingproxy.py   replay.py
-                  |      \        |
-client        client.py   capture.py      imagematch.py
-                  |
-protocol      rfb.py
-                  |
-plug-ins      decoders/   messages/   security/ -> vencrypt.py
-transport     websocket.py
-vocabulary    const.py   pixelformat.py   keys.py   cursor.py
+```mermaid
+flowchart TD
+    MCP["mcp.py<br/>(vncdo-mcp)"] --> API[api.py]
+    API -- "parse_server only" --> CMD["command.py<br/>(vncdo, vnclog, vncdo-replay)"]
+    CMD --> SEC[secret.py]
+    CMD --> LOG[loggingproxy.py]
+    CMD --> REP[replay.py]
+    LOG --> CL[client.py]
+    LOG --> CAP[capture.py]
+    REP --> CAP
+    CL --> RFB[rfb.py]
+    CL --> IM[imagematch.py]
+    CL --> WS[websocket.py]
+    RFB --> DEC[decoders/]
+    RFB --> MSG[messages/]
+    RFB --> SH[security/]
+    SH --> VEN[vencrypt.py]
 ```
 
 | Module | Responsibility |
@@ -35,6 +40,7 @@ vocabulary    const.py   pixelformat.py   keys.py   cursor.py
 | `client.py` | `VNCDoToolClient` and its factory: framebuffer, commands, waits, scaling, dialects, errors. |
 | `imagematch.py` | Whether two images are the same screen. |
 | `api.py` | Blocking facade over the reactor for non-Twisted callers. |
+| `secret.py` | Where a declared secret's value comes from: environment, file, keychain or command. |
 | `capture.py` | Capture archives. No Twisted. |
 | `loggingproxy.py` | The `vnclog` man-in-the-middle proxy. |
 | `replay.py` | Serves a capture archive to a live client. |
@@ -99,10 +105,6 @@ flowchart TD
     P -- expected error --> A[abortConnection]
 ```
 
-`_pump` catches only the error tuple it is passed. It calls `on_done`
-outside that guard, so an exception from `updateRectangle` escapes
-`dataReceived` with no `abortConnection`.
-
 `specs/decoder-architecture.md` and
 `specs/security-handler-architecture.md` own the plug-in contracts, what a
 generator raises on bad server data, and how sizes are bounded.
@@ -129,28 +131,27 @@ flowchart TD
 ## The client
 
 `VNCDoToolClient` overrides the `RFBClient` hooks and adds everything a
-caller uses. The rules a change must keep:
-
-- `CursorMode` is compared by identity, so a string must be converted
-  before it reaches the factory.
-- Every command's crop goes through `_requireOnScreen` first, because
-  `Image.crop` pads an out-of-range box silently. `CopyRectDecoder` bounds
-  its source against the framebuffer before `copyRectangle` crops.
-- Updates are pulled, never free-running. There is one pending refresh and
-  one pending resize at a time: a second `refreshScreen` overwrites the
-  slot rather than queueing.
+caller uses. Updates are pulled, never free-running. There is one pending
+refresh and one pending resize at a time: a second `refreshScreen`
+overwrites the slot rather than queueing.
 
 `specs/expect-matching.md` and `specs/screen-stability.md` own the waits.
 
-**Variants.** Scaling and the server dialects are mixins. `_mixInto`
-replaces `factory.protocol` with a subclass of `(mixin,
-factory.protocol)`, so a caller's own client subclass survives. A mixin's
-override of a command method reaches `vncdo` only if it is applied before
-`build_command_list` reads `factory.protocol`: scaling is, dialects are
-not, so a dialect may override hooks only. Commands in `KEY_ACTIONS`,
-`BUTTON_ACTIONS` and `type` bind `VNCDoToolClient` methods directly and
-see no override at all. `api` and MCP look methods up on
-`factory.protocol` at call time, so every mixin reaches them.
+**Variants.** `--scale-down` changes the coordinates and images a caller
+sees, and `--dialect` changes the wire traffic for a server that departs
+from the protocol. Either may be wanted on top of a client subclass the
+caller supplied, so neither can be a fixed subclass of `VNCDoToolClient`.
+Both are mixins: `_mixInto` replaces `factory.protocol` with a subclass of
+`(mixin, factory.protocol)`.
+
+What a mixin can override depends on when the front end looks the method up:
+
+- `vncdo` takes command methods from `factory.protocol` as
+  `build_command_list` runs. Scaling is mixed in before that and dialects
+  after, so a dialect may override hooks only.
+- Commands in `KEY_ACTIONS`, `BUTTON_ACTIONS` and `type` bind
+  `VNCDoToolClient` methods directly and see no override at all.
+- `api` and MCP look methods up at call time, so every mixin reaches them.
 
 ## Settings
 

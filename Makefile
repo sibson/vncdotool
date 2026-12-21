@@ -8,7 +8,7 @@ endif
 .PHONY: help
 help:
 	@echo "test:		run unit tests"
-	@echo "test-func:	run functional tests"
+	@echo "functional-test:	run functional tests"
 	@echo "typecheck:	run mypy over vncdotool and tests"
 	@echo "servers-up:	start the docker VNC test servers"
 	@echo "servers-down:	stop the docker VNC test servers"
@@ -78,7 +78,7 @@ docs:
 
 .PHONY: test testall test-unit
 test: test-unit
-testall: test-unit test-func
+testall: test-unit functional-test
 test-unit:
 	uv run python -m unittest discover tests/unit
 
@@ -94,8 +94,8 @@ bench-record:
 bench-report:
 	uv run python -m tests.goldens.report $(ARGS)
 
-.PHONY: test-func
-test-func:
+.PHONY: functional-test
+functional-test:
 	uv run python -m unittest discover -s tests/functional -t .
 
 .PHONY: typecheck

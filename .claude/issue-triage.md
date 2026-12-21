@@ -233,7 +233,7 @@ Usually unit-testable: RFB message parsing and handshake/auth negotiation
 parsing and command dispatch (`command.py`), capture/expect decision logic
 given synthetic framebuffer data.
 
-The functional tier (`tests/functional/`, `make test-func`) shells out to the
+The functional tier (`tests/functional/`, `make functional-test`) shells out to the
 real `vncdo` against the docker-compose fleet of real servers (TigerVNC,
 UltraVNC and others) under `tests/servers/` (`make servers-up`). Check whether
 the reporter's server is in that fleet before concluding it is out of reach,
