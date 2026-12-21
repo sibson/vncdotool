@@ -6,18 +6,13 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
 make test
 ```
 
-`uv run` resolves the interpreter from `.python-version`, downloading it
-if needed, and syncs an editable install of vncdotool plus the dev
-dependency group into `.venv` before running -- unit tests need nothing
-else set up first.
-
 The functional tests exercise the real `vncdo` CLI via `subprocess.run`
 against the Docker Compose VNC test server fleet, which needs to be
 running:
 
 ```
 make servers-up
-make test-func
+make functional-test
 ```
 
 The console scripts are named by full path, taken from the directory of
@@ -36,14 +31,6 @@ runs both suites under coverage and writes `htmlcov/index.html`. The
 targets are separate from `make test` because measuring costs runtime
 that is not worth paying on every edit-run loop.
 
-Almost everything the functional suite covers happens in a `vncdo`,
-`vnclog` or `vncdo-replay` subprocess, which a plain `coverage run`
-does not see. `patch = subprocess` in `pyproject.toml` is what measures
-them, so it needs coverage 7.10 or newer. A child that is `kill`ed
-rather than asked to stop never gets to write its data, so tests that
-stop a long-running process terminate it and let Twisted's SIGTERM
-handler shut the reactor down.
-
 CI reports the unit and fleet tiers separately as well as combined. Two
 tiers, two meanings: a fall in the unit number is a regression in the
 diff, while a fall in the fleet number can also mean a server container
@@ -55,17 +42,9 @@ only a real Screen Sharing, UltraVNC or KVM server reaches. Each job
 uploads its own report; the workflow is path-filtered, so a commit it
 skips carries the last `os` numbers forward rather than dropping them.
 
-The numbers are at the top of the run's job summary, one line per tier,
-with the per-file tables folded away underneath and `coverage-html` an
-artifact on the same run.
-
 The browsable report is https://app.codecov.io/gh/sibson/vncdotool --
 line-by-line annotation, history, and the `unit`, `fleet` and `os`
 flags graphed separately. CI uploads one Cobertura file per tier there.
-
-The upload uses the `CODECOV_TOKEN` secret, which a pull request from
-a fork cannot read, so those runs skip it and report through the job
-summary alone.
 
 `codecov.yml` turns the project and patch status checks off and
 suppresses the PR comment, so Codecov observes and never votes.
@@ -76,8 +55,9 @@ can be produced locally.
 
 ## Decode performance
 
-Two numbers come out of replaying a captured frame against the decode
-path, and they are not equally trustworthy:
+Replaying a captured frame against the decode path gives two numbers:
+timings, comparable only on the same machine, and call counts, comparable
+anywhere.
 
 ```
 make bench           # time it, touching nothing
@@ -85,22 +65,15 @@ make bench-record    # time it and append a row to bench.jsonl
 make bench-report    # tabulate the rows, ARGS=--diff to compare two
 ```
 
-Timings are only comparable against timings from the same machine, which
-is why every row carries a `machine` digest of the CPU, core count and
-OS, and why the report leaves the delta blank across a change of
-interpreter or Pillow. Call counts carry no such caveat: the same fixture
-bytes produce the same counts anywhere, so they are the number that
-compares across machines and across history.
+Every recorded row carries a `machine` digest of the CPU, core count and
+OS, and the report leaves the timing delta blank across a change of
+interpreter or Pillow. Call counts need neither: the same fixture bytes
+produce the same counts on any machine.
 
-`bench.jsonl` is a series a person appends to deliberately. Recording
-refuses on a dirty tree, because a row names a commit and one measured
-against uncommitted changes describes a tree nobody can check out again.
-CI never writes to it.
-
-What CI does instead is count the base branch and the pull request with
-the same harness, and comment only when they differ. The baseline is the
-base branch itself rather than a recorded row, so a change stops being
-reported once it has landed.
+CI counts the base branch and the pull request with the same harness, and
+comments only when they differ. The baseline is the base branch itself
+rather than a recorded row, so a change stops being reported once it has
+landed.
 
 ### Finding a regression that already landed
 
@@ -126,10 +99,6 @@ the predicate, since only `vncdotool/` needs to be the commit under
 test.
 
 ## Working with more than one checkout
-
-uv keys its project environment to the project directory, so each working
-tree gets **its own** `.venv` automatically; run `uv run` or `make` in
-it and one is built.
 
 Do not symlink or reuse another checkout's `.venv`. An editable install
 records the path it was created from, so its `vncdotool`, and the
