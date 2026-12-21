@@ -42,7 +42,7 @@ RELEASE_NOTES = awk ' \
 	FILENAME != cur { if (cur != "") print buf; cur = FILENAME; sub(/^- /, ""); buf = "- " $$0; next } \
 	{ buf = buf " " $$0 } \
 	END { if (cur != "") print buf } \
-	' $(sort $(wildcard changes.d/*.txt)) /dev/null
+	' changes.d/*.txt
 
 .PHONY: release-preview
 release-preview:
