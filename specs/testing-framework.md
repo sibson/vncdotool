@@ -337,8 +337,8 @@ and can proceed while 3–5 follow.
 - **macOS Screen Sharing input is not asserted to land**: its key and
   pointer tests check only that the session survives the event (#593).
 - **Keysym-echo test surface**: the scene player
-  (`tests/servers/scene-player.sh`) repaints a whole scene for each key that
-  names one and for each click on a `click_targets` region, so a test can
+  (`tests/goldens/scene_player.py`) repaints a whole scene for each key that
+  names one and for each click in a `click_targets` region, so a test can
   assert the exact pixels for those inputs. A key with no scene paints
   nothing, so the fleet cannot answer "which keysym arrived" for an
   arbitrary key, which is what the KEYMAP issues need. That needs a surface

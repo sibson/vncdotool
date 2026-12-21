@@ -63,7 +63,7 @@ through `abortConnection`, and without giving handlers
 | Case | Mechanism | Becomes |
 |---|---|---|
 | server rejects the credentials | `security_result` returns False | `vncAuthFailed`, then `loseConnection` |
-| negotiation cannot proceed (bad version, no usable subtype, refused ack) | raise `security.SecurityError`; a short read raises `struct.error` | `_pump` closes the generator and calls `abortConnection("cannot negotiate the <type> security type: ...")` |
+| negotiation cannot proceed (bad version, no usable subtype, refused ack) | raise `security.SecurityError`; a `struct.error` from an unpack is caught the same way | `_pump` closes the generator and calls `abortConnection("cannot negotiate the <type> security type: ...")` |
 | TLS handshake fails after `startTLS` | `_tls_handshake_pending` still set at `connectionLost` | `vncProtocolError` naming the subtype and the certificate flags |
 
 Anything else a handler raises escapes `_pump`, so a handler that can fail

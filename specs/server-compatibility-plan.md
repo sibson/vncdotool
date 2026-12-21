@@ -18,13 +18,10 @@ phased plan to close them.
 | Transports | TCP, Unix socket, WebSocket (`ws://`, `wss://`), TLS via VeNCrypt | An X509 certificate is verified against the address dialled, so VeNCrypt over a WebSocket URL has no hostname to check and is refused |
 
 **Test coverage:** unit tests with hand-crafted byte strings and decoder
-goldens; functional tests run by the `servers` job of `ci.yml` on every
-pull request against the Docker Compose fleet
-(`tests/servers/docker-compose.yml`): TigerVNC (plain, auth, resize and
-VeNCrypt variants), x11vnc, wayvnc, QEMU (plain and TLS), Selenoid,
-KasmVNC, a LibVNCServer example and `vncev`. `os-servers.yml` runs the
-same suite, path-filtered, against UltraVNC, TightVNC and TigerVNC on
-Windows, Apple Screen Sharing on macOS and QEMU/KVM on Linux.
+goldens. The `servers` job of `ci.yml` runs the functional suite on every
+pull request against the fleet in `tests/servers/docker-compose.yml`.
+`os-servers.yml` runs it, path-filtered, against the Windows, macOS and
+Linux-native servers.
 
 ## What actually breaks, per the issue tracker
 

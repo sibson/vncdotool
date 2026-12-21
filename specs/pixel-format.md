@@ -177,9 +177,7 @@ not by default, and never sends one, so nothing yet drives that.
 
 The requested format's raw mode is resolved before `SetPixelFormat` goes out,
 so one `raw_mode` cannot read becomes a protocol error rather than a server
-sending pixels the client cannot decode. `setImageMode` also stores the
-negotiated format's mode for `updateCursor`; rectangles resolve their mode
-per `Paste` through `_rawModeFor`.
+sending pixels the client cannot decode.
 
 Sending nothing is both the default and, for every measured server, the whole
 policy. rfbproto is explicit that absent a `SetPixelFormat` the server sends its

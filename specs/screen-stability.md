@@ -9,11 +9,6 @@ reference image.
 `expect FILE FUZZ` blocks until the screen matches a picture you already have.
 Nothing blocks until the screen merely stops changing.
 
-The golden capture does not need it: `tests/goldens/scene.vdo` paces each
-keystroke with `expect` against the scene it should produce, lossy captures
-included, since the metric in [expect-matching.md](expect-matching.md)
-separates a JPEG rendering of the right scene from the wrong one.
-
 The case is outside the test suite. An agent driving `vncdo` captures
 a PNG and inspects it out of process; it cannot sit inside the reactor's
 `expect` poll loop, because each turn through that loop costs it a model call.

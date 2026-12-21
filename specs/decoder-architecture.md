@@ -142,8 +142,8 @@ and the pump would have to guess from the methods an object carries.
 Each decoder class names the encoding-type it decodes (RFC 6143 §7.6.1) as
 `ENCODING`, and `DECODERS` is built from a tuple of classes rather than a
 hand-written mapping, so a key cannot drift from the class it points at.
-`decoders.for_connection()` gives each `RFBClient` its own instances, which is
-R7: ZRLE and Tight hold zlib streams that live for one connection.
+`decoders.for_connection()` gives each `RFBClient` its own instances, so
+ZRLE's and Tight's zlib streams never outlive their connection.
 
 `LastRect` has no decoder: `_handleRectangle` handles it, because it zeroes
 the rectangle loop counter, which is the pump's own state rather than
@@ -231,7 +231,7 @@ mode)`. Most decoders tag the negotiated format; Tight's JPEG and TPIXEL tag
 The tag is a `PixelFormat`, not a Pillow mode string: decoders implement a
 specification written in shifts and maxima, so Pillow's raw modes stay in
 `client.py` and in `pixelformat.raw_mode`, and a decoder unit test needs no
-rendering library (R2). Tight's JPEG branch is the one decoder use of Pillow,
+rendering library. Tight's JPEG branch is the one decoder use of Pillow,
 to decode the JPEG itself.
 
 So a decoder never interprets a pixel. A background color, a Hextile
@@ -270,7 +270,7 @@ iteration order changes even though the rendered result is identical.
 The buffer is `w*h*bypp`, 8.3 MB for full-screen 1080p at the 32 bpp every
 measured server sends, and is sized from server-declared dimensions, so
 `rectBuffer` validates those against the framebuffer (or `MAX_DESKTOP_SIZE`
-before one is known) before allocating. That is R6, not a separate concern: an
+before one is known) before allocating. This is the malformed-input requirement above: an
 unhandled `MemoryError` is as undiagnosed a failure as an indefinite wait. The
 pump owns the buffer and reuses a high-water-mark allocation across rectangles;
 the client must not retain it, which `Image.frombytes` satisfies by copying.
@@ -362,7 +362,7 @@ out-of-tree VNC encodings; the registry is a dict.
    base that matches what it produces, with `ENCODING` set.
 2. The `const.Encoding` member for its encoding-type, if `const.py` lacks one.
 3. The class in the tuple `DECODERS` is built from in `decoders/__init__.py`.
-   `rfb.py` needs no edit (R1).
+   `rfb.py` needs no edit.
 4. An `ENCODING_NAMES` entry if users may name it. That is also what lets
    `tests/goldens/capture.py --encoding` capture it and what enrolls it in the
    scene grid of `tests/functional/test_encodings.py`, whose `EMITTED` table
@@ -376,13 +376,13 @@ out-of-tree VNC encodings; the registry is a dict.
    driving the generator with no client; pump behaviour belongs in
    `tests/unit/test_pump.py`.
 7. A bound for every server-declared count it reads (the table above), and a
-   bench run for N2.
+   bench run showing fewer bytes than Raw on its content class.
 
 ## Subclass compatibility
 
 `api.connect(..., factory_class=...)` and `RFBFactory.protocol` are a supported
-extension point, so `CustomClient(VNCDoToolClient)` subclasses may exist. The
-decoder contract changed two hooks:
+extension point, so `CustomClient(VNCDoToolClient)` subclasses may exist. Two
+hooks differ from 1.x:
 
 - `updateRectangle` takes the `PixelFormat` its bytes are in, and is called
   once per rectangle rather than once per tile.
@@ -402,10 +402,6 @@ connect time: it fires for a subclass that is never connected, and
 `stacklevel` points at the definition. A decorator on the base method cannot
 work, since an overridden method means the base is never invoked, which is the
 failure mode being detected.
-
-The warning exists for users upgrading across 2.0 and is temporary; if #385
-turns up someone, there is a named user to design compatibility with rather
-than a hypothetical one.
 
 ## Fleet encoding support
 

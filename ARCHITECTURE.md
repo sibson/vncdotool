@@ -1,10 +1,5 @@
 # Architecture
 
-A map of the package: what each module is for, which way the imports
-point, how bytes, commands and errors move through it, and the rules that
-hold across files. It names the code to open next and leaves the detail
-to it. Each section ends with the spec that owns the rest.
-
 ## Layers
 
 Imports point downward only, except the one marked.
@@ -49,7 +44,7 @@ vocabulary    const.py   pixelformat.py   keys.py   cursor.py
 Nothing below `rfb.py` imports Twisted except `websocket.py`, `vencrypt.py`
 and `security/` (for `startTLS` and logging). `decoders/` and `messages/`
 import only `const` and `pixelformat`, except `decoders/tight.py`, which
-imports Pillow to decode JPEG. Pillow is a required dependency.
+imports Pillow to decode JPEG.
 
 ## Threads
 
@@ -104,17 +99,9 @@ flowchart TD
     P -- expected error --> A[abortConnection]
 ```
 
-What the pump relies on:
-
-- It catches only the error tuple it is passed, and `on_done` runs outside
-  that guard: anything `updateRectangle` raises escapes `dataReceived`
-  with no `abortConnection`.
-- Rectangles decode strictly in arrival order and each yield is satisfied
-  in full; the zlib streams of ZRLE and Tight depend on both.
-- `self.pixel_format` is what the client last asked for. Nothing checks
-  that the server honoured it.
-- Each registry's `for_connection()` builds fresh instances, because a
-  decoder may hold per-connection state (the zlib streams).
+`_pump` catches only the error tuple it is passed. It calls `on_done`
+outside that guard, so an exception from `updateRectangle` escapes
+`dataReceived` with no `abortConnection`.
 
 `specs/decoder-architecture.md` and
 `specs/security-handler-architecture.md` own the plug-in contracts, what a
@@ -135,26 +122,20 @@ flowchart TD
     CI --> L["message loop; vncConnectionMade"]
     F --> X[abortConnection]
     ST -- none in common --> X
+    AU -- unsupported --> X
     SH -- error --> X
 ```
-
-VeNCrypt spans three places: `security.VeNCryptHandler` does the wire
-exchange, `vencrypt.choose` picks the subtype, and `RFBClient` holds the
-flag that turns a failed TLS handshake into a protocol error. The upgrade
-is `transport.startTLS` on the live connection.
 
 ## The client
 
 `VNCDoToolClient` overrides the `RFBClient` hooks and adds everything a
 caller uses. The rules a change must keep:
 
-- `screen` holds server pixels only. The cursor is an overlay composited
-  onto a copy, never into `screen`. `specs/cursor.md` owns the cursor.
 - `CursorMode` is compared by identity, so a string must be converted
   before it reaches the factory.
-- `Image.crop` pads an out-of-range box silently, so every command's crop
-  goes through `_requireOnScreen` first, and `CopyRectDecoder` bounds its
-  source against the framebuffer before `copyRectangle` crops.
+- Every command's crop goes through `_requireOnScreen` first, because
+  `Image.crop` pads an out-of-range box silently. `CopyRectDecoder` bounds
+  its source against the framebuffer before `copyRectangle` crops.
 - Updates are pulled, never free-running. There is one pending refresh and
   one pending resize at a time: a second `refreshScreen` overwrites the
   slot rather than queueing.
@@ -201,14 +182,10 @@ flowchart LR
   `build_tool` and `vncdo()` keep configuring the factory after
   `factory_connect`, which is safe only because `reactor.run()` comes
   last.
-- An MCP tool that acts also returns its `.vdo` line from a `*_script`
-  function written apart from the `Session` method that acts; change
-  both, or the emitted script stops reproducing the action.
 
-**Timeouts** come in two independent layers. A wait's own `timeout=` fails
-that command with `TimeoutError`. The `api` proxy's wait bounds how long
-the calling thread blocks on any call. MCP sets the proxy's wait wider
-than the command's own, so the command's `TimeoutError` arrives first.
+MCP sets the proxy's wait to the command's window plus its `timeout=` plus
+`PROXY_MARGIN`, so
+the command's `TimeoutError` arrives before `ProxyTimeoutError`.
 
 ## Errors and exit statuses
 
@@ -219,11 +196,11 @@ than the command's own, so the command's `TimeoutError` arrives first.
 | `client.ProtocolError`, `AuthenticationError` | `factory.clientConnectionFailed`: in `VNCDoToolFactory`, an errback on `factory.deferred` before `vncConnectionMade` and nothing after it; `VNCDoCLIFactory` reports it as the exit status either way |
 | `ConnectionLostError` | failure of the command that wrote after the drop, or of a refresh in flight; an in-flight resize fails with `DesktopResizeError` instead |
 | `RegionError`, `ScaleError`, `DesktopResizeError`, `TimeoutError` | failure of that command |
-| `api.ProxyTimeoutError` | raised in the caller; the reactor-side call is cancelled |
 
-`vncdo`'s outcome is first-outcome-wins, and `EXIT_STATUS_FOR_ERROR` is
-read in order, first match wins; `mcp.error_kind` reads the same table
-after its own cases. `docs/vncdo.md` owns the exit-status table.
+`vncdo` keeps the first outcome a run reports. `EXIT_STATUS_FOR_ERROR` is
+matched in order, and the first match decides the status. `mcp.error_kind`
+checks its own cases, then the same table. `docs/vncdo.md` owns the
+exit-status table.
 
 ## Recording and replay
 
@@ -233,7 +210,7 @@ unchanged both ways while three observers watch:
 ```mermaid
 flowchart LR
     VW[viewer] <--> PX[vnclog proxy] <--> SV[server]
-    PX -. viewer messages .-> RS["RFBServer stubs:<br/>.vdo lines, format requests"]
+    PX -. viewer messages .-> RS["VNCLoggingServerProxy<br/>(RFBServer handle_*): .vdo lines, format requests"]
     PX -. server stream .-> OB["VNCLoggingClient<br/>(decodes from ServerInit)"]
     PX -.->|"both streams, with --capture-raw"| CW[CaptureWriter]
 ```
@@ -262,8 +239,8 @@ are for.
 | connection option | Settings, above | |
 | exit status | `EXIT_STATUS_FOR_ERROR` | `docs/vncdo.md` |
 
-Some facts are still written in two places that no test ties together,
-so a change to one silently misses the other:
+These facts are written in two places that no test ties together, so a
+change to one silently misses the other:
 
 - the command list in `VNCDoToolArgumentParser.format_help` and the
   branches of `build_command_list`;
@@ -272,6 +249,3 @@ so a change to one silently misses the other:
 - each MCP `*_script` function and its `Session` method;
 - a `DECODERS` entry, its `const.Encoding` member and `ENCODING_NAMES`;
 - a `VNCDoToolFactory` attribute and `VNCLoggingServerFactory`'s copy.
-
-A test that fails when the two disagree, or one source for both, removes
-the entry here.
