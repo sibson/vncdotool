@@ -114,13 +114,3 @@ as `--body-file`. The commit bodies
 already carry the full rationale, and restaging them in the description only
 makes the reviewer read it twice. Findings outside the diff get a line and a
 pointer, not a section.
-
-# Release Process
-
-Version lives in `[project] version` in `pyproject.toml`; `vncdotool.__version__`
-reads it back from the installed distribution's metadata. Always release from
-`main`; the target runs the unit tests, bumps the version with `uv version`,
-folds `changes.d/` into `CHANGELOG.md` (preview with `make changes-preview`)
-and stamps it, tags `vX.Y.Z`, and pushes:
-
-    make release
