@@ -4,12 +4,14 @@
 
 An arrow is an import. An import that a longer path already implies is left
 out, and so are `const.py`, `pixelformat.py`, `keys.py` and `cursor.py`,
-which any module may use.
+which any module may use. The dotted arrow is an import `command.py` makes
+only when `vncdo mcp` runs; it closes a cycle with `mcp.py`.
 
 ```mermaid
 flowchart TD
     MCP["mcp.py<br/>(vncdo-mcp)"] --> API[api.py]
     API -- "parse_server only" --> CMD["command.py<br/>(vncdo, vnclog, vncdo-replay)"]
+    CMD -. "vncdo mcp" .-> MCP
     CMD --> SEC[secret.py]
     CMD --> LOG[loggingproxy.py]
     CMD --> REP[replay.py]
@@ -205,8 +207,10 @@ exit-status table.
 
 ## Recording and replay
 
-`vnclog` accepts one viewer, dials the real server, and forwards bytes
-unchanged both ways while three observers watch:
+`vnclog` dials the real server once for each viewer that connects, and
+forwards bytes unchanged both ways while three observers watch. With
+`--one-shot` or `--capture-raw` it serves a single session and refuses a
+second viewer.
 
 ```mermaid
 flowchart LR
