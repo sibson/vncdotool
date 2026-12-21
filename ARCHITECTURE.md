@@ -1,8 +1,9 @@
 # Architecture
 
 A map of the package: what each module is for, which way the imports
-point, and how bytes, commands and errors move through it. Each section
-ends with the spec that owns the detail; this page does not restate them.
+point, how bytes, commands and errors move through it, and the rules that
+hold across files. It names the code to open next and leaves the detail
+to it. Each section ends with the spec that owns the rest.
 
 ## Layers
 
@@ -26,23 +27,23 @@ vocabulary    const.py   pixelformat.py   keys.py   cursor.py
 
 | Module | Responsibility |
 |---|---|
-| `const.py` | Wire numbers as enums. `IntEnumLookup.lookup` returns a member or an `Unknown` sentinel, so an unrecognised server value prints instead of raising. |
-| `pixelformat.py` | `PixelFormat` (the 16-byte wire struct) and pure, cached derivations from it: `raw_mode`, `cpixel_bytes`, `cpixel_offset`, `tpixel_bytes`, `channel_tolerance`; the named table `PIXEL_FORMATS`. |
-| `keys.py` | Keysym table and `decode_key`, which turns `ctrl-c` into keysyms. |
+| `const.py` | Wire numbers as enums; an unrecognised server value prints instead of raising. |
+| `pixelformat.py` | The wire pixel format and pure derivations from it. |
+| `keys.py` | Key names to keysyms. |
 | `cursor.py` | `CursorMode`, a capture policy, not wire code. |
-| `websocket.py` | WebSocket as a pseudo address family (`Transport.WEBSOCKET`, `AddressFamily`), URL helpers, and `connect`. |
-| `vencrypt.py` | VeNCrypt policy with no wire I/O: subtype preference, `TLSPolicy`, `Credentials`, `choose`, `client_options`. |
-| `security/` | One `SecurityHandler` per security type. |
-| `decoders/` | One `Decoder` per rectangle encoding, plus `RectBuffer`. |
-| `messages/` | One `MessageHandler` per server message other than FramebufferUpdate. |
-| `rfb.py` | `RFBClient`: buffering, the handshake state machine, the pump, client-to-server writers, and the hooks subclasses override. `RFBFactory`. Vendored. |
-| `client.py` | `VNCDoToolClient`: framebuffer, command surface, waits. `VNCDoToolFactory`, `factory_connect`, scaling, dialects, the exception hierarchy. |
-| `imagematch.py` | Whether two images are the same screen within `fuzz` and `blur`. |
+| `websocket.py` | WebSocket as a pseudo address family. |
+| `vencrypt.py` | VeNCrypt policy, no wire I/O. |
+| `security/` | One handler per security type. |
+| `decoders/` | One decoder per rectangle encoding. |
+| `messages/` | One handler per server message other than FramebufferUpdate. |
+| `rfb.py` | `RFBClient`: the protocol state machine and the hooks subclasses override. Vendored. |
+| `client.py` | `VNCDoToolClient` and its factory: framebuffer, commands, waits, scaling, dialects, errors. |
+| `imagematch.py` | Whether two images are the same screen. |
 | `api.py` | Blocking facade over the reactor for non-Twisted callers. |
-| `capture.py` | `HandshakeScrubber` and `CaptureWriter`. No Twisted. |
+| `capture.py` | Capture archives. No Twisted. |
 | `loggingproxy.py` | The `vnclog` man-in-the-middle proxy. |
-| `replay.py` | Loads a capture archive and serves it to a live client. |
-| `command.py` | The three console entry points, the command language, reporting and exit statuses, server address parsing. |
+| `replay.py` | Serves a capture archive to a live client. |
+| `command.py` | The console entry points, the command language, reporting and exit statuses. |
 | `mcp.py` | The `vncdo-mcp` stdio server. |
 
 Nothing below `rfb.py` imports Twisted except `websocket.py`, `vencrypt.py`
@@ -53,260 +54,200 @@ imports Pillow to decode JPEG. Pillow is a required dependency.
 ## Threads
 
 Everything in the package runs on the Twisted reactor thread. `vncdo`,
-`vnclog` and `vncdo-replay` call `reactor.run()` on the main thread and
-never start another.
+`vnclog` and `vncdo-replay` run the reactor on the main thread. `api`
+runs it once in a daemon thread and cannot restart it, so a caller's
+thread talks to it through a proxy. `vncdo-mcp` adds asyncio on the main
+thread and funnels every tool through a one-worker executor, the only
+thread that touches the proxy.
 
-`api.connect` starts the reactor once, in a daemon thread, and returns a
-`ThreadedVNCClientProxy`. The proxy's `__getattr__` turns a method call
-into a callback appended to `factory.deferred` on the reactor thread, and
-blocks the caller on a `queue.Queue` for the result. The reactor cannot be
-restarted after `shutdown`. `docs/library.md` owns the caller-visible
-rules.
+```mermaid
+sequenceDiagram
+    participant C as caller thread<br/>(or MCP worker)
+    participant P as ThreadedVNCClientProxy
+    participant R as reactor thread
+    participant D as factory.deferred
+    C->>P: client.method(args)
+    P->>R: callFromThread(addCallbacks)
+    R->>D: append method as a callback
+    D-->>R: runs once earlier commands finish
+    R-->>P: result put on a queue
+    P-->>C: result, or raise
+    Note over P,R: on proxy timeout: ProxyTimeoutError<br/>in the caller, the call cancelled on the reactor
+```
 
-`vncdo-mcp` adds a third thread: the MCP SDK runs asyncio on the main
-thread, and `build_server` funnels every tool call through a one-worker
-`ThreadPoolExecutor`, which is the only thread that touches the `api`
-proxy. `specs/agent-friendly.md` owns that design.
+`docs/library.md` owns the caller-visible rules; `specs/agent-friendly.md`
+owns the MCP threading.
 
 ## Reading the wire
 
-`RFBClient.dataReceived` appends to `_packet` and runs the current handler.
-Two styles of parser share that buffer.
+Two styles of parser share one receive buffer. The handshake and message
+framing are callback states: each parks the next with `expect`, and must
+end by calling `expect` or `abortConnection`; one that does neither stays
+parked and the next bytes re-enter it. Security handlers, message handlers
+and decoders are generators that yield a byte count and get exactly that
+many bytes back, never the transport. `RFBClient._pump` is the one driver
+for all three.
 
-The handshake and message framing are callback states. `expect(handler,
-size, *args)` parks one continuation, and `_handleExpected` calls it once
-`size` bytes are buffered. `__init__` installs `_handleInitial`
-(banner and version) as `_handler` directly; from there each state parks
-the next: `_handleNumberSecurityTypes` then `_handleSecurityTypes` from
-3.7, `_handleAuth` below it, then
-`_handleServerInit`, `_handleServerName`, and from there
-`_handleConnection` for every message. Each state must end by calling
-`expect` or `abortConnection`; one that returns without either leaves
-itself parked, and the next bytes re-enter it.
-
-Security handlers, message handlers and decoders are generators. Each
-yields a byte count and is resumed with exactly that many bytes; it never
-sees the transport or a partial read. `RFBClient._pump` is the one driver
-for all three. It satisfies yields from `_packet` while bytes suffice, parks
-itself through `expect` on a shortfall, hands the generator's return value
-to an `on_done` callback, and turns the errors it is told to expect into
-`abortConnection`.
+```mermaid
+flowchart TD
+    T[transport] --> E["_handleExpected<br/>(callback states)"]
+    E --> H[handshake]
+    H --> S["security.HANDLERS"]
+    E --> M{"_handleConnection<br/>message type"}
+    M -- FramebufferUpdate --> RH[rectangle header] --> DEC["decoders.DECODERS"]
+    M -- other --> MSG["messages.HANDLERS"]
+    S --> P["_pump"]
+    DEC --> P
+    MSG --> P
+    P -- short of bytes --> E
+    P -- done --> CB["on_done:<br/>updateRectangle, next state"]
+    P -- expected error --> A[abortConnection]
+```
 
 What the pump relies on:
 
-- It catches only the tuple it is passed (`_DECODE_ERRORS`,
-  `_SECURITY_ERRORS`).
-- `on_done` runs outside that guard. Anything `updateRectangle` raises
-  leaves `dataReceived` as a bare exception with no `abortConnection`.
+- It catches only the error tuple it is passed, and `on_done` runs outside
+  that guard: anything `updateRectangle` raises escapes `dataReceived`
+  with no `abortConnection`.
 - Rectangles decode strictly in arrival order and each yield is satisfied
-  in full; the zlib streams of `ZRLEDecoder` and `TightDecoder` depend on
-  both.
+  in full; the zlib streams of ZRLE and Tight depend on both.
 - `self.pixel_format` is what the client last asked for. Nothing checks
   that the server honoured it.
+- Each registry's `for_connection()` builds fresh instances, because a
+  decoder may hold per-connection state (the zlib streams).
 
-What a generator raises on bad server data, and how sizes are bounded, is
-owned by `specs/decoder-architecture.md` (R6) and
-`specs/security-handler-architecture.md` ("How it fails").
-
-Three registries feed the pump. Each is a dict of classes keyed by a class
-attribute, and each has a `for_connection()` that instantiates every entry,
-because some carry per-connection state:
-
-| Registry | Key | Entry point | State an instance may hold |
-|---|---|---|---|
-| `security.HANDLERS` | `SECURITY_TYPE` | `handle(client)` returns whether to proceed | none |
-| `decoders.DECODERS` | `ENCODING` | `decode(client, rect, pixel_format)` returns an `Outcome` | zlib streams (`ZRLEDecoder`, `TightDecoder`) |
-| `messages.HANDLERS` | `MESSAGE` | `handle(client)` | none |
+`specs/decoder-architecture.md` and
+`specs/security-handler-architecture.md` own the plug-in contracts, what a
+generator raises on bad server data, and how sizes are bounded.
 
 ### Handshake
 
-`_handleInitial` answers with the highest version in
-`SUPPORTED_SERVER_VERSIONS` not above the server's, capped at 3.8.
-`specs/security-handler-architecture.md` owns how the security type is
-chosen. A handler returning true leads
-to ClientInit, ServerInit, and `vncConnectionMade`.
+```mermaid
+flowchart TD
+    V[ProtocolVersion] -- "3.7+" --> N[security type count]
+    V -- "3.3" --> AU[server-chosen type]
+    N -- "0" --> F[refusal reason]
+    AU -- invalid --> F
+    N -- types --> ST[client picks a type]
+    ST --> SH["security handler (pump)"]
+    AU --> SH
+    SH -- proceed --> CI["ClientInit, ServerInit, name"]
+    CI --> L["message loop; vncConnectionMade"]
+    F --> X[abortConnection]
+    ST -- none in common --> X
+    SH -- error --> X
+```
 
 VeNCrypt spans three places: `security.VeNCryptHandler` does the wire
 exchange, `vencrypt.choose` picks the subtype, and `RFBClient` holds the
 flag that turns a failed TLS handshake into a protocol error. The upgrade
-is `transport.startTLS` on the live connection. `specs/security-handler-architecture.md`
-owns the handler contract.
-
-### Framebuffer updates
-
-```
-_handleConnection      message type
-_handleFramebufferUpdate   rectangle count; beginUpdate()
-_handleRectangle       12-byte header; look up decoder
-_pumpRectangle         decoder.decode(...)  ->  Outcome(changed, paste)
-_finishRectangle       updateRectangle(x, y, w, h, pixels, pixel_format)
-                       repeat, then commitUpdate(rectangles)
-```
-
-A decoder subclasses one of four bases and overrides one method; it
-returns a `Paste` of pixels in a stated `PixelFormat`, or reports through
-a client hook. `specs/decoder-architecture.md` owns the bases, the
-contract and the size bounds a decoder must apply; `specs/pixel-format.md`,
-`specs/tight-encoding.md` and `specs/cpixel-depth-quirk.md` own the
-formats.
+is `transport.startTLS` on the live connection.
 
 ## The client
 
 `VNCDoToolClient` overrides the `RFBClient` hooks and adds everything a
-caller uses.
+caller uses. The rules a change must keep:
 
-**Negotiation.** `vncConnectionMade` runs `setImageMode` (keep the server's
-pixel format when `pixelformat.raw_mode` can unpack it, otherwise request
-one), builds the encoding list from `requested_encodings` or
-`decoders.DEFAULT_ENCODINGS` plus the pseudo-encodings the factory's
-settings ask for, and fires `factory.deferred` with the protocol.
+- `screen` holds server pixels only. The cursor is an overlay composited
+  onto a copy, never into `screen`. `specs/cursor.md` owns the cursor.
+- `CursorMode` is compared by identity, so a string must be converted
+  before it reaches the factory.
+- `Image.crop` pads an out-of-range box silently, so every command's crop
+  goes through `_requireOnScreen` first, and `CopyRectDecoder` bounds its
+  source against the framebuffer before `copyRectangle` crops.
+- Updates are pulled, never free-running. There is one pending refresh and
+  one pending resize at a time: a second `refreshScreen` overwrites the
+  slot rather than queueing.
 
-**Framebuffer.** `screen` is one RGB Pillow image holding server pixels
-only. `updateRectangle` unpacks a paste with `Image.frombytes` and pastes
-it; `copyRectangle` crops and pastes. The cursor is an overlay: in
-`CursorMode.LOCAL`, `updateCursor` stores the shape and `_render`
-composites it onto a copy, never into `screen`. `Image.crop` pads an
-out-of-range box silently, so every command's crop goes through
-`_requireOnScreen` first, and `CopyRectDecoder` bounds the source against
-the framebuffer size before `copyRectangle` crops. `CursorMode` is compared by identity, so a string must be
-converted before it reaches the factory. `specs/cursor.md` owns the
-cursor.
+`specs/expect-matching.md` and `specs/screen-stability.md` own the waits.
 
-**Refresh.** Updates are pulled, never free-running. `refreshScreen` sends
-one FramebufferUpdateRequest and installs a `_PendingRefresh` in the single
-`_refresh` slot. Its `_FullScreenReceived` is a 1-bit mask of the area not
-yet painted. `commitUpdate` re-requests while a full refresh is incomplete
-and still progressing, then fires the refresh's Deferred. There is one
-`_refresh` and one `_resize` at a time: a second `refreshScreen`
-overwrites the slot rather than queueing.
-
-**Waits.** `captureScreen` is a refresh then a save. `expectScreen` loops
-in `_expectCompare`: compare, and on a miss request an incremental refresh
-and re-enter. `stableScreen` hands off to a `_StableWatch`, which holds a
-baseline frame and a timer that any differing frame resets.
-`resizeScreen` installs a `_PendingResize` and resolves it from
-`updateExtendedDesktopSize`. `specs/expect-matching.md` and
-`specs/screen-stability.md` own the matching and stability rules.
-
-**Variants.** `VNCDoToolScaledClient` maps caller coordinates to native
-ones and shrinks captures. `KasmVNCDialect` and `VMWareDialect` each
-override one wire detail. `apply_scale_down` and `apply_dialect` call
-`_mixInto`, which replaces `factory.protocol` with a new subclass of
-`(mixin, factory.protocol)`, so a caller's own client subclass survives.
-
-A mixin's override of a command method reaches `vncdo` only if the mixin
-is applied before `build_command_list` reads `factory.protocol`. Scaling
-is (in `build_tool`, or by the `scale-down` command itself); dialects are
-not, since `vncdo()` applies them after `build_tool` returns, so a
-dialect may override hooks only. Commands in `KEY_ACTIONS`,
+**Variants.** Scaling and the server dialects are mixins. `_mixInto`
+replaces `factory.protocol` with a subclass of `(mixin,
+factory.protocol)`, so a caller's own client subclass survives. A mixin's
+override of a command method reaches `vncdo` only if it is applied before
+`build_command_list` reads `factory.protocol`: scaling is, dialects are
+not, so a dialect may override hooks only. Commands in `KEY_ACTIONS`,
 `BUTTON_ACTIONS` and `type` bind `VNCDoToolClient` methods directly and
-see no override at all. `api` and MCP look methods up on the live
-instance, so every override reaches them.
+see no override at all. `api` and MCP look methods up on
+`factory.protocol` at call time, so every mixin reaches them.
 
 ## Settings
 
 A connection setting travels option → factory → protocol. Each has a
 class-attribute default on `VNCDoToolFactory`; a front end sets it on its
-factory instance (`vncdo`, `build_tool`) or on a generated subclass
-(`mcp.Session.factory_class`, from `mcp.Config`). The protocol then
-either receives it in `VNCDoToolFactory.buildProtocol`
-(`requested_pixel_format`, `requested_encodings`,
-`requested_jpeg_quality`, `fuzz`, `blur`) or reads `self.factory.<attr>`
-when it needs it (`cursor`, `pseudodesktop`, `force_caps`, `fence`,
-`username`, `password`). `VNCLoggingServerFactory` stands in for the
-factory of `vnclog`'s observer client and must carry the same attributes:
-a new `self.factory.<attr>` read without one there fails the observer
-with an `AttributeError` that the proxy logs and swallows.
+factory instance or on a generated subclass (MCP). The protocol receives
+it in `buildProtocol` or reads `self.factory.<attr>` when it needs it.
+`VNCLoggingServerFactory` stands in for the factory of `vnclog`'s observer
+client and must carry the same attributes: a new `self.factory.<attr>`
+read without one there fails the observer with an `AttributeError` that
+the proxy logs and swallows.
 
 ## Commands as a Deferred chain
 
 `factory.deferred` is the command queue for every front end. It fires with
-the connected protocol. Every command method takes the client and returns
-the client or a Deferred firing with it, so callbacks added to that one
-Deferred run in order, each waiting for the last.
+the connected protocol, and every command returns the client or a Deferred
+firing with it, so callbacks run in order, each waiting for the last.
 
-- `vncdo`: `build_command_list` walks the command words before the
-  reactor starts and appends each command's callbacks (`key N`, `dclick`
-  and a positioned click add several), with a
-  `report.running` callback ahead of each and `client.pause` between them
-  under `--delay`. `build_tool` then appends the disconnect and
-  `factory.done`. `build_tool` and `vncdo()` keep configuring the factory
-  after `factory_connect`, which is safe only because `reactor.run()`
-  comes last.
-- `api`: each proxy call appends one callback and waits for it.
-- `vncdo-mcp`: each tool makes `api` proxy calls from the worker thread.
-  A tool that acts also returns its `.vdo` line (`click_script`,
-  `drag_script`, `key_script`), written separately from the `Session`
-  method that acts; change both, or the emitted script stops reproducing
-  the action. `tests/unit/test_mcp.py` pins the string, not the
-  equivalence.
+```mermaid
+flowchart LR
+    V["vncdo:<br/>build_command_list"] --> D[factory.deferred]
+    A["api: each proxy call"] --> D
+    M["vncdo-mcp: tool → proxy call"] --> A
+    C[vncConnectionMade] -- fires --> D
+    D --> C1[command] --> C2[command] --> Z["disconnect, done<br/>(vncdo)"]
+```
 
-### Timeouts
+- `vncdo` appends the whole script before the reactor starts.
+  `build_tool` and `vncdo()` keep configuring the factory after
+  `factory_connect`, which is safe only because `reactor.run()` comes
+  last.
+- An MCP tool that acts also returns its `.vdo` line from a `*_script`
+  function written apart from the `Session` method that acts; change
+  both, or the emitted script stops reproducing the action.
 
-Two independent layers, and a caller can hit either:
-
-- **The command's own `timeout=`.** Each wait (`captureScreen`,
-  `expectScreen`, `stableScreen`, `resizeScreen` and their region forms)
-  passes it to `_withTimeout`, which cancels the wait and fails it with
-  `TimeoutError`. Input commands take none. `vncdo --timeout` supplies it to
-  every wait and also arms one reactor timer on the handshake
-  (`_arm_timeout`).
-- **The `api` proxy's wait.** `ThreadedVNCClientProxy.timeout` bounds how
-  long the calling thread blocks on any call (`docs/library.md` owns what
-  the caller sees). `api.connect`
-  passes `None` unless given `timeout=`. MCP sets the proxy's wait to the
-  command's window plus `Config.timeout` plus `PROXY_MARGIN`, so the
-  command's own `TimeoutError` arrives first.
+**Timeouts** come in two independent layers. A wait's own `timeout=` fails
+that command with `TimeoutError`. The `api` proxy's wait bounds how long
+the calling thread blocks on any call. MCP sets the proxy's wait wider
+than the command's own, so the command's `TimeoutError` arrives first.
 
 ## Errors and exit statuses
 
-| Raised | Meaning | Becomes |
-|---|---|---|
-| `decoders.DecodeError` | malformed, oversized or unsupported server data | `abortConnection`, then `vncProtocolError` |
-| `security.SecurityError` | negotiation cannot proceed | the same |
-| rejected credentials | `security_result` | `vncAuthFailed` |
-| `client.ProtocolError`, `AuthenticationError` | the two above, at the client layer | `factory.clientConnectionFailed`: in `VNCDoToolFactory`, an errback on `factory.deferred` before `vncConnectionMade` and nothing after it; `VNCDoCLIFactory` reports it as the exit status either way |
-| `ConnectionLostError` | a command after the drop, via `_ClosedTransport.write`; a refresh in flight | failure of that command; an in-flight `resizeScreen` fails with `DesktopResizeError` instead |
-| `RegionError`, `ScaleError`, `DesktopResizeError`, `TimeoutError` | a command's own failure | failure of that command |
-| `api.ProxyTimeoutError` | the caller's wait expired | raised in the caller; the reactor-side call is cancelled |
+| Raised | Becomes |
+|---|---|
+| `decoders.DecodeError`, `security.SecurityError` | `abortConnection`, then `vncProtocolError` |
+| rejected credentials | `vncAuthFailed` |
+| `client.ProtocolError`, `AuthenticationError` | `factory.clientConnectionFailed`: in `VNCDoToolFactory`, an errback on `factory.deferred` before `vncConnectionMade` and nothing after it; `VNCDoCLIFactory` reports it as the exit status either way |
+| `ConnectionLostError` | failure of the command that wrote after the drop, or of a refresh in flight; an in-flight resize fails with `DesktopResizeError` instead |
+| `RegionError`, `ScaleError`, `DesktopResizeError`, `TimeoutError` | failure of that command |
+| `api.ProxyTimeoutError` | raised in the caller; the reactor-side call is cancelled |
 
-`VNCDoCLIFactory.done` and `.error` are first-outcome-wins.
-`status_for` walks `EXIT_STATUS_FOR_ERROR` in insertion order, first
-match wins, to pick an
-`ExitStatus`; `mcp.error_kind` walks the same table after its own cases.
-`Report` and `JSONReport` receive the same events and differ only in what
-they print. `docs/vncdo.md` owns the exit-status table.
+`vncdo`'s outcome is first-outcome-wins, and `EXIT_STATUS_FOR_ERROR` is
+read in order, first match wins; `mcp.error_kind` reads the same table
+after its own cases. `docs/vncdo.md` owns the exit-status table.
 
 ## Recording and replay
 
 `vnclog` accepts one viewer, dials the real server, and forwards bytes
-unchanged in both directions. Three things watch the traffic as it passes:
+unchanged both ways while three observers watch:
 
-- `RFBServer`, mixed into `VNCLoggingServerProxy`, parses the viewer's
-  messages and calls an empty `handle_*` stub per message.
-  `VNCLoggingServerProxy` overrides the stubs: `handle_keyEvent` and
-  `handle_pointerEvent` write `.vdo` lines through `recorder`, and
-  `handle_setPixelFormat` and `handle_setEncodings` tell the observer
-  what the viewer asked for.
-- `VNCLoggingClient`, a `VNCDoToolClient` on a `NullTransport`, decodes
-  the server's stream from ServerInit onward.
-- With `--capture-raw`, a `CaptureWriter` keeps both streams.
+```mermaid
+flowchart LR
+    VW[viewer] <--> PX[vnclog proxy] <--> SV[server]
+    PX -. viewer messages .-> RS["RFBServer stubs:<br/>.vdo lines, format requests"]
+    PX -. server stream .-> OB["VNCLoggingClient<br/>(decodes from ServerInit)"]
+    PX -.->|"both streams, with --capture-raw"| CW[CaptureWriter]
+```
 
-`HandshakeScrubber` is a generator grammar over both directions at once:
-each step yields the direction and byte count it needs next. On capture it
-rewrites the handshake to security type None and drops the credential
-exchange, failing closed on a type it cannot follow. On replay
-`ReplayProtocol` runs a fresh scrubber as a pacing oracle, writing recorded
-server bytes when the grammar wants them and waiting for the live client
-when it wants those, then sends the remainder on the first
-FramebufferUpdateRequest. `vncdo-replay`'s client mode writes the archive's
-`session.vdo` out and calls `vncdo` in-process. Because capture and
-replay share the scrubber, a grammar change alters both the archive
-written and how a replay is paced.
+`HandshakeScrubber` links capture and replay. On capture it rewrites the
+handshake to security type None and drops the credential exchange,
+failing closed on a type it cannot follow. On replay a fresh scrubber
+paces the recorded server bytes against the live client. Because both
+share it, a grammar change alters both the archive written and how a
+replay is paced.
 
-`docs/capture.md` and `docs/vncdo-replay.md` own the archive layout and
-the user-visible behaviour; `specs/testing-framework.md` owns what
-captures are for.
+`docs/capture.md` and `docs/vncdo-replay.md` own the archive and the
+user-visible behaviour; `specs/testing-framework.md` owns what captures
+are for.
 
 ## Where new pieces plug in
 
