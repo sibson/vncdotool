@@ -1,0 +1,44 @@
+# Architecture-doc eval
+
+Measures whether an architecture doc helps agents, by running the same tasks
+with and without it. Each task runs as headless `claude -p` in a worktree of
+its own. With the doc (arm `A`), the worktree holds the doc and the
+`CLAUDE.md` pointer to it. Without it (arm `B`), both are removed. A task
+file names the doc, the pointer, the models and the tasks; `vncdotool.json`
+is this repo's.
+
+    python evals/docs/eval.py evals/docs/vncdotool.json setup
+    python evals/docs/eval.py evals/docs/vncdotool.json run
+    python evals/docs/eval.py evals/docs/vncdotool.json score
+    python evals/docs/eval.py evals/docs/vncdotool.json report
+    python evals/docs/eval.py evals/docs/vncdotool.json cleanup
+
+`--src` names the checkout the tasks come from, so another repository's task
+file runs from here with `--src` pointing at its checkout. Worktrees and
+results land outside the repo, under the system temp directory, unless
+`--out` says otherwise. A pass over `vncdotool.json` is 80 runs and 10
+grader runs, about $25.
+
+## Tasks
+
+A **fix** replays a merged pull request. It runs from the commit before the
+pull request, with a prompt that describes the symptom and any decision the
+issue recorded, but not the change. It is graded by the pull request's own
+unit tests, checked out over the agent's work. `score` also runs those tests
+at the base and at the fix, which should fail and pass. A fix whose
+behaviour the doc already describes leaks the answer to arm `A`, so leave
+it out.
+
+A **question** asks how the code behaves, and is answered at the doc's own
+commit. `covered` marks whether the doc addresses it. The uncovered ones
+show what the doc costs when it cannot help. One Opus grader per question
+sees every arm's answer, shuffled and unlabelled, in a checkout without the
+doc, and checks each claim against the code alone.
+
+## What the report shows
+
+For each model and arm: fixes whose hidden tests all pass, their total
+failures, cost and turns, and how many runs opened the doc. For questions:
+summed scores (0-2 each) on covered and uncovered questions, claims the code
+contradicts, and cost. One run per task and arm, so a single task changing
+its outcome moves a whole row.

@@ -13,6 +13,9 @@ build it.
 Each run costs real money: a Haiku pass over every task through both
 surfaces is a few tens of cents, a Sonnet run $0.3--1.
 
+`docs/` holds a separate eval, of whether `ARCHITECTURE.md` helps agents
+fix bugs and answer questions: see [docs/README.md](docs/README.md).
+
 ## Tasks
 
 | Task | The agent must | Graded on |
