@@ -137,11 +137,15 @@ we do about it.
 
 ## Preparing a Release
 
-Version lives in `[project] version` in `pyproject.toml`; `vncdotool.__version__`
-reads it back from the installed distribution's metadata. Always release from
-`main`; the target runs the unit tests, bumps the version with `uv version`,
-folds `changes.d/` into `CHANGELOG.md` (preview with `make changes-preview`)
-and stamps it, tags `vX.Y.Z`, and pushes.
+From an up-to-date, clean `main`:
 
-1. `make release`
+1. `make release` for a patch release, or `make release BUMP=minor` or
+   `BUMP=major`. It opens a pull request that sets the version in
+   `pyproject.toml` and folds `changes.d/` into `CHANGELOG.md` (preview with
+   `make release-preview`).
+1. Merge the pull request once CI passes.
+1. `make release-tag`. It tags the commit that set the version, and the tag
+   makes `publish.yml` upload to PyPI and create the GitHub release.
 1. blog post/twitter
+
+Between releases `main` carries the last released version.

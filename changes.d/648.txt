@@ -1,0 +1,1 @@
+Point three docstrings at the files they name: `vncdotool/capture.py` now says `docs/capture.md`, and `vncdotool/replay.py` and the `vncdo-replay` entry point in `vncdotool/command.py` say `docs/vncdo-replay.md` (@Beehtrix, #648)

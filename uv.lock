@@ -2556,7 +2556,7 @@ wheels = [
 
 [[package]]
 name = "vncdotool"
-version = "2.0.1.dev0"
+version = "2.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "autobahn" },

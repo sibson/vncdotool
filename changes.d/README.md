@@ -19,7 +19,7 @@ marks a change users will notice that does not break what worked.
 `specs/docs-structure.md` has the rule.
 
 Wrap lines however you like; they are joined into one line and a leading `- `
-is added for you. `make changes-preview` shows the unreleased section with
-every fragment folded in. `make release` writes the fragments into
-`CHANGELOG.md` under the `(UNRELEASED)` heading, sorted by file name, and
-deletes them in the release commit.
+is added for you. `make release-preview` shows every fragment as the
+release notes will have it. `make release` writes them into `CHANGELOG.md`
+under the new version, sorted by file name, and deletes them in the release
+commit.
