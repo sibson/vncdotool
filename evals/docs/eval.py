@@ -29,9 +29,10 @@ GRADE = (
 
 
 class Eval:
-    def __init__(self, tasks, src, out):
+    def __init__(self, tasks, src, out, inject=False):
         self.t = json.loads(Path(tasks).read_text())
         self.src = Path(src).resolve()
+        self.inject = inject
         self.wt = Path(out) / "wt"
         self.out = Path(out) / "results"
 
@@ -78,6 +79,9 @@ class Eval:
             return name, "cached"
         cmd = ["claude", "-p", prompt, "--model", model, "--output-format", "stream-json", "--verbose",
                "--permission-mode", "dontAsk", "--allowedTools", tools, "--no-session-persistence", "--max-budget-usd", "4"]
+        if self.inject and name.endswith("-A"):
+            doc = self.git("show", f"{self.t['doc_rev']}:{self.t['doc_path']}")
+            cmd += ["--append-system-prompt", f"This project's {self.t['doc_path']}:\n\n{doc}"]
         try:
             p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=1800)
             out.write_text(p.stdout or json.dumps({"type": "result", "error": p.stderr[-2000:]}))
@@ -221,12 +225,14 @@ def main():
     ap.add_argument("step", choices=["setup", "run", "score", "report", "cleanup"])
     ap.add_argument("--src", default=str(here.parent.parent))
     ap.add_argument("--out")
+    ap.add_argument("--inject-doc", action="store_true")
     a = ap.parse_args()
-    out = Path(a.out) if a.out else Path.home() / ".cache" / "docs-eval" / Path(a.tasks).stem
+    stem = Path(a.tasks).stem + ("-inject" if a.inject_doc else "")
+    out = Path(a.out) if a.out else Path.home() / ".cache" / "docs-eval" / stem
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     if out.stat().st_uid != os.getuid():
         sys.exit(f"{out} belongs to another user")
-    getattr(Eval(a.tasks, a.src, out), a.step)()
+    getattr(Eval(a.tasks, a.src, out, a.inject_doc), a.step)()
 
 
 if __name__ == "__main__":

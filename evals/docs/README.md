@@ -13,12 +13,17 @@ is this repo's.
     python evals/docs/eval.py evals/docs/vncdotool.json report
     python evals/docs/eval.py evals/docs/vncdotool.json cleanup
 
+An agent with the doc in its checkout rarely opens it, so arm `A` measures
+the pointer as much as the doc. `--inject-doc` appends the doc to arm `A`'s
+system prompt as well, which measures what its content does once read; its
+results go to a directory of their own.
+
 `--src` names the checkout the tasks come from, so another repository's task
 file runs from here with `--src` pointing at its checkout. Worktrees and
 results land outside the repo, in `~/.cache/docs-eval/<task file>`, unless
 `--out` says otherwise. Fix agents may run `uv run` and `make`, so they can
-run any code; question agents get only Read, Glob and Grep. A pass over `vncdotool.json` is 80 runs and 10
-grader runs, about $25.
+run any code; question agents get only Read, Glob and Grep. A pass over
+`vncdotool.json` is 76 runs and 10 grader runs, about $25.
 
 ## Tasks
 
@@ -28,7 +33,8 @@ issue recorded, but not the change. It is graded by the pull request's own
 unit tests, checked out over the agent's work. `score` also runs those tests
 at the base and at the fix, which should fail and pass. A fix whose
 behaviour the doc already describes leaks the answer to arm `A`, so leave
-it out.
+it out. So does a fix whose pull request tests fail in every arm: it
+measures the prompt, not the doc.
 
 A **question** asks how the code behaves, and is answered at the doc's own
 commit. `covered` marks whether the doc addresses it. The uncovered ones
