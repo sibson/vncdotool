@@ -1,5 +1,8 @@
 # Conventions
 
+Before changing code under `vncdotool/`, read `ARCHITECTURE.md`:
+the module map, the data flow, and the rules each part relies on.
+
 Tests are stdlib `unittest`, not pytest. Run the unit suite with `make test`
 (`python -m unittest discover tests/unit`) -- note the path: discovery over
 plain `tests` also collects `tests/functional/`, whose tests need the Docker
@@ -35,7 +38,7 @@ A comment carries one fact from outside this file -- a server's behaviour, a
 constraint the language does not express, a bound another system imposes --
 not a pointer to where that fact lives. A doc findable from `specs/` needs no
 signpost in the source. The other direction holds too: specs and docs name
-the function or class (`_expectCompare`, `VNCDoCLIFactory.requirePassword`),
+the function or class (`_expectCompare`, `VNCDoCLIFactory.requireCredentials`),
 never a `file.py:NNN` line, which goes stale with the next edit above it.
 Why the design is this rather than something else goes in the commit body.
 Sweep the diff before committing, not the branch before opening a PR.
@@ -111,13 +114,3 @@ as `--body-file`. The commit bodies
 already carry the full rationale, and restaging them in the description only
 makes the reviewer read it twice. Findings outside the diff get a line and a
 pointer, not a section.
-
-# Release Process
-
-Version lives in `[project] version` in `pyproject.toml`; `vncdotool.__version__`
-reads it back from the installed distribution's metadata. Always release from
-`main`; the target runs the unit tests, bumps the version with `uv version`,
-folds `changes.d/` into `CHANGELOG.md` (preview with `make changes-preview`)
-and stamps it, tags `vX.Y.Z`, and pushes:
-
-    make release

@@ -168,7 +168,11 @@ we do about it.
 
 ## Preparing a Release
 
-1. ensure CHANGELOG.md contains correct version
-1. `make version-new-version-number`
+Version lives in `[project] version` in `pyproject.toml`; `vncdotool.__version__`
+reads it back from the installed distribution's metadata. Always release from
+`main`; the target runs the unit tests, bumps the version with `uv version`,
+folds `changes.d/` into `CHANGELOG.md` (preview with `make changes-preview`)
+and stamps it, tags `vX.Y.Z`, and pushes.
+
 1. `make release`
 1. blog post/twitter

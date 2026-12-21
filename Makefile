@@ -27,7 +27,7 @@ help:
 	@echo "eval-results:	regenerate the evals/RESULTS.md scoreboard from evals/history.jsonl"
 	@echo "coverage:	run both suites under coverage and report"
 	@echo "docs:		build documentation"
-	@echo "prose-lint:	check docs, README, and specs with vale"
+	@echo "prose-lint:	check docs, README, ARCHITECTURE and specs with vale"
 	@echo "changes-preview:	show the unreleased CHANGELOG section with changes.d/ folded in"
 	@echo "release:	tag and push current version to trigger PyPI release"
 
@@ -105,7 +105,7 @@ typecheck:
 .PHONY: prose-lint
 prose-lint:
 	vale sync
-	uv run vale docs/*.md README.md specs/*.md
+	uv run vale docs/*.md README.md ARCHITECTURE.md specs/*.md
 
 include tests/servers/servers.mk
 

@@ -17,10 +17,11 @@ phased plan to close them.
 | Pseudo-encodings | Cursor, PointerPos, DesktopSize, ExtendedDesktopSize, LastRect, QEMU Extended Key Event, JPEG Quality Level | Fence is answered but not offered, and never initiated; no ContinuousUpdates, Extended Clipboard |
 | Transports | TCP, Unix socket, WebSocket (`ws://`, `wss://`), TLS via VeNCrypt | An X509 certificate is verified against the address dialled, so VeNCrypt over a WebSocket URL has no hostname to check and is refused |
 
-**Test coverage:** unit tests with hand-crafted byte strings; functional
-tests against LibVNCServer example servers (in CI since #330) and an
-optional Xvnc (TigerVNC) smoke test that only runs where `xvnc` is
-installed. No other server implementation is exercised anywhere.
+**Test coverage:** unit tests with hand-crafted byte strings and decoder
+goldens. The `servers` job of `ci.yml` runs the functional suite on every
+pull request against the fleet in `tests/servers/docker-compose.yml`.
+`os-servers.yml` runs it, path-filtered, against the Windows, macOS and
+Linux-native servers.
 
 ## What actually breaks, per the issue tracker
 
@@ -59,9 +60,9 @@ installed. No other server implementation is exercised anywhere.
 
 Two structural problems underlie all of these:
 
-1. **Regressions go unseen.** Only LibVNCServer is in CI, so a change
-   that breaks TigerVNC or QEMU ships silently, and a fix for one server
-   can't be verified against the others.
+1. **Regressions go unseen without a fleet.** A change that breaks a
+   server CI does not run ships silently, and a fix for one server can't
+   be verified against the others; Phase 0's fleet is the answer.
 2. **Failures are silent.** The protocol layer's default response to
    anything unexpected is `log.msg(...)` + `loseConnection()`, which the
    blocking API surfaces as an eternal hang rather than an actionable
@@ -332,10 +333,12 @@ reviewable PR diffs.
 
 ### Staying current: pins, drift, and ownership
 
-- **One source of version truth**: every pin (image digests, Chocolatey
-  version, `LIBVNCSERVER_VERSION`) lives in the compose file plus a short
-  `tests/servers/versions.md` table that CI, make, and manifests all
-  reference.
+- **Where the pins live**: the fleet's pins are in `tests/servers/Dockerfile`
+  (the Debian base image, `aerokube/selenoid`'s tag, build arguments such
+  as `LIBVNCSERVER_VERSION`); the compose file names images by
+  `fleet-tag.sh`'s tag rather than a digest. The Windows servers come from
+  Chocolatey unpinned, except TigerVNC, whose `setup.ps1` defaults a
+  version that `TIGERVNC_VERSION` overrides.
 - **Pinned on PRs, latest on schedule**: PR CI always runs the pinned
   fleet. A weekly scheduled job (Tier 1 containers only, cheap ubuntu
   minutes; OS runners are exercised solely by change-triggered runs and
