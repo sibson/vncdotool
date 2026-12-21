@@ -33,7 +33,7 @@ help:
 	@echo "release-tag:	tag the merged release, which publishes it"
 
 BUMP ?= patch
-UV_VERSION = uv version --no-sync --no-config
+UV_VERSION = uv version --no-sync
 VERSION := $(shell $(UV_VERSION) --bump $(BUMP) --dry-run --short 2>/dev/null)
 
 RELEASE_NOTES = awk ' \
