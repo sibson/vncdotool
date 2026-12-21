@@ -36,6 +36,16 @@ behaviour the doc already describes leaks the answer to arm `A`, so leave
 it out. So does a fix whose pull request tests fail in every arm: it
 measures the prompt, not the doc.
 
+`vncdotool-cross.json` holds fixes that change several modules and the
+docs. Their pull request tests pin internal names the prompt cannot state
+without giving the change away, so each is also graded two other ways.
+Site recall is the share of the pull request's changed files under
+`vncdotool/`, `docs/` and `specs/` that the agent changed too. A fix marked
+`review` gets one Opus reviewer, which sees every arm's diff, shuffled, with
+the pull request's diff as a reference. It scores whether each diff
+changes every place the task needs and keeps the rules the rest of the
+code relies on.
+
 A **question** asks how the code behaves, and is answered at the doc's own
 commit. `covered` marks whether the doc addresses it. The uncovered ones
 show what the doc costs when it cannot help. One Opus grader per question

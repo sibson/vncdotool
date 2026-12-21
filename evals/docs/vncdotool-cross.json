@@ -1,0 +1,38 @@
+{
+  "doc_path": "ARCHITECTURE.md",
+  "doc_rev": "b2d323b",
+  "question_rev": "b2d323b",
+  "pointer": "\n# Architecture\n\nBefore changing code under `vncdotool/`, read `ARCHITECTURE.md`:\nthe module map, the data flow, and the rules each part relies on.\n",
+  "pointer_marker": "read `ARCHITECTURE.md`",
+  "pointer_block": "Before changing code under `vncdotool/`, read `ARCHITECTURE.md`:\nthe module map, the data flow, and the rules each part relies on.\n\n",
+  "models": ["sonnet", "haiku"],
+  "fixes": [
+    {"id": "x620", "base": "6131577", "fix": "ff29857", "review": true,
+     "tests": ["tests/unit/test_client.py", "tests/unit/test_command.py", "tests/unit/test_mcp.py"],
+     "prompt": "Two agent-facing changes. First, `key KEY [N]`: the vncdo `key` command takes an optional count N and presses the key N times. N must be 1 or more, otherwise it is a parse error; a following command is never swallowed as the count; `--delay` paces each press. vncdo-mcp's `key` tool gets `count=1`, and its vdo line is `key COMBO N` only when N is more than 1. Second, drag pacing moves into the client: `VNCDoToolClient.mouseDrag` covers any distance in at most `DRAG_STEPS` (10) steps, one pixel per step for a shorter move, pausing `DRAG_STEP_PAUSE` (0.02 s) after every step; a drag that goes nowhere still sends one event; an explicit `step=` still means pixels per step. vncdo-mcp's `drag` tool then presses, drags with `mouseDrag` and releases, and its vdo line becomes `mousedown 1 X1 Y1 drag X2 Y2 mouseup 1`. CLI `drag` still presses no button. Update the docs and specs that describe these commands."},
+    {"id": "x584", "base": "332b973", "fix": "cff6000", "review": true,
+     "tests": ["tests/unit/test_client.py", "tests/unit/test_command.py"],
+     "prompt": "Agents driving vncdo need one invocation per pointer step. In the command language, `click`, `mousedown` and `mouseup BUTTON [X Y]` take an optional position and move there first; half a position is a parse error. Add `dclick BUTTON [X Y]` (two clicks), `scroll up|down|left|right [N] [X Y]` (the wheel buttons 4-7 rfbproto assigns, N notches, default 1, N at least 1; an unknown direction is a parse error) and `pointer`, which prints the client's position as `X Y`. Add `VNCDoToolClient.mouseScroll(direction, count=1)` for library callers, pressing and releasing the wheel button once per notch at the current position. Document the new commands where the command language is documented."},
+    {"id": "x598", "base": "14d75b7", "fix": "9ada66c", "review": true,
+     "tests": ["tests/unit/test_command.py"],
+     "prompt": "The CLI has its own client class, `VNCDoCLIClient`, only to change how missing credentials are obtained: it prompts on a terminal, and otherwise refuses with a message naming the flags. Move that onto the factory: `VNCDoToolFactory` gains `requirePassword()` and `requireCredentials()`, which fill in the factory's password and username or raise `AuthenticationError`, and `VNCDoCLIFactory` overrides both with the prompt-or-refuse behaviour. The CLI then runs plain `VNCDoToolClient`, and `VNCDoCLIClient` goes away. Library behaviour stays as it is."},
+    {"id": "x611", "base": "d17dc1d", "fix": "fca01b0", "review": true,
+     "tests": ["tests/unit/test_client.py", "tests/unit/test_command.py", "tests/unit/test_rfb.py", "tests/unit/test_security.py"],
+     "prompt": "`api.connect()` against an Apple Remote Desktop server (macOS Screen Sharing) with no credentials prompts on stdin, which a library must never do. Decided: every security type that needs credentials (VNC Authentication, ARD, and VeNCrypt's credential subtypes, which today are refused outright) asks through one client hook, `requestCredentials(*, username)`, which replaces `ardRequestCredentials` and `vncRequestPassword`; it calls one factory hook, `requireCredentials(*, username)`. The library's factory raises `AuthenticationError` when what the security type needs is missing; `VNCDoCLIFactory` prompts on a terminal or exits 3, and reads a username only when stdin is a terminal. A VeNCrypt subtype that needs no credentials is still preferred to asking. Also, a refusal through the library currently errbacks `factory.deferred` twice and raises `AlreadyCalledError`: `clientConnectionFailed` should keep the first failure."},
+    {"id": "x675", "base": "4b4b4db", "fix": "15227a2", "review": true,
+     "tests": ["tests/unit/test_client.py", "tests/unit/test_command.py", "tests/unit/test_mcp.py", "tests/unit/test_secret.py"],
+     "prompt": "Agents need to type passwords without the value entering their context. Add secrets declared at launch: `--secret NAME=SOURCE` for both vncdo and vncdo-mcp, with sources `env:VAR` (reads `VNCDOTOOL_SECRET_VAR`), `file:PATH` (one trailing newline stripped), `cmd:COMMAND` (run without a shell, with stdin from /dev/null) and `keychain:SERVICE/ACCOUNT` (through an optional `keyring` extra). A bare `VNCDOTOOL_SECRET_NAME` variable also declares NAME, and a flag beats the environment. Put this in a new module, `vncdotool/secret.py`, with `Secrets`, `parse_declaration` and `SecretError`. vncdo-mcp gets a `type_secret(name)` tool and `.vdo` scripts a `typesecret NAME` command. The value must never appear in a tool result, an error, a vdo line, a `--json` label or the `-vv` log. An undeclared name says how to declare one but never lists the declared names. vncdo reads every value while parsing its commands, so a failing source exits 2 before connecting; vncdo-mcp reads a value the first time it is typed. Document it."}
+  ],
+  "questions": [
+    {"id": "h1", "covered": true, "q": "To add a new client command that works from the vncdo CLI, from .vdo scripts, from vncdo-mcp and from vncdotool.api, which places in the code must change, and what (if anything) keeps them in step?"},
+    {"id": "h2", "covered": true, "q": "Trace `vncdo -s host expect ref.png 10` end to end: from argument parsing to the process exit status, which classes, Deferreds and threads are involved, and where is the outcome decided?"},
+    {"id": "h3", "covered": true, "q": "A VeNCrypt handshake fails partway through. How does that failure reach the exit status of `vncdo`, and how does it reach the caller of `api.connect`?"},
+    {"id": "h4", "covered": true, "q": "How does a session recorded by `vnclog` become a `.vdo` script that `vncdo` can replay, and what makes the capture and the replay agree on what a frame looks like?"},
+    {"id": "h5", "covered": true, "q": "To add support for a new framebuffer encoding, which modules must change, what interface does the decoder implement, and what rules must it follow so it does not break other decoders or the connection?"},
+    {"id": "h6", "covered": true, "q": "Why can vncdo-mcp not call client methods directly from its asyncio event loop, and what path does a tool call take to reach the Twisted reactor and come back?"},
+    {"id": "h7", "covered": true, "q": "What would go wrong if a decoder registry returned one shared decoder instance to every connection instead of a fresh one per connection?"},
+    {"id": "h8", "covered": true, "q": "A user adds a mixin that changes how keys are sent. Which of the vncdo CLI, .vdo scripts, vncdo-mcp and vncdotool.api would see the change, and which bypass it, and why?"},
+    {"id": "h9", "covered": true, "q": "When a single `vncdo` run hits more than one error (for example a command timeout followed by a lost connection), how is the exit status chosen?"},
+    {"id": "h10", "covered": true, "q": "Which modules may import Twisted and which may not, and what would break if a module in the wrong layer started importing it?"}
+  ]
+}
