@@ -1,0 +1,1 @@
+`vncdo` and `vnclog` start about 70ms sooner: importing the client no longer loads every PIL image plugin up front (@sibson)

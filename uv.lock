@@ -12,10 +12,6 @@ resolution-markers = [
     "(python_full_version >= '3.12' and python_full_version < '3.14' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten') or (python_full_version < '3.12' and platform_python_implementation != 'PyPy')",
 ]
 
-[options]
-exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
-exclude-newer-span = "P7D"
-
 [[package]]
 name = "annotated-types"
 version = "0.8.0"
@@ -2556,7 +2552,7 @@ wheels = [
 
 [[package]]
 name = "vncdotool"
-version = "2.0.1.dev0"
+version = "2.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "autobahn" },

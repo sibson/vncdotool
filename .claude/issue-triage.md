@@ -291,8 +291,7 @@ were learned).
 
 ## Fix PRs
 
-`CHANGELOG.md` entry under the current `(UNRELEASED)` heading:
-`- <description> (@author, #NNN)`. #90's fix was "treat DesktopSize the way
+Changelog fragment `changes.d/NNN.txt`: `<description> (@author, #NNN)`. #90's fix was "treat DesktopSize the way
 the QEMU pseudo-rect two branches up is already treated" — the shape of a
 fix with an in-codebase precedent.
 

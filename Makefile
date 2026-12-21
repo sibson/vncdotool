@@ -28,49 +28,63 @@ help:
 	@echo "coverage:	run both suites under coverage and report"
 	@echo "docs:		build documentation"
 	@echo "prose-lint:	check docs, README, ARCHITECTURE and specs with vale"
-	@echo "changes-preview:	show the unreleased CHANGELOG section with changes.d/ folded in"
-	@echo "release:	tag and push current version to trigger PyPI release"
+	@echo "release-preview:	show the CHANGELOG entries the next release will write"
+	@echo "release:	open the release PR (BUMP=minor or BUMP=major; default patch)"
+	@echo "release-tag:	tag the merged release, which publishes it"
 
-VERSION := $(shell uv version --bump stable --dry-run --short --no-sync 2>/dev/null)
-NEXT_VERSION := $(shell uv version --bump patch --bump dev=0 --dry-run --short --no-sync 2>/dev/null)
+BUMP ?= patch
+UV_VERSION = uv version --no-sync --no-config
+VERSION := $(shell $(UV_VERSION) --bump $(BUMP) --dry-run --short 2>/dev/null)
 
-ASSEMBLE_CHANGES = awk ' \
-	FILENAME != "CHANGELOG.md" { \
-		if (NF == 0) next; \
-		sub(/^[ \t]+/, ""); sub(/[ \t]+$$/, ""); \
-		if (FILENAME != cur) { if (cur != "") buf = buf "\n"; cur = FILENAME; sub(/^- /, ""); buf = buf "- " $$0 } \
-		else buf = buf " " $$0; \
-		next \
-	} \
-	{ print } \
-	FNR == 1 && buf != "" { print buf } \
-	' $$(ls changes.d/*.txt 2>/dev/null | sort) CHANGELOG.md
+RELEASE_NOTES = awk ' \
+	NF == 0 { next } \
+	{ sub(/^[ \t]+/, ""); sub(/[ \t]+$$/, "") } \
+	FILENAME != cur { if (cur != "") print buf; cur = FILENAME; sub(/^- /, ""); buf = "- " $$0; next } \
+	{ buf = buf " " $$0 } \
+	END { if (cur != "") print buf } \
+	' $(sort $(wildcard changes.d/*.txt)) /dev/null
 
-.PHONY: changes-preview
-changes-preview:
-	@$(ASSEMBLE_CHANGES) | awk 'NR > 1 && /^## / { exit } { print }'
+.PHONY: release-preview
+release-preview:
+	@$(RELEASE_NOTES)
+
+.PHONY: release-check
+release-check:
+	test -n "$(VERSION)"
+	test "$$(git rev-parse --abbrev-ref HEAD)" = "main"
+	test -z "$$(git status --porcelain)"
+	git fetch --tags origin
+	test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)"
+	test -n "$$($(RELEASE_NOTES))"
 
 .PHONY: release
-release: test-unit
-	@echo "Releasing $(VERSION)"
-	grep -Eq '^## [^ ]+ \(UNRELEASED\)$$' CHANGELOG.md
-	uv version --bump stable --no-sync
-	$(ASSEMBLE_CHANGES) > CHANGELOG.md.new
+release: release-check
+	git switch -c release/v$(VERSION)
+	$(UV_VERSION) --bump $(BUMP)
+	{ echo '## $(VERSION) ($(shell date +%Y-%m-%d))'; $(RELEASE_NOTES); echo; cat CHANGELOG.md; } > CHANGELOG.md.new
 	mv CHANGELOG.md.new CHANGELOG.md
-	git rm -q --ignore-unmatch 'changes.d/*.txt'
-	sd '^## \S+ \(UNRELEASED\)$$' "## $(VERSION) ($(shell date +%Y-%m-%d))" CHANGELOG.md
 	printf 'vncdotool ($(VERSION)-1) unstable; urgency=low\n\n  * New upstream release.\n\n -- Marc Sibson <sibson+vncdotool@gmail.com>  $(shell date "+%a, %d %b %Y %H:%M:%S %z")\n\n' | cat - debian/changelog > debian/changelog.tmp
 	mv debian/changelog.tmp debian/changelog
 	sd '^## Unreleased$$' "## $(VERSION)" docs/upgrading.md
+	git rm -q 'changes.d/*.txt'
 	git add pyproject.toml uv.lock CHANGELOG.md debian/changelog docs/upgrading.md
 	git commit -m "Release $(VERSION)"
-	git tag v$(VERSION)
-	git push origin main v$(VERSION)
-	uv version --bump patch --bump dev=0 --no-sync
-	printf '## $(NEXT_VERSION) (UNRELEASED)\n\n' | cat - CHANGELOG.md > CHANGELOG.md.tmp && mv CHANGELOG.md.tmp CHANGELOG.md
-	git add pyproject.toml uv.lock CHANGELOG.md
-	git commit -m "Bump version to $(NEXT_VERSION)"
-	git push origin main
+	git push -u origin release/v$(VERSION)
+	gh pr create --base main --head release/v$(VERSION) --title "Release $(VERSION)" \
+		--body "After this merges, run \`make release-tag\` to publish $(VERSION)."
+
+.PHONY: release-tag
+release-tag:
+	git fetch --tags origin
+	@sha=$$(git log -1 --format=%H -G'^version = ' origin/main -- pyproject.toml) && \
+	version=$$(git show $$sha:pyproject.toml | awk -F'"' '/^version = / { print $$2; exit }') && \
+	test -n "$$version" && \
+	if git rev-parse -q --verify "refs/tags/v$$version" >/dev/null; then \
+		echo "v$$version is already tagged; has the release PR merged?"; exit 1; \
+	fi && \
+	echo "tagging $$sha as v$$version" && \
+	git tag -a "v$$version" -m "Release $$version" $$sha && \
+	git push origin "v$$version"
 
 .PHONY: docs
 docs:

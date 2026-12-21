@@ -1,7 +1,3 @@
-## 2.0.1.dev0 (UNRELEASED)
-- Point three docstrings at the files they name: `vncdotool/capture.py` now says `docs/capture.md`, and `vncdotool/replay.py` and the `vncdo-replay` entry point in `vncdotool/command.py` say `docs/vncdo-replay.md` (@Beehtrix, #648)
-- `vncdo` and `vnclog` start about 70ms sooner: importing the client no longer loads every PIL image plugin up front (@sibson)
-
 ## 2.0.0 (2026-12-10)
 - [BREAKING] Python 3.10 is no longer supported; vncdotool needs 3.11 or later. 3.10 reached end of life in October 2026, and the Pillow and autobahn releases that fix their open security advisories no longer support it (@sibson)
 - Python 3.14 is supported and tested (@sibson)
