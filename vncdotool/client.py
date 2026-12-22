@@ -83,6 +83,10 @@ class ScaleError(VNCDoException):
     pass
 
 
+class UnsupportedKeyError(VNCDoException):
+    pass
+
+
 class DesktopResizeError(VNCDoException):
     """A server would not resize its desktop, or never said whether it had"""
 
@@ -310,13 +314,12 @@ class VNCDoToolClient(rfb.RFBClient):
             if key.isupper() or key in self.SPECIAL_KEYS_US:
                 key = "shift-" + key
         keysyms = decode_key(key)
-        if self._version_server == APPLE_SCREEN_SHARING_VERSION and mac_drops_option(keysyms):
-            typed = mac_option_character(keysyms)
-            if typed is None:
-                log.warning("macOS Screen Sharing drops Option from %s", key)
-                return keysyms
-            return typed
-        return keysyms
+        if self._version_server != APPLE_SCREEN_SHARING_VERSION or not mac_drops_option(keysyms):
+            return keysyms
+        typed = mac_option_character(keysyms)
+        if typed is None:
+            raise UnsupportedKeyError(f"macOS Screen Sharing cannot receive {key}: it drops Option from that key")
+        return typed
 
     def pause(self, duration: float) -> Deferred:
         d: Deferred = Deferred()

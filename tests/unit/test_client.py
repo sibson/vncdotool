@@ -2,6 +2,7 @@ from unittest import TestCase, mock
 import gc
 import io
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -28,6 +29,7 @@ from vncdotool.client import (
     ProtocolError,
     RegionError,
     ScaleError,
+    UnsupportedKeyError,
     VNCDoToolScaledClient,
     VMWareClient,
     VNCDoToolClient,
@@ -2014,9 +2016,9 @@ SCREEN_SHARING_KEYS = {
 }
 
 SCREEN_SHARING_LOST_OPTION = {
-    "dead_key": ("option-e", [Key.MetaLeft, ord('e')]),
-    "option_shift_letter": ("option-shift-x", [Key.MetaLeft, Key.ShiftLeft, ord('x')]),
-    "option_capital": ("option-X", [Key.MetaLeft, ord('X')]),
+    "dead_key": "option-e",
+    "option_shift_letter": "option-shift-x",
+    "option_capital": "option-X",
 }
 
 
@@ -2024,26 +2026,30 @@ class ScreenSharingKey:
     combo: str
     keysyms: list[int]
 
-    def pressed(self, version: tuple[int, int]) -> list[int]:
+    def client(self, version: tuple[int, int]) -> VNCDoToolClient:
         client = VNCDoToolClient()
         client.factory = VNCDoToolFactory()
         client._version_server = version
         client.keyEvent = mock.Mock()
+        return client
+
+    def pressed(self, version: tuple[int, int]) -> list[int]:
+        client = self.client(version)
         client.keyPress(self.combo)
         return [c.args[0] for c in client.keyEvent.call_args_list if c.kwargs["down"]]
 
     def test_presses_what_types_it_on_a_mac(self) -> None:
-        with self.assertNoLogs(log, "WARNING"):
-            self.assertEqual(self.pressed((3, 889)), self.keysyms)
+        self.assertEqual(self.pressed((3, 889)), self.keysyms)
 
     def test_presses_the_key_itself_elsewhere(self) -> None:
-        with self.assertNoLogs(log, "WARNING"):
-            self.assertEqual(self.pressed((3, 8)), decode_key(self.combo))
+        self.assertEqual(self.pressed((3, 8)), decode_key(self.combo))
 
-    def test_warns_that_a_mac_drops_option(self) -> None:
-        with self.assertLogs(log, "WARNING") as logs:
-            self.assertEqual(self.pressed((3, 889)), self.keysyms)
-        self.assertIn(self.combo, logs.output[0])
+    def test_refuses_what_a_mac_receives_without_option(self) -> None:
+        client = self.client((3, 889))
+        for press in (client.keyPress, client.keyDown, client.keyUp):
+            with self.assertRaisesRegex(UnsupportedKeyError, re.escape(self.combo)):
+                press(self.combo)
+        client.keyEvent.assert_not_called()
 
 
 SCALED_SCREENS = (
@@ -2135,9 +2141,9 @@ def load_tests(loader, tests, pattern):
         case = type(f"TestScreenSharingKey_{name}", (ScreenSharingKey, TestCase), {"combo": combo, "keysyms": keysyms})
         suite.addTest(case("test_presses_what_types_it_on_a_mac"))
         suite.addTest(case("test_presses_the_key_itself_elsewhere"))
-    for name, (combo, keysyms) in SCREEN_SHARING_LOST_OPTION.items():
-        case = type(f"TestScreenSharingKey_{name}", (ScreenSharingKey, TestCase), {"combo": combo, "keysyms": keysyms})
-        suite.addTest(case("test_warns_that_a_mac_drops_option"))
+    for name, combo in SCREEN_SHARING_LOST_OPTION.items():
+        case = type(f"TestScreenSharingKey_{name}", (ScreenSharingKey, TestCase), {"combo": combo})
+        suite.addTest(case("test_refuses_what_a_mac_receives_without_option"))
     for level in range(len(JPEG_QUALITY_ENCODINGS)):
         name = f"TestJpegQualityLevel_{level}"
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})
