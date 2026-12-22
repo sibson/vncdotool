@@ -28,6 +28,30 @@ From Python the `incremental` argument of `refreshScreen`, `captureScreen`
 and `captureRegion` stays, since one connection there spans many calls; see
 [Incremental Refreshes](library.md#incremental-refreshes).
 
+### mouseDrag's step counts steps
+
+`VNCDoToolClient.mouseDrag(x, y, step)` used to move `step` pixels at a
+time. `step` is now how many moves the drag takes, 10 by default, whatever
+the distance. Drop the argument, or pass the number of moves you want: a
+200 pixel drag with `step=20` made 10 moves and now makes 20.
+
+### Missing credentials are asked for through the factory
+
+- `RFBClient.ardRequestCredentials()` is now
+  `requestCredentials(*, username)`, and covers VeNCrypt as well as Apple
+  Remote Desktop. `username` says whether the server wants one. Rename an
+  override and add the parameter; under the old name it is never called.
+- `vncdotool.command.VNCDoCLIClient` is gone. Subclass `VNCDoToolClient`,
+  and to prompt for credentials or refuse them, override
+  `requireCredentials(*, username)` on a `VNCDoToolFactory`: set
+  `self.username` and `self.password`, or raise `AuthenticationError`.
+
+### vncdotool.command.TimeoutError is the builtin
+
+Catch the builtin `TimeoutError` instead of importing one from
+`vncdotool.command`. The old class was a `RuntimeError`, and the builtin is
+not, so an `except RuntimeError` no longer catches it.
+
 ## 2.0.0
 
 ### vncdo --timeout bounds each wait
