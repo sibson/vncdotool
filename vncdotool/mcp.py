@@ -54,6 +54,10 @@ RECONNECT_AFTER = frozenset({
     ExitStatus.PROTOCOL_ERROR,
 })
 
+# Claude Code runs each call of a turn as the model finishes writing it, about
+# 200 ms apart. A client that sends the calls together leaves no gap: on the
+# eval desktop, text typed straight after the click that focused its field then
+# lost letters every time.
 INSTRUCTIONS = (
     "Drives one machine over VNC. Acting tools return a screenshot taken once the screen has gone "
     "`settle` seconds without changing; with screenshot=false they return at once, without waiting. When you "
