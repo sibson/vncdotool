@@ -494,10 +494,11 @@ description, round trip and screenshot gallery as Tier 1 via
   key type on a US layout, the layout `--force-caps` also assumes. The dead
   keys `e`, `i`, `n` and `u` have no such character of their own: their
   accents arrive as the same key with Option and Shift. `§` arrives as the
-  ISO section key rather than Option-6. Recorded by an
-  AppKit window logging its key events, on the Intel runners for macOS 15
-  (modifiers and letters) and macOS 26 (all of it); Apple silicon was not
-  measured.
+  ISO section key rather than Option-6. An X11 dead key such as dead_acute
+  does nothing, and a combining accent arrives as Option-a. Those
+  combinations raise `UnsupportedKeyError`. Recorded by an AppKit window
+  logging its key events, on the Intel runners for macOS 15 and 26; Apple
+  silicon was not measured.
 
 *Graduation into Phase 0 proper:* both jobs run under the preceding
 change-triggered policy as full type+capture checks with real screen
