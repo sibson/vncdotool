@@ -367,7 +367,7 @@ class Session:
     def key(self, combo: str, count: int, settle: float, screenshot: bool) -> Acted:
         if count < 1:
             raise UsageError(f"count takes 1 or more presses, not {count}")
-        Keyboard().press(combo)
+        Keyboard().decode(combo)
         client = self.client()
         for _ in range(count):
             client.keyPress(combo)

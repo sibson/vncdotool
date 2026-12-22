@@ -230,7 +230,7 @@ MAC_US_OPTION_CHARACTERS = {
 
 class Keyboard:
 
-    def press(self, combo: str) -> list[int]:
+    def decode(self, combo: str) -> list[int]:
         keysyms = []
         for part in COMBO_SEPARATOR.split(combo):
             if len(part) == 1:
@@ -245,35 +245,33 @@ class Keyboard:
                 )
         return keysyms
 
-    def down(self, combo: str) -> list[int]:
-        return self.press(combo)
+    def hold(self, combo: str) -> list[int]:
+        return self.decode(combo)
 
-    def up(self, combo: str) -> list[int]:
-        return self.press(combo)
+    def release(self, combo: str) -> list[int]:
+        return self.decode(combo)
 
 
 class MacKeyboard(Keyboard):
 
     def __init__(self) -> None:
-        self.held: set[int] = set()
+        self.held: dict[int, int] = {}
 
-    def press(self, combo: str) -> list[int]:
-        keysyms = super().press(combo)
+    def decode(self, combo: str) -> list[int]:
+        keysyms = super().decode(combo)
         *modifiers, key = keysyms
         option = not MAC_OPTION_KEYS.isdisjoint(modifiers)
-        command = not MAC_COMMAND_KEYS.isdisjoint(self.held.union(modifiers))
+        command = not MAC_COMMAND_KEYS.isdisjoint([*self.held, *modifiers])
         if not option or command or not ord("!") <= key <= ord("~"):
             return keysyms
         if key not in MAC_US_OPTION_CHARACTERS or not SHIFT_KEYS.isdisjoint(modifiers):
             raise UnsupportedKeyError(f"macOS Screen Sharing cannot receive {combo}: it drops Option from that key")
         return [*modifiers, MAC_US_OPTION_CHARACTERS[key]]
 
-    def down(self, combo: str) -> list[int]:
-        keysyms = self.press(combo)
-        self.held.update(keysyms)
+    def hold(self, combo: str) -> list[int]:
+        keysyms = self.decode(combo)
+        self.held.update(zip(super().decode(combo), keysyms))
         return keysyms
 
-    def up(self, combo: str) -> list[int]:
-        keysyms = self.press(combo)
-        self.held.difference_update(keysyms)
-        return keysyms
+    def release(self, combo: str) -> list[int]:
+        return [self.held.pop(key, key) for key in super().decode(combo)]

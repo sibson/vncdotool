@@ -322,7 +322,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
         :param key: a character, a name from :const:`KEY_NAMES`, or several joined by - or +.
         """
-        keys = self._keyboard.press(self._forceCaps(key))
+        keys = self._keyboard.decode(self._forceCaps(key))
         log.debug("keyPress %s", keys)
         self._press(keys)
         return self
@@ -335,7 +335,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def typeSecret(self: TClient, text: str, delay: float = 0.0) -> TClient | Deferred:
         presses = [
-            self._keyboard.press(self._forceCaps(TYPED_KEY_NAMES.get(char, char)))
+            self._keyboard.decode(self._forceCaps(TYPED_KEY_NAMES.get(char, char)))
             for char in text if char != "\r"
         ]
         if not delay:
@@ -350,7 +350,7 @@ class VNCDoToolClient(rfb.RFBClient):
         return typed.addCallback(lambda _: self)
 
     def keyDown(self: TClient, key: str) -> TClient:
-        keys = self._keyboard.down(self._forceCaps(key))
+        keys = self._keyboard.hold(self._forceCaps(key))
         log.debug("keyDown %s", keys)
         for k in keys:
             self.keyEvent(k, down=True)
@@ -358,7 +358,7 @@ class VNCDoToolClient(rfb.RFBClient):
         return self
 
     def keyUp(self: TClient, key: str) -> TClient:
-        keys = self._keyboard.up(self._forceCaps(key))
+        keys = self._keyboard.release(self._forceCaps(key))
         log.debug("keyUp %s", keys)
         for k in keys:
             self.keyEvent(k, down=False)

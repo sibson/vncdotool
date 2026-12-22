@@ -1997,7 +1997,7 @@ class DecodesKey:
     keysyms: list[int]
 
     def test_decodes_to_its_keysyms(self) -> None:
-        self.assertEqual(Keyboard().press(self.combo), self.keysyms)
+        self.assertEqual(Keyboard().decode(self.combo), self.keysyms)
 
 
 class TestMacKeyboard(TestCase):
@@ -2006,27 +2006,35 @@ class TestMacKeyboard(TestCase):
         self.keyboard = MacKeyboard()
 
     def test_option_sends_the_character_it_types(self) -> None:
-        self.assertEqual(self.keyboard.press("option-x"), [Key.MetaLeft, char_keysym('≈')])
+        self.assertEqual(self.keyboard.decode("option-x"), [Key.MetaLeft, char_keysym('≈')])
 
     def test_command_with_option_sends_the_key_itself(self) -> None:
-        self.assertEqual(self.keyboard.press("cmd-option-x"), [Key.Super_L, Key.MetaLeft, ord('x')])
+        self.assertEqual(self.keyboard.decode("cmd-option-x"), [Key.Super_L, Key.MetaLeft, ord('x')])
 
     def test_option_with_a_named_key_sends_the_key_itself(self) -> None:
-        self.assertEqual(self.keyboard.press("option-left"), [Key.MetaLeft, Key.Left])
+        self.assertEqual(self.keyboard.decode("option-left"), [Key.MetaLeft, Key.Left])
 
-    def test_releases_what_it_pressed(self) -> None:
-        self.assertEqual(self.keyboard.down("option-x"), self.keyboard.up("option-x"))
+    def test_releases_what_it_held_after_command_goes_down(self) -> None:
+        sent = self.keyboard.hold("option-x")
+        self.keyboard.hold("cmd")
+        self.assertEqual(self.keyboard.release("option-x"), sent)
+
+    def test_releases_what_it_held_after_command_comes_up(self) -> None:
+        self.keyboard.hold("cmd")
+        sent = self.keyboard.hold("option-e")
+        self.keyboard.release("cmd")
+        self.assertEqual(self.keyboard.release("option-e"), sent)
 
     def test_refuses_a_key_that_would_lose_option(self) -> None:
         with self.assertRaisesRegex(UnsupportedKeyError, "option-e"):
-            self.keyboard.press("option-e")
+            self.keyboard.decode("option-e")
 
     def test_command_held_separately_allows_the_key_until_released(self) -> None:
-        self.keyboard.down("cmd")
-        self.assertEqual(self.keyboard.press("option-e"), [Key.MetaLeft, ord('e')])
-        self.keyboard.up("cmd")
+        self.keyboard.hold("cmd")
+        self.assertEqual(self.keyboard.decode("option-e"), [Key.MetaLeft, ord('e')])
+        self.keyboard.release("cmd")
         with self.assertRaises(UnsupportedKeyError):
-            self.keyboard.press("option-e")
+            self.keyboard.decode("option-e")
 
 
 class TestKeyboardForServer(TestCase):

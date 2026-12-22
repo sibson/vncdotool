@@ -447,7 +447,7 @@ def build_command_list(
         if cmd in KEY_ACTIONS:
             key = args.pop(0)
             try:
-                Keyboard().press(key)
+                Keyboard().decode(key)
             except UnknownKeyError as exc:
                 raise CommandParseError(str(exc)) from exc
             count = (_leading_ints(args, 1) or [1]) if cmd == "key" else [1]
