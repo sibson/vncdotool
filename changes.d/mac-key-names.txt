@@ -1,2 +1,3 @@
 `key`, `keydown` and `keyup` accept `cmd` and `command` for a Mac's Command key and `option`
-for its Option key, as in `cmd-c` and `option-left` (@sibson)
+for its Option key. `option-x` and most other Option combinations reach macOS Screen Sharing,
+which used to drop Option before a letter; this assumes the Mac has a US layout (@sibson)

@@ -86,10 +86,14 @@ For a Mac, `cmd` or `command` names the Command key and `option` the Option
 key: `cmd-c`, `option-left`. They send the same keysyms as `super` and
 `meta`. macOS Screen Sharing reads `alt` as Command too, not as Option.
 
-macOS Screen Sharing drops Option and Shift before a character unless Command
-is also held: `option-x` and `shift-x` both type `x`. Send the character the
-combination types instead: `key ≈` arrives as Option-x on a US layout, and
-`key X` as Shift-x.
+macOS Screen Sharing drops Option before a character unless Command is also
+held, so for `option-x` vncdo sends `≈`, the character those keys type on a
+US layout, and the Mac receives Option-x. A Mac set to another layout may
+receive a different key. Option with `e`, `i`, `n`, `u`, `6`, a backtick, a
+capital or Shift has no such character: the Mac receives the key without
+Option, and vncdo logs a warning. After a separate `keydown option`, vncdo
+sends each character as it is, and the Mac receives it without Option. Shift
+is dropped the same way: send `X`, not `shift-x`.
 
 A server that types capitals in lowercase needs
 [`--force-caps`](vncdo.md#-force-caps).

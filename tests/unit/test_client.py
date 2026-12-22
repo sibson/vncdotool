@@ -38,7 +38,7 @@ from vncdotool.client import (
 )
 from vncdotool.cursor import CursorMode
 from vncdotool.pixelformat import PIXEL_FORMATS
-from vncdotool.keys import Key, UnknownKeyError, decode_key
+from vncdotool.keys import UNICODE_KEYSYM_OFFSET, Key, UnknownKeyError, decode_key
 
 COLOUR_MAPPED = rfb.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0)
 RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
@@ -2000,6 +2000,52 @@ class DecodesKey:
         self.assertEqual(decode_key(self.combo), self.keysyms)
 
 
+SCREEN_SHARING_KEYS = {
+    "option_letter": ("option-x", [Key.MetaLeft, UNICODE_KEYSYM_OFFSET + ord('≈')]),
+    "option_latin1_character": ("option-c", [Key.MetaLeft, ord('ç')]),
+    "right_option": ("rmeta-x", [Key.MetaRight, UNICODE_KEYSYM_OFFSET + ord('≈')]),
+    "ctrl_option_letter": ("ctrl-option-x", [Key.ControlLeft, Key.MetaLeft, UNICODE_KEYSYM_OFFSET + ord('≈')]),
+    "cmd_option_letter": ("cmd-option-x", [Key.Super_L, Key.MetaLeft, ord('x')]),
+    "alt_option_letter": ("alt-option-x", [Key.AltLeft, Key.MetaLeft, ord('x')]),
+    "option_named_key": ("option-left", [Key.MetaLeft, Key.Left]),
+    "option_space": ("option-space", [Key.MetaLeft, Key.SpaceBar]),
+    "letter": ("x", [ord('x')]),
+    "option": ("option", [Key.MetaLeft]),
+}
+
+SCREEN_SHARING_LOST_OPTION = {
+    "dead_key": ("option-e", [Key.MetaLeft, ord('e')]),
+    "option_shift_letter": ("option-shift-x", [Key.MetaLeft, Key.ShiftLeft, ord('x')]),
+    "option_capital": ("option-X", [Key.MetaLeft, ord('X')]),
+}
+
+
+class ScreenSharingKey:
+    combo: str
+    keysyms: list[int]
+
+    def pressed(self, version: tuple[int, int]) -> list[int]:
+        client = VNCDoToolClient()
+        client.factory = VNCDoToolFactory()
+        client._version_server = version
+        client.keyEvent = mock.Mock()
+        client.keyPress(self.combo)
+        return [c.args[0] for c in client.keyEvent.call_args_list if c.kwargs["down"]]
+
+    def test_presses_what_types_it_on_a_mac(self) -> None:
+        with self.assertNoLogs(log, "WARNING"):
+            self.assertEqual(self.pressed((3, 889)), self.keysyms)
+
+    def test_presses_the_key_itself_elsewhere(self) -> None:
+        with self.assertNoLogs(log, "WARNING"):
+            self.assertEqual(self.pressed((3, 8)), decode_key(self.combo))
+
+    def test_warns_that_a_mac_drops_option(self) -> None:
+        with self.assertLogs(log, "WARNING") as logs:
+            self.assertEqual(self.pressed((3, 889)), self.keysyms)
+        self.assertIn(self.combo, logs.output[0])
+
+
 SCALED_SCREENS = (
     ((3440, 1440), (1024, 768)),
     ((1600, 1200), (333, 333)),
@@ -2085,6 +2131,13 @@ def load_tests(loader, tests, pattern):
     for name, (combo, keysyms) in DECODED_KEYS.items():
         case = type(f"TestDecodesKey_{name}", (DecodesKey, TestCase), {"combo": combo, "keysyms": keysyms})
         suite.addTest(case("test_decodes_to_its_keysyms"))
+    for name, (combo, keysyms) in SCREEN_SHARING_KEYS.items():
+        case = type(f"TestScreenSharingKey_{name}", (ScreenSharingKey, TestCase), {"combo": combo, "keysyms": keysyms})
+        suite.addTest(case("test_presses_what_types_it_on_a_mac"))
+        suite.addTest(case("test_presses_the_key_itself_elsewhere"))
+    for name, (combo, keysyms) in SCREEN_SHARING_LOST_OPTION.items():
+        case = type(f"TestScreenSharingKey_{name}", (ScreenSharingKey, TestCase), {"combo": combo, "keysyms": keysyms})
+        suite.addTest(case("test_warns_that_a_mac_drops_option"))
     for level in range(len(JPEG_QUALITY_ENCODINGS)):
         name = f"TestJpegQualityLevel_{level}"
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})

@@ -204,6 +204,36 @@ def char_keysym(char: str) -> int:
     return UNICODE_KEYSYM_OFFSET + codepoint
 
 
+MAC_COMMAND_KEYS = {Key.Super_L, Key.Super_R, Key.AltLeft, Key.AltRight, Key.Hyper_L, Key.Hyper_R}
+MAC_OPTION_KEYS = {Key.MetaLeft, Key.MetaRight}
+SHIFT_KEYS = {Key.ShiftLeft, Key.ShiftRight}
+
+MAC_US_OPTION_CHARACTERS = {
+    ord(key): char_keysym(char)
+    for key, char in zip(
+        "abcdfghjklmopqrstvwxyz123457890-=[]\\;',./",
+        "å∫ç∂ƒ©˙∆˚¬µøπœ®ß†√∑≈¥Ω¡™£¢∞¶•ªº–≠“‘«…æ≤≥÷",
+        strict=True,
+    )
+}
+
+
+def mac_drops_option(keysyms: list[int]) -> bool:
+    *held, key = keysyms
+    return (
+        ord("!") <= key <= ord("~")
+        and not MAC_OPTION_KEYS.isdisjoint(held)
+        and MAC_COMMAND_KEYS.isdisjoint(held)
+    )
+
+
+def mac_option_character(keysyms: list[int]) -> list[int] | None:
+    *held, key = keysyms
+    if key not in MAC_US_OPTION_CHARACTERS or not SHIFT_KEYS.isdisjoint(held):
+        return None
+    return [*held, MAC_US_OPTION_CHARACTERS[key]]
+
+
 def decode_key(combo: str) -> list[int]:
     keysyms = []
     for part in COMBO_SEPARATOR.split(combo):

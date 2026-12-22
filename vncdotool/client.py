@@ -27,7 +27,7 @@ from . import decoders, pixelformat, rfb, websocket
 from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
 from .keys import KEYMAP  # noqa: F401
-from .keys import TYPED_KEY_NAMES, decode_key
+from .keys import TYPED_KEY_NAMES, decode_key, mac_drops_option, mac_option_character
 from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
@@ -309,7 +309,14 @@ class VNCDoToolClient(rfb.RFBClient):
         if self.factory.force_caps and len(key) == 1:
             if key.isupper() or key in self.SPECIAL_KEYS_US:
                 key = "shift-" + key
-        return decode_key(key)
+        keysyms = decode_key(key)
+        if self._version_server == APPLE_SCREEN_SHARING_VERSION and mac_drops_option(keysyms):
+            typed = mac_option_character(keysyms)
+            if typed is None:
+                log.warning("macOS Screen Sharing drops Option from %s", key)
+                return keysyms
+            return typed
+        return keysyms
 
     def pause(self, duration: float) -> Deferred:
         d: Deferred = Deferred()
