@@ -24,6 +24,13 @@ class TestSources(unittest.TestCase):
             path.write_text(VALUE + "\n\n")
             self.assertEqual(self.read(f"file:{path}"), VALUE + "\n")
 
+    def test_a_file_that_is_not_utf8_is_refused_without_quoting_its_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "login"
+            path.write_bytes(b"p\xe4ss")
+            with self.assertRaisesRegex(SecretError, "the value is not UTF-8 text$"):
+                self.read(f"file:{path}")
+
     def test_cmd_reads_stdout_without_a_shell(self) -> None:
         self.assertEqual(self.read("cmd:" + python(f"print({VALUE!r}); print('$HOME', end='')")), VALUE + "\n$HOME")
 
@@ -56,7 +63,7 @@ FAILING_SOURCES: dict[str, str] = {
     "missing_file": "file:/nonexistent/615/login",
     "command_exits_non_zero": "cmd:" + python(f"print({VALUE!r}); raise SystemExit(3)"),
     "command_not_found": "cmd:no-such-command-615",
-    "keychain_without_an_account": "keychain:vnc",
+    "command_prints_bytes": "cmd:" + python("import sys; sys.stdout.buffer.write(b'p\\xe4ss')"),
 }
 
 
@@ -110,22 +117,25 @@ class TestDeclaring(unittest.TestCase):
 
 
 REFUSED_DECLARATIONS: dict[str, str] = {
-    "no_equals": "LOGIN",
-    "empty_name": "=file:x",
-    "name_with_a_dash": "MY-LOGIN=file:x",
-    "unknown_source": "LOGIN=vault:x",
-    "env_not_a_name": "LOGIN=env:CI-LOGIN",
-    "bare_value": "LOGIN=hunter2",
+    "no_equals": VALUE,
+    "empty_name": f"={VALUE}",
+    "name_with_a_dash": f"MY-{VALUE}=file:x",
+    "unknown_source": f"LOGIN=vault:{VALUE}",
+    "env_not_a_name": f"LOGIN=env:{VALUE}-",
+    "bare_value": f"LOGIN={VALUE}",
     "empty_source": "LOGIN=file:",
+    "value_ending_in_equals": f"{VALUE}==",
+    "keychain_without_an_account": f"LOGIN=keychain:{VALUE}",
 }
 
 
 class RefusesADeclaration:
     text: str
 
-    def test_raises(self) -> None:
-        with self.assertRaises(SecretError):
+    def test_is_refused_without_repeating_the_value(self) -> None:
+        with self.assertRaises(SecretError) as raised:
             parse_declaration(self.text)
+        self.assertNotIn(VALUE, str(raised.exception))
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
