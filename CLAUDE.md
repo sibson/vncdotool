@@ -1,7 +1,9 @@
 # Conventions
 
-Before changing code under `vncdotool/`, read `ARCHITECTURE.md`:
-the module map, the data flow, and the rules each part relies on.
+Read `ARCHITECTURE.md` before answering a question about how the package
+fits together, and before a change that crosses modules: it has the module
+map, the data flow, and the rules each part relies on. A fix inside one
+module does not need it.
 
 Tests are stdlib `unittest`, not pytest. Run the unit suite with `make test`
 (`python -m unittest discover tests/unit`) -- note the path: discovery over

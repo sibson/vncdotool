@@ -1,0 +1,49 @@
+{
+  "doc_path": "ARCHITECTURE.md",
+  "doc_rev": "b2d323b",
+  "question_rev": "b2d323b",
+  "pointer": "\n# Architecture\n\nBefore changing code under `vncdotool/`, read `ARCHITECTURE.md`:\nthe module map, the data flow, and the rules each part relies on.\n",
+  "pointer_marker": "read `ARCHITECTURE.md`",
+  "pointer_block": "Before changing code under `vncdotool/`, read `ARCHITECTURE.md`:\nthe module map, the data flow, and the rules each part relies on.\n\n",
+  "mentions": [
+    [".vale.ini", "{README,ARCHITECTURE}.md", "README.md"],
+    ["Makefile", "docs, README, ARCHITECTURE and specs", "docs, README and specs"],
+    ["Makefile", "README.md ARCHITECTURE.md specs", "README.md specs"],
+    ["specs/docs-structure.md", "| `ARCHITECTURE.md` | map of the package | each module's job, the import direction, how bytes, commands and errors flow, the rules each part relies on, where a new piece plugs in; points at the spec that owns each subsystem |\n", ""],
+    ["specs/decoder-architecture.md", "`ARCHITECTURE.md` places the package in the framebuffer-update path;\nthis page owns", "This page owns"],
+    ["specs/security-handler-architecture.md", "`ARCHITECTURE.md` places the package in the\nhandshake; this page owns", "This page owns"]
+  ],
+  "models": ["sonnet", "haiku"],
+  "fixes": [
+    {"id": "v674", "base": "459d92e", "fix": "93110d5", "tests": ["tests/unit/test_client.py"],
+     "prompt": "In `VNCDoToolClient`, when `expect` refuses a reference image (for example because the PNG's stamped scale factor does not match the client's), the opened image is never closed and its file handle leaks; running with warnings enabled shows a ResourceWarning. The reference image should be closed whether it is accepted or refused."},
+    {"id": "v662", "base": "025fd83", "fix": "411a261", "tests": ["tests/unit/test_loggingproxy.py"],
+     "prompt": "`vnclog -s /path/to/vnc.sock` is accepted at start, but fails only when the first viewer connects: the viewer times out and vnclog logs `UnicodeEncodeError: 'idna' codec ... label too long`. `vncdo -s` accepts the same address and connects over the Unix socket. Make vnclog connect to a Unix socket server address as a Unix socket, the way vncdo does."},
+    {"id": "v658", "base": "411a261", "fix": "4126a6d", "tests": ["tests/unit/test_command.py"],
+     "prompt": "`-w`/`--warp` is not validated. `vncdo -w 0 pause 1` ends in a traceback (`ZeroDivisionError: float division by zero`) and exit 1. A negative factor is accepted, and the first `pause` it scales then fails with exit 30 (`-1.0 is not greater than or equal to 0 seconds`) after connecting; a run with no `pause` exits 0. Expected: any warp not greater than 0 exits 2 at parse time, before connecting, as `--timeout`, `--fuzz` and `--blur` already do. Update `docs/vncdo.md` with the fix."},
+    {"id": "v627", "base": "41ac1fc", "fix": "ee1fc23", "tests": ["tests/unit/test_client.py"],
+     "prompt": "`vncdo drag X Y` moves the pointer one pixel at a time with a pause after each pixel (`VNCDoToolClient.mouseDrag`), so a 400 px drag takes 80 s. `vncdo-mcp`'s `drag` tool covers any distance in a fixed number of steps (`DRAG_STEPS`) with a short pause each (`DRAG_STEP_PAUSE`). Decided: `mouseDrag`'s `step` parameter becomes the number of steps (default 10), not pixels per step. Every drag, including one shorter than 10 px, takes that many steps with the shared pause, so CLI and MCP drags share one pacing and one set of constants. A step count below 1 raises ValueError before the pointer moves. CLI `drag` keeps its move-only meaning. There is no compatibility mode for the old meaning of `step`. Update `docs/commands.md`."},
+    {"id": "v612", "base": "07f74cd", "fix": "58d706c", "tests": ["tests/unit/test_client.py"],
+     "prompt": "A pointer position that an RFB PointerEvent cannot carry (x or y outside 0-65535) or a mouse button outside 1-8 is stored on the client (`x`, `y`, `buttons`) before `struct.pack` raises, so a long-lived `api.connect()` session is left stuck with an unsendable position or a held button. Such input should raise ValueError before any client state changes; `mouseDrag` should check its target before its first step."},
+    {"id": "v575", "base": "cd695ec", "fix": "be66c34", "tests": ["tests/unit/test_client.py"],
+     "prompt": "`type`, `typefile` and `key` send each character above U+00FF as `ord(c)`. rfbproto defers keysym values to the X Window System, where Latin-1 keysyms equal the code point but every character above U+00FF is the Unicode keysym `0x01000000 + codepoint`; `ord(c)` instead lands on whatever legacy keysym shares the number. Decided: send characters above U+00FF as X11 Unicode keysyms. Latin-1 characters are unchanged. Update `docs/commands.md`."},
+    {"id": "v570", "base": "c0d8383", "fix": "5ef9c51", "tests": ["tests/unit/test_command.py"],
+     "prompt": "`vncdo type TEXT` sends `\\n` and `\\t` as keysyms 0x0a and 0x09, which are not the X keysyms for Return and Tab. `typefile` already maps them to Enter and Tab; `type` does not. Make `type` press Enter and Tab for a newline or tab, the way `typefile` does."},
+    {"id": "v559", "base": "5dc5951", "fix": "9a0db80", "tests": ["tests/unit/test_rfb.py"],
+     "prompt": "`RFBClient` reads the desktop-name length from ServerInit and waits for that many bytes with no upper bound, so a malicious server that declares a huge name makes the client buffer up to 4 GiB. Other server-declared lengths, such as the connection-failure reason, are already checked against the client's payload bound. Check the desktop-name length the same way, so an oversized name ends the connection with an error before anything is buffered."},
+    {"id": "v552", "base": "32c904d", "fix": "5a98fb8", "tests": ["tests/unit/test_decoder_cursor.py", "tests/unit/test_decoder_tight.py"],
+     "prompt": "Two server-declared sizes are not bounded before the client allocates for them. A Cursor pseudo-encoding rectangle's width and height come straight from the rectangle header, so a 65535x65535 cursor makes the client buffer about 17 GB. A Tight JPEG rectangle's image size is compared with the rectangle only after Pillow has decoded it, so a JFIF header patched to declare a large image makes a 16x8 rectangle allocate 192 MB. Bound both before allocating, as the other rectangle decoders already are."}
+  ],
+  "questions": [
+    {"id": "vq1", "covered": true, "q": "When using `vncdotool.api`, which thread executes client commands, and what happens to a call that exceeds its timeout?"},
+    {"id": "vq2", "covered": true, "q": "When the server sends its cursor shape with the Cursor pseudo-encoding, does the pointer appear in images saved by `capture`? Why or why not?"},
+    {"id": "vq3", "covered": true, "q": "In `vnclog`, which class writes the `.vdo` lines for the viewer's input, and how does it receive those events?"},
+    {"id": "vq4", "covered": true, "q": "If a server sends a malformed rectangle in a framebuffer update (for example, one larger than the framebuffer, or a corrupt zlib stream), how does the client react?"},
+    {"id": "vq5", "covered": true, "q": "A user subclasses `VNCDoToolClient` and overrides a method. Does the override take effect for the `vncdo` CLI and for `api.connect`, and how does it reach each?"},
+    {"id": "vq6", "covered": false, "q": "How does `vncdo -s` interpret `host:1`, `host::5901` and a bare `host`? Which TCP port does each connect to?"},
+    {"id": "vq7", "covered": false, "q": "How does `expect` decide that the screen matches a reference image, and what do `--fuzz` and `--blur` change about that decision?"},
+    {"id": "vq8", "covered": false, "q": "How does `vncdo key` combine modifiers in an argument like `ctrl-alt-del`, and in what order are the key-down and key-up events sent?"},
+    {"id": "vq9", "covered": false, "q": "How does `typefile` treat carriage returns, newlines and tabs in the file it types?"},
+    {"id": "vq10", "covered": false, "q": "With `--scale-down 2`, how are the coordinates a user gives to `move` or `click` mapped to the server's pixels, and what size are captures saved at?"}
+  ]
+}
