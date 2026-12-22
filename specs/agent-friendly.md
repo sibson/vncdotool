@@ -325,11 +325,12 @@ returns are in `docs/mcp.md`.
 
 By default every acting tool settles and then returns a screenshot, so one
 call acts and returns a fresh screenshot. With `screenshot=false` it does
-neither, so the agent keeps the screenshot, or calls `stable`, where the next
-action needs what this one changed. The settle is a `stable`, not a fixed
-sleep: it waits for a quiet window, so a slow repaint only takes longer; one
-that pauses mid-way for longer than the window needs a larger `settle` or an
-explicit `stable`.
+neither, only leaving a 50 ms gap before the next action, as `vncdo` leaves
+its `--delay`. So the agent keeps the screenshot, or calls `stable`, where
+the next action needs what this one changed. The settle is a `stable`, not a
+fixed sleep: it waits for a quiet window, so a slow repaint only takes
+longer; one that pauses mid-way for longer than the window needs a larger
+`settle` or an explicit `stable`.
 
 No batch call in v1. An agent batches by calling several tools in one turn,
 with `screenshot=false` where the next one does not need the effect. That

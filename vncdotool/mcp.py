@@ -43,6 +43,7 @@ except ImportError:
     HAVE_MCP = False
 
 SETTLE = 0.5
+ACTION_GAP = 0.05
 # Tool metadata from Claude Code's MCP docs: it loads the tool at session start.
 # Without it, Claude Code hides the tool until the model searches for it.
 ALWAYS_LOAD = {"anthropic/alwaysLoad": True}
@@ -287,6 +288,7 @@ class Session:
     def after_action(self, settle: float, screenshot: bool) -> Acted:
         self.unconfirmed = True
         if not screenshot:
+            self.client().pause(ACTION_GAP)
             return None
         settled = True
         if settle > 0:
@@ -313,6 +315,7 @@ class Session:
         client.mouseMove(x, y)
         self.unconfirmed = True
         sx, sy = client.pointer
+        client.pause(ACTION_GAP)
         return {"x": sx, "y": sy}
 
     def click(self, x: int, y: int, button: int, count: int, settle: float, screenshot: bool) -> Acted:

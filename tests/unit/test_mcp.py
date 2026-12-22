@@ -29,6 +29,7 @@ from vncdotool.client import (
 from vncdotool.command import AUTO_SCALE_BOX, ExitStatus
 from vncdotool.keys import UnknownKeyError
 from vncdotool.mcp import (
+    ACTION_GAP,
     DESCRIPTIONS,
     PROXY_MARGIN,
     Config,
@@ -128,6 +129,16 @@ class TestSession(unittest.TestCase):
         self.assertIn(("mousePress", 1), self.fake.calls)
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
 
+    def test_an_action_nobody_waits_for_leaves_a_gap_before_the_next(self) -> None:
+        self.session.key("a", 1, 0.5, False)
+        self.session.move(1, 1)
+        self.session.key("b", 1, 0.5, False)
+        self.assertEqual(self.fake.calls[1:], [
+            ("keyPress", "a"), ("pause", ACTION_GAP),
+            ("mouseMove", 1, 1), ("pause", ACTION_GAP),
+            ("keyPress", "b"), ("pause", ACTION_GAP),
+        ])
+
     def test_an_unknown_key_sends_nothing(self) -> None:
         with self.assertRaisesRegex(UnknownKeyError, r'^unknown key "Foo": '):
             self.session.key("ctrl-Foo", 1, 0, False)
@@ -149,12 +160,12 @@ class TestSession(unittest.TestCase):
         self.session.drag(1, 2, 11, 12, 1, 0, False)
         self.assertEqual(
             self.fake.calls[1:],
-            [("mouseMove", 1, 2), ("mouseDown", 1), ("mouseDrag", 11, 12), ("mouseUp", 1)],
+            [("mouseMove", 1, 2), ("mouseDown", 1), ("mouseDrag", 11, 12), ("mouseUp", 1), ("pause", ACTION_GAP)],
         )
 
     def test_a_key_count_presses_that_many_times(self) -> None:
         self.session.key("right", 3, 0, False)
-        self.assertEqual(self.fake.calls[1:], [("keyPress", "right")] * 3)
+        self.assertEqual(self.fake.calls[1:], [("keyPress", "right")] * 3 + [("pause", ACTION_GAP)])
 
     def test_typed_text_presses_named_keys_for_newline_and_minus(self) -> None:
         self.session.type_("a-\n", 0, False)
@@ -164,7 +175,7 @@ class TestSession(unittest.TestCase):
     def test_a_secret_is_typed_by_name(self) -> None:
         session = session_for(self.fake, secrets=Secrets(values={"LOGIN": "hunter2"}))
         session.type_secret("LOGIN", 0, False)
-        self.assertEqual(self.fake.calls[1:], [("typeSecret", "hunter2")])
+        self.assertEqual(self.fake.calls[1:], [("typeSecret", "hunter2"), ("pause", ACTION_GAP)])
 
     def test_an_undeclared_secret_connects_to_nothing(self) -> None:
         connect = mock.Mock()

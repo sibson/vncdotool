@@ -87,8 +87,9 @@ claude mcp add vncdotool -e VNCDOTOOL_SECRET_LOGIN=hunter2 -- uvx --from 'vncdot
 A region is `[x, y, width, height]`. Every acting tool takes
 `screenshot=true` and `settle=0.5`: after acting it waits until the screen
 has gone `settle` seconds without changing, then returns a screenshot. With
-`screenshot=false` it returns at once: `settle` applies only with a
-screenshot.
+`screenshot=false` it returns after 50 ms: `settle` applies only with a
+screenshot. `move` leaves the same gap. Most apps move the focus within it;
+opening a menu often takes longer.
 
 To batch, call several tools in one turn, with `screenshot=false` on each
 whose effect the next one does not need. Leave the screenshot on, or call
