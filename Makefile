@@ -29,10 +29,10 @@ help:
 	@echo "docs:		build documentation"
 	@echo "prose-lint:	check docs, README, ARCHITECTURE and specs with vale"
 	@echo "release-preview:	show the CHANGELOG entries the next release will write"
-	@echo "release:	open the release PR (BUMP=minor or BUMP=major; default patch)"
+	@echo "release:	open the release PR (BUMP=minor or BUMP=major for a larger release)"
 	@echo "release-tag:	tag the merged release, which publishes it"
 
-BUMP ?= patch
+BUMP ?= stable
 UV_VERSION = uv version --no-sync
 VERSION := $(shell $(UV_VERSION) --bump $(BUMP) --dry-run --short 2>/dev/null)
 
@@ -69,18 +69,24 @@ release: release-check
 	git rm -q 'changes.d/*.txt'
 	git add pyproject.toml uv.lock CHANGELOG.md debian/changelog docs/upgrading.md
 	git commit -m "Release $(VERSION)"
+	$(UV_VERSION) --bump patch --bump dev=0
+	git commit -m "Start $$($(UV_VERSION) --short)" pyproject.toml uv.lock
 	git push -u origin release/v$(VERSION)
 	gh pr create --base main --head release/v$(VERSION) --title "Release $(VERSION)" \
 		--body "After this merges, run \`make release-tag\` to publish $(VERSION)."
+	gh pr merge --auto --merge release/v$(VERSION)
 
 .PHONY: release-tag
 release-tag:
 	git fetch --tags origin
-	@sha=$$(git log -1 --format=%H -G'^version = ' origin/main -- pyproject.toml) && \
+	@sha=$$(git log -1 --no-merges --format=%H --grep='^Release [0-9.]*$$' origin/main) && \
+	if test -z "$$sha"; then \
+		echo "no release commit on main; has the release PR merged, without a squash?"; exit 1; \
+	fi && \
 	version=$$(git show $$sha:pyproject.toml | awk -F'"' '/^version = / { print $$2; exit }') && \
 	test -n "$$version" && \
 	if git rev-parse -q --verify "refs/tags/v$$version" >/dev/null; then \
-		echo "v$$version is already tagged; has the release PR merged?"; exit 1; \
+		echo "v$$version is already tagged; has the release PR merged, without a squash?"; exit 1; \
 	fi && \
 	echo "tagging $$sha as v$$version" && \
 	git tag -a "v$$version" -m "Release $$version" $$sha && \

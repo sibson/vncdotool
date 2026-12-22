@@ -139,13 +139,16 @@ we do about it.
 
 From an up-to-date, clean `main`:
 
-1. `make release` for a patch release, or `make release BUMP=minor` or
-   `BUMP=major`. It opens a pull request that sets the version in
-   `pyproject.toml` and folds `changes.d/` into `CHANGELOG.md` (preview with
-   `make release-preview`).
-1. Merge the pull request once CI passes.
-1. `make release-tag`. It tags the commit that set the version, and the tag
-   makes `publish.yml` upload to PyPI and create the GitHub release.
+1. `make release` for the version `main` is heading to, or
+   `make release BUMP=minor` or `BUMP=major` for a larger one. It opens a pull
+   request with two commits. The first sets the version in `pyproject.toml`
+   and folds `changes.d/` into `CHANGELOG.md` (preview with
+   `make release-preview`); the second moves on to the next `.dev0`. The pull
+   request lands as a merge commit once CI passes. Do not squash it: the first
+   commit is the one that gets tagged.
+1. `make release-tag` after that merge. It tags the release commit, and the
+   tag makes `publish.yml` upload to PyPI and create the GitHub release.
 1. blog post/twitter
 
-Between releases `main` carries the last released version.
+Between releases `main` carries `X.Y.Z.dev0`, where `X.Y.Z` is the lowest
+version the next release can have.
