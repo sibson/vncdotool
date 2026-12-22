@@ -325,17 +325,18 @@ returns are in `docs/mcp.md`.
 
 By default every acting tool settles and then returns a screenshot, so one
 call acts and returns a fresh screenshot. With `screenshot=false` it does
-neither, and the agent calls `stable` where the next action needs what this
-one changed. The settle is a `stable`, not a fixed sleep: it waits for a
-quiet window, so a slow repaint only takes longer; one that pauses mid-way
-for longer than the window needs a larger `settle` or an explicit `stable`.
+neither, so the agent keeps the screenshot, or calls `stable`, where the next
+action needs what this one changed. The settle is a `stable`, not a fixed
+sleep: it waits for a quiet window, so a slow repaint only takes longer; one
+that pauses mid-way for longer than the window needs a larger `settle` or an
+explicit `stable`.
 
 No batch call in v1. An agent batches by calling several tools in one turn,
-each but the last with `screenshot=false`, which saves the round trips and
-keeps an error naming the action that failed. Rejected for now: an
-`actions` array as in OpenAI's computer tool and claude-kvm's queue; one
-result for several actions hides which went wrong. It can be added later
-without breaking a caller.
+with `screenshot=false` where the next one does not need the effect. That
+saves the round trips and keeps an error naming the action that failed.
+Rejected for now: an `actions` array as in OpenAI's computer tool and
+claude-kvm's queue; one result for several actions hides which went wrong.
+It can be added later without breaking a caller.
 
 **Configuration, not tool arguments, for the target.** Server address,
 password and TLS options come from the launch command or `VNCDOTOOL_*`

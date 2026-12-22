@@ -86,15 +86,15 @@ claude mcp add vncdotool -e VNCDOTOOL_SECRET_LOGIN=hunter2 -- uvx --from 'vncdot
 
 A region is `[x, y, width, height]`. Every acting tool takes
 `screenshot=true` and `settle=0.5`: after acting it waits until the screen
-has gone `settle` seconds without changing, then returns a screenshot. To
-batch, call several tools in one turn, each but the last with
-`screenshot=false`, which sends the action and returns at once: `settle`
-applies only with a screenshot.
+has gone `settle` seconds without changing, then returns a screenshot. With
+`screenshot=false` it returns at once: `settle` applies only with a
+screenshot.
 
-Call `stable` between two actions when the second needs what the first
-changes on the screen: a click that moves the focus, or anything that opens
-or closes a menu, dialog or page. Input sent straight after can be lost.
-Typing into a field that already has the focus needs no `stable`.
+To batch, call several tools in one turn, with `screenshot=false` on each
+whose effect the next one does not need. Leave the screenshot on, or call
+`stable` next, for a click that moves the focus and for anything that opens or
+closes a menu, dialog or page. Input sent straight after one of those can be
+lost, and a slow app takes longer to be ready for it.
 
 If one action of a batch fails, those after it still run: text meant for a
 field that was never clicked goes wherever the focus was. Check the last
@@ -125,7 +125,10 @@ A failed tool returns an error result whose text is
 [`vncdo --json`](vncdo.md#-json): `kind` is the name of
 the [exit status](vncdo.md#exit-status) `vncdo` would give for the same
 failure, and `command` the tool call, with `type`'s text left out. After a connection failure, or once the
-server closes the connection, the next call connects again.
+server closes the connection, the next call connects again. If the
+connection was lost after an action with `screenshot=false`, that next call
+fails with `CONNECTION_LOST` instead, since the action may never have
+arrived, and the one after it connects.
 
 The server never prompts, since stdin carries MCP. A server that asks for
 a credential the configuration lacks, such as the username macOS Screen
@@ -164,4 +167,7 @@ claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver -
 An agent that should leave a replayable test appends each `vdo` once the
 step has worked to `DIR/test.vdo`, under a `scale-down` line giving the
 server's `--scale-down` value (`scale-down auto` by default), and
-`vncdo -C DIR test.vdo` replays it with no model in the loop.
+`vncdo -C DIR test.vdo` replays it with no model in the loop. The line of
+a step that passed `screenshot=false` has no wait, so add a `stable` after it
+if a later step needs its effect, even when the live run did without: `vncdo`
+leaves only its [`--delay`](vncdo.md#-delay) between commands.

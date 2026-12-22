@@ -61,12 +61,13 @@ RECONNECT_AFTER = frozenset({
 INSTRUCTIONS = (
     "Drives one machine over VNC. Acting tools return a screenshot taken once the screen has gone "
     "`settle` seconds without changing; with screenshot=false they return at once, without waiting. When you "
-    "already know the next few actions, call them together in one turn, each but the last with screenshot=false, "
-    "and call stable after any action whose effect the next one needs: a click that moves the focus, or anything "
-    "that opens or closes a menu, dialog or page. Typing into a field that already has the focus needs none. "
-    "They run in order, the rest still running if one fails, and the last one's screenshot shows the result; if "
-    "it returns none, call screenshot. Coordinates are in the screenshot's pixels. Each tool that acts returns "
-    "`vdo`, the step as a line of a vncdo script that replays it."
+    "already know the next few actions, call them together in one turn. Pass screenshot=false only where the next "
+    "action does not need what this one changes, such as typing into a field that already has the focus and then "
+    "clicking elsewhere. An action that moves the focus, such as clicking a field to type into it, or that opens "
+    "or closes a menu, dialog or page keeps its screenshot: input sent straight after it would be lost. They run in "
+    "order, the rest still running if one fails, and the last one's screenshot shows the result; if it returns "
+    "none, call screenshot. Coordinates are in the screenshot's pixels. Each tool that acts returns `vdo`, the "
+    "step as a line of a vncdo script that replays it."
 )
 
 DESCRIPTIONS = {
@@ -196,6 +197,7 @@ class Session:
         self.config = config
         self._connect = connect
         self.proxy: Any = None
+        self.unconfirmed = False
 
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
@@ -210,7 +212,13 @@ class Session:
 
     def client(self) -> Any:
         if self.proxy is not None and self.proxy.factory.lost:
+            unconfirmed = self.unconfirmed
             self.forget()
+            if unconfirmed:
+                raise ConnectionLostError(
+                    "connection lost after the last action, which may not have reached the server; "
+                    "the next call connects again"
+                )
         if self.proxy is None:
             proxy = self._connect(
                 self.config.server,
@@ -229,6 +237,7 @@ class Session:
 
     def forget(self) -> None:
         proxy, self.proxy = self.proxy, None
+        self.unconfirmed = False
         if proxy is not None:
             drop(proxy)
 
@@ -266,6 +275,7 @@ class Session:
             client.captureRegion(out, *region, timeout=self.config.timeout or None)
         else:
             client.captureScreen(out, timeout=self.config.timeout or None)
+        self.unconfirmed = False
         width, height = client.captured_size
         shot = Shot(out.getvalue(), width, height, client.scale_factor)
         if path is not None:
@@ -276,6 +286,7 @@ class Session:
 
     def after_action(self, settle: float, screenshot: bool) -> Acted:
         if not screenshot:
+            self.unconfirmed = True
             return None
         settled = True
         if settle > 0:
@@ -363,6 +374,7 @@ class Session:
     def resize(self, width: int, height: int) -> dict[str, Any]:
         client = self.client()
         client.resizeScreen(width, height, timeout=self.config.timeout or None)
+        self.unconfirmed = False
         protocol = client.protocol
         return {"width": protocol.width, "height": protocol.height, "scale_factor": client.scale_factor}
 

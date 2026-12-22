@@ -112,7 +112,7 @@ class TestSession(unittest.TestCase):
         self.assertIn(("mouseMove", 10, 20), self.fake.calls)
         self.assertIn(("mousePress", 1), self.fake.calls)
         self.assertIn(("stableScreen", 0.5, 60.0), self.fake.calls)
-        assert shot is not None and not isinstance(shot, dict)
+        assert shot is not None
         self.assertEqual((shot.width, shot.height, shot.scale_factor, shot.settled), (128, 96, 2, True))
 
     def test_a_triple_click_presses_three_times(self) -> None:
@@ -141,7 +141,7 @@ class TestSession(unittest.TestCase):
     def test_a_settle_that_times_out_keeps_the_action_and_says_so(self) -> None:
         self.fake.never_settles = True
         shot = self.session.click(1, 1, 1, 1, 0.5, True)
-        assert shot is not None and not isinstance(shot, dict)
+        assert shot is not None
         self.assertIs(shot.settled, False)
         self.assertIn(("mousePress", 1), self.fake.calls)
 
@@ -558,6 +558,30 @@ class TestServer(unittest.TestCase):
         drop.assert_called_once_with(first)
         self.assertNotIn(("keyPress", "a"), first.calls)
         self.assertIn(("keyPress", "a"), second.calls)
+
+    def test_a_connection_lost_after_an_action_nobody_waited_for_is_reported_once(self) -> None:
+        first, second = FakeClient(), FakeClient()
+        clients = [first, second]
+        session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
+        session.key("a", 1, 0.5, False)
+        first.factory.lost = True
+        with mock.patch("vncdotool.mcp.drop") as drop:
+            with self.assertRaisesRegex(ConnectionLostError, "may not have reached the server"):
+                session.key("b", 1, 0.5, False)
+            session.key("c", 1, 0.5, False)
+        drop.assert_called_once_with(first)
+        self.assertEqual([call for call in second.calls if call[0] == "keyPress"], [("keyPress", "c")])
+
+    def test_a_connection_lost_after_a_screenshot_is_reopened_without_an_error(self) -> None:
+        first, second = FakeClient(), FakeClient()
+        clients = [first, second]
+        session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
+        session.key("a", 1, 0.5, False)
+        session.shot()
+        first.factory.lost = True
+        with mock.patch("vncdotool.mcp.drop"):
+            session.key("b", 1, 0.5, False)
+        self.assertIn(("keyPress", "b"), second.calls)
 
     def test_a_call_the_proxy_gave_up_on_reconnects(self) -> None:
         first, second = FakeClient(), FakeClient()
