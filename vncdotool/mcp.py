@@ -11,7 +11,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Union
+from typing import Any, Callable, Optional
 
 from twisted.internet import reactor
 from twisted.internet.interfaces import IReactorThreads
@@ -43,6 +43,9 @@ except ImportError:
     HAVE_MCP = False
 
 SETTLE = 0.5
+# Text typed after the click that focused its field arrived 10 times in 10 with
+# this gap and 9 in 10 with 20 ms, on the eval desktop held to a quarter of a CPU.
+ACTION_GAP = 0.05
 # Tool metadata from Claude Code's MCP docs: it loads the tool at session start.
 # Without it, Claude Code hides the tool until the model searches for it.
 ALWAYS_LOAD = {"anthropic/alwaysLoad": True}
@@ -54,13 +57,20 @@ RECONNECT_AFTER = frozenset({
     ExitStatus.PROTOCOL_ERROR,
 })
 
+# Claude Code runs each call of a turn as the model finishes writing it, about
+# 200 ms apart. A client that sends the calls together leaves only ACTION_GAP
+# between them. On the eval desktop held to a quarter of a CPU, picking from a
+# dropdown worked at most 4 times in 10 even with 100 ms.
 INSTRUCTIONS = (
     "Drives one machine over VNC. Acting tools return a screenshot taken once the screen has gone "
-    "`settle` seconds without changing; when you already know the next few actions, such as clicking a "
-    "field, typing into it and pressing a key, call them together in one turn, each but the last with "
-    "screenshot=false. They run in order, the rest still running if one fails, and the last one's screenshot "
-    "shows the result; if it returns none, call screenshot. Coordinates are in the screenshot's pixels. Each tool "
-    "that acts returns `vdo`, the step as a line of a vncdo script that replays it."
+    "`settle` seconds without changing; with screenshot=false they return without waiting for it. When you "
+    "already know the next few actions, call them together in one turn. Pass screenshot=false only where the next "
+    "action does not need what this one changes, such as typing into a field that already has the focus and then "
+    "clicking elsewhere. An action that moves the focus, such as clicking a field to type into it, or that opens "
+    "or closes a menu, dialog or page keeps its screenshot: input sent straight after it can be lost. They run in "
+    "order, the rest still running if one fails, and the last one's screenshot shows the result; if it returns "
+    "none, call screenshot. Coordinates are in the screenshot's pixels. Each tool that acts returns `vdo`, the "
+    "step as a line of a vncdo script that replays it."
 )
 
 DESCRIPTIONS = {
@@ -81,7 +91,7 @@ DESCRIPTIONS = {
 }
 
 
-Acted = Union["Shot", dict[str, bool], None]
+Acted = Optional["Shot"]
 
 
 class UsageError(ValueError):
@@ -151,10 +161,6 @@ def vdo_line(*commands: list[Any]) -> str:
     )
 
 
-def unsettled(value: Any) -> bool:
-    return (value.settled if isinstance(value, Shot) else value) is False or value == {"settled": False}
-
-
 def click_script(x: int, y: int, button: int, count: int) -> list[list[Any]]:
     script: list[list[Any]] = [["dclick" if count > 1 else "click", button, x, y]]
     if count == 3:
@@ -194,6 +200,7 @@ class Session:
         self.config = config
         self._connect = connect
         self.proxy: Any = None
+        self.unconfirmed = False
 
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
@@ -208,7 +215,13 @@ class Session:
 
     def client(self) -> Any:
         if self.proxy is not None and self.proxy.factory.lost:
+            unconfirmed = self.unconfirmed
             self.forget()
+            if unconfirmed:
+                raise ConnectionLostError(
+                    "connection lost after the last action, which may not have reached the server; "
+                    "the next call connects again"
+                )
         if self.proxy is None:
             proxy = self._connect(
                 self.config.server,
@@ -227,6 +240,7 @@ class Session:
 
     def forget(self) -> None:
         proxy, self.proxy = self.proxy, None
+        self.unconfirmed = False
         if proxy is not None:
             drop(proxy)
 
@@ -264,6 +278,7 @@ class Session:
             client.captureRegion(out, *region, timeout=self.config.timeout or None)
         else:
             client.captureScreen(out, timeout=self.config.timeout or None)
+        self.unconfirmed = False
         width, height = client.captured_size
         shot = Shot(out.getvalue(), width, height, client.scale_factor)
         if path is not None:
@@ -273,6 +288,10 @@ class Session:
         return shot
 
     def after_action(self, settle: float, screenshot: bool) -> Acted:
+        self.unconfirmed = True
+        if not screenshot:
+            self.client().pause(ACTION_GAP)
+            return None
         settled = True
         if settle > 0:
             try:
@@ -281,11 +300,9 @@ class Session:
                 raise
             except TimeoutError:
                 settled = False
-        if screenshot:
-            shot = self.shot()
-            shot.settled = settled
-            return shot
-        return None if settled else {"settled": False}
+        shot = self.shot()
+        shot.settled = settled
+        return shot
 
     def on_screen(self, client: Any, *points: tuple[int, int]) -> None:
         width = client.protocol.width // client.scale_factor
@@ -298,7 +315,9 @@ class Session:
         client = self.client()
         self.on_screen(client, (x, y))
         client.mouseMove(x, y)
+        self.unconfirmed = True
         sx, sy = client.pointer
+        client.pause(ACTION_GAP)
         return {"x": sx, "y": sy}
 
     def click(self, x: int, y: int, button: int, count: int, settle: float, screenshot: bool) -> Acted:
@@ -382,7 +401,7 @@ def build_server(session: Session) -> Any:
             if value.saved is not None:
                 summary["saved"] = value.saved
         if script:
-            if settle > 0 and not unsettled(value):
+            if settle > 0 and isinstance(value, Shot) and value.settled:
                 script = [*script, ["stable", settle]]
             summary = {**(summary or {}), "vdo": vdo_line(*script)}
         if summary is not None:

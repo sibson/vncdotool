@@ -1,0 +1,3 @@
+`vncdo-mcp` tools called with `screenshot=false` return without waiting for
+the screen to settle; leave the screenshot on when the next action needs
+what this one changes (@sibson, #651)
