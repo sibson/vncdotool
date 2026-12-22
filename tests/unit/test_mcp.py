@@ -572,6 +572,20 @@ class TestServer(unittest.TestCase):
         drop.assert_called_once_with(first)
         self.assertEqual([call for call in second.calls if call[0] == "keyPress"], [("keyPress", "c")])
 
+    def test_a_connection_lost_before_the_settle_wait_is_reported(self) -> None:
+        fake = FakeClient()
+        fake.keyPress = mock.Mock(side_effect=lambda key: setattr(fake.factory, "lost", True))
+        with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
+            session_for(fake).key("a", 1, 0.5, True)
+
+    def test_a_connection_lost_after_a_move_is_reported(self) -> None:
+        fake = FakeClient()
+        session = session_for(fake)
+        session.move(1, 1)
+        fake.factory.lost = True
+        with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
+            session.key("a", 1, 0.5, False)
+
     def test_a_connection_lost_after_a_screenshot_is_reopened_without_an_error(self) -> None:
         first, second = FakeClient(), FakeClient()
         clients = [first, second]

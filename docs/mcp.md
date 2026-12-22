@@ -126,8 +126,8 @@ A failed tool returns an error result whose text is
 the [exit status](vncdo.md#exit-status) `vncdo` would give for the same
 failure, and `command` the tool call, with `type`'s text left out. After a connection failure, or once the
 server closes the connection, the next call connects again. If the
-connection was lost after an action with `screenshot=false`, that next call
-fails with `CONNECTION_LOST` instead, since the action may never have
+connection was lost after a `move` or an action with `screenshot=false`, that
+next call fails with `CONNECTION_LOST` instead, since the action may never have
 arrived, and the one after it connects.
 
 The server never prompts, since stdin carries MCP. A server that asks for

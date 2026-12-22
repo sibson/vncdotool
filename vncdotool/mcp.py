@@ -64,7 +64,7 @@ INSTRUCTIONS = (
     "already know the next few actions, call them together in one turn. Pass screenshot=false only where the next "
     "action does not need what this one changes, such as typing into a field that already has the focus and then "
     "clicking elsewhere. An action that moves the focus, such as clicking a field to type into it, or that opens "
-    "or closes a menu, dialog or page keeps its screenshot: input sent straight after it would be lost. They run in "
+    "or closes a menu, dialog or page keeps its screenshot: input sent straight after it can be lost. They run in "
     "order, the rest still running if one fails, and the last one's screenshot shows the result; if it returns "
     "none, call screenshot. Coordinates are in the screenshot's pixels. Each tool that acts returns `vdo`, the "
     "step as a line of a vncdo script that replays it."
@@ -285,8 +285,8 @@ class Session:
         return shot
 
     def after_action(self, settle: float, screenshot: bool) -> Acted:
+        self.unconfirmed = True
         if not screenshot:
-            self.unconfirmed = True
             return None
         settled = True
         if settle > 0:
@@ -311,6 +311,7 @@ class Session:
         client = self.client()
         self.on_screen(client, (x, y))
         client.mouseMove(x, y)
+        self.unconfirmed = True
         sx, sy = client.pointer
         return {"x": sx, "y": sy}
 
