@@ -484,6 +484,15 @@ description, round trip and screenshot gallery as Tier 1 via
   seconds (3 by default), so every session against it starts that much
   later, captures included. Fence is not
   supported: a ClientFence makes it drop all later input.
+- Super, Alt and Hyper arrive as Command, and Meta as Option. Mode_switch
+  and ISO_Level3_Shift do nothing. A character is turned into the key and
+  modifiers that type it on the Mac's layout, and the held Option and Shift
+  are replaced by those unless Command is down: Meta with `x` arrives as a
+  bare `x`, while U+2248 (`≈`) arrives as Option-x with no modifier sent.
+  Named keys such as the arrows keep Option and Shift. Recorded by an
+  AppKit window logging its key events, on the Intel runners for macOS 15
+  (modifiers and letters) and macOS 26 (all of it); Apple silicon was not
+  measured.
 
 *Graduation into Phase 0 proper:* both jobs run under the preceding
 change-triggered policy as full type+capture checks with real screen

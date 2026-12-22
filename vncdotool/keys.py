@@ -174,9 +174,16 @@ X_KEY_NAMES = {
     "meta_r": Key.MetaRight,
 }
 
+MAC_KEY_NAMES = {
+    "cmd": Key.Super_L,
+    "command": Key.Super_L,
+    "option": Key.MetaLeft,
+}
+
 KEY_NAMES: dict[str, int] = {
     **{key.name.lower(): key for key in Key},
     **X_KEY_NAMES,
+    **MAC_KEY_NAMES,
     **KEYMAP,
     "plus": ord('+'),
 }
