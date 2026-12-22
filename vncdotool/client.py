@@ -92,46 +92,6 @@ class ConnectionLostError(VNCDoException):
     still waiting on the server"""
 
 
-class _TextCursor:
-    LARGEST_IN_PIXELS = (32, 64)
-
-    def __init__(self, fuzz: int, blur: int) -> None:
-        self.fuzz = fuzz
-        self.blur = blur
-        self.last_box: imagematch.Box | None = None
-        self.before: Image.Image | None = None
-        self.masked: imagematch.Box | None = None
-        self.pictures: list[Image.Image] = []
-
-    def mask(self, frame: Image.Image) -> imagematch.Box | None:
-        if self.masked and self.pictures and not self._isOneOf(frame.crop(self.masked), self.pictures):
-            self.masked = None
-        return self.masked
-
-    def blinked(self, box: imagematch.Box, old: Image.Image, new: Image.Image) -> bool:
-        width, height = box[2] - box[0], box[3] - box[1]
-        before = self.before if box == self.last_box else None
-        self.last_box, self.before = box, old.crop(box)
-
-        if before is not None and width <= self.LARGEST_IN_PIXELS[0] and height <= self.LARGEST_IN_PIXELS[1]:
-            fading_bar = height >= 3 * width
-            if fading_bar or self._isOneOf(new.crop(box), [before]):
-                self.masked = box
-                self.pictures = [] if fading_bar else [before, self.before]
-                return True
-
-        if self.masked and self._overlap(self.masked, box):
-            self.masked = None
-        return False
-
-    def _isOneOf(self, picture: Image.Image, known: list[Image.Image]) -> bool:
-        return any(imagematch.matches(picture, other, self.fuzz, self.blur) for other in known)
-
-    @staticmethod
-    def _overlap(a: imagematch.Box, b: imagematch.Box) -> bool:
-        return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
-
-
 class _StableWatch:
     """Bookkeeping for one :meth:`VNCDoToolClient.stableScreen` call.
 
@@ -139,6 +99,8 @@ class _StableWatch:
     moved the screen further than ``fuzz`` since the last change, a blinking
     text cursor aside.
     """
+
+    LARGEST_CURSOR_IN_PIXELS = (32, 64)
 
     def __init__(
         self,
@@ -154,7 +116,7 @@ class _StableWatch:
         self.blur = blur
         self.render = render
         self.baseline: Image.Image | None = None
-        self.cursor = _TextCursor(fuzz, blur)
+        self.before_baseline: Image.Image | None = None
         self.settled: Deferred = Deferred(client._cancelRefresh)
         self.timer: Any = None
 
@@ -187,12 +149,25 @@ class _StableWatch:
             self.baseline = frame
             self._restart()
         else:
-            box = imagematch.changed_box(frame, self.baseline, self.fuzz, self.blur, self.cursor.mask(frame))
+            box = self._changed(self.baseline, frame)
             if box is not None:
-                if not self.cursor.blinked(box, self.baseline, frame):
+                if not self._isCursorBlink(box, self.baseline, frame):
                     self._restart()
-                self.baseline = frame
+                self.before_baseline, self.baseline = self.baseline, frame
         self._request(incremental=True)
+
+    def _changed(self, old: Image.Image, new: Image.Image) -> imagematch.Box | None:
+        return imagematch.changed_box(new, old, self.fuzz, self.blur)
+
+    def _isCursorBlink(self, box: imagematch.Box, old: Image.Image, new: Image.Image) -> bool:
+        width, height = box[2] - box[0], box[3] - box[1]
+        max_width, max_height = self.LARGEST_CURSOR_IN_PIXELS
+        if self.before_baseline is None or width > max_width or height > max_height:
+            return False
+        fading_bar = height >= 3 * width
+        if fading_bar:
+            return self._changed(self.before_baseline, old) == box
+        return self._changed(self.before_baseline, new) is None
 
     def _restart(self) -> None:
         if self.timer is not None and self.timer.active():

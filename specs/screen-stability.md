@@ -63,8 +63,8 @@ about — `rcapture` appends its geometry after the base command's arguments,
 
 ## What "unchanged" compares
 
-`imagematch.matches(frame, baseline, fuzz, blur)` is the comparison `expect`
-uses, run against the previous frame instead of against a file. See
+`imagematch.changed_box` is the comparison `expect` uses, through `matches`, run
+against the last frame that changed instead of against a file. See
 [expect-matching.md](expect-matching.md) for the metric and the measurements
 behind it.
 
@@ -112,7 +112,7 @@ marker for it.
 
 RFB reports the mouse pointer but not the text cursor, so a cursor has to be
 recognised from the pixels it changes. `imagematch.changed_box` gives the box
-around every pixel that moved further than FUZZ, and `_TextCursor` calls the
+around every pixel that moved further than FUZZ, and `_StableWatch` calls the
 change a blink when that box is at most 32x64 pixels, is the same box as the
 change before it, and either:
 
@@ -120,15 +120,17 @@ change before it, and either:
 - is at least three times as high as it is wide: a bar. macOS fades its bar
   through more shades than repeat within a short window.
 
-From then on the comparison skips that box, so a change elsewhere in the same
-update as a blink is still seen for what it is. The box stops being skipped when
-a change overlaps it, or when a block shows anything but its two pictures: a
-spinner may start where the cursor was.
-
 The first blink in a place restarts the window, since nothing yet tells it from
-a late letter. RFB reports neither font size nor display scaling, so the size
-limit is a fixed number of the server's pixels, whatever `--scale-down` is. A
-larger cursor restarts the window every time.
+a late letter. So does the first blink after any other change, because only the
+last two changes are compared. Remembering the cursor and leaving its box out of
+the comparison would avoid that, but needs rules for when to look there again: a
+spinner may start where the cursor was. The cost of not doing it is a late
+answer, never an early one: usually one blink, but `stable 1` took 13 s in a
+simulation where something else changed every 1.03 s.
+
+RFB reports neither font size nor display scaling, so the size limit is a fixed
+number of the server's pixels, whatever `--scale-down` is. A larger cursor
+restarts the window every time.
 
 On macOS 15, an idle TextEdit window changed 87 times in 12 s, always the same
 2x13 box, with no gap longer than 0.65 s. Without this rule `stable 1` never

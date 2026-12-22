@@ -82,15 +82,10 @@ def fuzz_for_format(pixel_format: pixelformat.PixelFormat) -> int:
     return bound_for_channels(pixelformat.channel_tolerance(pixel_format))
 
 
-def changed_box(
-    actual: Image.Image, expected: Image.Image, fuzz: int, blur: int = 0, skip: Box | None = None
-) -> Box | None:
+def changed_box(actual: Image.Image, expected: Image.Image, fuzz: int, blur: int = 0) -> Box | None:
     if actual.size != expected.size:
         return (0, 0, *actual.size)
     actual, expected = actual.convert("RGB"), expected.convert("RGB")
-    if skip is not None:
-        expected = expected.copy()
-        expected.paste(actual.crop(skip), skip)
     difference = ImageChops.difference(actual, expected)
     differs = difference.getbbox()
     if differs is None or fuzz == blur == 0:

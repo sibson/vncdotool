@@ -1525,13 +1525,7 @@ class TestScreenSharingInputWait(TestCase):
         self.assertEqual(self.sent(), b"")
 
 
-class TestStableScreen(TestCase):
-    """`stable` waits out a window in which nothing changed.
-
-    A `Clock` stands in for the reactor so the window can be advanced without
-    running one.
-    """
-
+class ClockedClient(TestCase):
     def setUp(self) -> None:
         self.clock = Clock()
         patcher = mock.patch("vncdotool.client.reactor", self.clock)
@@ -1543,6 +1537,14 @@ class TestStableScreen(TestCase):
         self.client.factory = mock.Mock()
         self.client.framebufferUpdateRequest = mock.Mock()
         self.client.screen = Image.new("RGB", (4, 4), "black")
+
+
+class TestStableScreen(ClockedClient):
+    """`stable` waits out a window in which nothing changed.
+
+    A `Clock` stands in for the reactor so the window can be advanced without
+    running one.
+    """
 
     def waitStable(self, seconds, fuzz, region=None):
         d = (
@@ -1685,20 +1687,12 @@ class TestStableScreen(TestCase):
         assert len(fired) == 1
 
 
-class TestStablePastATextCursor(TestCase):
+class TestStablePastATextCursor(ClockedClient):
     BAR = (40, 20, 42, 33)
     CELL = (40, 20, 48, 36)
 
     def setUp(self) -> None:
-        self.clock = Clock()
-        patcher = mock.patch("vncdotool.client.reactor", self.clock)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-        self.client = VNCDoToolClient()
-        self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock()
-        self.client.framebufferUpdateRequest = mock.Mock()
+        super().setUp()
         self.client.screen = Image.new("RGB", (200, 100), "white")
         self.settled: list = []
 
@@ -1745,18 +1739,6 @@ class TestStablePastATextCursor(TestCase):
             self.fill(self.CELL, colour)
         assert self.settled == []
 
-    def test_a_cursor_that_blinks_with_another_change_stays_masked(self) -> None:
-        assert not self.settles_during(self.CELL, ["black", "white"], step=0.3)
-        assert self.client.screen is not None
-        self.client.screen.paste("black", self.CELL)
-        self.fill((100, 60, 108, 76), "black")
-
-        for colour in ("white", "black"):
-            self.clock.advance(0.4)
-            self.fill(self.CELL, colour)
-        self.clock.advance(0.21)
-        assert self.settled == [self.client]
-
     def test_any_change_counts_in_16_bit_colour(self) -> None:
         self.client.pixel_format = PIXEL_FORMATS["rgb565"]
         self.client.stableScreen(1.0).addCallback(self.settled.append)
@@ -1768,6 +1750,9 @@ class TestStablePastATextCursor(TestCase):
 
     def test_waits_for_a_blink_larger_than_a_character(self) -> None:
         assert not self.settles_during((40, 20, 100, 36), ["black", "white"] * 4)
+
+    def test_waits_for_a_bar_taller_than_a_cursor(self) -> None:
+        assert not self.settles_during((40, 10, 48, 90), ["black", "white"] * 4)
 
     def test_waits_for_text_still_being_typed(self) -> None:
         self.client.stableScreen(1.0, 0).addCallback(self.settled.append)
@@ -1799,20 +1784,7 @@ class TestStablePastATextCursor(TestCase):
         assert self.settled == [self.client]
 
 
-class TestWaitTimeout(TestCase):
-
-    def setUp(self) -> None:
-        self.clock = Clock()
-        patcher = mock.patch("vncdotool.client.reactor", self.clock)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-        self.client = VNCDoToolClient()
-        self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock()
-        self.client.framebufferUpdateRequest = mock.Mock()
-        self.client.screen = Image.new("RGB", (4, 4), "black")
-
+class TestWaitTimeout(ClockedClient):
     def outcome(self, d):
         fired: list = []
         d.addBoth(fired.append)
