@@ -139,6 +139,8 @@ we do about it.
 
 From an up-to-date, clean `main`:
 
+1. For each Python name, `vncdo` command or option the release removes or
+   changes, see who uses it in `specs/downstream.md`, and repeat its search.
 1. `make release` for the version `main` is heading to, or
    `make release BUMP=minor` or `BUMP=major` for a larger one. It opens a pull
    request with two commits. The first sets the version in `pyproject.toml`
