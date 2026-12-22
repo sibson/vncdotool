@@ -3,9 +3,11 @@
 Measures whether an architecture doc helps agents, by running the same tasks
 with and without it. Each task runs as headless `claude -p` in a worktree of
 its own. With the doc (arm `A`), the worktree holds the doc and the
-`CLAUDE.md` pointer to it. Without it (arm `B`), both are removed. A task
-file names the doc, the pointer, the models and the tasks; `vncdotool.json`
-is this repo's.
+`CLAUDE.md` pointer to it. Without it (arm `B`), both are removed, along with
+every other mention of the doc, since an agent that reads of a missing file
+spends turns looking for it. The task file lists those as `mentions`, and
+`setup` stops if one is left. A task file names the doc, the pointer, the
+models and the tasks; `vncdotool.json` is this repo's.
 
     python evals/docs/eval.py evals/docs/vncdotool.json setup
     python evals/docs/eval.py evals/docs/vncdotool.json run
@@ -22,8 +24,14 @@ results go to a directory of their own.
 file runs from here with `--src` pointing at its checkout. Worktrees and
 results land outside the repo, in `~/.cache/docs-eval/<task file>`, unless
 `--out` says otherwise. Fix agents may run `uv run` and `make`, so they can
-run any code; question agents get only Read, Glob and Grep. A pass over
-`vncdotool.json` is 76 runs and 10 grader runs, about $25.
+run any code; question agents get only Read, Glob and Grep. Neither can read
+the checkout the worktrees come from, where the doc still is.
+
+Every task runs `--runs` times in each arm, 3 unless told otherwise. `run`
+picks up where it stopped: it skips a finished run and repeats one that ended
+in an error, such as a usage limit. `score` refuses to start until every run
+has finished. At 3 runs, `vncdotool.json` is 228 agent runs and 30 grader
+runs, about $75. `vncdotool-cross.json` is 180 and 45, about $72.
 
 ## Tasks
 
@@ -44,11 +52,14 @@ by site recall or review: it measures the prompt, not the doc.
 docs. Their pull request tests pin internal names the prompt cannot state
 without giving the change away, so each is also graded two other ways.
 Site recall is the share of the pull request's changed files under
-`vncdotool/`, `docs/` and `specs/` that the agent changed too. A fix marked
-`review` gets one Opus reviewer, which sees every arm's diff, shuffled, with
-the pull request's diff as a reference. It scores whether each diff
-changes every place the task needs and keeps the rules the rest of the
-code relies on.
+`vncdotool/`, `docs/` and `specs/` that the agent changed too. A fix with
+`places` lists what the task has to change, one behaviour, help text, doc or
+spec each, taken from the pull request's diff. For each run one Opus reviewer
+sees every arm's diff, shuffled and without any edit to the doc, with the
+pull request's diff as a reference. It says which places each diff leaves
+undone or half done, and what the diff breaks. The score is the share of
+places done, worked out from that list: a reviewer asked for an overall
+score gives full marks to a diff whose missed docs it has just listed.
 
 A **question** asks how the code behaves, and is answered at the doc's own
 commit. `covered` marks whether the doc addresses it. The uncovered ones
@@ -58,8 +69,16 @@ doc, and checks each claim against the code alone.
 
 ## What the report shows
 
-For each model and arm: fixes whose hidden tests all pass, their total
-failures, cost and turns, and how many runs opened the doc. For questions:
-summed scores (0-2 each) on covered and uncovered questions, claims the code
-contradicts, and cost. One run per task and arm, so a single task changing
-its outcome moves a whole row.
+For fixes and for questions, three tables:
+
+- each model and arm: the mean per task, with the lowest and highest of the
+  runs, and how many runs named the doc in a tool call;
+- the arm with the doc minus the arm without it, with a 95% interval, and how
+  many task and model pairs came out better, the same or worse;
+- each task's value in every run.
+
+The interval is a bootstrap that resamples the tasks, then the runs within
+each task. An interval that spans zero means the passes do not show a
+difference. With five fixes it is rough, and tends to be too narrow. Read
+failing PR tests beside the per-task table: one task whose tests pin internal
+names can carry the whole difference.
