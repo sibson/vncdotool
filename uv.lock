@@ -2643,7 +2643,7 @@ dev = [
     { name = "coverage", specifier = ">=7.18.0" },
     { name = "flake8" },
     { name = "mypy" },
-    { name = "mypy-zope" },
+    { name = "mypy-zope", specifier = ">=1.0.18" },
     { name = "vncdotool", extras = ["docs", "keyring", "mcp"] },
 ]
 

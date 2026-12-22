@@ -68,7 +68,7 @@ dev = [
     "coverage>=7.18.0",
     "flake8",
     "mypy",
-    "mypy-zope",  # understands zope.interface, which Twisted is built on
+    "mypy-zope>=1.0.18",  # understands zope.interface, which Twisted is built on
     "vncdotool[docs,keyring,mcp]",
 ]
 
