@@ -363,10 +363,10 @@ dead.
   second is `api.ProxyTimeoutError`: the proxy cancels the call, but a
   server that left it unanswered for the whole timeout is not trusted
   with the next one. The third is the server closing the connection,
-  which the session checks for before it hands out the client. If the
-  last action got no answer from the server, a `move` or one with
-  `screenshot=false`, that check fails the next call with
-  `CONNECTION_LOST` first, and the one after it reconnects.
+  which the session checks for before it hands out the client. That check
+  fails the next call with `CONNECTION_LOST` when nothing has shown that
+  the last action arrived: a `move`, or one with `screenshot=false`, and
+  no screenshot since. The call after that one reconnects.
 - Two things save model requests. Every tool sets Claude Code's
   `_meta["anthropic/alwaysLoad"]`, which loads it without a tool search.
   The server instructions tell the agent to send the actions it already

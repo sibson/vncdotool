@@ -43,6 +43,8 @@ except ImportError:
     HAVE_MCP = False
 
 SETTLE = 0.5
+# Text typed after the click that focused its field arrived 10 times in 10 with
+# this gap and 9 in 10 with 20 ms, on the eval desktop held to a quarter of a CPU.
 ACTION_GAP = 0.05
 # Tool metadata from Claude Code's MCP docs: it loads the tool at session start.
 # Without it, Claude Code hides the tool until the model searches for it.
@@ -56,9 +58,9 @@ RECONNECT_AFTER = frozenset({
 })
 
 # Claude Code runs each call of a turn as the model finishes writing it, about
-# 200 ms apart. A client that sends the calls together leaves no gap: on the
-# eval desktop, text typed straight after the click that focused its field then
-# lost letters every time.
+# 200 ms apart. A client that sends the calls together leaves only ACTION_GAP
+# between them. On the eval desktop held to a quarter of a CPU, picking from a
+# dropdown worked at most 4 times in 10 even with 100 ms.
 INSTRUCTIONS = (
     "Drives one machine over VNC. Acting tools return a screenshot taken once the screen has gone "
     "`settle` seconds without changing; with screenshot=false they return at once, without waiting. When you "

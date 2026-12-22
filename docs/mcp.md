@@ -88,14 +88,14 @@ A region is `[x, y, width, height]`. Every acting tool takes
 `screenshot=true` and `settle=0.5`: after acting it waits until the screen
 has gone `settle` seconds without changing, then returns a screenshot. With
 `screenshot=false` it returns after 50 ms: `settle` applies only with a
-screenshot. `move` leaves the same gap. Most apps move the focus within it;
-opening a menu often takes longer.
+screenshot. `move` leaves the same gap. On a slowed test desktop that was long
+enough for a click to move the focus, but not for a dropdown to open.
 
 To batch, call several tools in one turn, with `screenshot=false` on each
 whose effect the next one does not need. Leave the screenshot on, or call
 `stable` next, for a click that moves the focus and for anything that opens or
 closes a menu, dialog or page. Input sent straight after one of those can be
-lost, and a slow app takes longer to be ready for it.
+lost.
 
 If one action of a batch fails, those after it still run: text meant for a
 field that was never clicked goes wherever the focus was. Check the last
@@ -126,10 +126,11 @@ A failed tool returns an error result whose text is
 [`vncdo --json`](vncdo.md#-json): `kind` is the name of
 the [exit status](vncdo.md#exit-status) `vncdo` would give for the same
 failure, and `command` the tool call, with `type`'s text left out. After a connection failure, or once the
-server closes the connection, the next call connects again. If the
-connection was lost after a `move` or an action with `screenshot=false`, that
-next call fails with `CONNECTION_LOST` instead, since the action may never have
-arrived, and the one after it connects.
+server closes the connection, the next call connects again. The exception is
+a connection the server closes after a `move` or an action with
+`screenshot=false`, before any later screenshot. That action may never have
+arrived, so the next call fails with `CONNECTION_LOST` and does nothing else.
+The call after it connects again, even in the same batch.
 
 The server never prompts, since stdin carries MCP. A server that asks for
 a credential the configuration lacks, such as the username macOS Screen
