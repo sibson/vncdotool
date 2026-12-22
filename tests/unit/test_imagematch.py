@@ -40,6 +40,15 @@ class TestChangedBox(unittest.TestCase):
         self.assertIsNone(imagematch.changed_box(noisy, screen, 5))
         self.assertEqual(imagematch.changed_box(patched(noisy, (200, 200, 200)), screen, 5), (8, 8, 10, 10))
 
+    def test_leaves_out_the_area_to_skip(self) -> None:
+        screen = solid((0, 0, 0))
+        for fuzz in (0, 5):
+            with self.subTest(fuzz=fuzz):
+                changed = patched(screen, (200, 200, 200))
+                self.assertIsNone(imagematch.changed_box(changed, screen, fuzz, skip=(8, 8, 10, 10)))
+                changed.putpixel((20, 3), (200, 200, 200))
+                self.assertEqual(imagematch.changed_box(changed, screen, fuzz, skip=(8, 8, 10, 10)), (20, 3, 21, 4))
+
     def test_grows_by_the_blur(self) -> None:
         screen = solid((0, 0, 0))
         self.assertEqual(imagematch.changed_box(patched(screen, (255, 255, 255)), screen, 0, 1), (7, 7, 11, 11))

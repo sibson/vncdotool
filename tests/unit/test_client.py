@@ -1738,6 +1738,34 @@ class TestStablePastATextCursor(TestCase):
     def test_waits_for_a_spinner(self) -> None:
         assert not self.settles_during(self.CELL, ["red", "green", "blue", "black"] * 3)
 
+    def test_waits_for_a_spinner_drawn_where_a_cursor_blinked(self) -> None:
+        assert not self.settles_during(self.CELL, ["black", "white", "black"], step=0.2)
+        for colour in ["red", "green", "blue", "black"] * 3:
+            self.clock.advance(0.4)
+            self.fill(self.CELL, colour)
+        assert self.settled == []
+
+    def test_a_cursor_that_blinks_with_another_change_stays_masked(self) -> None:
+        assert not self.settles_during(self.CELL, ["black", "white"], step=0.3)
+        assert self.client.screen is not None
+        self.client.screen.paste("black", self.CELL)
+        self.fill((100, 60, 108, 76), "black")
+
+        for colour in ("white", "black"):
+            self.clock.advance(0.4)
+            self.fill(self.CELL, colour)
+        self.clock.advance(0.21)
+        assert self.settled == [self.client]
+
+    def test_any_change_counts_in_16_bit_colour(self) -> None:
+        self.client.pixel_format = PIXEL_FORMATS["rgb565"]
+        self.client.stableScreen(1.0).addCallback(self.settled.append)
+
+        self.clock.advance(0.9)
+        self.fill((100, 60, 180, 76), (248, 252, 248))
+        self.clock.advance(0.9)
+        assert self.settled == []
+
     def test_waits_for_a_blink_larger_than_a_character(self) -> None:
         assert not self.settles_during((40, 20, 100, 36), ["black", "white"] * 4)
 

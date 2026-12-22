@@ -174,7 +174,7 @@ FUZZ and the timeout behaviour are as for `stable`, and an off-screen
 region fails as for `rcapture`, exit 30.
 
 Waiting on a region is the way past a server that never goes quiet: exclude
-the clock or the spinner, and the rest of the screen can settle.
+the clock or the animation, and the rest of the screen can settle.
 
 ## scale-down auto|WxH|N
 
@@ -194,11 +194,11 @@ unknown direction or an N below 1 exits 2.
 ## stable SECONDS [FUZZ]
 
 Wait until the screen has gone SECONDS without changing. Each framebuffer
-update is compared against the one before it, and one that differs by more
-than FUZZ starts the wait again.
+update is compared against the screen as it last changed, and any difference
+starts the wait again.
 
-FUZZ uses the same scale and default as `expect`, measured here between
-successive frames rather than against a file; `--fuzz` and
+FUZZ allows each pixel to differ that much, on the scale `expect` uses.
+Unlike `expect`, the default is 0 in every pixel format; `--fuzz` and
 `--blur` apply to both.
 
 The wait takes at least SECONDS, because the absence of a change cannot be

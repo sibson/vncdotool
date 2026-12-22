@@ -44,7 +44,7 @@ Two properties follow, and both belong in the user documentation:
 
 ### Why a region variant is not speculative
 
-A server painting a clock or a spinner never satisfies a whole-screen window.
+A server painting a clock or an animation never satisfies a whole-screen window.
 Without `rstable` the only answer for those servers is "time out and fail";
 with it, the caller excludes the noisy corner and waits on the region it cares
 about. That is the recovery path, not a symmetry exercise.
@@ -74,12 +74,13 @@ not mistake a lossy re-encoding for one. Sharing it means FUZZ carries one
 meaning across both commands, `--fuzz` and `--blur` reach both,
 and the goldens that calibrated the metric calibrate this too.
 
-One difference is worth knowing and not worth acting on. `expect` compares the
-screen against a file that was written in some other pixel format, so its
-default fuzz is what the negotiated format cannot express; `stable` compares
-two frames that came from the same server in the same format, where that
-quantisation cancels and the honest default would be 0. Sharing `--fuzz`
-is worth more than the two or three units this gives away.
+The default FUZZ differs. `expect` may compare the screen against a file written
+in another pixel format, so it allows for what the negotiated format cannot
+express. `stable` compares two frames from the same server in the same format,
+where that rounding cancels, so a small difference is a real change and the
+default is 0. A frame is scored only when a FUZZ or a blur is set: at 1920x1080
+the exact comparison takes under 1 ms, and scoring a whole-screen change takes
+about 60 ms.
 
 ## How the window is driven
 
@@ -119,9 +120,15 @@ change before it, and either:
 - is at least three times as high as it is wide: a bar. macOS fades its bar
   through more shades than repeat within a short window.
 
+From then on the comparison skips that box, so a change elsewhere in the same
+update as a blink is still seen for what it is. The box stops being skipped when
+a change overlaps it, or when a block shows anything but its two pictures: a
+spinner may start where the cursor was.
+
 The first blink in a place restarts the window, since nothing yet tells it from
-a late letter. So does any other change, including one that lands in the same
-update as a blink. Sizes are in the server's pixels, whatever `--scale-down` is.
+a late letter. RFB reports neither font size nor display scaling, so the size
+limit is a fixed number of the server's pixels, whatever `--scale-down` is. A
+larger cursor restarts the window every time.
 
 On macOS 15, an idle TextEdit window changed 87 times in 12 s, always the same
 2x13 box, with no gap longer than 0.65 s. Without this rule `stable 1` never
@@ -191,8 +198,8 @@ waits forever. A caller through `api.connect()` can also rely on the proxy's
 `timeout`, which cancels the watch, but that bound covers the whole call
 rather than the time past `seconds`.
 
-Beside `expectScreen`/`expectRegion`, and resolving `fuzz` and `blur` through
-the same `_fuzz`/`_blur`. `stableRegion` calls `_requireOnScreen`,
+Beside `expectScreen`/`expectRegion`, with the same `_blur` but a `_stableFuzz`
+that defaults to 0. `stableRegion` calls `_requireOnScreen`,
 so an off-screen region fails at once rather than settling against the black
 padding `Image.crop` supplies.
 
@@ -247,9 +254,6 @@ tests in the suite are therefore smoke over a live server, and say so.
 
 ## Open questions
 
-- Whether the default fuzz should be 0 rather than the pixel format's bound,
-  since both frames come from the same server in the same format. It would
-  cost `--fuzz` reaching this command.
 - Whether any common server sends periodic no-op updates that a pixel
   comparison would correctly ignore but that would still churn CPU on a large
   framebuffer. Not yet checked against the fleet.

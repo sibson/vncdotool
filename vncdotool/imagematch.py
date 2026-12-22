@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from typing import Tuple
 
 from PIL import Image, ImageChops, ImageFilter, ImageMath, ImageStat
 
@@ -17,6 +18,8 @@ _WEIGHTS = (0.5053, 0.299, 0.1957)
 # The largest delta the formula can produce for two 8-bit pixels; every score
 # is scaled onto 0..255 against it.
 MAX_DELTA = 35215.0
+
+Box = Tuple[int, int, int, int]
 
 
 def _bands(image: Image.Image) -> tuple[Image.Image, Image.Image, Image.Image]:
@@ -59,28 +62,6 @@ def worst_delta(actual: Image.Image, expected: Image.Image, blur: int = 0) -> fl
     return highest  # type: ignore[return-value]
 
 
-def changed_box(
-    actual: Image.Image, expected: Image.Image, fuzz: int, blur: int = 0
-) -> tuple[int, int, int, int] | None:
-    if actual.size != expected.size:
-        return (0, 0, *actual.size)
-    differs = ImageChops.difference(actual.convert("RGB"), expected.convert("RGB")).getbbox()
-    if differs is None:
-        return None
-    margin = 2 * blur
-    area = (
-        max(0, differs[0] - margin),
-        max(0, differs[1] - margin),
-        min(actual.width, differs[2] + margin),
-        min(actual.height, differs[3] + margin),
-    )
-    scored = _scored(actual.crop(area), expected.crop(area), blur)
-    box = ImageMath.unsafe_eval("scored > fuzz", scored=scored, fuzz=fuzz).getbbox()
-    if box is None:
-        return None
-    return area[0] + box[0], area[1] + box[1], area[0] + box[2], area[1] + box[3]
-
-
 def bound_for_channels(channels: tuple[int, int, int]) -> int:
     """Signs are free -- a server may round any channel either way -- so each
     coefficient contributes its magnitude.
@@ -101,16 +82,34 @@ def fuzz_for_format(pixel_format: pixelformat.PixelFormat) -> int:
     return bound_for_channels(pixelformat.channel_tolerance(pixel_format))
 
 
-def matches(actual: Image.Image, expected: Image.Image, fuzz: int, blur: int = 0) -> bool:
+def changed_box(
+    actual: Image.Image, expected: Image.Image, fuzz: int, blur: int = 0, skip: Box | None = None
+) -> Box | None:
     if actual.size != expected.size:
-        return False
-    worst = ImageStat.Stat(
-        ImageChops.difference(actual.convert("RGB"), expected.convert("RGB"))
-    ).extrema
-    channels = tuple(high for _low, high in worst)
+        return (0, 0, *actual.size)
+    actual, expected = actual.convert("RGB"), expected.convert("RGB")
+    if skip is not None:
+        expected = expected.copy()
+        expected.paste(actual.crop(skip), skip)
+    difference = ImageChops.difference(actual, expected)
+    differs = difference.getbbox()
+    if differs is None or fuzz == blur == 0:
+        return differs
+    channels = tuple(high for _low, high in ImageStat.Stat(difference.crop(differs)).extrema)
     # A box blur averages, so no pixel can come out further apart than the
     # furthest pair going in: an RGB bound taken before the blur still holds
     # after it.
     if bound_for_channels(channels) <= fuzz:  # type: ignore[arg-type]
-        return True
-    return worst_delta(actual, expected, blur) <= fuzz
+        return None
+    margin = 2 * blur
+    left, top = max(0, differs[0] - margin), max(0, differs[1] - margin)
+    area = (left, top, min(actual.width, differs[2] + margin), min(actual.height, differs[3] + margin))
+    scored = _scored(actual.crop(area), expected.crop(area), blur)
+    box = ImageMath.unsafe_eval("scored > fuzz", scored=scored, fuzz=fuzz).getbbox()
+    if box is None:
+        return None
+    return left + box[0], top + box[1], left + box[2], top + box[3]
+
+
+def matches(actual: Image.Image, expected: Image.Image, fuzz: int, blur: int = 0) -> bool:
+    return changed_box(actual, expected, fuzz, blur) is None

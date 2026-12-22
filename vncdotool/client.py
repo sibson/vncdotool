@@ -93,33 +93,51 @@ class ConnectionLostError(VNCDoException):
 
 
 class _TextCursor:
-    LARGEST = (32, 64)
+    LARGEST_IN_PIXELS = (32, 64)
 
     def __init__(self, fuzz: int, blur: int) -> None:
         self.fuzz = fuzz
         self.blur = blur
-        self.box: tuple[int, int, int, int] | None = None
+        self.last_box: imagematch.Box | None = None
         self.before: Image.Image | None = None
+        self.masked: imagematch.Box | None = None
+        self.pictures: list[Image.Image] = []
 
-    def blinked(self, box: tuple[int, int, int, int], old: Image.Image, new: Image.Image) -> bool:
+    def mask(self, frame: Image.Image) -> imagematch.Box | None:
+        if self.masked and self.pictures and not self._isOneOf(frame.crop(self.masked), self.pictures):
+            self.masked = None
+        return self.masked
+
+    def blinked(self, box: imagematch.Box, old: Image.Image, new: Image.Image) -> bool:
         width, height = box[2] - box[0], box[3] - box[1]
-        if width > self.LARGEST[0] or height > self.LARGEST[1]:
-            self.box = self.before = None
-            return False
-        before = self.before if box == self.box else None
-        self.box, self.before = box, old.crop(box)
-        if before is None:
-            return False
-        fading_bar = height >= 3 * width
-        return fading_bar or imagematch.matches(new.crop(box), before, self.fuzz, self.blur)
+        before = self.before if box == self.last_box else None
+        self.last_box, self.before = box, old.crop(box)
+
+        if before is not None and width <= self.LARGEST_IN_PIXELS[0] and height <= self.LARGEST_IN_PIXELS[1]:
+            fading_bar = height >= 3 * width
+            if fading_bar or self._isOneOf(new.crop(box), [before]):
+                self.masked = box
+                self.pictures = [] if fading_bar else [before, self.before]
+                return True
+
+        if self.masked and self._overlap(self.masked, box):
+            self.masked = None
+        return False
+
+    def _isOneOf(self, picture: Image.Image, known: list[Image.Image]) -> bool:
+        return any(imagematch.matches(picture, other, self.fuzz, self.blur) for other in known)
+
+    @staticmethod
+    def _overlap(a: imagematch.Box, b: imagematch.Box) -> bool:
+        return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
 class _StableWatch:
     """Bookkeeping for one :meth:`VNCDoToolClient.stableScreen` call.
 
     Waits for a trailing window of ``seconds`` in which no framebuffer update
-    moved the screen further than ``fuzz`` from the frame before it.  See
-    ``specs/screen-stability.md``.
+    moved the screen further than ``fuzz`` since the last change, a blinking
+    text cursor aside.
     """
 
     def __init__(
@@ -169,7 +187,7 @@ class _StableWatch:
             self.baseline = frame
             self._restart()
         else:
-            box = imagematch.changed_box(frame, self.baseline, self.fuzz, self.blur)
+            box = imagematch.changed_box(frame, self.baseline, self.fuzz, self.blur, self.cursor.mask(frame))
             if box is not None:
                 if not self.cursor.blinked(box, self.baseline, frame):
                     self._restart()
@@ -619,19 +637,21 @@ class VNCDoToolClient(rfb.RFBClient):
     ) -> Deferred:
         """Wait until the display stops changing
 
+        A blinking text cursor does not count as change.
+
         :param seconds: length of the trailing window during which the screen
             must not have changed.  The call takes at least this long, and
             longer whenever an update restarts the window.
-        :param fuzz: how far any one pixel may sit from where it was in the
-            previous frame and still count as unchanged, on the scale
-            :meth:`expectScreen` takes, and with the same default.
+        :param fuzz: how far any one pixel may drift since the last change and
+            still count as unchanged, on the scale :meth:`expectScreen` takes.
+            The default is 0.
         :param blur: blur both frames by this radius before comparing.
         :param timeout: fail with :class:`TimeoutError` if the screen has not
             settled this many seconds after ``seconds`` could first have elapsed.
         """
         log.debug("stableScreen %f", seconds)
         d = _StableWatch(
-            self, seconds, self._fuzz(fuzz), self._blur(blur), self.renderScreen
+            self, seconds, self._stableFuzz(fuzz), self._blur(blur), self.renderScreen
         ).start()
         return self._withTimeout(d, _past(seconds, timeout), f"stable {seconds:g}: never settled")
 
@@ -652,7 +672,7 @@ class VNCDoToolClient(rfb.RFBClient):
         d = _StableWatch(
             self,
             seconds,
-            self._fuzz(fuzz),
+            self._stableFuzz(fuzz),
             self._blur(blur),
             partial(self.renderRegion, x, y, w, h),
         ).start()
@@ -688,6 +708,9 @@ class VNCDoToolClient(rfb.RFBClient):
             return imagematch.fuzz_for_format(self.pixel_format)
         except pixelformat.UnsupportedPixelFormat:
             return 0
+
+    def _stableFuzz(self, fuzz: int | None) -> int:
+        return (self.fuzz if fuzz is None else fuzz) or 0
 
     def _blur(self, blur: int | None) -> int:
         return self.blur if blur is None else blur
