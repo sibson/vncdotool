@@ -321,6 +321,7 @@ def tool_calls(transcript):
             result["denied"] += 1
         if not isinstance(msg.get("message"), dict):
             msg.pop("message", None)
+        # `claude -p` writes a line per content block, so one response's id repeats across lines.
         if msg.get("type") == "assistant" and (msg.get("message") or {}).get("id"):
             responses.add(msg["message"]["id"])
         if msg.get("type") == "result":

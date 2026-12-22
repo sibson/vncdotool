@@ -361,12 +361,12 @@ dead.
   server that left it unanswered for the whole timeout is not trusted
   with the next one. The third is the server closing the connection,
   which the session checks for before it hands out the client.
-- Every tool sets `_meta["anthropic/alwaysLoad"]`, and the server
-  instructions tell the agent to send the actions it already knows in one
-  turn. Both save model requests. Measured with Haiku over the eval's
-  tasks but `script`: loading upfront takes 5.7 requests a task to 4.6 and
-  10.3 s to 9.2 s (66 runs a side), and the wording saves about another
-  0.4 requests (44 a side). The key is Claude Code's.
+- Two things save model requests. Every tool sets Claude Code's
+  `_meta["anthropic/alwaysLoad"]`, which loads it without a tool search.
+  The server instructions tell the agent to send the actions it already
+  knows in one turn. The server answers each of those calls alone and
+  cannot tell which shared a turn, so it cannot skip the rest when one
+  fails; the instructions warn the agent instead.
 - A settle that times out is not a tool error: the action was sent, so
   the result reports it unsettled rather than inviting a retry. The
   wait is bounded on the reactor (`stableScreen(timeout=)`), because the

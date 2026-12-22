@@ -43,6 +43,8 @@ except ImportError:
     HAVE_MCP = False
 
 SETTLE = 0.5
+# Tool metadata from Claude Code's MCP docs: it loads the tool at session start.
+# Without it, Claude Code hides the tool until the model searches for it.
 ALWAYS_LOAD = {"anthropic/alwaysLoad": True}
 PROXY_MARGIN = 5.0
 RECONNECT_AFTER = frozenset({

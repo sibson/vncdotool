@@ -100,12 +100,13 @@ are in the screenshot's pixels too.
 
 --8<-- "docs/snippets/scale-down.md"
 
-Claude Code normally hides an MCP server's tools until the model searches
-for them, which costs a model request before the first action. These tools
-ask to be loaded at the start of the session instead, which adds about 1,900
-tokens to its context. In a session that seldom touches the screen, set
-`"alwaysLoad": false` in the server's JSON entry to keep them behind the
-search.
+In Claude Code these tools load at the start of the session, which adds about
+1,900 tokens to its context. Claude Code normally hides an MCP server's tools
+until the model searches for them, which costs a model request before the
+first action. If your sessions seldom touch the screen, keep the tools behind
+the search: set `"alwaysLoad": false` in the server's entry in your MCP
+configuration, which needs
+[Claude Code 2.1.287 or later](https://code.claude.com/docs/en/mcp#defer-a-servers-tools).
 
 ## Errors
 

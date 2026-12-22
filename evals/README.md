@@ -98,15 +98,17 @@ credentials (`ant auth login`, or `ANTHROPIC_API_KEY`), and its cost is
 computed from the response's token usage at list prices. It has no shell,
 so it cannot run `script`: leave that task out of any average set beside it.
 
-Compare the surfaces on `requests`, the number of model responses.
-`turns` counts different things: for `computer` it is requests, but
-`claude -p` reports the number of tool calls plus one, however many went in
-one request. Do not compare cost: every `claude -p` request also re-reads
-Claude Code's own prompt and tools, about 42,000 tokens, and its cache
-writes are priced for an hour rather than five minutes. The harnesses also
-differ in what the agent does before it starts (`claude -p` agents load the
-MCP tools through a tool search and read `llms.txt`) and in waiting 0.5 s
-before each screenshot where `vncdo-mcp` waits for the screen to settle.
+Compare the surfaces on `requests`, the number of model responses, not on
+`turns` or cost. For `computer`, `turns` is the same number as `requests`,
+but `claude -p` reports the number of tool calls plus one, however many went
+in one request. Every `claude -p` request also re-reads Claude Code's own
+prompt and tools, about 42,000 tokens, and its cache writes are priced for
+an hour rather than five minutes.
+
+Two differences remain in `requests` and seconds. `claude -p` agents are
+pointed at `llms.txt`, and some spend a request reading it. `computer` waits
+0.5 s before each screenshot, where `vncdo-mcp` waits for the screen to
+settle.
 
 ## Tracking improvement
 
@@ -119,9 +121,10 @@ commit names the code that ran.
 
 `make eval-results` turns the history into `RESULTS.md`, the scoreboard to
 read and to paste into a pull request: a row per batch and condition, then
-per task, with goals met, and per-run means of turns, vncdo errors,
+per task, with goals met, and per-run means of turns, requests, vncdo errors,
 `settled: false` screenshots, allowlist denials, cost and seconds, each
-marked with its change from the batch before. Commit it with the history.
+marked with its change from the batch before. `-` under `requests` marks a
+batch recorded before requests were counted. Commit it with the history.
 `make eval-report` prints the same comparison in the terminal.
 
 The harness measures whichever vncdotool its interpreter imports, with that
@@ -137,6 +140,6 @@ Run directories land outside the repo (`--out`, by default under the
 system temp directory), so the repo's `CLAUDE.md` stays out of the agents'
 context. Each holds `transcript.jsonl`, `calls.txt` (every tool call with
 the start of its output), `final.png` and `result.json`; `results.jsonl`
-collects the records. A record carries the grade, turns, cost, seconds,
+collects the records. A record carries the grade, turns, requests, cost, seconds,
 and friction counts over the agent's VNC calls: usage errors, connection
 errors, timeouts, and screenshots that came back `settled: false`.
