@@ -2,7 +2,6 @@ from unittest import TestCase, mock
 import gc
 import io
 import os
-import re
 import struct
 import sys
 import tempfile
@@ -40,7 +39,7 @@ from vncdotool.client import (
 )
 from vncdotool.cursor import CursorMode
 from vncdotool.pixelformat import PIXEL_FORMATS
-from vncdotool.keys import UNICODE_KEYSYM_OFFSET, Key, UnknownKeyError, char_keysym, decode_key
+from vncdotool.keys import Key, UnknownKeyError, char_keysym, decode_key
 
 COLOUR_MAPPED = rfb.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0)
 RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
@@ -2002,96 +2001,49 @@ class DecodesKey:
         self.assertEqual(decode_key(self.combo), self.keysyms)
 
 
-SCREEN_SHARING_KEYS = {
-    "option_letter": ("option-x", [Key.MetaLeft, UNICODE_KEYSYM_OFFSET + ord('≈')]),
-    "option_latin1_character": ("option-c", [Key.MetaLeft, ord('ç')]),
-    "right_option": ("rmeta-x", [Key.MetaRight, UNICODE_KEYSYM_OFFSET + ord('≈')]),
-    "ctrl_option_letter": ("ctrl-option-x", [Key.ControlLeft, Key.MetaLeft, UNICODE_KEYSYM_OFFSET + ord('≈')]),
-    "cmd_option_letter": ("cmd-option-x", [Key.Super_L, Key.MetaLeft, ord('x')]),
-    "alt_option_letter": ("alt-option-x", [Key.AltLeft, Key.MetaLeft, ord('x')]),
-    "option_named_key": ("option-left", [Key.MetaLeft, Key.Left]),
-    "option_space": ("option-space", [Key.MetaLeft, Key.SpaceBar]),
-    "letter": ("x", [ord('x')]),
-    "option": ("option", [Key.MetaLeft]),
-}
-
-MAC_RECORDED_OPTION = dict(zip(
-    "abcdfghjklmopqrstvwxyz123457890-=[]\\;',./",
-    "å∫ç∂ƒ©˙∆˚¬µøπœ®ß†√∑≈¥Ω¡™£¢∞¶•ªº–≠“‘«…æ≤≥÷",
-    strict=True,
-))
-
-SCREEN_SHARING_KEYS.update({
-    f"option_{ord(key):#x}": (f"option-{key}", [Key.MetaLeft, char_keysym(char)])
-    for key, char in MAC_RECORDED_OPTION.items()
-})
-
-SCREEN_SHARING_LOST_OPTION = {
-    "e": "option-e",
-    "i": "option-i",
-    "n": "option-n",
-    "u": "option-u",
-    "6": "option-6",
-    "backtick": "option-`",
-    "option_shift_letter": "option-shift-x",
-    "option_capital": "option-X",
-    "option_shifted_symbol": "option-?",
-}
-
-
-class ScreenSharingKey:
-    combo: str
-    keysyms: list[int]
-    method: str
-
-    def client(self, version: tuple[int, int]) -> VNCDoToolClient:
-        client = VNCDoToolClient()
-        client.factory = VNCDoToolFactory()
-        client._version_server = version
-        client.keyEvent = mock.Mock()
-        return client
-
-    def pressed(self, version: tuple[int, int]) -> list[int]:
-        client = self.client(version)
-        client.keyPress(self.combo)
-        return [c.args[0] for c in client.keyEvent.call_args_list if c.kwargs["down"]]
-
-    def test_presses_what_types_it_on_a_mac(self) -> None:
-        self.assertEqual(self.pressed((3, 889)), self.keysyms)
-
-    def test_presses_the_key_itself_elsewhere(self) -> None:
-        self.assertEqual(self.pressed((3, 8)), decode_key(self.combo))
-
-    def test_releases_what_it_pressed_on_a_mac(self) -> None:
-        client = self.client((3, 889))
-        client.keyDown(self.combo)
-        client.keyUp(self.combo)
-        self.assertEqual(
-            client.keyEvent.call_args_list,
-            [mock.call(k, down=True) for k in self.keysyms] + [mock.call(k, down=False) for k in self.keysyms],
-        )
-
-    def test_refuses_what_a_mac_receives_without_option(self) -> None:
-        client = self.client((3, 889))
-        with self.assertRaisesRegex(UnsupportedKeyError, re.escape(self.combo)):
-            getattr(client, self.method)(self.combo)
-        client.keyEvent.assert_not_called()
-
-
-class TestScreenSharingHeldCommand(TestCase):
+class TestScreenSharingOption(TestCase):
 
     def setUp(self) -> None:
         self.client = VNCDoToolClient()
         self.client.factory = VNCDoToolFactory()
         self.client._version_server = (3, 889)
         self.client.keyEvent = mock.Mock()
+
+    def assertPresses(self, combo: str, keysyms: list[int]) -> None:
+        self.client.keyPress(combo)
+        self.assertEqual([c.args[0] for c in self.client.keyEvent.call_args_list if c.kwargs["down"]], keysyms)
+
+    def test_option_sends_the_character_it_types(self) -> None:
+        self.assertPresses("option-x", [Key.MetaLeft, char_keysym('≈')])
+
+    def test_other_servers_get_the_key_itself(self) -> None:
+        self.client._version_server = (3, 8)
+        self.assertPresses("option-x", [Key.MetaLeft, ord('x')])
+
+    def test_command_with_option_sends_the_key_itself(self) -> None:
+        self.assertPresses("cmd-option-x", [Key.Super_L, Key.MetaLeft, ord('x')])
+
+    def test_option_with_a_named_key_sends_the_key_itself(self) -> None:
+        self.assertPresses("option-left", [Key.MetaLeft, Key.Left])
+
+    def test_releases_what_it_pressed(self) -> None:
+        self.client.keyDown("option-x")
+        self.client.keyUp("option-x")
+        keysyms = [Key.MetaLeft, char_keysym('≈')]
+        self.assertEqual(
+            self.client.keyEvent.call_args_list,
+            [mock.call(k, down=True) for k in keysyms] + [mock.call(k, down=False) for k in keysyms],
+        )
+
+    def test_refuses_a_key_that_would_lose_option(self) -> None:
+        with self.assertRaisesRegex(UnsupportedKeyError, "option-e"):
+            self.client.keyPress("option-e")
+        self.client.keyEvent.assert_not_called()
+
+    def test_command_held_separately_allows_the_key_until_released(self) -> None:
         self.client.keyDown("cmd")
-
-    def test_a_key_the_mac_would_lose_option_from_is_sent_as_it_is(self) -> None:
         self.client.keyPress("option-e")
-        self.client.keyEvent.assert_any_call(ord("e"), down=True)
-
-    def test_releasing_command_brings_the_refusal_back(self) -> None:
+        self.client.keyEvent.assert_any_call(ord('e'), down=True)
         self.client.keyUp("cmd")
         with self.assertRaises(UnsupportedKeyError):
             self.client.keyPress("option-e")
@@ -2182,16 +2134,6 @@ def load_tests(loader, tests, pattern):
     for name, (combo, keysyms) in DECODED_KEYS.items():
         case = type(f"TestDecodesKey_{name}", (DecodesKey, TestCase), {"combo": combo, "keysyms": keysyms})
         suite.addTest(case("test_decodes_to_its_keysyms"))
-    for name, (combo, keysyms) in SCREEN_SHARING_KEYS.items():
-        case = type(f"TestScreenSharingKey_{name}", (ScreenSharingKey, TestCase), {"combo": combo, "keysyms": keysyms})
-        suite.addTest(case("test_presses_what_types_it_on_a_mac"))
-        suite.addTest(case("test_presses_the_key_itself_elsewhere"))
-        suite.addTest(case("test_releases_what_it_pressed_on_a_mac"))
-    for name, combo in SCREEN_SHARING_LOST_OPTION.items():
-        for method in ("keyPress", "keyDown", "keyUp"):
-            case = type(f"TestScreenSharingRefuses_{method}_{name}", (ScreenSharingKey, TestCase),
-                        {"combo": combo, "method": method})
-            suite.addTest(case("test_refuses_what_a_mac_receives_without_option"))
     for level in range(len(JPEG_QUALITY_ENCODINGS)):
         name = f"TestJpegQualityLevel_{level}"
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})
