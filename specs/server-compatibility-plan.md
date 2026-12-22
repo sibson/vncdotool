@@ -493,8 +493,8 @@ description, round trip and screenshot gallery as Tier 1 via
   `VNCDoToolClient._decodeKey` sends a Mac the character that Option and the
   key type on a US layout, the layout `--force-caps` also assumes. The dead
   keys `e`, `i`, `n` and `u` have no such character of their own: their
-  accents arrive as Option-Shift and another key. `§` arrives as the ISO
-  section key rather than Option-6. Recorded by an
+  accents arrive as the same key with Option and Shift. `§` arrives as the
+  ISO section key rather than Option-6. Recorded by an
   AppKit window logging its key events, on the Intel runners for macOS 15
   (modifiers and letters) and macOS 26 (all of it); Apple silicon was not
   measured.
