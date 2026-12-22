@@ -5,7 +5,7 @@ from pathlib import Path
 
 HISTORY = Path(__file__).resolve().parent / "history.jsonl"
 ERRORS = ("usage_errors", "connection_errors", "timeouts", "other_errors")
-LOWER_IS_BETTER = ("turns", "errors", "unsettled", "denied", "cost", "secs")
+LOWER_IS_BETTER = ("turns", "requests", "errors", "unsettled", "denied", "cost", "secs")
 
 
 def load(path):
@@ -17,10 +17,15 @@ def mean(rows, value):
     return sum(value(r) for r in rows) / len(rows)
 
 
+def requests(row):
+    return row.get("turns") if row["surface"] == "computer" else row.get("requests")
+
+
 def summarize(rows):
     return {
         "met": sum(bool(r["goal_met"]) for r in rows) / len(rows),
         "turns": mean(rows, lambda r: r.get("turns") or 0),
+        "requests": None if any(requests(r) is None for r in rows) else mean(rows, requests),
         "errors": mean(rows, lambda r: sum(r.get(k) or 0 for k in ERRORS)),
         "unsettled": mean(rows, lambda r: r.get("unsettled") or 0),
         "denied": mean(rows, lambda r: r.get("denied") or 0),
@@ -30,11 +35,13 @@ def summarize(rows):
     }
 
 
-FORMATS = {"met": "{:.0%}", "turns": "{:.1f}", "errors": "{:.2f}", "unsettled": "{:.2f}", "denied": "{:.2f}",
-           "cost": "${:.3f}", "secs": "{:.0f}", "runs": "{}"}
+FORMATS = {"met": "{:.0%}", "turns": "{:.1f}", "requests": "{:.1f}", "errors": "{:.2f}", "unsettled": "{:.2f}",
+           "denied": "{:.2f}", "cost": "${:.3f}", "secs": "{:.0f}", "runs": "{}"}
 
 
 def cell(name, value, before):
+    if value is None:
+        return "-"
     text = FORMATS[name].format(value)
     if before is None or name == "runs" or round(value - before, 4) == 0:
         return text

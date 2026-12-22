@@ -87,16 +87,27 @@ claude mcp add vncdotool -e VNCDOTOOL_SECRET_LOGIN=hunter2 -- uvx --from 'vncdot
 A region is `[x, y, width, height]`. Every acting tool takes
 `screenshot=true` and `settle=0.5`: after acting it waits until the screen
 has gone `settle` seconds without changing, then returns a screenshot. To
-batch, pass `screenshot=false` and call `screenshot` at the end. A screen
-that never goes quiet (video, a spinner) is not an error: once the timeout
-passes the tool returns the screenshot with `"settled": false`, since the
-action was already sent; do not repeat it.
+batch, call several tools in one turn, each but the last with
+`screenshot=false`. If one fails, those after it still run: text meant for a
+field that was never clicked goes wherever the focus was. Check the last
+screenshot, or call `screenshot` if the last call failed. A screen that never
+goes quiet (video, a spinner) is not an error: once the timeout passes the
+tool returns the screenshot with `"settled": false`, since the action was
+already sent; do not repeat it.
 
 Screenshots are shrunk as `vncdo --scale-down auto` shrinks captures, unless
 `--scale-down` at launch or `VNCDOTOOL_SCALE_DOWN` says otherwise. Regions
 are in the screenshot's pixels too.
 
 --8<-- "docs/snippets/scale-down.md"
+
+In Claude Code these tools load at the start of the session, which adds about
+1,900 tokens to its context. Claude Code normally hides an MCP server's tools
+until the model searches for them, which costs a model request before the
+first action. If your sessions seldom touch the screen, keep the tools behind
+the search: set `"alwaysLoad": false` in the server's entry in your MCP
+configuration, which needs
+[Claude Code 2.1.287 or later](https://code.claude.com/docs/en/mcp#defer-a-servers-tools).
 
 ## Errors
 

@@ -329,10 +329,10 @@ fixed sleep: it waits for a quiet window, so a slow repaint only takes
 longer; one that pauses mid-way for longer than the window needs a larger
 `settle` or an explicit `stable`.
 
-No batch call in v1. An agent batches by passing `screenshot=false` to
-each action and taking one screenshot at the end, which keeps an error
-naming the action that failed. Rejected for now: an `actions` array as in
-OpenAI's computer tool and claude-kvm's queue; it saves round trips but one
+No batch call in v1. An agent batches by calling several tools in one turn,
+each but the last with `screenshot=false`, which saves the round trips and
+keeps an error naming the action that failed. Rejected for now: an
+`actions` array as in OpenAI's computer tool and claude-kvm's queue; one
 result for several actions hides which went wrong. It can be added later
 without breaking a caller.
 
@@ -361,6 +361,12 @@ dead.
   server that left it unanswered for the whole timeout is not trusted
   with the next one. The third is the server closing the connection,
   which the session checks for before it hands out the client.
+- Two things save model requests. Every tool sets Claude Code's
+  `_meta["anthropic/alwaysLoad"]`, which loads it without a tool search.
+  The server instructions tell the agent to send the actions it already
+  knows in one turn. The server answers each of those calls alone and
+  cannot tell which shared a turn, so it cannot skip the rest when one
+  fails; the instructions warn the agent instead.
 - A settle that times out is not a tool error: the action was sent, so
   the result reports it unsettled rather than inviting a retry. The
   wait is bounded on the reactor (`stableScreen(timeout=)`), because the
