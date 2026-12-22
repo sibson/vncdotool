@@ -26,6 +26,7 @@ from zope.interface import implementer
 from . import decoders, pixelformat, rfb, websocket
 from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
+from .keys import KEYMAP  # noqa: F401
 from .keys import TYPED_KEY_NAMES, decode_key
 from .security import SecurityError
 

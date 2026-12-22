@@ -13,7 +13,7 @@ from twisted.internet.defer import maybeDeferred, succeed
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
-from vncdotool import decoders, pixelformat, rfb
+from vncdotool import decoders, keys, pixelformat, rfb
 from vncdotool.client import (
     APPLE_INPUT_WAIT_SECONDS,
     AuthenticationError,
@@ -1957,6 +1957,14 @@ class JpegQualityLevel:
         offered = _connected(self.level)
 
         assert offered[-1] == -32 + self.level
+
+
+class TestKeymapImport(TestCase):
+
+    def test_client_exports_the_keymap(self) -> None:
+        from vncdotool.client import KEYMAP
+
+        self.assertIs(KEYMAP, keys.KEYMAP)
 
 
 DECODED_KEYS = {
