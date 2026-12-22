@@ -38,7 +38,7 @@ from vncdotool.client import (
 )
 from vncdotool.cursor import CursorMode
 from vncdotool.pixelformat import PIXEL_FORMATS
-from vncdotool.keys import Key, UnknownKeyError, UnsupportedKeyError, char_keysym, decode_key
+from vncdotool.keys import Key, Keyboard, MacKeyboard, UnknownKeyError, UnsupportedKeyError, char_keysym
 
 COLOUR_MAPPED = rfb.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0)
 RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
@@ -1997,13 +1997,39 @@ class DecodesKey:
     keysyms: list[int]
 
     def test_decodes_to_its_keysyms(self) -> None:
-        self.assertEqual(decode_key(self.combo), self.keysyms)
+        self.assertEqual(Keyboard().press(self.combo), self.keysyms)
 
 
-class TestScreenSharingOption(TestCase):
+class TestMacKeyboard(TestCase):
 
     def setUp(self) -> None:
-        self.client = self.connected(b"RFB 003.889\n")
+        self.keyboard = MacKeyboard()
+
+    def test_option_sends_the_character_it_types(self) -> None:
+        self.assertEqual(self.keyboard.press("option-x"), [Key.MetaLeft, char_keysym('≈')])
+
+    def test_command_with_option_sends_the_key_itself(self) -> None:
+        self.assertEqual(self.keyboard.press("cmd-option-x"), [Key.Super_L, Key.MetaLeft, ord('x')])
+
+    def test_option_with_a_named_key_sends_the_key_itself(self) -> None:
+        self.assertEqual(self.keyboard.press("option-left"), [Key.MetaLeft, Key.Left])
+
+    def test_releases_what_it_pressed(self) -> None:
+        self.assertEqual(self.keyboard.down("option-x"), self.keyboard.up("option-x"))
+
+    def test_refuses_a_key_that_would_lose_option(self) -> None:
+        with self.assertRaisesRegex(UnsupportedKeyError, "option-e"):
+            self.keyboard.press("option-e")
+
+    def test_command_held_separately_allows_the_key_until_released(self) -> None:
+        self.keyboard.down("cmd")
+        self.assertEqual(self.keyboard.press("option-e"), [Key.MetaLeft, ord('e')])
+        self.keyboard.up("cmd")
+        with self.assertRaises(UnsupportedKeyError):
+            self.keyboard.press("option-e")
+
+
+class TestKeyboardForServer(TestCase):
 
     def connected(self, handshake: bytes) -> VNCDoToolClient:
         client = VNCDoToolClient()
@@ -2015,44 +2041,18 @@ class TestScreenSharingOption(TestCase):
         client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
         return client
 
-    def assertPresses(self, combo: str, keysyms: list[int]) -> None:
-        self.client.keyPress(combo)
-        self.assertEqual([c.args[0] for c in self.client.keyEvent.call_args_list if c.kwargs["down"]], keysyms)
-
-    def test_option_sends_the_character_it_types(self) -> None:
-        self.assertPresses("option-x", [Key.MetaLeft, char_keysym('≈')])
-
-    def test_other_servers_get_the_key_itself(self) -> None:
-        self.client = self.connected(b"RFB 003.008\n")
-        self.assertPresses("option-x", [Key.MetaLeft, ord('x')])
-
-    def test_command_with_option_sends_the_key_itself(self) -> None:
-        self.assertPresses("cmd-option-x", [Key.Super_L, Key.MetaLeft, ord('x')])
-
-    def test_option_with_a_named_key_sends_the_key_itself(self) -> None:
-        self.assertPresses("option-left", [Key.MetaLeft, Key.Left])
-
-    def test_releases_what_it_pressed(self) -> None:
-        self.client.keyDown("option-x")
-        self.client.keyUp("option-x")
-        keysyms = [Key.MetaLeft, char_keysym('≈')]
-        self.assertEqual(
-            self.client.keyEvent.call_args_list,
-            [mock.call(k, down=True) for k in keysyms] + [mock.call(k, down=False) for k in keysyms],
-        )
-
-    def test_refuses_a_key_that_would_lose_option(self) -> None:
-        with self.assertRaisesRegex(UnsupportedKeyError, "option-e"):
-            self.client.keyPress("option-e")
-        self.client.keyEvent.assert_not_called()
-
-    def test_command_held_separately_allows_the_key_until_released(self) -> None:
-        self.client.keyDown("cmd")
-        self.client.keyPress("option-e")
-        self.client.keyEvent.assert_any_call(ord('e'), down=True)
-        self.client.keyUp("cmd")
+    def test_screen_sharing_gets_a_mac_keyboard(self) -> None:
+        client = self.connected(b"RFB 003.889\n")
+        client.keyDown("cmd")
+        client.keyPress("option-e")
+        client.keyUp("cmd")
         with self.assertRaises(UnsupportedKeyError):
-            self.client.keyPress("option-e")
+            client.keyPress("option-e")
+
+    def test_another_server_gets_the_key_itself(self) -> None:
+        client = self.connected(b"RFB 003.008\n")
+        client.keyPress("option-x")
+        client.keyEvent.assert_any_call(ord('x'), down=True)
 
 
 SCALED_SCREENS = (

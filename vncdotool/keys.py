@@ -228,26 +228,22 @@ MAC_US_OPTION_CHARACTERS = {
 }
 
 
-def decode_key(combo: str) -> list[int]:
-    keysyms = []
-    for part in COMBO_SEPARATOR.split(combo):
-        if len(part) == 1:
-            keysyms.append(char_keysym(part))
-        elif part.lower() in KEY_NAMES:
-            keysyms.append(KEY_NAMES[part.lower()])
-        else:
-            raise UnknownKeyError(
-                f'unknown key "{part}": give a single character or a name such as '
-                "return, tab, esc, backspace, delete, page_down, f1, ctrl, shift, alt, super, "
-                "joined with - or + as in ctrl-c or ctrl+shift+t"
-            )
-    return keysyms
-
-
 class Keyboard:
 
     def press(self, combo: str) -> list[int]:
-        return decode_key(combo)
+        keysyms = []
+        for part in COMBO_SEPARATOR.split(combo):
+            if len(part) == 1:
+                keysyms.append(char_keysym(part))
+            elif part.lower() in KEY_NAMES:
+                keysyms.append(KEY_NAMES[part.lower()])
+            else:
+                raise UnknownKeyError(
+                    f'unknown key "{part}": give a single character or a name such as '
+                    "return, tab, esc, backspace, delete, page_down, f1, ctrl, shift, alt, super, "
+                    "joined with - or + as in ctrl-c or ctrl+shift+t"
+                )
+        return keysyms
 
     def down(self, combo: str) -> list[int]:
         return self.press(combo)
@@ -262,7 +258,7 @@ class MacKeyboard(Keyboard):
         self.held: set[int] = set()
 
     def press(self, combo: str) -> list[int]:
-        keysyms = decode_key(combo)
+        keysyms = super().press(combo)
         *modifiers, key = keysyms
         option = not MAC_OPTION_KEYS.isdisjoint(modifiers)
         command = not MAC_COMMAND_KEYS.isdisjoint(self.held.union(modifiers))
