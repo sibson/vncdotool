@@ -32,65 +32,17 @@ help:
 	@echo "release:	open the release PR (BUMP=minor or BUMP=major for a larger release)"
 	@echo "release-tag:	tag the merged release, which publishes it"
 
-BUMP ?= stable
-UV_VERSION = uv version --no-sync
-VERSION := $(shell $(UV_VERSION) --bump $(BUMP) --dry-run --short 2>/dev/null)
-
-RELEASE_NOTES = awk ' \
-	NF == 0 { next } \
-	{ sub(/^[ \t]+/, ""); sub(/[ \t]+$$/, "") } \
-	FILENAME != cur { if (cur != "") print buf; cur = FILENAME; sub(/^- /, ""); buf = "- " $$0; next } \
-	{ buf = buf " " $$0 } \
-	END { if (cur != "") print buf } \
-	' changes.d/*.txt
-
 .PHONY: release-preview
 release-preview:
-	@$(RELEASE_NOTES)
-
-.PHONY: release-check
-release-check:
-	test -n "$(VERSION)"
-	test "$$(git rev-parse --abbrev-ref HEAD)" = "main"
-	test -z "$$(git status --porcelain)"
-	git fetch --tags origin
-	test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)"
-	test -n "$$($(RELEASE_NOTES))"
+	@scripts/release-notes.sh
 
 .PHONY: release
-release: release-check
-	git switch -c release/v$(VERSION)
-	$(UV_VERSION) --bump $(BUMP)
-	{ echo '## $(VERSION) ($(shell date +%Y-%m-%d))'; $(RELEASE_NOTES); echo; cat CHANGELOG.md; } > CHANGELOG.md.new
-	mv CHANGELOG.md.new CHANGELOG.md
-	printf 'vncdotool ($(VERSION)-1) unstable; urgency=low\n\n  * New upstream release.\n\n -- Marc Sibson <sibson+vncdotool@gmail.com>  $(shell date "+%a, %d %b %Y %H:%M:%S %z")\n\n' | cat - debian/changelog > debian/changelog.tmp
-	mv debian/changelog.tmp debian/changelog
-	sd '^## Unreleased$$' "## $(VERSION)" docs/upgrading.md
-	git rm -q 'changes.d/*.txt'
-	git add pyproject.toml uv.lock CHANGELOG.md debian/changelog docs/upgrading.md
-	git commit -m "Release $(VERSION)"
-	$(UV_VERSION) --bump patch --bump dev=0
-	git commit -m "Start $$($(UV_VERSION) --short)" pyproject.toml uv.lock
-	git push -u origin release/v$(VERSION)
-	gh pr create --base main --head release/v$(VERSION) --title "Release $(VERSION)" \
-		--body "After this merges, run \`make release-tag\` to publish $(VERSION)."
-	gh pr merge --auto --merge release/v$(VERSION)
+release:
+	scripts/release.sh $(BUMP)
 
 .PHONY: release-tag
 release-tag:
-	git fetch --tags origin
-	@sha=$$(git log -1 --no-merges --format=%H --grep='^Release [0-9.]*$$' origin/main) && \
-	if test -z "$$sha"; then \
-		echo "no release commit on main; has the release PR merged, without a squash?"; exit 1; \
-	fi && \
-	version=$$(git show $$sha:pyproject.toml | awk -F'"' '/^version = / { print $$2; exit }') && \
-	test -n "$$version" && \
-	if git rev-parse -q --verify "refs/tags/v$$version" >/dev/null; then \
-		echo "v$$version is already tagged; has the release PR merged, without a squash?"; exit 1; \
-	fi && \
-	echo "tagging $$sha as v$$version" && \
-	git tag -a "v$$version" -m "Release $$version" $$sha && \
-	git push origin "v$$version"
+	scripts/release-tag.sh
 
 .PHONY: docs
 docs:
