@@ -32,7 +32,7 @@ from .command import (
     parse_scale_down,
 )
 from .cursor import CursorMode
-from .keys import TYPED_KEY_NAMES, UnknownKeyError, decode_key
+from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
 from .secret import SecretError, Secrets
 
 try:
@@ -367,7 +367,7 @@ class Session:
     def key(self, combo: str, count: int, settle: float, screenshot: bool) -> Acted:
         if count < 1:
             raise UsageError(f"count takes 1 or more presses, not {count}")
-        decode_key(combo)
+        Keyboard().decode(combo)
         client = self.client()
         for _ in range(count):
             client.keyPress(combo)

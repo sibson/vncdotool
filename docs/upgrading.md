@@ -52,6 +52,15 @@ Catch the builtin `TimeoutError` instead of importing one from
 `vncdotool.command`. The old class was a `RuntimeError`, and the builtin is
 not, so an `except RuntimeError` no longer catches it.
 
+### meta with a character reaches a Mac as Option
+
+macOS Screen Sharing used to drop Option from `meta-x` and type a plain `x`.
+It now receives Option-x. A few combinations, such as `meta-e`, cannot be
+sent: they exit 30, and raise `vncdotool.keys.UnsupportedKeyError` from
+Python, where they used to type the bare key. If the bare key is what you
+want, send `x` or `e` alone. [`key`](commands.md#key-key-n) lists the
+combinations that fail.
+
 ## 2.0.0
 
 ### vncdo --timeout bounds each wait

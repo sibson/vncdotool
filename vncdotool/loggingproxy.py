@@ -25,7 +25,7 @@ from .capture import CaptureWriter, HandshakeScrubber
 from .const import AuthTypes, Encoding, MsgC2S, QemuClientMessage
 from .client import VNCDoToolClient
 from .cursor import CursorMode
-from .keys import KEYMAP
+from .keys import KEYMAP, keysym_char
 from .rfb import PixelFormat
 
 log = logging.getLogger(__name__)
@@ -477,7 +477,7 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
 
         # Unmapped keysyms fall back to a raw char (', ", #, \) that shlex
         # would otherwise treat as quoting or a comment on replay.
-        rev = shlex.quote(REVERSE_MAP.get(key, chr(key)))
+        rev = shlex.quote(REVERSE_MAP.get(key) or keysym_char(key))
 
         cmds = ["pause", "%.4f" % (now - self.last_event)]
         self.last_event = now

@@ -27,7 +27,7 @@ from . import decoders, pixelformat, rfb, websocket
 from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
 from .keys import KEYMAP  # noqa: F401
-from .keys import TYPED_KEY_NAMES, decode_key
+from .keys import TYPED_KEY_NAMES, Keyboard, MacKeyboard
 from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
@@ -279,6 +279,7 @@ class VNCDoToolClient(rfb.RFBClient):
     screens: tuple[rfb.Screen, ...] = ()
     _resize: _PendingResize | None = None
     _saw_extended_desktop_size: bool = False
+    _keyboard = Keyboard()
 
     SPECIAL_KEYS_US = '~!@#$%^&*()_+{}|:"<>?'
     MAX_DESKTOP_SIZE = 0x10000
@@ -305,11 +306,11 @@ class VNCDoToolClient(rfb.RFBClient):
             refresh.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
         self.factory.clientConnectionLost(self, reason)
 
-    def _decodeKey(self, key: str) -> list[int]:
+    def _forceCaps(self, key: str) -> str:
         if self.factory.force_caps and len(key) == 1:
             if key.isupper() or key in self.SPECIAL_KEYS_US:
-                key = "shift-" + key
-        return decode_key(key)
+                return "shift-" + key
+        return key
 
     def pause(self, duration: float) -> Deferred:
         d: Deferred = Deferred()
@@ -321,7 +322,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
         :param key: a character, a name from :const:`KEY_NAMES`, or several joined by - or +.
         """
-        keys = self._decodeKey(key)
+        keys = self._keyboard.decode(self._forceCaps(key))
         log.debug("keyPress %s", keys)
         self._press(keys)
         return self
@@ -333,7 +334,10 @@ class VNCDoToolClient(rfb.RFBClient):
             self.keyEvent(k, down=False)
 
     def typeSecret(self: TClient, text: str, delay: float = 0.0) -> TClient | Deferred:
-        presses = [self._decodeKey(TYPED_KEY_NAMES.get(char, char)) for char in text if char != "\r"]
+        presses = [
+            self._keyboard.decode(self._forceCaps(TYPED_KEY_NAMES.get(char, char)))
+            for char in text if char != "\r"
+        ]
         if not delay:
             for keys in presses:
                 self._press(keys)
@@ -346,7 +350,7 @@ class VNCDoToolClient(rfb.RFBClient):
         return typed.addCallback(lambda _: self)
 
     def keyDown(self: TClient, key: str) -> TClient:
-        keys = self._decodeKey(key)
+        keys = self._keyboard.hold(self._forceCaps(key))
         log.debug("keyDown %s", keys)
         for k in keys:
             self.keyEvent(k, down=True)
@@ -354,7 +358,7 @@ class VNCDoToolClient(rfb.RFBClient):
         return self
 
     def keyUp(self: TClient, key: str) -> TClient:
-        keys = self._decodeKey(key)
+        keys = self._keyboard.release(self._forceCaps(key))
         log.debug("keyUp %s", keys)
         for k in keys:
             self.keyEvent(k, down=False)
@@ -840,6 +844,8 @@ class VNCDoToolClient(rfb.RFBClient):
         self.factory.clientConnectionFailed(None, Failure(ProtocolError(reason)))
 
     def vncConnectionMade(self) -> None:
+        if self._version_server == APPLE_SCREEN_SHARING_VERSION:
+            self._keyboard = MacKeyboard()
         self.setImageMode()
         encodings = list(self.requested_encodings or decoders.DEFAULT_ENCODINGS)
         # A server that paints the pointer into the framebuffer stops once a

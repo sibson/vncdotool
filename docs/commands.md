@@ -82,6 +82,19 @@ and `key shift-+` send a hyphen and a plus with their modifier; `minus` and
 `plus` name them too. An unrecognised name exits 2 before connecting,
 naming the part it could not read.
 
+For a Mac, `cmd` or `command` names the Command key and `option` the Option
+key: `cmd-c`, `option-left`. They send the same keysyms as `super` and
+`meta`. macOS Screen Sharing reads `alt` as Command too, not as Option.
+
+macOS Screen Sharing drops Option before a character unless Command is also
+held, so for `option-x` vncdo sends `≈`, the character those keys type on a
+US layout, and the Mac receives Option-x. A Mac set to another layout may
+receive a different key. Option with `e`, `i`, `n`, `u`, `6`, a backtick, or
+a character that takes Shift (`option-X`, `option-?`, `option-shift-x`)
+cannot be sent this way, and fails with exit 30. After a separate `keydown
+option`, vncdo sends each character as it is, and the Mac receives it without
+Option. Shift is dropped the same way: send `X`, not `shift-x`.
+
 A server that types capitals in lowercase needs
 [`--force-caps`](vncdo.md#-force-caps).
 

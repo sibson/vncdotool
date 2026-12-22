@@ -38,7 +38,7 @@ from vncdotool.client import (
 )
 from vncdotool.cursor import CursorMode
 from vncdotool.pixelformat import PIXEL_FORMATS
-from vncdotool.keys import Key, UnknownKeyError, decode_key
+from vncdotool.keys import Key, Keyboard, MacKeyboard, UnknownKeyError, UnsupportedKeyError, char_keysym
 
 COLOUR_MAPPED = rfb.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0)
 RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
@@ -1977,6 +1977,9 @@ DECODED_KEYS = {
     "x_KP_Enter": ("KP_Enter", [Key.KP_Enter]),
     "x_Control_R": ("Control_R", [Key.ControlRight]),
     "super": ("super", [Key.Super_L]),
+    "mac_cmd": ("cmd-c", [Key.Super_L, ord('c')]),
+    "mac_command": ("Command-c", [Key.Super_L, ord('c')]),
+    "mac_option": ("option-left", [Key.MetaLeft, Key.Left]),
     "plus_combo": ("ctrl+s", [Key.ControlLeft, ord('s')]),
     "plus_combo_mixed_case": ("ctrl+Shift+T", [Key.ControlLeft, Key.ShiftLeft, ord('T')]),
     "dash_combo": ("ctrl-alt-del", [Key.ControlLeft, Key.AltLeft, Key.Delete]),
@@ -1994,7 +1997,70 @@ class DecodesKey:
     keysyms: list[int]
 
     def test_decodes_to_its_keysyms(self) -> None:
-        self.assertEqual(decode_key(self.combo), self.keysyms)
+        self.assertEqual(Keyboard().decode(self.combo), self.keysyms)
+
+
+class TestMacKeyboard(TestCase):
+
+    def setUp(self) -> None:
+        self.keyboard = MacKeyboard()
+
+    def test_option_sends_the_character_it_types(self) -> None:
+        self.assertEqual(self.keyboard.decode("option-x"), [Key.MetaLeft, char_keysym('≈')])
+
+    def test_command_with_option_sends_the_key_itself(self) -> None:
+        self.assertEqual(self.keyboard.decode("cmd-option-x"), [Key.Super_L, Key.MetaLeft, ord('x')])
+
+    def test_option_with_a_named_key_sends_the_key_itself(self) -> None:
+        self.assertEqual(self.keyboard.decode("option-left"), [Key.MetaLeft, Key.Left])
+
+    def test_releases_what_it_held_after_command_goes_down(self) -> None:
+        sent = self.keyboard.hold("option-x")
+        self.keyboard.hold("cmd")
+        self.assertEqual(self.keyboard.release("option-x"), sent)
+
+    def test_releases_what_it_held_after_command_comes_up(self) -> None:
+        self.keyboard.hold("cmd")
+        sent = self.keyboard.hold("option-e")
+        self.keyboard.release("cmd")
+        self.assertEqual(self.keyboard.release("option-e"), sent)
+
+    def test_refuses_a_key_that_would_lose_option(self) -> None:
+        with self.assertRaisesRegex(UnsupportedKeyError, "option-e"):
+            self.keyboard.decode("option-e")
+
+    def test_command_held_separately_allows_the_key_until_released(self) -> None:
+        self.keyboard.hold("cmd")
+        self.assertEqual(self.keyboard.decode("option-e"), [Key.MetaLeft, ord('e')])
+        self.keyboard.release("cmd")
+        with self.assertRaises(UnsupportedKeyError):
+            self.keyboard.decode("option-e")
+
+
+class TestKeyboardForServer(TestCase):
+
+    def connected(self, handshake: bytes) -> VNCDoToolClient:
+        client = VNCDoToolClient()
+        client.factory = VNCDoToolFactory()
+        client.transport = mock.Mock()
+        client.keyEvent = mock.Mock()
+        client._packet = bytearray(handshake)
+        client._handleInitial()
+        client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
+        return client
+
+    def test_screen_sharing_gets_a_mac_keyboard(self) -> None:
+        client = self.connected(b"RFB 003.889\n")
+        client.keyDown("cmd")
+        client.keyPress("option-e")
+        client.keyUp("cmd")
+        with self.assertRaises(UnsupportedKeyError):
+            client.keyPress("option-e")
+
+    def test_another_server_gets_the_key_itself(self) -> None:
+        client = self.connected(b"RFB 003.008\n")
+        client.keyPress("option-x")
+        client.keyEvent.assert_any_call(ord('x'), down=True)
 
 
 SCALED_SCREENS = (

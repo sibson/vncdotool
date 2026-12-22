@@ -484,6 +484,22 @@ description, round trip and screenshot gallery as Tier 1 via
   seconds (3 by default), so every session against it starts that much
   later, captures included. Fence is not
   supported: a ClientFence makes it drop all later input.
+- Super, Alt and Hyper arrive as Command, and Meta as Option. Mode_switch
+  and ISO_Level3_Shift do nothing. A character is turned into the key and
+  modifiers that type it on the Mac's layout, and the held Option and Shift
+  are replaced by those unless Command is down: Meta with `x` arrives as a
+  bare `x`, while U+2248 (`≈`) arrives as Option-x with no modifier sent.
+  Named keys such as the arrows keep Option and Shift. So
+  `VNCDoToolClient._decodeKey` sends a Mac the character that Option and the
+  key type on a US layout, the layout `--force-caps` also assumes. The dead
+  keys `e`, `i`, `n` and `u` have no such character of their own: their
+  accents arrive as the same key with Option and Shift. `§` arrives as the
+  ISO section key rather than Option-6. An X11 dead key such as dead_acute
+  does nothing, and a combining accent arrives as Option-a. Those
+  combinations raise `UnsupportedKeyError`. Recorded by an AppKit window
+  logging its key events, on the Intel runners for macOS 15 and 26. Hyper was
+  recorded on 15 alone; Mode_switch, ISO_Level3_Shift, `§` and the spacing
+  accents on 26 alone. Apple silicon was not measured.
 
 *Graduation into Phase 0 proper:* both jobs run under the preceding
 change-triggered policy as full type+capture checks with real screen
