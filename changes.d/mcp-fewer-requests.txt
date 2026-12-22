@@ -1,0 +1,4 @@
+`vncdo-mcp`'s tools load at the start of a Claude Code session instead of after
+a tool search, and its instructions tell an agent to send the actions it
+already knows in one turn, so a task takes about a fifth fewer model requests
+(@sibson)

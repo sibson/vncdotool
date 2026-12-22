@@ -391,6 +391,11 @@ class TestServer(unittest.TestCase):
         self.assertEqual([content.type for content in shot.content], ["image", "text"])
         self.assertEqual(json.loads(shot.content[1].text), {"width": 128, "height": 96, "scale_factor": 2})
 
+    def test_every_tool_asks_to_be_loaded_without_a_search(self) -> None:
+        listed, = call_tools(session_for(FakeClient()))
+        self.assertEqual({tool.name for tool in listed.tools if (tool.meta or {}).get("anthropic/alwaysLoad") is not True},
+                         set())
+
     def test_a_plain_screenshot_has_no_script_line(self) -> None:
         _, shot = call_tools(session_for(FakeClient()), ("screenshot", {"region": [0, 0, 4, 4]}))
         self.assertNotIn("vdo", json.loads(shot.content[1].text))
