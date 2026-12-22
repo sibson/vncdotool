@@ -120,7 +120,12 @@ class TestSession(unittest.TestCase):
         self.assertEqual(self.fake.calls.count(("mousePress", 1)), 3)
 
     def test_settle_zero_does_not_wait(self) -> None:
-        self.assertIsNone(self.session.key("ctrl-c", 1, 0, False))
+        self.assertIsNotNone(self.session.key("ctrl-c", 1, 0, True))
+        self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
+
+    def test_an_action_without_a_screenshot_does_not_wait(self) -> None:
+        self.assertIsNone(self.session.click(1, 1, 1, 1, 0.5, False))
+        self.assertIn(("mousePress", 1), self.fake.calls)
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
 
     def test_an_unknown_key_sends_nothing(self) -> None:
@@ -129,7 +134,7 @@ class TestSession(unittest.TestCase):
         self.assertEqual(self.fake.calls, [])
 
     def test_a_settle_wait_extends_the_timeout_only_while_it_runs(self) -> None:
-        self.session.key("a", 1, 2.0, False)
+        self.session.key("a", 1, 2.0, True)
         self.assertEqual(self.fake.timeouts_seen, [62.0 + PROXY_MARGIN])
         self.assertEqual(self.fake.timeout, 60.0 + PROXY_MARGIN)
 
@@ -139,7 +144,6 @@ class TestSession(unittest.TestCase):
         assert shot is not None and not isinstance(shot, dict)
         self.assertIs(shot.settled, False)
         self.assertIn(("mousePress", 1), self.fake.calls)
-        self.assertEqual(self.session.key("a", 1, 0.5, False), {"settled": False})
 
     def test_a_drag_presses_drags_and_releases(self) -> None:
         self.session.drag(1, 2, 11, 12, 1, 0, False)
@@ -422,8 +426,13 @@ class TestServer(unittest.TestCase):
     def test_an_unsettled_action_leaves_the_stable_wait_out_of_its_line(self) -> None:
         fake = FakeClient()
         fake.never_settles = True
-        _, clicked = call_tools(session_for(fake), ("key", {"combo": "a", "screenshot": False}))
-        self.assertEqual(json.loads(clicked.content[0].text), {"settled": False, "vdo": "key a"})
+        _, clicked = call_tools(session_for(fake), ("key", {"combo": "a"}))
+        summary = json.loads(clicked.content[-1].text)
+        self.assertEqual((summary["settled"], summary["vdo"]), (False, "key a"))
+
+    def test_an_action_without_a_screenshot_leaves_the_stable_wait_out_of_its_line(self) -> None:
+        _, pressed = call_tools(session_for(FakeClient()), ("key", {"combo": "a", "screenshot": False}))
+        self.assertEqual([json.loads(content.text) for content in pressed.content], [{"vdo": "key a"}])
 
     def test_a_drag_line_is_the_cli_drag_recipe(self) -> None:
         _, dragged = call_tools(session_for(FakeClient()), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12, "settle": 0}))

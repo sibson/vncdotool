@@ -11,7 +11,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Union
+from typing import Any, Callable, Optional
 
 from twisted.internet import reactor
 from twisted.internet.interfaces import IReactorThreads
@@ -56,11 +56,13 @@ RECONNECT_AFTER = frozenset({
 
 INSTRUCTIONS = (
     "Drives one machine over VNC. Acting tools return a screenshot taken once the screen has gone "
-    "`settle` seconds without changing; when you already know the next few actions, such as clicking a "
-    "field, typing into it and pressing a key, call them together in one turn, each but the last with "
-    "screenshot=false. They run in order, the rest still running if one fails, and the last one's screenshot "
-    "shows the result; if it returns none, call screenshot. Coordinates are in the screenshot's pixels. Each tool "
-    "that acts returns `vdo`, the step as a line of a vncdo script that replays it."
+    "`settle` seconds without changing; with screenshot=false they return at once, without waiting. When you "
+    "already know the next few actions, call them together in one turn, each but the last with screenshot=false, "
+    "and call stable after any action whose effect the next one needs: a click that moves the focus, or anything "
+    "that opens or closes a menu, dialog or page. Typing into a field that already has the focus needs none. "
+    "They run in order, the rest still running if one fails, and the last one's screenshot shows the result; if "
+    "it returns none, call screenshot. Coordinates are in the screenshot's pixels. Each tool that acts returns "
+    "`vdo`, the step as a line of a vncdo script that replays it."
 )
 
 DESCRIPTIONS = {
@@ -81,7 +83,7 @@ DESCRIPTIONS = {
 }
 
 
-Acted = Union["Shot", dict[str, bool], None]
+Acted = Optional["Shot"]
 
 
 class UsageError(ValueError):
@@ -149,10 +151,6 @@ def vdo_line(*commands: list[Any]) -> str:
         shlex.join(format(word, "g") if isinstance(word, float) else str(word) for word in command)
         for command in commands
     )
-
-
-def unsettled(value: Any) -> bool:
-    return (value.settled if isinstance(value, Shot) else value) is False or value == {"settled": False}
 
 
 def click_script(x: int, y: int, button: int, count: int) -> list[list[Any]]:
@@ -273,6 +271,8 @@ class Session:
         return shot
 
     def after_action(self, settle: float, screenshot: bool) -> Acted:
+        if not screenshot:
+            return None
         settled = True
         if settle > 0:
             try:
@@ -281,11 +281,9 @@ class Session:
                 raise
             except TimeoutError:
                 settled = False
-        if screenshot:
-            shot = self.shot()
-            shot.settled = settled
-            return shot
-        return None if settled else {"settled": False}
+        shot = self.shot()
+        shot.settled = settled
+        return shot
 
     def on_screen(self, client: Any, *points: tuple[int, int]) -> None:
         width = client.protocol.width // client.scale_factor
@@ -382,7 +380,7 @@ def build_server(session: Session) -> Any:
             if value.saved is not None:
                 summary["saved"] = value.saved
         if script:
-            if settle > 0 and not unsettled(value):
+            if settle > 0 and isinstance(value, Shot) and value.settled:
                 script = [*script, ["stable", settle]]
             summary = {**(summary or {}), "vdo": vdo_line(*script)}
         if summary is not None:

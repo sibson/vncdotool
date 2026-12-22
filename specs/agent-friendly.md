@@ -13,7 +13,7 @@ first, and keep using it once it has.
 | 1b | `vncdo --help` epilogue and `llms.txt` | accepted |
 | 2 | Non-interactive safety | accepted; split into 2.0 issues #565, #566 |
 | 3 | Pointer and input ergonomics | accepted: additive except `type`, which is #567; `--auth` waits on #568 |
-| 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; settle 0.5 s, no batch call in v1 |
+| 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; settle 0.5 s before a screenshot, no batch call in v1 |
 | 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
 | 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `-C`/`--workdir` for paths |
 | 7 | `--json` | accepted; shape in 7, `capture -` rejected |
@@ -323,11 +323,12 @@ reconnect, scale, settle, and render to memory rather than a temp file
 (`renderScreen()` already does). The tools, their arguments and what each
 returns are in `docs/mcp.md`.
 
-Every acting tool settles and then returns a screenshot, so one call acts
-and returns a fresh screenshot. The settle is a `stable`, not a
-fixed sleep: it waits for a quiet window, so a slow repaint only takes
-longer; one that pauses mid-way for longer than the window needs a larger
-`settle` or an explicit `stable`.
+By default every acting tool settles and then returns a screenshot, so one
+call acts and returns a fresh screenshot. With `screenshot=false` it does
+neither, and the agent calls `stable` where the next action needs what this
+one changed. The settle is a `stable`, not a fixed sleep: it waits for a
+quiet window, so a slow repaint only takes longer; one that pauses mid-way
+for longer than the window needs a larger `settle` or an explicit `stable`.
 
 No batch call in v1. An agent batches by calling several tools in one turn,
 each but the last with `screenshot=false`, which saves the round trips and

@@ -88,7 +88,16 @@ A region is `[x, y, width, height]`. Every acting tool takes
 `screenshot=true` and `settle=0.5`: after acting it waits until the screen
 has gone `settle` seconds without changing, then returns a screenshot. To
 batch, call several tools in one turn, each but the last with
-`screenshot=false`. If one fails, those after it still run: text meant for a
+`screenshot=false`, which sends the action and returns at once: `settle`
+applies only with a screenshot.
+
+Call `stable` between two actions when the second needs what the first
+changes on the screen: a click that moves the focus, or anything that opens
+or closes a menu, dialog or page. Input sent straight after can be lost, more
+of it on a slow machine. Typing into a field that already has the focus needs
+no `stable`.
+
+If one action of a batch fails, those after it still run: text meant for a
 field that was never clicked goes wherever the focus was. Check the last
 screenshot, or call `screenshot` if the last call failed. A screen that never
 goes quiet (video, a spinner) is not an error: once the timeout passes the
@@ -131,7 +140,8 @@ nor the names of the other secrets.
 Every tool that acts adds `vdo` to its result: the step as a `.vdo` line
 under the same `--scale-down` value. `click(x=640, y=400)` returns
 `"vdo": "click 1 640 400 stable 0.5"`, the `stable` standing for the settle
-wait, which is left out when the screen never settled. `move`,
+wait. It is left out when the screen never settled, and with
+`screenshot=false`, which does not wait. `move`,
 `stable` and `resize` return theirs too; a plain `screenshot` has none.
 A `type` line carries the text it typed, in plain text, so type a password
 with `type_secret`: its line is `typesecret LOGIN`, which replays under
