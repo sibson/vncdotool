@@ -56,8 +56,9 @@ INSTRUCTIONS = (
     "Drives one machine over VNC. Acting tools return a screenshot taken once the screen has gone "
     "`settle` seconds without changing; when you already know the next few actions, such as clicking a "
     "field, typing into it and pressing a key, call them together in one turn, each but the last with "
-    "screenshot=false. They run in order, and the last one's screenshot shows the result. Coordinates are in the "
-    "screenshot's pixels. Each tool that acts returns `vdo`, the step as a line of a vncdo script that replays it."
+    "screenshot=false. They run in order, the rest still running if one fails, and the last one's screenshot "
+    "shows the result. Coordinates are in the screenshot's pixels. Each tool that acts returns `vdo`, "
+    "the step as a line of a vncdo script that replays it."
 )
 
 DESCRIPTIONS = {

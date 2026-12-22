@@ -88,8 +88,10 @@ A region is `[x, y, width, height]`. Every acting tool takes
 `screenshot=true` and `settle=0.5`: after acting it waits until the screen
 has gone `settle` seconds without changing, then returns a screenshot. To
 batch, call several tools in one turn, each but the last with
-`screenshot=false`. A screen that never goes quiet (video, a spinner) is not
-an error: once the timeout passes the tool returns the screenshot with
+`screenshot=false`. If one fails, those after it still run, so check the last
+screenshot: text meant for a field that was never clicked goes wherever the
+focus was. A screen that never goes quiet (video, a spinner) is not an error:
+once the timeout passes the tool returns the screenshot with
 `"settled": false`, since the action was already sent; do not repeat it.
 
 Screenshots are shrunk as `vncdo --scale-down auto` shrinks captures, unless
