@@ -33,8 +33,12 @@ issue recorded, but not the change. It is graded by the pull request's own
 unit tests, checked out over the agent's work. `score` also runs those tests
 at the base and at the fix, which should fail and pass. A fix whose
 behaviour the doc already describes leaks the answer to arm `A`, so leave
-it out. So does a fix whose pull request tests fail in every arm: it
-measures the prompt, not the doc.
+it out.
+
+Run a new fix or covered question without the doc first. Drop it if the
+agents already get it right, since the doc then has nothing to add. Drop a
+fix whose pull request tests fail in every arm too, unless it is also graded
+by site recall or review: it measures the prompt, not the doc.
 
 `vncdotool-cross.json` holds fixes that change several modules and the
 docs. Their pull request tests pin internal names the prompt cannot state
