@@ -329,10 +329,10 @@ fixed sleep: it waits for a quiet window, so a slow repaint only takes
 longer; one that pauses mid-way for longer than the window needs a larger
 `settle` or an explicit `stable`.
 
-No batch call in v1. An agent batches by passing `screenshot=false` to
-each action and taking one screenshot at the end, which keeps an error
-naming the action that failed. Rejected for now: an `actions` array as in
-OpenAI's computer tool and claude-kvm's queue; it saves round trips but one
+No batch call in v1. An agent batches by calling several tools in one turn,
+each but the last with `screenshot=false`, which saves the round trips and
+keeps an error naming the action that failed. Rejected for now: an
+`actions` array as in OpenAI's computer tool and claude-kvm's queue; one
 result for several actions hides which went wrong. It can be added later
 without breaking a caller.
 
