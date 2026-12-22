@@ -159,7 +159,7 @@ INTERNET_TASKS = {
         "In that browser, get the text vncdotool into the page's text field and make the page's checkbox go "
         "away. Tell me once both are done.",
         ["click", "1", "418", "652", "pause", "5", "stable", "1", "click", "1", "398", "1184", "pause", "5",
-         "stable", "1", "click", "1", "588", "952", "type", "vncdotool", "stable", "1"],
+         "stable", "1", "click", "1", "588", "952", "stable", "1", "type", "vncdotool", "stable", "1"],
         None, settle=["click", "1", "2400", "1300", "stable", "1"],
         groups=[[(298, 543, 160, 96)], [(298, 920, 582, 65)]]),
     "editor": internet_task(
