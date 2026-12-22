@@ -3,6 +3,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -46,6 +47,7 @@ METRICS = {
     "question": (("score, of 2", "score", 1), ("wrong claims", "wrong", -1), ("cost $", "cost", -1),
                  ("turns", "turns", -1)),
 }
+TITLES = {"fix": "Fixes", "question": "Questions"}
 RESAMPLES = 5000
 
 
@@ -91,9 +93,16 @@ class Eval:
         path = self.wt / f"{name}-{cond}"
         if path.exists():
             return
-        self.git("worktree", "add", "--detach", str(path), rev)
-        if cond[0] not in CONDS:
-            return
+        path.mkdir()
+        tree = subprocess.run(["git", "-C", str(self.src), "archive", rev], check=True, capture_output=True).stdout
+        subprocess.run(["tar", "-x", "-C", str(path)], input=tree, check=True)
+        if cond[0] in CONDS:
+            self.place_doc(path, rev, cond)
+        self.git("init", "-q", cwd=path)
+        self.git("add", "-A", cwd=path)
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "Project", cwd=path)
+
+    def place_doc(self, path, rev, cond):
         doc, claude = path / self.t["doc_path"], path / "CLAUDE.md"
         text = claude.read_text() if claude.exists() else ""
         if cond[0] == "A" and not doc.exists():
@@ -108,11 +117,8 @@ class Eval:
                     text = (path / file).read_text()
                     assert old in text, f"{file} at {rev} does not hold {old!r}"
                     (path / file).write_text(text.replace(old, new))
-            left = subprocess.run(["git", "grep", "-l", doc.stem], cwd=path, capture_output=True, text=True).stdout
-            assert not left, f"{path} still mentions {doc.stem}: {left}"
-        self.git("add", "-A", cwd=path)
-        if self.git("status", "--porcelain", cwd=path).strip():
-            self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "Project docs", cwd=path)
+            left = [str(x) for x in path.rglob("*") if x.is_file() and doc.stem.encode() in x.read_bytes()]
+            assert not left, f"still mention {doc.stem}: {left}"
 
     def setup(self):
         self.wt.mkdir(parents=True, exist_ok=True)
@@ -211,7 +217,8 @@ class Eval:
         return t
 
     def hidden(self, path, f):
-        subprocess.run(["git", "checkout", f["fix"], "--", *f["tests"]], cwd=path, capture_output=True)
+        for test in f["tests"]:
+            (path / test).write_text(self.git("show", f"{f['fix']}:{test}"))
         modules = [t[:-3].replace("/", ".") for t in f["tests"]]
         p = subprocess.run(["uv", "run", "python", "-m", "unittest", *modules],
                            cwd=path, capture_output=True, text=True, timeout=900)
@@ -328,7 +335,7 @@ class Eval:
                 continue
             metrics = [x for x in metrics if all(number(r, x[1]) is not None for r in of_kind)]
             ids = list(dict.fromkeys(r["id"] for r in of_kind))
-            print(f"## {kind}s: {len(ids)} tasks, {len(runs)} runs each\n")
+            print(f"## {TITLES[kind]}: {len(ids)} tasks, {len(runs)} runs each\n")
             print("Mean per task, with the lowest and highest run.\n")
             body = []
             for m in models:
@@ -368,8 +375,7 @@ class Eval:
               f"Models: {', '.join(sorted({x for r in rows for x in r['resolved']}))}.")
 
     def cleanup(self):
-        for d in self.wt.iterdir():
-            subprocess.run(["git", "-C", str(d), "worktree", "remove", "--force", str(d)], capture_output=True)
+        shutil.rmtree(self.wt)
 
 
 def main():

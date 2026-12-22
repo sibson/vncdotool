@@ -1,8 +1,11 @@
 # Architecture-doc eval
 
 Measures whether an architecture doc helps agents, by running the same tasks
-with and without it. Each task runs as headless `claude -p` in a worktree of
-its own. With the doc (arm `A`), the worktree holds the doc and the
+with and without it. Each fix runs as headless `claude -p` in a checkout of
+its own; questions share one per arm. A checkout is a new repository with one
+commit, since Claude Code shows an agent recent commit subjects and lets it run
+`git show`, which reach both the doc and the merged fix. With the doc (arm
+`A`), the checkout holds the doc and the
 `CLAUDE.md` pointer to it. Without it (arm `B`), both are removed, along with
 every other mention of the doc, since an agent that reads of a missing file
 spends turns looking for it. The task file lists those as `mentions`, and
@@ -21,17 +24,17 @@ system prompt as well, which measures what its content does once read; its
 results go to a directory of their own.
 
 `--src` names the checkout the tasks come from, so another repository's task
-file runs from here with `--src` pointing at its checkout. Worktrees and
+file runs from here with `--src` pointing at its checkout. Checkouts and
 results land outside the repo, in `~/.cache/docs-eval/<task file>`, unless
 `--out` says otherwise. Fix agents may run `uv run` and `make`, so they can
 run any code; question agents get only Read, Glob and Grep. Neither can read
-the checkout the worktrees come from, where the doc still is.
+the source checkout, where the doc still is.
 
 Every task runs `--runs` times in each arm, 3 unless told otherwise. `run`
 picks up where it stopped: it skips a finished run and repeats one that ended
 in an error, such as a usage limit. `score` refuses to start until every run
 has finished. At 3 runs, `vncdotool.json` is 228 agent runs and 30 grader
-runs, about $75. `vncdotool-cross.json` is 180 and 45, about $72.
+runs, about $75. `vncdotool-cross.json` is 180 and 45, about $79.
 
 ## Tasks
 
