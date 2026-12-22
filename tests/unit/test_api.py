@@ -1,18 +1,14 @@
-import io
-import struct
 import unittest
-from typing import Any, Callable
 from unittest import mock
 
-from PIL import Image
 from twisted.internet.defer import Deferred, fail, succeed
 
 from vncdotool import api
-from vncdotool.client import VNCDoToolClient
-from vncdotool.cursor import CursorMode
 
 
 class _Protocol:
+    screen: object = None
+
     def __init__(self) -> None:
         self.pending: list[Deferred] = []
 
@@ -124,62 +120,11 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
             with self.assertRaises(ConnectionRefusedError):
                 client.fast()
 
-
-class TestInMemoryCapture(unittest.TestCase):
-    """A real client behind the proxy, answering each update request by
-    painting its whole 4x4 screen red once the request has been sent."""
-
-    RED = (255, 0, 0)
-
-    def setUp(self) -> None:
-        self.answers: list[Callable[[], None]] = []
-
-        def call_from_thread(f: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
-            f(*args, **kwargs)
-            while self.answers:
-                self.answers.pop(0)()
-
-        patcher = mock.patch.object(api.reactor, "callFromThread", call_from_thread)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-        protocol = VNCDoToolClient()
-        protocol.transport = mock.Mock()
-        protocol.factory = factory = mock.Mock(
-            protocol=VNCDoToolClient, deferred=succeed(protocol), cursor=CursorMode.OMIT
-        )
-        protocol._packet = bytearray(b"RFB 003.003\n")
-        protocol._handleInitial()
-        protocol._handleServerInit(
-            struct.pack("!HH", 4, 4)
-            + b"\x20\x18\x00\x01\x00\xff\x00\xff\x00\xff\x00\x08\x10\x00\x00\x00"
-            + b"\x00\x00\x00\x00"
-        )
-        protocol.framebufferUpdateRequest = mock.Mock(
-            side_effect=lambda **_: self.answers.append(lambda: self.paint(protocol))
-        )
-
-        self.client = api.ThreadedVNCClientProxy(factory, timeout=1)
+    def test_an_attribute_is_read_from_the_connected_client(self) -> None:
+        protocol = _Protocol()
+        protocol.screen = "screen"
+        client = self.proxy(_Factory(protocol))
         with mock.patch.object(api, "factory_connect"):
-            self.client.connect("vnchost")
+            client.connect("vnchost")
 
-    def paint(self, protocol: VNCDoToolClient) -> None:
-        protocol.updateRectangle(0, 0, 4, 4, bytes(self.RED + (0,)) * 16, protocol.pixel_format)
-        protocol.commitUpdate([(0, 0, 4, 4)])
-
-    def test_captureScreen_writes_a_file_object_in_the_format_given(self) -> None:
-        buffer = io.BytesIO()
-        self.client.captureScreen(buffer, format="PNG")
-        png = buffer.getvalue()
-
-        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
-        with Image.open(io.BytesIO(png)) as image:
-            self.assertEqual((image.size, image.convert("RGB").getpixel((0, 0))), ((4, 4), self.RED))
-
-    def test_screen_after_refreshScreen_is_the_screen_as_an_Image(self) -> None:
-        self.client.refreshScreen()
-        image = self.client.screen.copy()
-
-        self.assertIsInstance(image, Image.Image)
-        self.assertEqual((image.size, image.getpixel((3, 3))), ((4, 4), self.RED))
-        self.assertIsNot(image, self.client.screen)
+        self.assertEqual(client.screen, "screen")

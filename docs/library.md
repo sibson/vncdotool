@@ -66,8 +66,8 @@ during the handshake, as `bytes` -- decode it yourself, e.g.
 `client.name.decode()`.
 
 A capture can stay in memory. `captureScreen` writes to a file object as
-well as a filename, and since a file object has no name for Pillow to guess
-the format from, pass `format`:
+well as a filename, and since an `io.BytesIO` has no file name for Pillow to
+guess the format from, pass `format`:
 
 ```python
 import io
