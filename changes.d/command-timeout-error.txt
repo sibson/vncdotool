@@ -1,0 +1,2 @@
+[BREAKING] `vncdotool.command.TimeoutError` is gone, replaced by the builtin
+`TimeoutError`; see Upgrading (@sibson)
