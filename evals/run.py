@@ -308,7 +308,7 @@ def opencode_cmd(task, model, surface, run_dir, prompt):
 
 
 def tool_calls(transcript):
-    calls, pending = [], {}
+    calls, pending, responses = [], {}, set()
     result = {"denied": 0}
     for line in transcript.open():
         try:
@@ -321,6 +321,8 @@ def tool_calls(transcript):
             result["denied"] += 1
         if not isinstance(msg.get("message"), dict):
             msg.pop("message", None)
+        if msg.get("type") == "assistant" and (msg.get("message") or {}).get("id"):
+            responses.add(msg["message"]["id"])
         if msg.get("type") == "result":
             result.update(cost_usd=msg.get("total_cost_usd"), turns=msg.get("num_turns"),
                           answer=msg.get("result") or "")
@@ -346,6 +348,7 @@ def tool_calls(transcript):
             result["turns"] = (result.get("turns") or 0) + 1
         if part.get("type") == "text" and part.get("text"):
             result["answer"] = part["text"]
+    result["requests"] = len(responses) or result.get("turns")
     return calls, result
 
 
@@ -437,8 +440,8 @@ def run_one(out, name, model, surface, index):
     write_calls(calls, run_dir / "calls.txt")
     answer = outcome.pop("answer", "")
     record = {"task": name, "model": model, "surface": surface, "rc": rc, "seconds": seconds,
-              "turns": outcome.get("turns"), "cost_usd": round(outcome.get("cost_usd") or 0, 4),
-              "denied": outcome["denied"]}
+              "turns": outcome.get("turns"), "requests": outcome["requests"],
+              "cost_usd": round(outcome.get("cost_usd") or 0, 4), "denied": outcome["denied"]}
     record.update(task["grade"](state, answer, run_dir))
     record.update(friction(calls))
     record["answer"] = answer[-400:]
@@ -447,7 +450,7 @@ def run_one(out, name, model, surface, index):
 
 
 def table(records):
-    cols = ["task", "model", "surface", "goal_met", "turns", "cost_usd", "seconds", "vnc_calls",
+    cols = ["task", "model", "surface", "goal_met", "turns", "requests", "cost_usd", "seconds", "vnc_calls",
             "usage_errors", "connection_errors", "timeouts", "other_errors", "unsettled", "denied"]
     rows = [cols] + [[str(r.get(c)) for c in cols] for r in records]
     widths = [max(len(row[i]) for row in rows) for i in range(len(cols))]

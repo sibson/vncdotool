@@ -96,9 +96,17 @@ there, halved to 1280x720 as `--scale-down auto` halves the vncdo agents'
 screenshots, with coordinates doubled back. It needs Anthropic API
 credentials (`ant auth login`, or `ANTHROPIC_API_KEY`), and its cost is
 computed from the response's token usage at list prices. It has no shell,
-so it cannot run `script`. Its harness differs from `claude -p` in its
-system prompt and in waiting 0.5 s before each screenshot where `vncdo-mcp`
-waits for the screen to settle, so compare it per task, not to the cent.
+so it cannot run `script`: leave that task out of any average set beside it.
+
+Compare the surfaces on `requests`, the number of model responses.
+`turns` counts different things: for `computer` it is requests, but
+`claude -p` reports the number of tool calls plus one, however many went in
+one request. Do not compare cost: every `claude -p` request also re-reads
+Claude Code's own prompt and tools, about 42,000 tokens, and its cache
+writes are priced for an hour rather than five minutes. The harnesses also
+differ in what the agent does before it starts (`claude -p` agents load the
+MCP tools through a tool search and read `llms.txt`) and in waiting 0.5 s
+before each screenshot where `vncdo-mcp` waits for the screen to settle.
 
 ## Tracking improvement
 
