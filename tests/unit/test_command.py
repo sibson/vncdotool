@@ -12,7 +12,7 @@ from unittest import mock, skipUnless
 
 from twisted.internet.defer import Deferred
 from twisted.internet.address import IPv4Address
-from twisted.internet.error import ConnectionDone, ConnectionRefusedError, DNSLookupError
+from twisted.internet.error import CannotListenError, ConnectionDone, ConnectionRefusedError, DNSLookupError
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
@@ -1596,6 +1596,12 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
 
     def test_bind_reaches_the_proxy(self) -> None:
         assert self.parse(['--bind', '0.0.0.0', '-']).bind == '0.0.0.0'
+
+    def test_an_address_that_cannot_be_bound_is_a_usage_error(self) -> None:
+        self.build_proxy.side_effect = CannotListenError(
+            '10.255.255.1', 5902, OSError(49, "Can't assign requested address"))
+        assert "cannot listen on 10.255.255.1::5902: Can't assign requested address" in self.usage_error(
+            ['--bind', '10.255.255.1', '-'])
 
 
 class TestVnclogListenAddress(unittest.TestCase):

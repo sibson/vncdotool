@@ -1,2 +1,2 @@
-[BREAKING] `vnclog` listens on `127.0.0.1` by default instead of every interface, and the
-new `--bind ADDR` chooses another; see Upgrading (@sibson, #644)
+[BREAKING] `vnclog` listens on `127.0.0.1` by default, so a viewer on another machine
+needs the new `--bind ADDR`; see Upgrading (@sibson, #644)

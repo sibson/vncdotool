@@ -87,17 +87,18 @@ start vnclog prints the address to stderr
 
 ### `--bind`
 
-`--bind ADDR` is the interface vnclog listens on, `127.0.0.1` by default, so
-only viewers on the same machine can connect. vnclog forwards a viewer to the
-server with nothing in between but the server's own authentication, so
-`--bind 0.0.0.0` (or `::`), which lets any host that can reach vnclog reach
-the server, is a deliberate call to make. A recording made from a viewer on
-another machine needs it.
+`--bind ADDR` is the address vnclog listens on, `127.0.0.1` by default, so
+only viewers on the same machine can connect. To record from a viewer on
+another machine, pass `0.0.0.0`, or `::` for IPv6. Any host that can reach
+vnclog can then reach the server through it, and only the server's own
+authentication stands in the way. An address vnclog cannot listen on exits 2.
 
 ### `--viewer`
 
-`--viewer CMD` starts CMD with `localhost::PORT` appended, and exits when
-CMD does. CMD is split into a program and its arguments as a shell would,
+`--viewer CMD` starts CMD with the address vnclog listens on appended,
+`127.0.0.1::5902` by default, and exits when CMD does. With `--bind 0.0.0.0`
+or `::` the address is `localhost::PORT`.
+CMD is split into a program and its arguments as a shell would,
 so quote it as one option: `--viewer "vncviewer -PreferredEncoding raw"`.
 It is not run through a shell, so it cannot use pipes or variables. A CMD
 that cannot be started exits 2.

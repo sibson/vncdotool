@@ -26,7 +26,7 @@ from types import TracebackType
 
 from twisted.internet import protocol, reactor
 from twisted.internet.address import IPv4Address, IPv6Address
-from twisted.internet.error import ConnectError, ConnectionClosed, DNSLookupError
+from twisted.internet.error import CannotListenError, ConnectError, ConnectionClosed, DNSLookupError
 from twisted.internet.interfaces import IConnector, IDelayedCall
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
@@ -678,6 +678,7 @@ def listen_address(bind: str, port: int) -> str:
 
 
 def viewer_address(bind: str, port: int) -> str:
+    # localhost can resolve to ::1 first, where a listener bound to 127.0.0.1 does not accept.
     return listen_address("localhost" if bind in WILDCARD_BINDS else bind, port)
 
 
@@ -906,9 +907,8 @@ def vnclog() -> None:
         "--bind",
         metavar="ADDR",
         default=DEFAULT_BIND,
-        help="interface to listen on [%(default)s], i.e. local connections only. vnclog "
-        "forwards a viewer to the server past nothing but the server's own authentication, "
-        "so opening this up, with 0.0.0.0 or ::, is a deliberate call to make.",
+        help="listen for client connections on ADDR [%(default)s]; 0.0.0.0 or :: lets "
+        "other hosts reach the server through vnclog",
     )
     parser.add_argument(
         "--file-per-client",
@@ -920,7 +920,7 @@ def vnclog() -> None:
     parser.add_argument(
         "--viewer",
         metavar="CMD",
-        help="launch a viewer: CMD, split as a shell would, with localhost::PORT appended",
+        help="launch a viewer: CMD, split as a shell would, with vnclog's HOST::PORT appended",
     )
     # ideally we wouldn't need this, VNCLoggingClient should sniff and set this properly
     parser.add_argument(
@@ -983,7 +983,11 @@ def vnclog() -> None:
         except ValueError as exc:
             parser.error(f"--viewer: {exc}")
 
-    factory = build_proxy(options)
+    try:
+        factory = build_proxy(options)
+    except CannotListenError as exc:
+        where = listen_address(options.bind, options.listen)
+        parser.error(f"cannot listen on {where}: {exc.socketError.strerror}")
     # stderr, because stdout may carry the recorded session (OUTPUT of `-`)
     print(
         f"accepting connections on {listen_address(options.bind, factory.listen_port)}",
