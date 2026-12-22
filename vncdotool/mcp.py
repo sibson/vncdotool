@@ -63,7 +63,7 @@ RECONNECT_AFTER = frozenset({
 # dropdown worked at most 4 times in 10 even with 100 ms.
 INSTRUCTIONS = (
     "Drives one machine over VNC. Acting tools return a screenshot taken once the screen has gone "
-    "`settle` seconds without changing; with screenshot=false they return at once, without waiting. When you "
+    "`settle` seconds without changing; with screenshot=false they return without waiting for it. When you "
     "already know the next few actions, call them together in one turn. Pass screenshot=false only where the next "
     "action does not need what this one changes, such as typing into a field that already has the focus and then "
     "clicking elsewhere. An action that moves the focus, such as clicking a field to type into it, or that opens "
@@ -380,7 +380,6 @@ class Session:
     def resize(self, width: int, height: int) -> dict[str, Any]:
         client = self.client()
         client.resizeScreen(width, height, timeout=self.config.timeout or None)
-        self.unconfirmed = False
         protocol = client.protocol
         return {"width": protocol.width, "height": protocol.height, "scale_factor": client.scale_factor}
 

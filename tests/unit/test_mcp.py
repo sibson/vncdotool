@@ -597,6 +597,27 @@ class TestServer(unittest.TestCase):
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
             session.key("a", 1, 0.5, False)
 
+    def test_a_resize_does_not_vouch_for_the_action_before_it(self) -> None:
+        fake = FakeClient()
+        session = session_for(fake)
+        session.key("a", 1, 0.5, False)
+        session.resize(256, 192)
+        fake.factory.lost = True
+        with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
+            session.key("b", 1, 0.5, False)
+
+    def test_a_forgotten_session_leaves_nothing_unconfirmed_for_the_next(self) -> None:
+        clients = [FakeClient(), FakeClient(), FakeClient()]
+        first, second, third = clients
+        session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
+        session.key("a", 1, 0.5, False)
+        with mock.patch("vncdotool.mcp.drop"):
+            session.forget()
+            session.client()
+            second.factory.lost = True
+            session.key("b", 1, 0.5, False)
+        self.assertIn(("keyPress", "b"), third.calls)
+
     def test_a_connection_lost_after_a_screenshot_is_reopened_without_an_error(self) -> None:
         first, second = FakeClient(), FakeClient()
         clients = [first, second]
