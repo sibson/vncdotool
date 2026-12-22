@@ -174,7 +174,7 @@ FUZZ and the timeout behaviour are as for `stable`, and an off-screen
 region fails as for `rcapture`, exit 30.
 
 Waiting on a region is the way past a server that never goes quiet: exclude
-the clock or the blinking cursor, and the rest of the screen can settle.
+the clock or the spinner, and the rest of the screen can settle.
 
 ## scale-down auto|WxH|N
 
@@ -203,8 +203,13 @@ successive frames rather than against a file; `--fuzz` and
 
 The wait takes at least SECONDS, because the absence of a change cannot be
 observed before the window has passed, and longer whenever a late update
-restarts it. A screen that changes more often than that never settles, and
-gives up `--timeout` seconds after the window, exit 40; a window longer than
+restarts it. A blinking text cursor does not: once it has blinked in one
+place, `stable` ignores it there, whether it is a bar, a block or an
+underline, up to 32x64 pixels. A spinner still counts as change, even one
+character of `/ | \ -`, since it usually means work is still running.
+
+A screen that changes more often than that never settles, and gives up
+`--timeout` seconds after the window, exit 40; a window longer than
 `--timeout` is still waited out.
 
 ## type TEXT

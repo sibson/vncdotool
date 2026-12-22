@@ -92,6 +92,28 @@ class ConnectionLostError(VNCDoException):
     still waiting on the server"""
 
 
+class _TextCursor:
+    LARGEST = (32, 64)
+
+    def __init__(self, fuzz: int, blur: int) -> None:
+        self.fuzz = fuzz
+        self.blur = blur
+        self.box: tuple[int, int, int, int] | None = None
+        self.before: Image.Image | None = None
+
+    def blinked(self, box: tuple[int, int, int, int], old: Image.Image, new: Image.Image) -> bool:
+        width, height = box[2] - box[0], box[3] - box[1]
+        if width > self.LARGEST[0] or height > self.LARGEST[1]:
+            self.box = self.before = None
+            return False
+        before = self.before if box == self.box else None
+        self.box, self.before = box, old.crop(box)
+        if before is None:
+            return False
+        fading_bar = height >= 3 * width
+        return fading_bar or imagematch.matches(new.crop(box), before, self.fuzz, self.blur)
+
+
 class _StableWatch:
     """Bookkeeping for one :meth:`VNCDoToolClient.stableScreen` call.
 
@@ -114,6 +136,7 @@ class _StableWatch:
         self.blur = blur
         self.render = render
         self.baseline: Image.Image | None = None
+        self.cursor = _TextCursor(fuzz, blur)
         self.settled: Deferred = Deferred(client._cancelRefresh)
         self.timer: Any = None
 
@@ -142,14 +165,16 @@ class _StableWatch:
         if self.settled.called:
             return
         frame = self.render()
-        if self.baseline is None or self._changed(frame):
+        if self.baseline is None:
             self.baseline = frame
             self._restart()
+        else:
+            box = imagematch.changed_box(frame, self.baseline, self.fuzz, self.blur)
+            if box is not None:
+                if not self.cursor.blinked(box, self.baseline, frame):
+                    self._restart()
+                self.baseline = frame
         self._request(incremental=True)
-
-    def _changed(self, frame: Image.Image) -> bool:
-        assert self.baseline is not None
-        return not imagematch.matches(frame, self.baseline, self.fuzz, self.blur)
 
     def _restart(self) -> None:
         if self.timer is not None and self.timer.active():

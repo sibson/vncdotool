@@ -244,7 +244,7 @@ The pointer is nondeterministic content. Where it is depends on wherever the
 last `move` left it, and whether it appears at all depends on which server
 answered. Both `expect` and `stable` compare the whole framebuffer, so a
 painted pointer is the same class of failure `specs/screen-stability.md`
-already names for a blinking cursor.
+already names for a clock or a spinner.
 
 The test suite had already paid for this. `X11VNC` carried a permanent
 `extra_args=("--nocursor",)` so the scene and pixel-format grids, which

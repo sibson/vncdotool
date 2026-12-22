@@ -44,10 +44,10 @@ Two properties follow, and both belong in the user documentation:
 
 ### Why a region variant is not speculative
 
-A server painting a clock or a blinking cursor never satisfies a whole-screen
-window. Without `rstable` the only answer for those servers is "time out and
-fail"; with it, the caller excludes the noisy corner and waits on the region it
-cares about. That is the recovery path, not a symmetry exercise.
+A server painting a clock or a spinner never satisfies a whole-screen window.
+Without `rstable` the only answer for those servers is "time out and fail";
+with it, the caller excludes the noisy corner and waits on the region it cares
+about. That is the recovery path, not a symmetry exercise.
 
 `rstable` needs all four geometry numbers. `rexpect FILE X Y [FUZZ]` gets away
 with two because the reference image's own dimensions supply the width and
@@ -89,7 +89,8 @@ Nothing samples on a timer.
 
 Per commit, against the last accepted frame:
 
-- differs by more than FUZZ → adopt as the new baseline, restart the window
+- differs by more than FUZZ → adopt as the new baseline, and restart the window
+  unless the change is a text cursor blinking (below)
 - differs by FUZZ or less → discard, leave the window running
 - window reaches SECONDS → fire the deferred
 
@@ -105,6 +106,38 @@ that many, and only then commits, so no consumer ever observes a half-applied
 message. What no message boundary marks is the end of a *logical* redraw, which
 may span several updates. That is the gap `stable` fills, and RFB offers no
 marker for it.
+
+### Text cursors
+
+RFB reports the mouse pointer but not the text cursor, so a cursor has to be
+recognised from the pixels it changes. `imagematch.changed_box` gives the box
+around every pixel that moved further than FUZZ, and `_TextCursor` calls the
+change a blink when that box is at most 32x64 pixels, is the same box as the
+change before it, and either:
+
+- undoes the change before it: a block or underline cursor; or
+- is at least three times as high as it is wide: a bar. macOS fades its bar
+  through more shades than repeat within a short window.
+
+The first blink in a place restarts the window, since nothing yet tells it from
+a late letter. So does any other change, including one that lands in the same
+update as a blink. Sizes are in the server's pixels, whatever `--scale-down` is.
+
+On macOS 15, an idle TextEdit window changed 87 times in 12 s, always the same
+2x13 box, with no gap longer than 0.65 s. Without this rule `stable 1` never
+returned there. With it, `stable 1` replayed from 90 start times took 1.64 s at
+most.
+
+A spinner is not a cursor, even when it is one character of `/ | \ -`. It means
+work is still running, so ignoring it would let a script carry on too early,
+with no error. The rule cannot tell these from a cursor:
+
+- a spinner with only two pictures;
+- something thin and upright that keeps changing in one place, such as a level
+  meter.
+
+`--blur` widens the box by its radius on each side, which can make a bar too
+wide to pass for one.
 
 ### Keeping a request outstanding
 
@@ -196,7 +229,8 @@ transport the file already uses, and a `twisted.internet.task.Clock` for the
 window, calling `commitUpdate` directly with prepared frames. Never start the
 reactor. Cases worth one test each: window restarts on a change beyond FUZZ,
 survives a repaint within FUZZ, a request stays outstanding across the window,
-no baseline means a non-incremental first request.
+no baseline means a non-incremental first request. `TestStablePastATextCursor`
+covers each kind of cursor, and the changes that must not pass for one.
 
 Functional, against the fleet (`tests/functional/test_stable.py`): the window
 is really waited out, including one longer than `--timeout`.

@@ -100,7 +100,7 @@ seconds of quiet to wait for:
 ```
 
 `rexpect` and `rstable` do the same for a region, which is how to wait past
-a clock or a blinking cursor that keeps the whole screen from settling.
+a clock or a spinner that keeps the whole screen from settling.
 `rexpect` takes the region's size from its image:
 
 ```

@@ -1,0 +1,3 @@
+`stable`, `rstable`, `stableScreen`, `stableRegion` and the `vncdo-mcp` tools no
+longer wait for a blinking text cursor to stop; a spinner still keeps them
+waiting (@sibson)
