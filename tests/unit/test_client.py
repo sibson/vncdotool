@@ -28,7 +28,6 @@ from vncdotool.client import (
     ProtocolError,
     RegionError,
     ScaleError,
-    UnsupportedKeyError,
     VNCDoToolScaledClient,
     VMWareClient,
     VNCDoToolClient,
@@ -39,7 +38,7 @@ from vncdotool.client import (
 )
 from vncdotool.cursor import CursorMode
 from vncdotool.pixelformat import PIXEL_FORMATS
-from vncdotool.keys import Key, UnknownKeyError, char_keysym, decode_key
+from vncdotool.keys import Key, UnknownKeyError, UnsupportedKeyError, char_keysym, decode_key
 
 COLOUR_MAPPED = rfb.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0)
 RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
@@ -2004,10 +2003,17 @@ class DecodesKey:
 class TestScreenSharingOption(TestCase):
 
     def setUp(self) -> None:
-        self.client = VNCDoToolClient()
-        self.client.factory = VNCDoToolFactory()
-        self.client._version_server = (3, 889)
-        self.client.keyEvent = mock.Mock()
+        self.client = self.connected(b"RFB 003.889\n")
+
+    def connected(self, handshake: bytes) -> VNCDoToolClient:
+        client = VNCDoToolClient()
+        client.factory = VNCDoToolFactory()
+        client.transport = mock.Mock()
+        client.keyEvent = mock.Mock()
+        client._packet = bytearray(handshake)
+        client._handleInitial()
+        client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
+        return client
 
     def assertPresses(self, combo: str, keysyms: list[int]) -> None:
         self.client.keyPress(combo)
@@ -2017,7 +2023,7 @@ class TestScreenSharingOption(TestCase):
         self.assertPresses("option-x", [Key.MetaLeft, char_keysym('≈')])
 
     def test_other_servers_get_the_key_itself(self) -> None:
-        self.client._version_server = (3, 8)
+        self.client = self.connected(b"RFB 003.008\n")
         self.assertPresses("option-x", [Key.MetaLeft, ord('x')])
 
     def test_command_with_option_sends_the_key_itself(self) -> None:

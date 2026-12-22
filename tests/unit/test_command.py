@@ -21,12 +21,12 @@ from vncdotool.client import (
     AuthenticationError,
     ProtocolError,
     RegionError,
-    UnsupportedKeyError,
     VNCDoToolScaledClient,
     apply_scale_down,
 )
 from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
+from vncdotool.keys import UnsupportedKeyError
 from vncdotool.loggingproxy import VNCLoggingServerProxy
 from vncdotool.replay import Capture
 from vncdotool.secret import Secrets
@@ -1782,7 +1782,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         factory = command.build_tool(self.options(report), ['move', '1', '2', 'type', 'a b', 'key', 'a'])
         client = mock.Mock()
         client.name = b'desk'
-        client._decodeKey.side_effect = [[0x61], [0x20], [0x62], ValueError('no such key')]
+        client._keyboard.press.side_effect = [[0x61], [0x20], [0x62], ValueError('no such key')]
 
         with contextlib.redirect_stderr(io.StringIO()):
             factory.deferred.callback(client)
@@ -1794,7 +1794,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         report = command.JSONReport()
         factory = command.build_tool(self.options(report), ['type', 'hunter2'])
         client = mock.Mock()
-        client._decodeKey.side_effect = ValueError('no such key')
+        client._keyboard.press.side_effect = ValueError('no such key')
 
         with contextlib.redirect_stderr(io.StringIO()):
             factory.deferred.callback(client)
@@ -1807,7 +1807,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         options.secrets = Secrets(values={'LOGIN': 'hunter2'})
         factory = command.build_tool(options, ['typesecret', 'LOGIN'])
         client = mock.Mock()
-        client._decodeKey.side_effect = ValueError('refused')
+        client._keyboard.press.side_effect = ValueError('refused')
 
         with contextlib.redirect_stderr(io.StringIO()):
             factory.deferred.callback(client)

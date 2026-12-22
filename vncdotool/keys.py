@@ -197,6 +197,10 @@ class UnknownKeyError(ValueError):
     pass
 
 
+class UnsupportedKeyError(ValueError):
+    pass
+
+
 def char_keysym(char: str) -> int:
     codepoint = ord(char)
     if codepoint <= 0xFF:
@@ -224,22 +228,6 @@ MAC_US_OPTION_CHARACTERS = {
 }
 
 
-def mac_drops_option(keysyms: list[int], already_held: frozenset[int]) -> bool:
-    *held, key = keysyms
-    return (
-        ord("!") <= key <= ord("~")
-        and not MAC_OPTION_KEYS.isdisjoint(held)
-        and MAC_COMMAND_KEYS.isdisjoint(already_held.union(held))
-    )
-
-
-def mac_option_character(keysyms: list[int]) -> list[int] | None:
-    *held, key = keysyms
-    if key not in MAC_US_OPTION_CHARACTERS or not SHIFT_KEYS.isdisjoint(held):
-        return None
-    return [*held, MAC_US_OPTION_CHARACTERS[key]]
-
-
 def decode_key(combo: str) -> list[int]:
     keysyms = []
     for part in COMBO_SEPARATOR.split(combo):
@@ -254,3 +242,42 @@ def decode_key(combo: str) -> list[int]:
                 "joined with - or + as in ctrl-c or ctrl+shift+t"
             )
     return keysyms
+
+
+class Keyboard:
+
+    def press(self, combo: str) -> list[int]:
+        return decode_key(combo)
+
+    def down(self, combo: str) -> list[int]:
+        return self.press(combo)
+
+    def up(self, combo: str) -> list[int]:
+        return self.press(combo)
+
+
+class MacKeyboard(Keyboard):
+
+    def __init__(self) -> None:
+        self.held: set[int] = set()
+
+    def press(self, combo: str) -> list[int]:
+        keysyms = decode_key(combo)
+        *modifiers, key = keysyms
+        option = not MAC_OPTION_KEYS.isdisjoint(modifiers)
+        command = not MAC_COMMAND_KEYS.isdisjoint(self.held.union(modifiers))
+        if not option or command or not ord("!") <= key <= ord("~"):
+            return keysyms
+        if key not in MAC_US_OPTION_CHARACTERS or not SHIFT_KEYS.isdisjoint(modifiers):
+            raise UnsupportedKeyError(f"macOS Screen Sharing cannot receive {combo}: it drops Option from that key")
+        return [*modifiers, MAC_US_OPTION_CHARACTERS[key]]
+
+    def down(self, combo: str) -> list[int]:
+        keysyms = self.press(combo)
+        self.held.update(keysyms)
+        return keysyms
+
+    def up(self, combo: str) -> list[int]:
+        keysyms = self.press(combo)
+        self.held.difference_update(keysyms)
+        return keysyms

@@ -27,7 +27,7 @@ from . import decoders, pixelformat, rfb, websocket
 from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
 from .keys import KEYMAP  # noqa: F401
-from .keys import TYPED_KEY_NAMES, decode_key, mac_drops_option, mac_option_character
+from .keys import TYPED_KEY_NAMES, Keyboard, MacKeyboard
 from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
@@ -80,10 +80,6 @@ class RegionError(VNCDoException):
 
 
 class ScaleError(VNCDoException):
-    pass
-
-
-class UnsupportedKeyError(VNCDoException):
     pass
 
 
@@ -283,7 +279,7 @@ class VNCDoToolClient(rfb.RFBClient):
     screens: tuple[rfb.Screen, ...] = ()
     _resize: _PendingResize | None = None
     _saw_extended_desktop_size: bool = False
-    _held_keys: frozenset[int] = frozenset()
+    _keyboard = Keyboard()
 
     SPECIAL_KEYS_US = '~!@#$%^&*()_+{}|:"<>?'
     MAX_DESKTOP_SIZE = 0x10000
@@ -310,17 +306,11 @@ class VNCDoToolClient(rfb.RFBClient):
             refresh.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
         self.factory.clientConnectionLost(self, reason)
 
-    def _decodeKey(self, key: str) -> list[int]:
+    def _forceCaps(self, key: str) -> str:
         if self.factory.force_caps and len(key) == 1:
             if key.isupper() or key in self.SPECIAL_KEYS_US:
-                key = "shift-" + key
-        keysyms = decode_key(key)
-        if self._version_server != APPLE_SCREEN_SHARING_VERSION or not mac_drops_option(keysyms, self._held_keys):
-            return keysyms
-        typed = mac_option_character(keysyms)
-        if typed is None:
-            raise UnsupportedKeyError(f"macOS Screen Sharing cannot receive {key}: it drops Option from that key")
-        return typed
+                return "shift-" + key
+        return key
 
     def pause(self, duration: float) -> Deferred:
         d: Deferred = Deferred()
@@ -332,7 +322,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
         :param key: a character, a name from :const:`KEY_NAMES`, or several joined by - or +.
         """
-        keys = self._decodeKey(key)
+        keys = self._keyboard.press(self._forceCaps(key))
         log.debug("keyPress %s", keys)
         self._press(keys)
         return self
@@ -344,7 +334,10 @@ class VNCDoToolClient(rfb.RFBClient):
             self.keyEvent(k, down=False)
 
     def typeSecret(self: TClient, text: str, delay: float = 0.0) -> TClient | Deferred:
-        presses = [self._decodeKey(TYPED_KEY_NAMES.get(char, char)) for char in text if char != "\r"]
+        presses = [
+            self._keyboard.press(self._forceCaps(TYPED_KEY_NAMES.get(char, char)))
+            for char in text if char != "\r"
+        ]
         if not delay:
             for keys in presses:
                 self._press(keys)
@@ -357,18 +350,16 @@ class VNCDoToolClient(rfb.RFBClient):
         return typed.addCallback(lambda _: self)
 
     def keyDown(self: TClient, key: str) -> TClient:
-        keys = self._decodeKey(key)
+        keys = self._keyboard.down(self._forceCaps(key))
         log.debug("keyDown %s", keys)
-        self._held_keys = self._held_keys.union(keys)
         for k in keys:
             self.keyEvent(k, down=True)
 
         return self
 
     def keyUp(self: TClient, key: str) -> TClient:
-        keys = self._decodeKey(key)
+        keys = self._keyboard.up(self._forceCaps(key))
         log.debug("keyUp %s", keys)
-        self._held_keys = self._held_keys.difference(keys)
         for k in keys:
             self.keyEvent(k, down=False)
 
@@ -853,6 +844,8 @@ class VNCDoToolClient(rfb.RFBClient):
         self.factory.clientConnectionFailed(None, Failure(ProtocolError(reason)))
 
     def vncConnectionMade(self) -> None:
+        if self._version_server == APPLE_SCREEN_SHARING_VERSION:
+            self._keyboard = MacKeyboard()
         self.setImageMode()
         encodings = list(self.requested_encodings or decoders.DEFAULT_ENCODINGS)
         # A server that paints the pointer into the framebuffer stops once a

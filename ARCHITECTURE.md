@@ -31,7 +31,7 @@ flowchart TD
 |---|---|
 | `const.py` | Wire numbers as enums; an unrecognised server value prints instead of raising. |
 | `pixelformat.py` | The wire pixel format and pure derivations from it. |
-| `keys.py` | Key names to keysyms. |
+| `keys.py` | Key names to keysyms, and what a server needs sent in place of a key it would change. |
 | `cursor.py` | `CursorMode`, a capture policy, not wire code. |
 | `websocket.py` | WebSocket as a pseudo address family. |
 | `vencrypt.py` | VeNCrypt policy, no wire I/O. |
