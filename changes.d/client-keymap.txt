@@ -1,0 +1,3 @@
+`KEYMAP` can still be imported from `vncdotool.client`, though key names now live in
+`vncdotool.keys`. Adding an entry to it no longer changes which names `keyPress` accepts
+(@sibson)
