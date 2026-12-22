@@ -204,6 +204,12 @@ def char_keysym(char: str) -> int:
     return UNICODE_KEYSYM_OFFSET + codepoint
 
 
+def keysym_char(keysym: int) -> str:
+    if keysym > UNICODE_KEYSYM_OFFSET:
+        return chr(keysym - UNICODE_KEYSYM_OFFSET)
+    return chr(keysym)
+
+
 MAC_COMMAND_KEYS = {Key.Super_L, Key.Super_R, Key.AltLeft, Key.AltRight, Key.Hyper_L, Key.Hyper_R}
 MAC_OPTION_KEYS = {Key.MetaLeft, Key.MetaRight}
 SHIFT_KEYS = {Key.ShiftLeft, Key.ShiftRight}
@@ -218,12 +224,12 @@ MAC_US_OPTION_CHARACTERS = {
 }
 
 
-def mac_drops_option(keysyms: list[int]) -> bool:
+def mac_drops_option(keysyms: list[int], already_held: frozenset[int]) -> bool:
     *held, key = keysyms
     return (
         ord("!") <= key <= ord("~")
         and not MAC_OPTION_KEYS.isdisjoint(held)
-        and MAC_COMMAND_KEYS.isdisjoint(held)
+        and MAC_COMMAND_KEYS.isdisjoint(already_held.union(held))
     )
 
 

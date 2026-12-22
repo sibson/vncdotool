@@ -21,6 +21,7 @@ from vncdotool.client import (
     AuthenticationError,
     ProtocolError,
     RegionError,
+    UnsupportedKeyError,
     VNCDoToolScaledClient,
     apply_scale_down,
 )
@@ -485,6 +486,16 @@ class TestSessionVdoRoundTrip(unittest.TestCase):
         self.addCleanup(os.unlink, path)
         command.build_command_list(factory, [path])
         return factory
+
+    def test_a_unicode_keysym_is_recorded_as_its_character(self) -> None:
+        sp = VNCLoggingServerProxy()
+        sp.last_event = 0.0
+        recorded: list[str] = []
+        sp.recorder = recorded.append
+
+        sp.handle_keyEvent(0x01000000 + ord("≈"), True)
+
+        self.assertIn("keydown '≈'", recorded[0])
 
     def test_quote_and_hash_round_trip(self) -> None:
         factory = self.build_from_script(self.record_keys("'#"))
@@ -963,6 +974,13 @@ class TestBuildTool(unittest.TestCase):
         factory = command.build_tool(self.options, [])
 
         factory.deferred.errback(Failure(IOError('cannot write capture')))
+
+        assert factory.exit_status == command.ExitStatus.COMMAND_FAILED
+
+    def test_a_key_the_server_cannot_receive_exits_command_failed(self, reactor, connect) -> None:
+        factory = command.build_tool(self.options, [])
+
+        factory.deferred.errback(Failure(UnsupportedKeyError('option-e')))
 
         assert factory.exit_status == command.ExitStatus.COMMAND_FAILED
 

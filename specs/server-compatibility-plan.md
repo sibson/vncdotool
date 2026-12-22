@@ -497,8 +497,9 @@ description, round trip and screenshot gallery as Tier 1 via
   ISO section key rather than Option-6. An X11 dead key such as dead_acute
   does nothing, and a combining accent arrives as Option-a. Those
   combinations raise `UnsupportedKeyError`. Recorded by an AppKit window
-  logging its key events, on the Intel runners for macOS 15 and 26; Apple
-  silicon was not measured.
+  logging its key events, on the Intel runners for macOS 15 and 26. Hyper was
+  recorded on 15 alone; Mode_switch, ISO_Level3_Shift, `§` and the spacing
+  accents on 26 alone. Apple silicon was not measured.
 
 *Graduation into Phase 0 proper:* both jobs run under the preceding
 change-triggered policy as full type+capture checks with real screen

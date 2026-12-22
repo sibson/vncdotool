@@ -1,0 +1,3 @@
+[BREAKING] Against macOS Screen Sharing, `meta-x` (also spelled `option-x`) reaches the Mac as
+Option-x instead of typing a plain `x`, and the few such combinations it cannot receive, such
+as `meta-e`, exit 30 instead of typing the bare key; see Upgrading (@sibson)

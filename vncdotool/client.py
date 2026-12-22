@@ -283,6 +283,7 @@ class VNCDoToolClient(rfb.RFBClient):
     screens: tuple[rfb.Screen, ...] = ()
     _resize: _PendingResize | None = None
     _saw_extended_desktop_size: bool = False
+    _held_keys: frozenset[int] = frozenset()
 
     SPECIAL_KEYS_US = '~!@#$%^&*()_+{}|:"<>?'
     MAX_DESKTOP_SIZE = 0x10000
@@ -314,7 +315,7 @@ class VNCDoToolClient(rfb.RFBClient):
             if key.isupper() or key in self.SPECIAL_KEYS_US:
                 key = "shift-" + key
         keysyms = decode_key(key)
-        if self._version_server != APPLE_SCREEN_SHARING_VERSION or not mac_drops_option(keysyms):
+        if self._version_server != APPLE_SCREEN_SHARING_VERSION or not mac_drops_option(keysyms, self._held_keys):
             return keysyms
         typed = mac_option_character(keysyms)
         if typed is None:
@@ -358,6 +359,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def keyDown(self: TClient, key: str) -> TClient:
         keys = self._decodeKey(key)
         log.debug("keyDown %s", keys)
+        self._held_keys = self._held_keys.union(keys)
         for k in keys:
             self.keyEvent(k, down=True)
 
@@ -366,6 +368,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def keyUp(self: TClient, key: str) -> TClient:
         keys = self._decodeKey(key)
         log.debug("keyUp %s", keys)
+        self._held_keys = self._held_keys.difference(keys)
         for k in keys:
             self.keyEvent(k, down=False)
 

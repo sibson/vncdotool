@@ -40,7 +40,7 @@ from vncdotool.client import (
 )
 from vncdotool.cursor import CursorMode
 from vncdotool.pixelformat import PIXEL_FORMATS
-from vncdotool.keys import UNICODE_KEYSYM_OFFSET, Key, UnknownKeyError, decode_key
+from vncdotool.keys import UNICODE_KEYSYM_OFFSET, Key, UnknownKeyError, char_keysym, decode_key
 
 COLOUR_MAPPED = rfb.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0)
 RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
@@ -2015,16 +2015,34 @@ SCREEN_SHARING_KEYS = {
     "option": ("option", [Key.MetaLeft]),
 }
 
+MAC_RECORDED_OPTION = dict(zip(
+    "abcdfghjklmopqrstvwxyz123457890-=[]\\;',./",
+    "å∫ç∂ƒ©˙∆˚¬µøπœ®ß†√∑≈¥Ω¡™£¢∞¶•ªº–≠“‘«…æ≤≥÷",
+    strict=True,
+))
+
+SCREEN_SHARING_KEYS.update({
+    f"option_{ord(key):#x}": (f"option-{key}", [Key.MetaLeft, char_keysym(char)])
+    for key, char in MAC_RECORDED_OPTION.items()
+})
+
 SCREEN_SHARING_LOST_OPTION = {
-    "dead_key": "option-e",
+    "e": "option-e",
+    "i": "option-i",
+    "n": "option-n",
+    "u": "option-u",
+    "6": "option-6",
+    "backtick": "option-`",
     "option_shift_letter": "option-shift-x",
     "option_capital": "option-X",
+    "option_shifted_symbol": "option-?",
 }
 
 
 class ScreenSharingKey:
     combo: str
     keysyms: list[int]
+    method: str
 
     def client(self, version: tuple[int, int]) -> VNCDoToolClient:
         client = VNCDoToolClient()
@@ -2044,12 +2062,39 @@ class ScreenSharingKey:
     def test_presses_the_key_itself_elsewhere(self) -> None:
         self.assertEqual(self.pressed((3, 8)), decode_key(self.combo))
 
+    def test_releases_what_it_pressed_on_a_mac(self) -> None:
+        client = self.client((3, 889))
+        client.keyDown(self.combo)
+        client.keyUp(self.combo)
+        self.assertEqual(
+            client.keyEvent.call_args_list,
+            [mock.call(k, down=True) for k in self.keysyms] + [mock.call(k, down=False) for k in self.keysyms],
+        )
+
     def test_refuses_what_a_mac_receives_without_option(self) -> None:
         client = self.client((3, 889))
-        for press in (client.keyPress, client.keyDown, client.keyUp):
-            with self.assertRaisesRegex(UnsupportedKeyError, re.escape(self.combo)):
-                press(self.combo)
+        with self.assertRaisesRegex(UnsupportedKeyError, re.escape(self.combo)):
+            getattr(client, self.method)(self.combo)
         client.keyEvent.assert_not_called()
+
+
+class TestScreenSharingHeldCommand(TestCase):
+
+    def setUp(self) -> None:
+        self.client = VNCDoToolClient()
+        self.client.factory = VNCDoToolFactory()
+        self.client._version_server = (3, 889)
+        self.client.keyEvent = mock.Mock()
+        self.client.keyDown("cmd")
+
+    def test_a_key_the_mac_would_lose_option_from_is_sent_as_it_is(self) -> None:
+        self.client.keyPress("option-e")
+        self.client.keyEvent.assert_any_call(ord("e"), down=True)
+
+    def test_releasing_command_brings_the_refusal_back(self) -> None:
+        self.client.keyUp("cmd")
+        with self.assertRaises(UnsupportedKeyError):
+            self.client.keyPress("option-e")
 
 
 SCALED_SCREENS = (
@@ -2141,9 +2186,12 @@ def load_tests(loader, tests, pattern):
         case = type(f"TestScreenSharingKey_{name}", (ScreenSharingKey, TestCase), {"combo": combo, "keysyms": keysyms})
         suite.addTest(case("test_presses_what_types_it_on_a_mac"))
         suite.addTest(case("test_presses_the_key_itself_elsewhere"))
+        suite.addTest(case("test_releases_what_it_pressed_on_a_mac"))
     for name, combo in SCREEN_SHARING_LOST_OPTION.items():
-        case = type(f"TestScreenSharingKey_{name}", (ScreenSharingKey, TestCase), {"combo": combo})
-        suite.addTest(case("test_refuses_what_a_mac_receives_without_option"))
+        for method in ("keyPress", "keyDown", "keyUp"):
+            case = type(f"TestScreenSharingRefuses_{method}_{name}", (ScreenSharingKey, TestCase),
+                        {"combo": combo, "method": method})
+            suite.addTest(case("test_refuses_what_a_mac_receives_without_option"))
     for level in range(len(JPEG_QUALITY_ENCODINGS)):
         name = f"TestJpegQualityLevel_{level}"
         case = type(name, (JpegQualityLevel, TestCase), {"level": level})

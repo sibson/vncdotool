@@ -1,0 +1,2 @@
+Fix `vnclog` leaving a key out of its recording when the client sent it as a Unicode keysym,
+as vncdo does for any character above U+00FF (@sibson)
