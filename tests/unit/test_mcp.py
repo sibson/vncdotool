@@ -598,11 +598,12 @@ class TestServer(unittest.TestCase):
             session.key("a", 1, 0.5, False)
 
     def test_a_resize_does_not_vouch_for_the_action_before_it(self) -> None:
-        fake = FakeClient()
-        session = session_for(fake)
+        first, second = FakeClient(), FakeClient()
+        clients = [first, second]
+        session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
         session.key("a", 1, 0.5, False)
         session.resize(256, 192)
-        fake.factory.lost = True
+        first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
             session.key("b", 1, 0.5, False)
 
