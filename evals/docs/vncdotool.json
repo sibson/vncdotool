@@ -5,6 +5,14 @@
   "pointer": "\n# Architecture\n\nBefore changing code under `vncdotool/`, read `ARCHITECTURE.md`:\nthe module map, the data flow, and the rules each part relies on.\n",
   "pointer_marker": "read `ARCHITECTURE.md`",
   "pointer_block": "Before changing code under `vncdotool/`, read `ARCHITECTURE.md`:\nthe module map, the data flow, and the rules each part relies on.\n\n",
+  "mentions": [
+    [".vale.ini", "{README,ARCHITECTURE}.md", "README.md"],
+    ["Makefile", "docs, README, ARCHITECTURE and specs", "docs, README and specs"],
+    ["Makefile", "README.md ARCHITECTURE.md specs", "README.md specs"],
+    ["specs/docs-structure.md", "| `ARCHITECTURE.md` | map of the package | each module's job, the import direction, how bytes, commands and errors flow, the rules each part relies on, where a new piece plugs in; points at the spec that owns each subsystem |\n", ""],
+    ["specs/decoder-architecture.md", "`ARCHITECTURE.md` places the package in the framebuffer-update path;\nthis page owns", "This page owns"],
+    ["specs/security-handler-architecture.md", "`ARCHITECTURE.md` places the package in the\nhandshake; this page owns", "This page owns"]
+  ],
   "models": ["sonnet", "haiku"],
   "fixes": [
     {"id": "v674", "base": "459d92e", "fix": "93110d5", "tests": ["tests/unit/test_client.py"],
