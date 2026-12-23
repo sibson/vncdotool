@@ -40,7 +40,7 @@ release-preview:
 
 .PHONY: release-point release-minor release-major
 release-point:
-	scripts/release.sh stable
+	scripts/release.sh point
 release-minor:
 	scripts/release.sh minor
 release-major:
