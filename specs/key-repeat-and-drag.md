@@ -27,8 +27,8 @@ allowlist refused a shell loop, so it wrote `key right` fifty times in one
 - `.vdo`: the same line, `key right 50`, so the agent appends what it ran.
 - MCP: `key(combo, count=1, screenshot, stable)`, the name `click` already
   uses for its repeat. A `count` under 1 is a usage error. Its `vdo` is
-  `key right 50`, `count` 1 writes `key right`. One `stable` wait and one
-  screenshot after the last press, not per press.
+  `key right 50`, `count` 1 writes `key right`. A `stable` wait or
+  screenshot, when asked for, comes once, after the last press.
 - `keydown` and `keyup` take no count: a repeated hold is meaningless.
 - Wire: N full KeyEvent down/up pairs, back to back, like `type`. RFB
   reserves repeated downs without an up for client-side autorepeat

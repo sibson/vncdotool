@@ -304,6 +304,9 @@ class Session:
         check_stable(stable)
         action()
         self.unconfirmed = True
+        # A server need not answer an incremental update request while the screen is
+        # still (RFC 6143, FramebufferUpdateRequest), so a quiet screen does not
+        # show that the action arrived.
         quiet = self.went_quiet(stable) if stable > 0 else None
         if screenshot:
             shot = self.shot()

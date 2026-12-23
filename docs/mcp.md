@@ -140,18 +140,18 @@ again, even in the same batch.
 The server never prompts, since stdin carries MCP. A server that asks for
 a credential the configuration lacks, such as the username macOS Screen
 Sharing wants, fails the call with `AUTHENTICATION_FAILED`. A point off
-the screen, a button other than 1-3, a `click` `count` other than 1-3, or
-a `type_secret` name that was not declared or whose source fails, is a
-`USAGE` error and sends nothing. The error never carries a secret's value,
-nor the names of the other secrets.
+the screen, a button other than 1-3, a `click` `count` other than 1-3, a
+negative `stable`, or a `type_secret` name that was not declared or whose
+source fails, is a `USAGE` error and sends nothing. The error never carries
+a secret's value, nor the names of the other secrets.
 
 ## Leaving a Script Behind
 
 Every tool that acts adds `vdo` to its result: the step as a `.vdo` line
 under the same `--scale-down` value. `click(x=640, y=400, stable=0.5)` returns
-`"vdo": "click 1 640 400 stable 0.5"`, the `stable` standing for that
-wait. The `stable` is left out when there was no such wait or the screen
-never settled. `move`, `stable` and `resize` return theirs too; a plain `screenshot` has none.
+`"vdo": "click 1 640 400 stable 0.5"`. The line has no `stable` when the
+call did not wait for a quiet screen, or the screen never settled. `move`,
+`stable` and `resize` return theirs too; a plain `screenshot` has none.
 A `type` line carries the text it typed, in plain text, so type a password
 with `type_secret`: its line is `typesecret LOGIN`, which replays under
 `vncdo` with `LOGIN` declared there too.
