@@ -335,7 +335,7 @@ class VNCDoToolClient(rfb.RFBClient):
         reactor.callLater(duration, d.callback, self)
         return d
 
-    def keyPress(self: TClient, key: str) -> TClient:
+    def keyPress(self, key: str) -> Deferred:
         """Send a key press to the server
 
         :param key: a character, a name from :const:`KEY_NAMES`, or several joined by - or +.
@@ -343,7 +343,7 @@ class VNCDoToolClient(rfb.RFBClient):
         keys = self._keyboard.decode(self._forceCaps(key))
         log.debug("keyPress %s", keys)
         self._press(keys)
-        return self
+        return succeed(self)
 
     def _press(self, keys: list[int]) -> None:
         for k in keys:
@@ -351,7 +351,7 @@ class VNCDoToolClient(rfb.RFBClient):
         for k in reversed(keys):
             self.keyEvent(k, down=False)
 
-    def typeSecret(self: TClient, text: str, delay: float = 0.0) -> TClient | Deferred:
+    def typeSecret(self, text: str, delay: float = 0.0) -> Deferred:
         presses = [
             self._keyboard.decode(self._forceCaps(TYPED_KEY_NAMES.get(char, char)))
             for char in text if char != "\r"
@@ -359,7 +359,7 @@ class VNCDoToolClient(rfb.RFBClient):
         if not delay:
             for keys in presses:
                 self._press(keys)
-            return self
+            return succeed(self)
         typed: Deferred = succeed(None)
         for index, keys in enumerate(presses):
             if index:
@@ -367,65 +367,82 @@ class VNCDoToolClient(rfb.RFBClient):
             typed.addCallback(lambda _, pressed: self._press(pressed), keys)
         return typed.addCallback(lambda _: self)
 
-    def keyDown(self: TClient, key: str) -> TClient:
+    def keyDown(self, key: str) -> Deferred:
         keys = self._keyboard.hold(self._forceCaps(key))
         log.debug("keyDown %s", keys)
         for k in keys:
             self.keyEvent(k, down=True)
 
-        return self
+        return succeed(self)
 
-    def keyUp(self: TClient, key: str) -> TClient:
+    def keyUp(self, key: str) -> Deferred:
         keys = self._keyboard.release(self._forceCaps(key))
         log.debug("keyUp %s", keys)
         for k in keys:
             self.keyEvent(k, down=False)
 
-        return self
+        return succeed(self)
 
-    def mousePress(self: TClient, button: int) -> TClient:
-        """Send a mouse click at the last set position
+    def mousePress(self, button: int, timeout: float | None = None) -> Deferred:
+        """Send a mouse click at the pointer's position
 
         :param button: [1-n]
+        :param timeout: fail with :class:`TimeoutError` if the server has not
+            sent a first screen update, which may say where the pointer is,
+            within this many seconds.
         """
         log.debug("mousePress %s", button)
-        self.mouseDown(button)
-        self.mouseUp(button)
+        return self.mouseDown(button, timeout).addCallback(lambda _: self.mouseUp(button))
 
-        return self
-
-    def mouseScroll(self: TClient, direction: str, amount: int = 1) -> TClient:
+    def mouseScroll(
+        self, direction: str, amount: int = 1, timeout: float | None = None
+    ) -> Deferred:
         log.debug("mouseScroll %s %d", direction, amount)
         button = SCROLL_BUTTONS[direction]
+        scrolled = succeed(self)
         for _ in range(amount):
-            self.mousePress(button)
+            scrolled.addCallback(lambda _: self.mousePress(button, timeout))
+        return scrolled
 
-        return self
-
-    def mouseDown(self: TClient, button: int) -> TClient:
-        """Send a mouse button down at the last set position
+    def mouseDown(self, button: int, timeout: float | None = None) -> Deferred:
+        """Send a mouse button down at the pointer's position
 
         :param button: [1-n]
+        :param timeout: as for :meth:`mousePress`.
         """
         log.debug("mouseDown %s", button)
-        self.buttons |= self._buttonBit(button)
-        self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
+        mask = self._buttonMask(button)
+        return self._waitForPointer(timeout).addCallback(self._setButtons, mask, True)
 
-        return self
-
-    def mouseUp(self: TClient, button: int) -> TClient:
-        """Send mouse button released at the last set position
+    def mouseUp(self, button: int, timeout: float | None = None) -> Deferred:
+        """Send mouse button released at the pointer's position
 
         :param button: [1-n]
+        :param timeout: as for :meth:`mousePress`.
         """
         log.debug("mouseUp %s", button)
-        self.buttons &= ~self._buttonBit(button)
-        self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
+        mask = self._buttonMask(button)
+        return self._waitForPointer(timeout).addCallback(self._setButtons, mask, False)
 
+    def _waitForPointer(self, timeout: float | None) -> Deferred:
+        if (
+            self._moved_at is not None or
+            self.screen is not None or
+            self.factory.cursor is CursorMode.SERVER
+        ):
+            return succeed(self)
+        return self._withTimeout(self.refreshScreen(), timeout, "pointer position: no screen update")
+
+    def _setButtons(self: TClient, _: object, mask: int, down: bool) -> TClient:
+        if down:
+            self.buttons |= mask
+        else:
+            self.buttons &= ~mask
+        self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
         return self
 
     @staticmethod
-    def _buttonBit(button: int) -> int:
+    def _buttonMask(button: int) -> int:
         if not 1 <= button <= 8:
             raise ValueError(f"button {button}: RFB pointer buttons are 1 to 8")
         return 1 << (button - 1)
@@ -712,11 +729,11 @@ class VNCDoToolClient(rfb.RFBClient):
     def pointer(self) -> tuple[int, int]:
         return self.x, self.y
 
-    def mouseMove(self: TClient, x: int, y: int) -> TClient:
+    def mouseMove(self, x: int, y: int) -> Deferred:
         """Move the mouse pointer to position (x, y)"""
         log.debug("mouseMove %d,%d", x, y)
         self._movePointer(x, y)
-        return self
+        return succeed(self)
 
     def _movePointer(self, x: int, y: int) -> None:
         self._checkPosition(x, y)
@@ -730,12 +747,15 @@ class VNCDoToolClient(rfb.RFBClient):
             raise ValueError(f"pointer position {x},{y}: RFB coordinates are 0 to 65535")
 
     @inlineCallbacks
-    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS) -> Generator[Deferred, Any, None]:
+    def mouseDrag(
+        self, x: int, y: int, step: int = DRAG_STEPS, timeout: float | None = None
+    ) -> Generator[Deferred, Any, None]:
         """Move the mouse point to position (x, y) in `step` moves, whatever the distance"""
         log.debug("mouseDrag %d,%d", x, y)
         self._checkPosition(x, y)
         if step < 1:
             raise ValueError(f"drag step count {step}: must be at least 1")
+        yield self._waitForPointer(timeout)
         ox, oy = self.x, self.y
         dx, dy = x - ox, y - oy
         for s in range(1, step + 1):
@@ -896,9 +916,9 @@ class VNCDoToolClient(rfb.RFBClient):
     def copy_text(self, text: str) -> None:
         log.info(f"clipboard copy {text!r}")
 
-    def paste(self: TClient, message: str) -> TClient:
+    def paste(self, message: str) -> Deferred:
         self.clientCutText(message)
-        return self
+        return succeed(self)
 
     def updateRectangle(
         self,
@@ -1054,11 +1074,11 @@ class VNCDoToolScaledClient(VNCDoToolClient):
     def pointer(self) -> tuple[int, int]:
         return self.toScaled(self.x, self.y)
 
-    def mouseMove(self: TScaledClient, x: int, y: int) -> TScaledClient:
+    def mouseMove(self, x: int, y: int) -> Deferred:
         return super().mouseMove(*self.toNative(x, y))
 
-    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS) -> Deferred:
-        return super().mouseDrag(*self.toNative(x, y), step)
+    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS, timeout: float | None = None) -> Deferred:
+        return super().mouseDrag(*self.toNative(x, y), step, timeout)
 
     def captureRegion(
         self, fp: TFile, x: int, y: int, w: int, h: int, incremental: bool = False, timeout: float | None = None

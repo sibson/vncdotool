@@ -6,8 +6,10 @@ import unittest
 from unittest import mock
 
 from PIL import Image, ImageChops
+from twisted.internet.defer import Deferred, maybeDeferred, succeed
+from twisted.internet.task import Clock
 
-from vncdotool.client import VNCDoToolClient
+from vncdotool.client import ConnectionLostError, VNCDoToolClient
 from vncdotool.const import Encoding
 from vncdotool.cursor import CursorMode
 
@@ -176,6 +178,111 @@ class TestPointerPos(unittest.TestCase):
         self.client.dataReceived(framebuffer_update([POINTER_POS]))
 
         self.assertEqual((self.client.x, self.client.y), (150, 120))
+
+
+class PositionlessCommand:
+    command: str
+    args: tuple
+    first_event: tuple[int, int, int]
+
+    def setUp(self) -> None:
+        self.client = make_client()
+        handshake(self.client, 1, 1)
+        self.client.framebufferUpdateRequest = mock.Mock()
+        self.client.pointerEvent = mock.Mock()
+        self.client.pause = lambda duration: succeed(self.client)
+
+    def send(self, **kwargs) -> Deferred:
+        return maybeDeferred(getattr(self.client, self.command), *self.args, **kwargs)
+
+    def sent(self) -> list[tuple]:
+        return [c.args + tuple(c.kwargs.values()) for c in self.client.pointerEvent.call_args_list]
+
+    def test_waits_for_the_position_the_server_reports(self) -> None:
+        done = self.send()
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+        self.assertEqual(self.sent(), [])
+
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertIs(done.result, self.client)
+        self.assertEqual(self.sent()[0], self.first_event)
+
+    def test_an_update_that_never_comes_times_out_and_sends_nothing(self) -> None:
+        clock = Clock()
+        failures: list = []
+        with mock.patch("vncdotool.client.reactor", clock):
+            self.send(timeout=5).addErrback(failures.append)
+            clock.advance(5)
+
+        self.assertEqual([f.type for f in failures], [TimeoutError])
+        self.assertEqual(self.sent(), [])
+        self.assertEqual(self.client.buttons, 0)
+
+
+POSITIONLESS_COMMANDS = (
+    ("mousePress", (1,), (150, 120, 1)),
+    ("mouseDown", (1,), (150, 120, 1)),
+    ("mouseUp", (1,), (150, 120, 0)),
+    ("mouseScroll", ("down",), (150, 120, 1 << 4)),
+    ("mouseDrag", (160, 130), (151, 121, 0)),
+)
+
+
+class TestFirstClick(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client = make_client()
+        handshake(self.client, 1, 1)
+        self.client.framebufferUpdateRequest = mock.Mock()
+        self.client.pointerEvent = mock.Mock()
+
+    def clicks(self) -> list[tuple[int, int]]:
+        return [c.args for c in self.client.pointerEvent.call_args_list if c.kwargs["buttonmask"]]
+
+    def test_a_server_that_reports_no_position_is_waited_on_once_and_clicked_at_the_origin(self) -> None:
+        self.client.mousePress(1)
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertIs(self.client.mousePress(1).result, self.client)
+
+        self.assertEqual(self.clicks(), [(0, 0), (0, 0)])
+        self.client.framebufferUpdateRequest.assert_called_once()
+
+    def test_a_click_after_a_move_does_not_wait(self) -> None:
+        self.client.mouseMove(10, 20)
+        self.client.pointerEvent.reset_mock()
+
+        self.assertIs(self.client.mousePress(1).result, self.client)
+
+        self.assertEqual(self.clicks(), [(10, 20)])
+        self.client.framebufferUpdateRequest.assert_not_called()
+
+    def test_cursor_server_does_not_wait_for_a_position_it_never_asked_for(self) -> None:
+        self.client.factory.cursor = CursorMode.SERVER
+
+        self.assertIs(self.client.mousePress(1).result, self.client)
+
+        self.assertEqual(self.clicks(), [(0, 0)])
+        self.client.framebufferUpdateRequest.assert_not_called()
+
+    def test_a_click_still_waiting_when_the_connection_drops_fails(self) -> None:
+        failures: list = []
+        self.client.mousePress(1).addErrback(failures.append)
+
+        self.client.connectionLost(mock.Mock())
+
+        self.assertEqual([f.type for f in failures], [ConnectionLostError])
+        self.assertEqual(self.clicks(), [])
+
+
+def load_tests(loader, tests, pattern):
+    suite = unittest.TestSuite()
+    suite.addTests(tests)
+    for command, args, first_event in POSITIONLESS_COMMANDS:
+        case = type(f"TestPositionless_{command}", (PositionlessCommand, unittest.TestCase),
+                    {"command": command, "args": args, "first_event": first_event})
+        suite.addTests(loader.loadTestsFromTestCase(case))
+    return suite
 
 
 if __name__ == "__main__":

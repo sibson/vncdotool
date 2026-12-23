@@ -43,6 +43,29 @@ time. `step` is now how many moves the drag takes, 10 by default, whatever
 the distance. Drop the argument, or pass the number of moves you want: a
 200 pixel drag with `step=20` made 10 moves and now makes 20.
 
+### Input methods return a Deferred
+
+`keyPress`, `keyDown`, `keyUp`, `typeSecret`, `mouseMove`, `mousePress`,
+`mouseDown`, `mouseUp`, `mouseScroll` and `paste` return a Deferred that fires
+with the client, as `captureScreen` and the other waits do. They used to return
+the client. `vncdo` scripts and `api.connect()` callers need no change.
+
+In a Twisted app that calls the client directly, chain on the Deferred instead
+of on the client:
+
+```python
+client.mousePress(1).addCallback(lambda client: client.keyPress("a"))
+```
+
+A mouse button, scroll or drag sent before any `mouseMove` on a new connection
+[waits for the pointer's position](commands.md#click-button-x-y). Without
+chaining, a key or a move sent meanwhile goes out ahead of it, and a second
+button event or a `refreshScreen` replaces it, so the first is never sent.
+Chain them, or call `mouseMove` first.
+
+A subclass that overrides `mouseDown`, `mouseUp` or `mousePress` must accept
+`timeout` and return the Deferred too.
+
 ### Missing credentials are asked for through the factory
 
 - `RFBClient.ardRequestCredentials()` is now

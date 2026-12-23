@@ -189,6 +189,7 @@ command from variables are undercounted.
 | `expectScreen` and `expectRegion` take `fuzz=`, and `maxrms=` raises `TypeError` | 2.0.0 | attackmate, weblogin-mac-sso-extension and Python-ESXi-Utilities pass `maxrms=` |
 | `mouseDrag`'s `step` counts moves instead of pixels | unreleased | getedgehq/skills passes `step=20` and guibot `step=30`; both still drag, in that many moves |
 | `vncdo -i` is removed and exits 2 | unreleased | one repository found passing it |
+| Key, mouse and `paste` methods return a Deferred instead of the client | unreleased | none found: no file of 182 chains a call on the result |
 
 ## Repeating the survey
 

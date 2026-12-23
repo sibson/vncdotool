@@ -25,9 +25,15 @@ Press and release mouse BUTTON, a number from 1. Given X and Y, the pointer
 moves there first, so `click 1 640 400` is the same as
 `move 640 400 click 1`. Without them it clicks at the pointer's current
 position: whatever a previous `move` set, or the server last reported, in
-this invocation. Each invocation starts at (0, 0), so a `click` with no
-position and no `move` before it clicks the top-left corner. A single number
-after BUTTON is half a position and exits 2.
+this invocation. A single number after BUTTON is half a position and exits 2.
+
+With no position and no `move` before it, the first `click`, `dclick`,
+`mousedown`, `mouseup`, `scroll` or `drag` of an invocation waits for a
+screen update, for up to [`--timeout`](vncdo.md#-t-timeout) seconds, because
+a server that reports its pointer's position does so with one. x11vnc and
+libvncserver do. TigerVNC and KasmVNC never report it, and
+[`--cursor server`](vncdo.md#-cursor) does not ask for it: there the action
+is sent at (0, 0), the top-left corner, so give it a position.
 
 ## dclick BUTTON [X Y]
 
@@ -36,7 +42,7 @@ given, as for `click`.
 
 ## drag X Y
 
-Move the pointer to X,Y in ten steps, whatever the distance, pausing 0.02 seconds after each, so a server sees a drag rather than a jump
+Move the pointer from its [current position](#click-button-x-y) to X,Y in ten steps, whatever the distance, pausing 0.02 seconds after each, so a server sees a drag rather than a jump
 and a drag of any length takes 0.2 seconds. `drag` presses no button: hold
 one around it, `mousedown 1 X1 Y1 drag X2 Y2 mouseup 1`. The pauses are not
 scaled by `--warp`.

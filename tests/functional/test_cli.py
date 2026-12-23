@@ -9,18 +9,22 @@ import json
 import random
 import tempfile
 from pathlib import Path
-from unittest import TestCase
+from unittest import TestCase, TestSuite
 
 from PIL import Image
 
+from tests import TestCaseMixin
 from vncdotool.command import ExitStatus
 
 from .utils import (
     PNG_MAGIC,
     HOST,
+    LIBVNCSERVER_EXAMPLE,
     SCENES_DIR,
     TIGERVNC,
     TIGERVNC_AUTH,
+    VNCServer,
+    X11VNC,
     awaiting,
     port_open,
     run_vncdo,
@@ -92,6 +96,42 @@ class TestExpect(TestCase):
         self.assertEqual(
             result.returncode, ExitStatus.TIMEOUT, f"mismatched expect exited {result.returncode}:\n{result.stderr}"
         )
+
+
+class PositionlessClick(TestCaseMixin):
+    server: VNCServer
+    lands_at: str
+
+    def setUp(self) -> None:
+        if not port_open(HOST, self.server.port):
+            self.fail(f"{self.server.name} is not listening on {self.server.port}; {self.server.how_to_start}")
+
+    def pointer_after(self, *commands: str) -> str:
+        result = run_vncdo(self.server, *commands, "pointer")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def test_a_click_from_a_new_connection_leaves_the_pointer_where_the_server_said_it_was(self) -> None:
+        self.assertEqual(self.pointer_after("move", "35", "46"), "35 46")
+        self.assertEqual(self.pointer_after("click", "1"), self.lands_at)
+        self.assertEqual(self.pointer_after("click", "1"), self.lands_at)
+
+
+POSITIONLESS_CLICKS = (
+    (X11VNC, "35 46"),
+    (LIBVNCSERVER_EXAMPLE, "35 46"),
+    (TIGERVNC, "0 0"),
+)
+
+
+def load_tests(loader, tests, pattern):
+    suite = TestSuite()
+    suite.addTests(tests)
+    for server, lands_at in POSITIONLESS_CLICKS:
+        name = f"TestPositionlessClick_{server.name.replace('-', '_')}"
+        case = type(name, (PositionlessClick, TestCase), {"server": server, "lands_at": lands_at})
+        suite.addTests(loader.loadTestsFromTestCase(case))
+    return suite
 
 
 class TestJSON(TestCase):

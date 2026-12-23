@@ -61,7 +61,8 @@ exits with a status grouped by cause. What it lacks is the agent-facing half:
   harness looks for tools (MCP registries, skill/plugin marketplaces);
 - the CLI reconnects on every invocation, so pointer state, the framebuffer
   and the handshake are all paid for again each step, and a `click` issued
-  in a later invocation than its `move` lands at (0, 0);
+  in a later invocation than its `move` lands at (0, 0) on a server that does
+  not report its pointer's position;
 - nothing returns a screenshot sized for a model, or maps the model's
   coordinates on that screenshot back to the server's;
 - nothing is machine-readable beyond the exit status.
@@ -171,7 +172,7 @@ site root: an H1, an optional blockquote summary, then H2 sections of links.
 | Act, then see the result, in one call | `vncdo move X Y click 1 stable 1 capture s.png` -- one process, works | the agent must then read the file; no stdout image; settle time is a guess unless it uses `stable` |
 | Screenshot sized for the model | full framebuffer, any size | no downscale; a 2560x1440 desktop is sent at full size or the agent resizes it itself |
 | Coordinates in screenshot space | server pixels only | an agent that saw a scaled image clicks in scaled pixels; nothing maps them back |
-| Pointer state across steps | lost per invocation: `self.x, self.y` start at 0 and are only updated by a server that sends the cursor-position pseudo-encoding (`updatePointerPos`) | `vncdo click 1` after an earlier `vncdo move 100 100` clicks at the origin on most servers -- the single worst trap for a step-per-call agent |
+| Pointer state across steps | lost per invocation: `self.x, self.y` start at 0 and are only updated by a server that sends the cursor-position pseudo-encoding (`updatePointerPos`) | `vncdo click 1` after an earlier `vncdo move 100 100` clicks at the origin on servers that never report a position, TigerVNC among them -- the single worst trap for a step-per-call agent |
 | Never block on a prompt | `getpass` prompts when the server wants a password and `-p` was not given (`VNCDoCLIFactory.requireCredentials`) | an agent shell has no TTY to answer it, and the call hangs |
 | Bounded calls | `--timeout` exists, default unbounded | an `expect` or `stable` that never matches hangs the agent's turn |
 | Machine-readable outcome | exit status grouped by cause (`docs/vncdo.md`, Exit Status) | stderr is prose; nothing on stdout says screen size, desktop name, where the pointer is, or which file was written |

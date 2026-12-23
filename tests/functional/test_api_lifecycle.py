@@ -83,6 +83,13 @@ class TestApiLifecycle(unittest.TestCase):
             with connect(LIBVNC, timeout=HAPPY_TIMEOUT) as client:
                 client.refreshScreen()
 
+    def test_a_click_with_no_position_lands_where_another_connection_left_the_pointer(self) -> None:
+        with connect(LIBVNC, timeout=HAPPY_TIMEOUT) as client:
+            client.mouseMove(35, 46)
+        with connect(LIBVNC, timeout=HAPPY_TIMEOUT) as client:
+            client.mousePress(1)
+            self.assertEqual(client.pointer, (35, 46))
+
     def test_timeout_raises_timeout_error(self) -> None:
         """``api.connect()`` is fire-and-forget and never raises here; the
         timeout comes from the first call that has to wait on the

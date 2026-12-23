@@ -158,6 +158,15 @@ the physical keyboard, another client sharing the session — a `click`
 following a `move` lands where that other thing left it, and a script that
 wants it elsewhere moves the pointer there first.
 
+A new connection has neither moved the pointer nor heard where it is, and a
+PointerEvent cannot leave the position out (RFC 6143 7.5.5). So the first
+button, scroll or drag asks for the whole screen and waits for it
+(`_waitForPointer`), since `-232` arrives inside a FramebufferUpdate. One
+update is the whole wait: a server that never sends `-232` answers the
+request all the same, and nothing on the wire says it will not report later.
+Under `--cursor server` `-232` was never offered, so there is nothing to
+wait for.
+
 ### Except for a report that predates the move
 
 A `-232` arriving within `POINTER_POS_SETTLE` of this client's own

@@ -15,10 +15,9 @@ and exits 2 (`unknown cmd "--delay": options go before the commands`). A
 `--` ends the options explicitly.
 
 Each invocation is a new connection. The server's pointer stays where the
-last one left it, but vncdo counts from (0, 0) until the server reports
-where it is, which some servers do with their first screen update and
-TigerVNC never does. A `click` with no position before then is sent at
-(0, 0) and moves the pointer there. Give a pointer action its position in the same invocation:
+last one left it, but not every server says where that is, and on one that
+does not a `click` with no position [goes to (0, 0)](commands.md#click-button-x-y).
+Give a pointer action its position in the same invocation:
 `vncdo click 1 100 100`, or `vncdo move 100 100 click 1`.
 
 `vncdotool` is the same program under another name. `mcp` as the first
@@ -73,9 +72,10 @@ The default is `VNCDOTOOL_USERNAME`.
 ### `-t`, `--timeout`
 
 `-t SECONDS` bounds each wait on the server, not the whole run: the
-handshake, and every `expect`, `rexpect`, `capture`, `rcapture` and
-`resize`, gives up after 60 seconds by default and names itself in the
-message, exiting 40. `stable` and `rstable` get that long beyond their
+handshake, every `expect`, `rexpect`, `capture`, `rcapture` and
+`resize`, and a pointer action that has to
+[wait for the pointer's position](commands.md#click-button-x-y), gives up
+after 60 seconds by default and names itself in the message, exiting 40. `stable` and `rstable` get that long beyond their
 window. `pause` is never bounded, and a run whose waits each finish in time
 can take as long as it needs. `VNCDOTOOL_TIMEOUT` sets a different default,
 `0` waits forever, and a negative number exits 2:

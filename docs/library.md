@@ -80,7 +80,10 @@ a `TimeoutError`, and is cancelled in the reactor so the next call can run;
 cancelling a `resizeScreen` closes the connection. A wait on the server --
 `expectScreen`, `expectRegion`, `captureScreen`, `captureRegion`,
 `stableScreen`, `stableRegion`, `resizeScreen` -- takes its own `timeout=`,
-which abandons the wait and frees the connection for the next call. For
+which abandons the wait and frees the connection for the next call. So do
+`mousePress`, `mouseDown`, `mouseUp`, `mouseScroll` and `mouseDrag`, for the
+[wait for the pointer's position](commands.md#click-button-x-y) that the
+first of them makes when no `mouseMove` came before it. For
 `stableScreen` and `stableRegion` the deadline is `seconds + timeout` after
 the call, however often a change restarts the window. A `resizeScreen` that
 times out closes the connection, since the server may still resize or refuse

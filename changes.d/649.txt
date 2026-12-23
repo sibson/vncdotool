@@ -1,0 +1,6 @@
+[BREAKING] A `click`, `dclick`, `mousedown`, `mouseup`, `scroll` or `drag` with
+no position on a new connection starts where the server says its pointer is,
+instead of (0, 0), on servers that report it; TigerVNC and KasmVNC do not.
+Called on `VNCDoToolClient` directly, every key, mouse and `paste` method now
+returns a Deferred instead of the client; see Upgrading
+(@ashishdhillon, @sibson, #649)
