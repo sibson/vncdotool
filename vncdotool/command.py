@@ -10,14 +10,12 @@ from __future__ import annotations
 
 import argparse
 import getpass
-import ipaddress
 import enum
 import json
 import logging
 import logging.handlers
 import os
 import shlex
-import socket
 import sys
 import tempfile
 from collections.abc import Callable
@@ -34,6 +32,7 @@ from twisted.python.log import PythonLoggingObserver
 from . import decoders, pixelformat, websocket
 from .capture import check_capture_target
 from .cursor import CursorMode
+from .address import format_address, parse_server
 from .client import (
     DIALECTS,
     JPEG_QUALITY_ENCODINGS,
@@ -656,7 +655,7 @@ def listen(
     try:
         return reactor.listenTCP(options.listen, factory, interface=options.bind)
     except CannotListenError as exc:
-        where = websocket.format_address(options.bind, options.listen, sep="::")
+        where = format_address(options.bind, options.listen, sep="::")
         parser.error(f"cannot listen on {where}: {exc.socketError.strerror}")
 
 
@@ -798,7 +797,7 @@ def connect_failure_message(server: str, error: BaseException) -> str:
         return str(error)
 
     family, host, port = parse_server(server)
-    message = f"cannot connect to {websocket.format_address(host, port, family)}: {cause}"
+    message = f"cannot connect to {format_address(host, port, family)}: {cause}"
     display = str(port - DISPLAY_BASE_PORT)
     if (
         family is not websocket.WEBSOCKET
@@ -808,47 +807,6 @@ def connect_failure_message(server: str, error: BaseException) -> str:
     ):
         message += f" Did you mean port {display}? If so use {server[:-len(display)]}:{display}."
     return message
-
-
-def parse_server(server: str) -> tuple[websocket.AddressFamily, str, int]:
-    if websocket.is_websocket_url(server):
-        url, port = websocket.parse_url(server)
-        return websocket.WEBSOCKET, url, port
-
-    if server.startswith("["):
-        host, sep, server = server[1:].partition("]")
-        if not sep:
-            raise ValueError(server)
-        ipaddress.IPv6Address(host)
-        split = server.split(":")
-        address_family = socket.AF_INET6
-    else:
-        split = server.split(":")
-        if not split[0]:
-            host = "127.0.0.1"
-        else:
-            host = split[0]
-
-        if hasattr(socket, "AF_UNIX") and os.path.exists(host):
-            address_family = socket.AF_UNIX
-        else:
-            try:
-                ipaddress.IPv4Address(host)
-            except ipaddress.AddressValueError:
-                address_family = socket.AF_UNSPEC
-            else:
-                address_family = socket.AF_INET
-
-    if len(split) == 3:  # ::port
-        port = int(split[2])
-    elif len(split) == 2:  # :display
-        port = int(split[1]) + 5900
-    elif len(split) == 1:  # default
-        port = 5900
-    else:
-        raise ValueError(server)
-
-    return address_family, host, port
 
 
 def vnclog() -> None:
@@ -950,7 +908,7 @@ def vnclog() -> None:
     factory = build_proxy(options, parser)
     # stderr, because stdout may carry the recorded session (OUTPUT of `-`)
     print(
-        f"accepting connections on {websocket.format_address(options.bind, factory.listen_port, sep='::')}",
+        f"accepting connections on {format_address(options.bind, factory.listen_port, sep='::')}",
         file=sys.stderr,
         flush=True,
     )
@@ -977,7 +935,7 @@ def vnclog() -> None:
             reactor.spawnProcess(
                 ExitingProcess(),
                 viewer[0],
-                viewer + [websocket.format_address(host, factory.listen_port, sep="::")],
+                viewer + [format_address(host, factory.listen_port, sep="::")],
                 env=os.environ,
             )
         except OSError as exc:
@@ -1189,7 +1147,7 @@ def vncdo(argv: list[str] | None = None) -> None:
     if not options.warp > 0:
         parser.error(f"--warp takes a factor greater than 0, not {options.warp:g}")
 
-    log.info("connecting to %s", websocket.format_address(options.host, options.port, options.address_family))
+    log.info("connecting to %s", format_address(options.host, options.port, options.address_family))
 
     factory = build_tool(options, args)
     factory.username = options.username
@@ -1364,7 +1322,7 @@ def vncdo_replay() -> None:
         forever=options.forever,
     )
     listen(options, parser, factory)
-    log.info("listening on %s", websocket.format_address(options.bind, options.listen, sep="::"))
+    log.info("listening on %s", format_address(options.bind, options.listen, sep="::"))
     reactor.run()
 
 

@@ -24,6 +24,7 @@ from twisted.python.failure import Failure
 from zope.interface import implementer
 
 from . import decoders, pixelformat, rfb, websocket
+from .address import format_address
 from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
 from .keys import KEYMAP  # noqa: F401
@@ -1293,7 +1294,7 @@ def factory_connect(
         raise ValueError(family)
 
     conn.addCallback(lambda client: client.handshake)
-    where = websocket.format_address(host, port, family)
+    where = format_address(host, port, family)
     _with_timeout(conn, factory.handshake_timeout, f"connect to {where}: no handshake")
     # conn.addCallback(factory.clientConnectionMade) already called by VNCDoToolClient.vncConnectionMade()
     conn.addErrback(lambda reason: factory.clientConnectionFailed(None, reason))

@@ -21,7 +21,8 @@ from twisted.internet.interfaces import IReactorThreads
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
-from . import command, websocket
+from . import websocket
+from .address import parse_server
 from .client import TClient, VNCDoToolClient, VNCDoToolFactory, factory_connect
 from .cursor import CursorMode
 
@@ -249,7 +250,7 @@ def connect(
     # since 'none' happens to come out the same way by coincidence.
     factory.cursor = CursorMode(cursor)
 
-    family, host, port = command.parse_server(server)
+    family, host, port = parse_server(server)
     client = proxy(factory, timeout)
     client.connect(host, port=port, family=family)
 

@@ -10,17 +10,19 @@ only when `vncdo mcp` runs; it closes a cycle with `mcp.py`.
 ```mermaid
 flowchart TD
     MCP["mcp.py<br/>(vncdo-mcp)"] --> API[api.py]
-    API -- "parse_server only" --> CMD["command.py<br/>(vncdo, vnclog, vncdo-replay)"]
+    MCP --> CMD["command.py<br/>(vncdo, vnclog, vncdo-replay)"]
+    API --> CL[client.py]
     CMD -. "vncdo mcp" .-> MCP
     CMD --> SEC[secret.py]
     CMD --> LOG[loggingproxy.py]
     CMD --> REP[replay.py]
-    LOG --> CL[client.py]
+    LOG --> CL
     LOG --> CAP[capture.py]
     REP --> CAP
     CL --> RFB[rfb.py]
     CL --> IM[imagematch.py]
-    CL --> WS[websocket.py]
+    CL --> ADDR[address.py]
+    ADDR --> WS[websocket.py]
     RFB --> DEC[decoders/]
     RFB --> MSG[messages/]
     RFB --> SH[security/]
@@ -33,7 +35,8 @@ flowchart TD
 | `pixelformat.py` | The wire pixel format and pure derivations from it. |
 | `keys.py` | Key names to keysyms, and what a server needs sent in place of a key it would change. |
 | `cursor.py` | `CursorMode`, a capture policy, not wire code. |
-| `websocket.py` | WebSocket as a pseudo address family, and how an address is printed. |
+| `websocket.py` | WebSocket as a pseudo address family. |
+| `address.py` | A server address from its string form, and back for a message. |
 | `vencrypt.py` | VeNCrypt policy, no wire I/O. |
 | `security/` | One handler per security type. |
 | `decoders/` | One decoder per rectangle encoding. |

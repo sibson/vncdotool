@@ -8,7 +8,7 @@ import socket
 import tempfile
 import unittest
 from struct import pack
-from unittest import mock, skipUnless
+from unittest import mock
 
 from twisted.internet.defer import Deferred
 from twisted.internet.address import IPv4Address
@@ -16,7 +16,7 @@ from twisted.internet.error import CannotListenError, ConnectionDone, Connection
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
-from vncdotool import command, pixelformat, websocket
+from vncdotool import command, pixelformat
 from vncdotool.client import (
     APPLE_INPUT_WAIT_SECONDS,
     APPLE_SCREEN_SHARING_VERSION,
@@ -514,114 +514,6 @@ class TestSessionVdoRoundTrip(unittest.TestCase):
         call.assert_any_call(client.keyUp, "'")
         call.assert_any_call(client.keyDown, "#")
         call.assert_any_call(client.keyUp, "#")
-
-
-class TestParseServer(unittest.TestCase):
-
-    def test_default(self) -> None:
-        family, host, port = command.parse_server('')
-        assert family == socket.AF_INET
-        assert host == '127.0.0.1'
-        assert port == 5900
-
-    def test_host_display(self) -> None:
-        family, host, port = command.parse_server('10.11.12.13:10')
-        assert family == socket.AF_INET
-        assert host == '10.11.12.13'
-        assert port == 5910
-
-    def test_host_port(self) -> None:
-        family, host, port = command.parse_server('10.11.12.13::4444')
-        assert family == socket.AF_INET
-        assert host == '10.11.12.13'
-        assert port == 4444
-
-    def test_just_host(self) -> None:
-        family, host, port = command.parse_server('10.11.12.13')
-        assert family == socket.AF_INET
-        assert host == '10.11.12.13'
-        assert port == 5900
-
-    def test_just_display(self) -> None:
-        family, host, port = command.parse_server(':10')
-        assert family == socket.AF_INET
-        assert host == '127.0.0.1'
-        assert port == 5910
-
-    def test_missing_display(self) -> None:
-        with self.assertRaises(ValueError):
-            command.parse_server(":")
-
-    def test_missing_port(self) -> None:
-        with self.assertRaises(ValueError):
-            command.parse_server("::")
-
-    def test_invalid(self) -> None:
-        with self.assertRaises(ValueError):
-            command.parse_server(":::")
-
-    def test_just_port(self) -> None:
-        family, host, port = command.parse_server('::1111')
-        assert family == socket.AF_INET
-        assert host == '127.0.0.1'
-        assert port == 1111
-
-    def test_ipv6_host_display(self) -> None:
-        family, host, port = command.parse_server('[::1]:10')
-        assert family == socket.AF_INET6
-        assert host == '::1'
-        assert port == 5910
-
-    def test_ipv6_host_port(self) -> None:
-        family, host, port = command.parse_server('[::1]::4444')
-        assert family == socket.AF_INET6
-        assert host == '::1'
-        assert port == 4444
-
-    def test_ipv6_just_host(self) -> None:
-        family, host, port = command.parse_server('[::1]')
-        assert family == socket.AF_INET6
-        assert host == '::1'
-        assert port == 5900
-
-    def test_ipv6_broken(self) -> None:
-        with self.assertRaises(ValueError):
-            command.parse_server("[::1")
-
-    @skipUnless(hasattr(socket, "AF_UNIX"), reason="AF_UNIX not supported by old Windows")
-    @mock.patch("os.path.exists")
-    def test_unix_socket(self, exists) -> None:
-        exists.return_value = True
-        family, host, port = command.parse_server('/some/path/unix.skt')
-        assert family == socket.AF_UNIX
-        assert host == '/some/path/unix.skt'
-        assert port == 5900
-
-    def test_dns_name(self) -> None:
-        family, host, port = command.parse_server('localhost')
-        assert family == socket.AF_UNSPEC
-        assert host == 'localhost'
-        assert port == 5900
-
-    def test_websocket_url_keeps_path_and_query(self) -> None:
-        family, host, port = command.parse_server(
-            "ws://localhost:4444/vnc/c2ec57a?password=selenoid"
-        )
-        assert family == websocket.WEBSOCKET
-        assert host == "ws://localhost:4444/vnc/c2ec57a?password=selenoid"
-        assert port == 4444
-
-    def test_websocket_url_default_port(self) -> None:
-        family, host, port = command.parse_server("ws://example.com/websockify")
-        assert family == websocket.WEBSOCKET
-        assert host == "ws://example.com:80/websockify"
-        assert port == 80
-
-    def test_secure_websocket_url_default_port(self) -> None:
-        family, host, port = command.parse_server("wss://example.com")
-        assert family == websocket.WEBSOCKET
-        assert host == "wss://example.com:443/"
-        assert port == 443
 
 
 class TestConnectFailureMessage(unittest.TestCase):
