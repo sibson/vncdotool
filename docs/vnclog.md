@@ -81,15 +81,24 @@ the session; a viewer speaking 3.7 or 3.8 needs no option.
 
 ### `--listen`
 
-`--listen PORT` is the port vnclog accepts viewers on, 5902 by default, on
-every interface, so any host that can reach vnclog can reach the server.
-vnclog has no option to listen on one interface only. On start vnclog prints the port to stderr
-(`accepting connections on ::5902`); `--listen 0` picks a free one.
+`--listen PORT` is the port vnclog accepts viewers on, 5902 by default. On
+start vnclog prints the address to stderr
+(`accepting connections on 127.0.0.1::5902`); `--listen 0` picks a free port.
+
+### `--bind`
+
+`--bind ADDR` is the address vnclog listens on, `127.0.0.1` by default, so
+only viewers on the same machine can connect. To record from a viewer on
+another machine, pass `0.0.0.0`, or `::` for IPv6. Any host that can reach
+vnclog can then reach the server through it, and only the server's own
+authentication stands in the way. An address vnclog cannot listen on exits 2.
 
 ### `--viewer`
 
-`--viewer CMD` starts CMD with `localhost::PORT` appended, and exits when
-CMD does. CMD is split into a program and its arguments as a shell would,
+`--viewer CMD` starts CMD with the address vnclog listens on appended,
+`127.0.0.1::5902` by default, and exits when CMD does. With `--bind 0.0.0.0`
+or `::` the address is `localhost::PORT`.
+CMD is split into a program and its arguments as a shell would,
 so quote it as one option: `--viewer "vncviewer -PreferredEncoding raw"`.
 It is not run through a shell, so it cannot use pipes or variables. A CMD
 that cannot be started exits 2.

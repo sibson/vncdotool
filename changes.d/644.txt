@@ -1,0 +1,2 @@
+[WARNING] `vnclog` listens on `127.0.0.1` by default instead of every interface;
+`--bind 0.0.0.0` accepts viewers on other machines as before (@sibson, #644)

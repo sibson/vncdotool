@@ -85,8 +85,8 @@ so run that before pushing. No black, no isort.
 
 Every user-visible fix gets a changelog fragment, `changes.d/NNN.txt` (or a
 slug when there is no issue), in the form `<description> (@author, #NNN)`
-(see `changes.d/README.md`). Don't edit `CHANGELOG.md` in a PR: `make release`
-folds the fragments into it.
+(see `changes.d/README.md`). Don't edit `CHANGELOG.md` in a PR: the release
+PR folds the fragments into it.
 
 Tests live in topical files -- `test_rfb.py` (wire protocol),
 `test_client.py` (client commands), `test_command.py` (CLI). A

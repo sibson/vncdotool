@@ -29,16 +29,22 @@ help:
 	@echo "docs:		build documentation"
 	@echo "prose-lint:	check docs, README, ARCHITECTURE and specs with vale"
 	@echo "release-preview:	show the CHANGELOG entries the next release will write"
-	@echo "release:	open the release PR (BUMP=minor or BUMP=major for a larger release)"
+	@echo "release-point:	open the PR for a point release, X.Y.Z+1"
+	@echo "release-minor:	open the PR for a minor release, X.Y+1.0"
+	@echo "release-major:	open the PR for a major release, X+1.0.0"
 	@echo "release-tag:	tag the merged release, which publishes it"
 
 .PHONY: release-preview
 release-preview:
 	@scripts/release-notes.sh
 
-.PHONY: release
-release:
-	scripts/release.sh $(BUMP)
+.PHONY: release-point release-minor release-major
+release-point:
+	scripts/release.sh point
+release-minor:
+	scripts/release.sh minor
+release-major:
+	scripts/release.sh major
 
 .PHONY: release-tag
 release-tag:

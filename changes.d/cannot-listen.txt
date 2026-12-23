@@ -1,0 +1,2 @@
+`vnclog` and `vncdo-replay --server` exit 2 with a message, not a traceback, when
+they cannot listen on the address or port (@sibson, #665)
