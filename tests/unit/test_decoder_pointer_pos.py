@@ -265,36 +265,6 @@ class TestFirstClick(unittest.TestCase):
         self.assertEqual(self.clicks(), [(0, 0)])
         self.client.framebufferUpdateRequest.assert_not_called()
 
-    def test_a_press_and_release_sent_together_both_arrive(self) -> None:
-        self.client.mouseDown(1)
-        self.client.mouseUp(1)
-
-        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
-
-        self.assertEqual(
-            [c.args + (c.kwargs["buttonmask"],) for c in self.client.pointerEvent.call_args_list],
-            [(150, 120, 1), (150, 120, 0)],
-        )
-        self.client.framebufferUpdateRequest.assert_called_once()
-
-    def test_a_click_leaves_a_refresh_already_under_way_to_finish(self) -> None:
-        refreshed = self.client.refreshScreen()
-        self.client.mousePress(1)
-
-        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
-
-        self.assertIs(refreshed.result, self.client)
-        self.assertEqual(self.clicks(), [(150, 120)])
-
-    def test_a_waiting_click_survives_a_later_refresh(self) -> None:
-        self.client.mousePress(1)
-        refreshed = self.client.refreshScreen()
-
-        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
-
-        self.assertIs(refreshed.result, self.client)
-        self.assertEqual(self.clicks(), [(150, 120)])
-
     def test_a_click_still_waiting_when_the_connection_drops_fails(self) -> None:
         failures: list = []
         self.client.mousePress(1).addErrback(failures.append)

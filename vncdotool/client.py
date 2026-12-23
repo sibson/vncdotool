@@ -307,7 +307,6 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
-    _pointer_waits: tuple[Deferred, ...] = ()
 
     def connectionMade(self) -> None:
         super().connectionMade()
@@ -323,9 +322,6 @@ class VNCDoToolClient(rfb.RFBClient):
         if self._refresh is not None:
             refresh, self._refresh = self._refresh, None
             refresh.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
-        waits, self._pointer_waits = self._pointer_waits, ()
-        for wait in waits:
-            wait.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
         self.factory.clientConnectionLost(self, reason)
 
     def _forceCaps(self, key: str) -> str:
@@ -396,15 +392,17 @@ class VNCDoToolClient(rfb.RFBClient):
             within this many seconds.
         """
         log.debug("mousePress %s", button)
-        mask = self._buttonMask(button)
-        return self._afterPointerUpdate(partial(self._click, mask), timeout)
+        return self.mouseDown(button, timeout).addCallback(lambda _: self.mouseUp(button))
 
     def mouseScroll(
         self, direction: str, amount: int = 1, timeout: float | None = None
     ) -> Deferred:
         log.debug("mouseScroll %s %d", direction, amount)
-        mask = self._buttonMask(SCROLL_BUTTONS[direction])
-        return self._afterPointerUpdate(partial(self._click, mask, amount), timeout)
+        button = SCROLL_BUTTONS[direction]
+        scrolled = succeed(self)
+        for _ in range(amount):
+            scrolled.addCallback(lambda _: self.mousePress(button, timeout))
+        return scrolled
 
     def mouseDown(self, button: int, timeout: float | None = None) -> Deferred:
         """Send a mouse button down at the pointer's position
@@ -414,7 +412,7 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("mouseDown %s", button)
         mask = self._buttonMask(button)
-        return self._afterPointerUpdate(partial(self._setButtons, mask, True), timeout)
+        return self._waitForPointer(timeout).addCallback(self._setButtons, mask, True)
 
     def mouseUp(self, button: int, timeout: float | None = None) -> Deferred:
         """Send mouse button released at the pointer's position
@@ -424,44 +422,24 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("mouseUp %s", button)
         mask = self._buttonMask(button)
-        return self._afterPointerUpdate(partial(self._setButtons, mask, False), timeout)
+        return self._waitForPointer(timeout).addCallback(self._setButtons, mask, False)
 
-    def _afterPointerUpdate(self, act: Callable[[], None], timeout: float | None) -> Deferred:
-        if not self._needsPointerUpdate():
-            act()
+    def _waitForPointer(self, timeout: float | None) -> Deferred:
+        if (
+            self._moved_at is not None or
+            self.screen is not None or
+            self.factory.cursor is CursorMode.SERVER
+        ):
             return succeed(self)
+        return self._withTimeout(self.refreshScreen(), timeout, "pointer position: no screen update")
 
-        def updated(_: object) -> VNCDoToolClient:
-            act()
-            return self
-
-        return self._pointerUpdate(timeout).addCallback(updated)
-
-    def _needsPointerUpdate(self) -> bool:
-        return (
-            self._moved_at is None
-            and self.screen is None
-            and self.factory.cursor is not CursorMode.SERVER
-        )
-
-    def _pointerUpdate(self, timeout: float | None) -> Deferred:
-        if self._refresh is None:
-            self.refreshScreen().addErrback(lambda _: None)
-        updated: Deferred = Deferred()
-        self._pointer_waits += (updated,)
-        return self._withTimeout(updated, timeout, "pointer position: no screen update")
-
-    def _click(self, mask: int, count: int = 1) -> None:
-        for _ in range(count):
-            self._setButtons(mask, True)
-            self._setButtons(mask, False)
-
-    def _setButtons(self, mask: int, down: bool) -> None:
+    def _setButtons(self: TClient, _: object, mask: int, down: bool) -> TClient:
         if down:
             self.buttons |= mask
         else:
             self.buttons &= ~mask
         self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
+        return self
 
     @staticmethod
     def _buttonMask(button: int) -> int:
@@ -777,8 +755,7 @@ class VNCDoToolClient(rfb.RFBClient):
         self._checkPosition(x, y)
         if step < 1:
             raise ValueError(f"drag step count {step}: must be at least 1")
-        if self._needsPointerUpdate():
-            yield self._pointerUpdate(timeout)
+        yield self._waitForPointer(timeout)
         ox, oy = self.x, self.y
         dx, dy = x - ox, y - oy
         for s in range(1, step + 1):
@@ -997,9 +974,8 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
         refresh = self._refresh
-        painted = bool(rectangles) and self.screen is not None
         if refresh is not None:
-            if not painted:
+            if not rectangles or self.screen is None:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
                 self.framebufferUpdateRequest(
@@ -1012,13 +988,7 @@ class VNCDoToolClient(rfb.RFBClient):
                     return
                 log.warning("%s", refresh.received)
             self._refresh = None
-        if not painted:
-            return
-        waits, self._pointer_waits = self._pointer_waits, ()
-        if refresh is not None:
             refresh.deferred.callback(self)
-        for wait in waits:
-            wait.callback(self)
 
     def updateCursor(
         self, x: int, y: int, width: int, height: int, image: bytes, mask: bytes

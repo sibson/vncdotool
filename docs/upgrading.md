@@ -58,12 +58,13 @@ client.mousePress(1).addCallback(lambda client: client.keyPress("a"))
 ```
 
 A mouse button, scroll or drag sent before any `mouseMove` on a new connection
-[waits for the pointer's position](commands.md#click-button-x-y). A key or a
-move sent meanwhile without chaining goes out ahead of it.
+[waits for the pointer's position](commands.md#click-button-x-y). Without
+chaining, a key or a move sent meanwhile goes out ahead of it, and a second
+button event or a `refreshScreen` replaces it, so the first is never sent.
+Chain them, or call `mouseMove` first.
 
-A subclass that overrides `mouseDown` or `mouseUp` to see every button event
-should override `pointerEvent` instead: `mousePress` and `mouseScroll` no
-longer go through them.
+A subclass that overrides `mouseDown`, `mouseUp` or `mousePress` must accept
+`timeout` and return the Deferred too.
 
 ### Missing credentials are asked for through the factory
 

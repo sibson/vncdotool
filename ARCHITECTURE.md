@@ -135,9 +135,8 @@ flowchart TD
 `VNCDoToolClient` overrides the `RFBClient` hooks and adds everything a
 caller uses. Updates are pulled, never free-running. There is one pending
 refresh and one pending resize at a time: a second `refreshScreen`
-overwrites the slot rather than queueing. Pointer actions waiting for a
-position are held apart from the slot, in `_pointer_waits`, so an overwritten
-refresh does not lose them.
+overwrites the slot rather than queueing. A pointer action waiting for a
+position holds the slot too, so a caller that does not chain can lose it.
 
 `specs/expect-matching.md` and `specs/screen-stability.md` own the waits.
 
