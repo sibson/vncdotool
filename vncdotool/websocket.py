@@ -98,9 +98,14 @@ def _wrapping_factory_class() -> type:
 
     class ClosingProtocol(WrappingWebSocketClientProtocol):  # type: ignore[misc,valid-type]
         _proto: Any
+        transport: Any
         log = handshake_log
 
         def loseConnection(self) -> None:
+            # autobahn's sendClose raises before the WebSocket upgrade completes.
+            if self.state == self.STATE_CONNECTING:
+                self.transport.abortConnection()
+                return
             # The wrapper closes with no status code, and autobahn then rejects
             # the peer's echo of it as an invalid close code 1005.
             self.sendClose(code=self.CLOSE_STATUS_CODE_NORMAL)
@@ -160,6 +165,7 @@ def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Def
 
     # A VNC stream is already compressed by its encoding, and permessage-deflate
     # is one more thing for a server to disagree about.
-    return endpoint.connect(
+    tunnelled: Deferred = endpoint.connect(
         wrapping_factory(factory, url, reactor=reactor, enableCompression=False)
     )
+    return tunnelled.addCallback(lambda tunnel: tunnel._proto)

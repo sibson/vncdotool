@@ -8,7 +8,7 @@ import socket
 import tempfile
 import unittest
 from struct import pack
-from unittest import mock, skipUnless
+from unittest import mock
 
 from twisted.internet.defer import Deferred
 from twisted.internet.address import IPv4Address
@@ -16,10 +16,12 @@ from twisted.internet.error import CannotListenError, ConnectionDone, Connection
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
-from vncdotool import command, pixelformat, websocket
+from vncdotool import command, pixelformat
 from vncdotool.client import (
     APPLE_INPUT_WAIT_SECONDS,
+    APPLE_SCREEN_SHARING_VERSION,
     AuthenticationError,
+    ConnectionLostError,
     ProtocolError,
     RegionError,
     VNCDoToolScaledClient,
@@ -514,131 +516,6 @@ class TestSessionVdoRoundTrip(unittest.TestCase):
         call.assert_any_call(client.keyUp, "#")
 
 
-class TestParseServer(unittest.TestCase):
-
-    def test_default(self) -> None:
-        family, host, port = command.parse_server('')
-        assert family == socket.AF_INET
-        assert host == '127.0.0.1'
-        assert port == 5900
-
-    def test_host_display(self) -> None:
-        family, host, port = command.parse_server('10.11.12.13:10')
-        assert family == socket.AF_INET
-        assert host == '10.11.12.13'
-        assert port == 5910
-
-    def test_host_port(self) -> None:
-        family, host, port = command.parse_server('10.11.12.13::4444')
-        assert family == socket.AF_INET
-        assert host == '10.11.12.13'
-        assert port == 4444
-
-    def test_just_host(self) -> None:
-        family, host, port = command.parse_server('10.11.12.13')
-        assert family == socket.AF_INET
-        assert host == '10.11.12.13'
-        assert port == 5900
-
-    def test_just_display(self) -> None:
-        family, host, port = command.parse_server(':10')
-        assert family == socket.AF_INET
-        assert host == '127.0.0.1'
-        assert port == 5910
-
-    def test_missing_display(self) -> None:
-        with self.assertRaises(ValueError):
-            command.parse_server(":")
-
-    def test_missing_port(self) -> None:
-        with self.assertRaises(ValueError):
-            command.parse_server("::")
-
-    def test_invalid(self) -> None:
-        with self.assertRaises(ValueError):
-            command.parse_server(":::")
-
-    def test_just_port(self) -> None:
-        family, host, port = command.parse_server('::1111')
-        assert family == socket.AF_INET
-        assert host == '127.0.0.1'
-        assert port == 1111
-
-    def test_ipv6_host_display(self) -> None:
-        family, host, port = command.parse_server('[::1]:10')
-        assert family == socket.AF_INET6
-        assert host == '::1'
-        assert port == 5910
-
-    def test_ipv6_host_port(self) -> None:
-        family, host, port = command.parse_server('[::1]::4444')
-        assert family == socket.AF_INET6
-        assert host == '::1'
-        assert port == 4444
-
-    def test_ipv6_just_host(self) -> None:
-        family, host, port = command.parse_server('[::1]')
-        assert family == socket.AF_INET6
-        assert host == '::1'
-        assert port == 5900
-
-    def test_ipv6_broken(self) -> None:
-        with self.assertRaises(ValueError):
-            command.parse_server("[::1")
-
-    @skipUnless(hasattr(socket, "AF_UNIX"), reason="AF_UNIX not supported by old Windows")
-    @mock.patch("os.path.exists")
-    def test_unix_socket(self, exists) -> None:
-        exists.return_value = True
-        family, host, port = command.parse_server('/some/path/unix.skt')
-        assert family == socket.AF_UNIX
-        assert host == '/some/path/unix.skt'
-        assert port == 5900
-
-    def test_dns_name(self) -> None:
-        family, host, port = command.parse_server('localhost')
-        assert family == socket.AF_UNSPEC
-        assert host == 'localhost'
-        assert port == 5900
-
-    def test_websocket_url_keeps_path_and_query(self) -> None:
-        family, host, port = command.parse_server(
-            "ws://localhost:4444/vnc/c2ec57a?password=selenoid"
-        )
-        assert family == websocket.WEBSOCKET
-        assert host == "ws://localhost:4444/vnc/c2ec57a?password=selenoid"
-        assert port == 4444
-
-    def test_websocket_url_default_port(self) -> None:
-        family, host, port = command.parse_server("ws://example.com/websockify")
-        assert family == websocket.WEBSOCKET
-        assert host == "ws://example.com:80/websockify"
-        assert port == 80
-
-    def test_secure_websocket_url_default_port(self) -> None:
-        family, host, port = command.parse_server("wss://example.com")
-        assert family == websocket.WEBSOCKET
-        assert host == "wss://example.com:443/"
-        assert port == 443
-
-
-class TestFormatAddress(unittest.TestCase):
-
-    def test_host_and_port(self) -> None:
-        assert command.format_address("10.11.12.13", 5900) == "10.11.12.13:5900"
-
-    def test_websocket_url_query_is_hidden(self) -> None:
-        formatted = command.format_address("ws://h:4444/vnc/s?password=secret", 4444)
-        assert "secret" not in formatted
-        assert formatted == "ws://h:4444/vnc/s?<redacted>"
-
-    def test_ipv6_host_is_bracketed(self) -> None:
-        assert command.format_address("::1", 5933, socket.AF_INET6) == "[::1]:5933"
-
-    def test_unix_socket_is_its_path(self) -> None:
-        assert command.format_address("/tmp/vnc.skt", 5900, getattr(socket, "AF_UNIX", None)) == "/tmp/vnc.skt"
-
-
 class TestConnectFailureMessage(unittest.TestCase):
 
     def test_refusal_names_the_address_once(self) -> None:
@@ -847,6 +724,11 @@ class TestVNCDoCLIFactory(unittest.TestCase):
     def test_clean_close_before_commands_run(self, reactor) -> None:
         # the server hanging up cleanly is not evidence the commands ran
         self.factory.clientConnectionLost(None, Failure(ConnectionDone()))
+
+        assert self.factory.exit_status == command.ExitStatus.CONNECTION_LOST
+
+    def test_connection_lost_during_a_command(self, reactor) -> None:
+        self.factory.error(Failure(ConnectionLostError('connection lost while waiting for the server')))
 
         assert self.factory.exit_status == command.ExitStatus.CONNECTION_LOST
 
@@ -2035,14 +1917,13 @@ class TestScreenSharingInputWait(unittest.TestCase):
         assert [w[0] for w in written] == [4, 4, 3]
 
 
-@mock.patch('vncdotool.command.factory_connect')
 class TestHandshakeTimeout(unittest.TestCase):
 
     def setUp(self) -> None:
         self.reactor = ClockReactor()
-        patcher = mock.patch('vncdotool.command.reactor', self.reactor)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.enterContext(mock.patch('vncdotool.client.reactor', self.reactor))
+        endpoint = self.enterContext(mock.patch('vncdotool.client.HostnameEndpoint'))
+        self.attempt = endpoint.return_value.connect.return_value = Deferred()
         self.options = mock.Mock(
             verbose=False,
             workdir=None,
@@ -2052,10 +1933,11 @@ class TestHandshakeTimeout(unittest.TestCase):
             port=5900,
             address_family=socket.AF_INET,
             timeout=60,
+            scale_down=None,
             report=command.Report(),
         )
 
-    def test_a_server_that_never_finishes_the_handshake_exits_timeout(self, connect) -> None:
+    def test_a_server_that_never_finishes_the_handshake_exits_timeout(self) -> None:
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             factory = command.build_tool(self.options, ['key', 'a'])
@@ -2064,10 +1946,29 @@ class TestHandshakeTimeout(unittest.TestCase):
         assert factory.exit_status == command.ExitStatus.TIMEOUT
         assert 'connect to 10.0.0.5:5900: no handshake within 60s' in stderr.getvalue()
 
-    def test_connecting_in_time_disarms_the_handshake_bound(self, connect) -> None:
+    def connected(self, factory):
+        client = factory.buildProtocol(None)
+        client.transport = mock.Mock()
+        self.attempt.callback(client)
+        return client
+
+    def test_connecting_in_time_disarms_the_handshake_bound(self) -> None:
         factory = command.build_tool(self.options, [])
 
         self.reactor.advance(59)
-        factory.deferred.callback(mock.Mock())
+        self.connected(factory).vncConnectionMade()
 
         assert not [c for c in self.reactor.getDelayedCalls() if c.func != self.reactor.stop]
+
+    def test_the_apple_input_wait_does_not_count_as_handshake_time(self) -> None:
+        self.options.timeout = 2
+        factory = command.build_tool(self.options, [])
+        client = self.connected(factory)
+        client._version_server = APPLE_SCREEN_SHARING_VERSION
+
+        client.vncConnectionMade()
+        self.reactor.advance(2.5)
+        assert factory.exit_status is None
+
+        self.reactor.advance(0.5)
+        assert factory.exit_status == command.ExitStatus.SUCCESS

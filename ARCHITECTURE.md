@@ -10,17 +10,19 @@ only when `vncdo mcp` runs; it closes a cycle with `mcp.py`.
 ```mermaid
 flowchart TD
     MCP["mcp.py<br/>(vncdo-mcp)"] --> API[api.py]
-    API -- "parse_server only" --> CMD["command.py<br/>(vncdo, vnclog, vncdo-replay)"]
+    MCP --> CMD["command.py<br/>(vncdo, vnclog, vncdo-replay)"]
+    API --> CL[client.py]
     CMD -. "vncdo mcp" .-> MCP
     CMD --> SEC[secret.py]
     CMD --> LOG[loggingproxy.py]
     CMD --> REP[replay.py]
-    LOG --> CL[client.py]
+    LOG --> CL
     LOG --> CAP[capture.py]
     REP --> CAP
     CL --> RFB[rfb.py]
     CL --> IM[imagematch.py]
-    CL --> WS[websocket.py]
+    CL --> ADDR[address.py]
+    ADDR --> WS[websocket.py]
     RFB --> DEC[decoders/]
     RFB --> MSG[messages/]
     RFB --> SH[security/]
@@ -34,6 +36,7 @@ flowchart TD
 | `keys.py` | Key names to keysyms, and what a server needs sent in place of a key it would change. |
 | `cursor.py` | `CursorMode`, a capture policy, not wire code. |
 | `websocket.py` | WebSocket as a pseudo address family. |
+| `address.py` | A server address from its string form, and back for a message. |
 | `vencrypt.py` | VeNCrypt policy, no wire I/O. |
 | `security/` | One handler per security type. |
 | `decoders/` | One decoder per rectangle encoding. |
@@ -186,6 +189,11 @@ flowchart LR
   `build_tool` and `vncdo()` keep configuring the factory after
   `factory_connect`, which is safe only because `reactor.run()` comes
   last.
+- `factory_connect` ends an attempt that outlasts
+  `factory.handshake_timeout`; a front end sets the number and never cancels
+  or closes one itself.
+- `factory.disconnected` never fires under `VNCDoCLIFactory`, which reports an
+  exit status instead.
 
 MCP sets the proxy's wait to the command's window plus its `timeout=` plus
 `PROXY_MARGIN`, so
@@ -198,7 +206,7 @@ the command's `TimeoutError` arrives before `ProxyTimeoutError`.
 | `decoders.DecodeError`, `security.SecurityError` | `abortConnection`, then `vncProtocolError` |
 | rejected credentials | `vncAuthFailed` |
 | `client.ProtocolError`, `AuthenticationError` | `factory.clientConnectionFailed`: in `VNCDoToolFactory`, an errback on `factory.deferred` before `vncConnectionMade` and nothing after it; `VNCDoCLIFactory` reports it as the exit status either way |
-| `ConnectionLostError` | failure of the command that wrote after the drop, or of a refresh in flight; an in-flight resize fails with `DesktopResizeError` instead |
+| `ConnectionLostError` | failure of the command waiting on the server at the drop, or of one that writes after it |
 | `RegionError`, `ScaleError`, `DesktopResizeError`, `TimeoutError` | failure of that command |
 
 `vncdo` keeps the first outcome a run reports. `EXIT_STATUS_FOR_ERROR` is

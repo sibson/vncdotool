@@ -4,6 +4,7 @@ from unittest import mock
 from twisted.internet.defer import Deferred, fail, succeed
 
 from vncdotool import api
+from vncdotool.client import VNCDoToolClient, VNCDoToolFactory
 
 
 class _Protocol:
@@ -119,6 +120,21 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
         for _ in range(2):
             with self.assertRaises(ConnectionRefusedError):
                 client.fast()
+
+    def test_disconnect_after_the_server_dropped_does_not_wait(self) -> None:
+        protocol = VNCDoToolClient()
+        factory = protocol.factory = VNCDoToolFactory()
+        protocol.transport = mock.Mock()
+        client = api.ThreadedVNCClientProxy(factory, timeout=5)
+        with mock.patch.object(api, "factory_connect"):
+            client.connect("vnchost")
+        factory.clientConnectionMade(protocol)
+        protocol.connectionLost()
+
+        with mock.patch("threading.Event.wait", autospec=True) as wait:
+            client.disconnect()
+
+        self.assertTrue(wait.call_args.args[0].is_set())
 
     def test_an_attribute_is_read_from_the_connected_client(self) -> None:
         protocol = _Protocol()

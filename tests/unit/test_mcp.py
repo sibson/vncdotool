@@ -14,8 +14,8 @@ from unittest import mock
 
 from mcp import Client
 from PIL import Image
+from twisted.internet.defer import Deferred
 from twisted.internet.error import ConnectionRefusedError
-from twisted.python.failure import Failure
 
 from vncdotool.api import ProxyTimeoutError
 from vncdotool.client import (
@@ -33,7 +33,6 @@ from vncdotool.mcp import (
     DESCRIPTIONS,
     PROXY_MARGIN,
     Config,
-    MCPFactory,
     Session,
     Shot,
     UsageError,
@@ -63,7 +62,7 @@ class FakeClient:
     def __init__(self) -> None:
         self.calls: list[tuple[Any, ...]] = []
         self.protocol = FakeProtocol()
-        self.factory = SimpleNamespace(lost=False)
+        self.factory = SimpleNamespace(disconnected=Deferred())
         self.timeout: float | None = 60.0
         self.timeouts_seen: list[float | None] = []
 
@@ -581,22 +580,12 @@ class TestServer(unittest.TestCase):
         self.assertEqual(len(threads), 1)
         self.assertTrue(threads[0].startswith("vncdo-mcp"), threads)
 
-    def test_a_connect_that_fails_still_leaves_its_connection_to_close(self) -> None:
-        fake = FakeClient()
-        fake.pause = mock.Mock(side_effect=ConnectionLostError("gone"))
-        session = session_for(fake)
-        with self.assertRaises(ConnectionLostError):
-            session.client()
-        with mock.patch("vncdotool.mcp.drop") as drop:
-            session.forget()
-        drop.assert_called_once_with(fake)
-
     def test_a_connection_the_server_closed_while_idle_is_reopened_before_acting(self) -> None:
         first, second = FakeClient(), FakeClient()
         clients = [first, second]
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
         session.client()
-        first.factory.lost = True
+        first.factory.disconnected.callback(None)
         with mock.patch("vncdotool.mcp.drop") as drop:
             session.key("a", 1)
         drop.assert_called_once_with(first)
@@ -608,7 +597,7 @@ class TestServer(unittest.TestCase):
         clients = [first, second]
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
         session.act(lambda: session.key("a", 1))
-        first.factory.lost = True
+        first.factory.disconnected.callback(None)
         with mock.patch("vncdotool.mcp.drop") as drop:
             with self.assertRaisesRegex(ConnectionLostError, "may not have reached the server"):
                 session.act(lambda: session.key("b", 1))
@@ -620,13 +609,13 @@ class TestServer(unittest.TestCase):
         fake = FakeClient()
         session = session_for(fake)
         self.assertEqual(session.act(lambda: session.key("a", 1), 0.5), {"stable": True})
-        fake.factory.lost = True
+        fake.factory.disconnected.callback(None)
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
             session.act(lambda: session.key("b", 1))
 
     def test_a_connection_lost_before_the_stable_wait_is_reported(self) -> None:
         fake = FakeClient()
-        fake.keyPress = mock.Mock(side_effect=lambda key: setattr(fake.factory, "lost", True))
+        fake.keyPress = mock.Mock(side_effect=lambda key: fake.factory.disconnected.callback(None))
         session = session_for(fake)
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
             session.act(lambda: session.key("a", 1), 0.5, True)
@@ -635,7 +624,7 @@ class TestServer(unittest.TestCase):
         fake = FakeClient()
         session = session_for(fake)
         session.move(1, 1)
-        fake.factory.lost = True
+        fake.factory.disconnected.callback(None)
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
             session.act(lambda: session.key("a", 1))
 
@@ -645,7 +634,7 @@ class TestServer(unittest.TestCase):
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
         session.act(lambda: session.key("a", 1))
         session.resize(256, 192)
-        first.factory.lost = True
+        first.factory.disconnected.callback(None)
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
             session.act(lambda: session.key("b", 1))
 
@@ -657,7 +646,7 @@ class TestServer(unittest.TestCase):
         with mock.patch("vncdotool.mcp.drop"):
             session.forget()
             session.client()
-            second.factory.lost = True
+            second.factory.disconnected.callback(None)
             session.act(lambda: session.key("b", 1))
         self.assertIn(("keyPress", "b"), third.calls)
 
@@ -667,7 +656,7 @@ class TestServer(unittest.TestCase):
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
         session.act(lambda: session.key("a", 1))
         session.shot()
-        first.factory.lost = True
+        first.factory.disconnected.callback(None)
         with mock.patch("vncdotool.mcp.drop"):
             session.act(lambda: session.key("b", 1))
         self.assertIn(("keyPress", "b"), second.calls)
@@ -693,13 +682,6 @@ class TestServer(unittest.TestCase):
         self.assertEqual(json.loads(clicked.content[0].text)["kind"], "TIMEOUT")
 
 
-class TestLostConnection(unittest.TestCase):
-    def test_the_factory_marks_a_lost_connection(self) -> None:
-        factory = MCPFactory()
-        factory.clientConnectionLost(None, Failure(ConnectionLostError("gone")))
-        self.assertTrue(factory.lost)
-
-
 class TestDrop(unittest.TestCase):
     def test_a_connected_proxy_loses_its_transport(self) -> None:
         proxy = mock.Mock()
@@ -707,15 +689,21 @@ class TestDrop(unittest.TestCase):
             drop(proxy)
         threads.return_value.callFromThread.assert_called_once_with(proxy.protocol.transport.loseConnection)
 
-    def test_a_proxy_still_connecting_closes_once_it_connects(self) -> None:
-        proxy = mock.Mock(protocol=None)
-        with mock.patch("vncdotool.mcp.IReactorThreads") as threads:
-            drop(proxy)
-        add_callback, lose = threads.return_value.callFromThread.call_args.args
-        self.assertIs(add_callback, proxy.factory.deferred.addCallback)
-        protocol = mock.Mock()
-        self.assertIs(lose(protocol), protocol)
-        protocol.transport.loseConnection.assert_called_once_with()
+
+class TestConnecting(unittest.TestCase):
+    def test_the_handshake_is_bounded_by_the_timeout(self) -> None:
+        self.assertEqual(Session(Config(timeout=7)).factory_class().handshake_timeout, 7)
+        self.assertIsNone(Session(Config(timeout=0)).factory_class().handshake_timeout)
+
+    def test_a_handshake_that_timed_out_is_tried_again_by_the_next_call(self) -> None:
+        first, second = FakeClient(), FakeClient()
+        first.pause = mock.Mock(side_effect=TimeoutError("connect to vnchost:5900: no handshake within 60s"))
+        clients = [first, second]
+        _, timed_out, worked = call_tools(
+            Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("screenshot", {})
+        )
+        self.assertEqual(json.loads(timed_out.content[0].text)["kind"], "TIMEOUT")
+        self.assertFalse(worked.is_error)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
