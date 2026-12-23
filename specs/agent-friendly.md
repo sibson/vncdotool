@@ -13,7 +13,7 @@ first, and keep using it once it has.
 | 1b | `vncdo --help` epilogue and `llms.txt` | accepted |
 | 2 | Non-interactive safety | accepted; split into 2.0 issues #565, #566 |
 | 3 | Pointer and input ergonomics | accepted: additive except `type`, which is #567; `--auth` waits on #568 |
-| 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; no screenshot unless asked, settle 0.5 s before one, no batch call in v1 |
+| 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; no screenshot unless asked, `stable` 0.5 s before one, no batch call in v1 |
 | 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
 | 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `-C`/`--workdir` for paths |
 | 7 | `--json` | accepted; shape in 7, `capture -` rejected |
@@ -328,11 +328,11 @@ By default an acting tool returns at once, without a screenshot, leaving a
 50 ms gap before the next action as `vncdo` leaves its `--delay`. Agents are
 expected to batch, and a batch needs one picture, at its end; the server
 cannot tell which calls shared a turn, so the agent asks for it with
-`screenshot=true`. That settles for 0.5 s first. `settle` alone waits without
-taking a picture, for an action the next one depends on. The settle is a
-`stable`, not a fixed sleep: it waits for a quiet window, so a slow repaint
+`screenshot=true`. That waits for 0.5 s of quiet first. `stable` alone waits without
+taking a picture, for an action the next one depends on. The wait is
+`vncdo`'s `stable`, and named for it, not a fixed sleep: it waits for a quiet window, so a slow repaint
 only takes longer; one that pauses mid-way for longer than the window needs a
-larger `settle` or an explicit `stable`.
+larger `stable`.
 
 No batch call in v1. An agent batches by calling several tools in one turn,
 with `screenshot=true` on the last. That
@@ -375,8 +375,8 @@ dead.
   knows in one turn. The server answers each of those calls alone and
   cannot tell which shared a turn, so it cannot skip the rest when one
   fails; the instructions warn the agent instead.
-- A settle that times out is not a tool error: the action was sent, so
-  the result reports it unsettled rather than inviting a retry. The
+- A `stable` wait that times out is not a tool error: the action was sent, so
+  the result says `"stable": false` rather than inviting a retry. The
   wait is bounded on the reactor (`stableScreen(timeout=)`), because the
   proxy queues each call behind the last and an unbounded watch on a busy
   screen would block every later one.

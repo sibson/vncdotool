@@ -115,14 +115,16 @@ class TestSession(unittest.TestCase):
         self.assertIn(("mousePress", 1), self.fake.calls)
         self.assertIn(("stableScreen", 0.5, 60.0), self.fake.calls)
         assert isinstance(shot, Shot)
-        self.assertEqual((shot.width, shot.height, shot.scale_factor, shot.settled), (128, 96, 2, True))
+        self.assertEqual((shot.width, shot.height, shot.scale_factor, shot.stable), (128, 96, 2, True))
 
     def test_a_triple_click_presses_three_times(self) -> None:
         self.session.click(1, 1, 1, 3, None, False)
         self.assertEqual(self.fake.calls.count(("mousePress", 1)), 3)
 
-    def test_settle_zero_does_not_wait(self) -> None:
-        self.assertIsNotNone(self.session.key("ctrl-c", 1, 0, True))
+    def test_stable_zero_does_not_wait(self) -> None:
+        shot = self.session.key("ctrl-c", 1, 0, True)
+        assert isinstance(shot, Shot)
+        self.assertIsNone(shot.stable)
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
 
     def test_an_action_without_a_screenshot_does_not_wait(self) -> None:
@@ -131,7 +133,7 @@ class TestSession(unittest.TestCase):
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
 
     def test_a_settle_without_a_screenshot_waits_and_returns_no_image(self) -> None:
-        self.assertEqual(self.session.click(1, 1, 1, 1, 2.0, False), {"settled": True})
+        self.assertEqual(self.session.click(1, 1, 1, 1, 2.0, False), {"stable": True})
         self.assertIn(("stableScreen", 2.0, 60.0), self.fake.calls)
 
     def test_an_action_nobody_waits_for_leaves_a_gap_before_the_next(self) -> None:
@@ -158,7 +160,7 @@ class TestSession(unittest.TestCase):
         self.fake.never_settles = True
         shot = self.session.click(1, 1, 1, 1, 0.5, True)
         assert isinstance(shot, Shot)
-        self.assertIs(shot.settled, False)
+        self.assertIs(shot.stable, False)
         self.assertIn(("mousePress", 1), self.fake.calls)
 
     def test_a_drag_presses_drags_and_releases(self) -> None:
@@ -322,11 +324,11 @@ VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
     "click": ("click", {"x": 64, "y": 40}, "click 1 64 40"),
     "click_with_a_screenshot": ("click", {"x": 64, "y": 40, "screenshot": True}, "click 1 64 40 stable 0.5"),
     "double_click": ("click", {"x": 5, "y": 6, "button": 3, "count": 2}, "dclick 3 5 6"),
-    "triple_click": ("click", {"x": 5, "y": 6, "count": 3, "settle": 0}, "dclick 1 5 6 click 1"),
+    "triple_click": ("click", {"x": 5, "y": 6, "count": 3, "stable": 0}, "dclick 1 5 6 click 1"),
     "move": ("move", {"x": 7, "y": 8}, "move 7 8"),
     "scroll": ("scroll", {"x": 1, "y": 2, "direction": "down"}, "scroll down 3 1 2"),
-    "key": ("key", {"combo": "ctrl-c", "settle": 1.5}, "key ctrl-c stable 1.5"),
-    "type": ("type", {"text": "it's #1\r\n", "settle": 0}, "type 'it'\"'\"'s #1\n'"),
+    "key": ("key", {"combo": "ctrl-c", "stable": 1.5}, "key ctrl-c stable 1.5"),
+    "type": ("type", {"text": "it's #1\r\n", "stable": 0}, "type 'it'\"'\"'s #1\n'"),
     "type_secret": ("type_secret", {"name": "LOGIN"}, "typesecret LOGIN"),
     "stable": ("stable", {"seconds": 2.0}, "stable 2"),
     "stable_region": ("stable", {"seconds": 1.0, "region": [1, 2, 3, 4]}, "rstable 1 1 2 3 4"),
@@ -443,29 +445,29 @@ class TestServer(unittest.TestCase):
     def test_an_unsettled_action_leaves_the_stable_wait_out_of_its_line(self) -> None:
         fake = FakeClient()
         fake.never_settles = True
-        _, pressed = call_tools(session_for(fake), ("key", {"combo": "a", "settle": 1}))
-        self.assertEqual([json.loads(content.text) for content in pressed.content], [{"settled": False, "vdo": "key a"}])
+        _, pressed = call_tools(session_for(fake), ("key", {"combo": "a", "stable": 1}))
+        self.assertEqual([json.loads(content.text) for content in pressed.content], [{"stable": False, "vdo": "key a"}])
 
     def test_an_action_returns_only_its_line_by_default(self) -> None:
         _, pressed = call_tools(session_for(FakeClient()), ("key", {"combo": "a"}))
         self.assertEqual([json.loads(content.text) for content in pressed.content], [{"vdo": "key a"}])
 
     def test_a_drag_line_is_the_cli_drag_recipe(self) -> None:
-        _, dragged = call_tools(session_for(FakeClient()), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12, "settle": 0}))
+        _, dragged = call_tools(session_for(FakeClient()), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12, "stable": 0}))
         self.assertEqual(json.loads(dragged.content[-1].text)["vdo"], "mousedown 1 1 2 drag 11 12 mouseup 1")
 
     def test_a_key_line_carries_its_count_only_when_repeated(self) -> None:
         _, once, many = call_tools(
             session_for(FakeClient()),
-            ("key", {"combo": "right", "settle": 0}),
-            ("key", {"combo": "right", "count": 50, "settle": 0}),
+            ("key", {"combo": "right", "stable": 0}),
+            ("key", {"combo": "right", "count": 50, "stable": 0}),
         )
         self.assertEqual(json.loads(once.content[-1].text)["vdo"], "key right")
         self.assertEqual(json.loads(many.content[-1].text)["vdo"], "key right 50")
 
     def test_a_typed_line_reads_back_as_the_text_through_the_script_lexer(self) -> None:
         text = "it's #1\n\"quoted\"\ttab"
-        _, typed = call_tools(session_for(FakeClient()), ("type", {"text": text, "settle": 0}))
+        _, typed = call_tools(session_for(FakeClient()), ("type", {"text": text, "stable": 0}))
         lex = shlex.shlex(json.loads(typed.content[-1].text)["vdo"], posix=True)
         lex.whitespace_split = True
         self.assertEqual(list(lex), ["type", text])
@@ -497,7 +499,7 @@ class TestServer(unittest.TestCase):
         fake.never_settles = True
         _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1, "screenshot": True}))
         self.assertFalse(clicked.is_error)
-        self.assertIs(json.loads(clicked.content[1].text)["settled"], False)
+        self.assertIs(json.loads(clicked.content[1].text)["stable"], False)
 
     def test_a_usage_error_is_a_tool_error_naming_the_call(self) -> None:
         _, result = call_tools(session_for(FakeClient()), ("scroll", {"x": 1, "y": 1, "direction": "sideways"}))

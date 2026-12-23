@@ -42,7 +42,7 @@ try:
 except ImportError:
     HAVE_MCP = False
 
-SETTLE = 0.5
+STABLE_SECONDS = 0.5
 # Text typed after the click that focused its field arrived 10 times in 10 with
 # this gap and 9 in 10 with 20 ms, on the eval desktop held to a quarter of a CPU.
 ACTION_GAP = 0.05
@@ -63,10 +63,10 @@ RECONNECT_AFTER = frozenset({
 # dropdown worked at most 4 times in 10 even with 100 ms.
 INSTRUCTIONS = (
     "Drives one machine over VNC. Acting tools return without a screenshot. Pass screenshot=true to get one, taken "
-    "once the screen has gone `settle` seconds (0.5 unless you say) without changing. When you already know the next "
+    "once the screen has gone `stable` seconds (0.5 unless you say) without changing. When you already know the next "
     "few actions, call them together in one turn, with screenshot=true on the last, so you see the result without "
     "asking for it separately. An action that moves the focus, such as clicking a field to type into it, or that "
-    "opens or closes a menu, dialog or page needs settle=0.5 when another follows it in the turn: input sent straight "
+    "opens or closes a menu, dialog or page needs stable=0.5 when another follows it in the turn: input sent straight "
     "after it can be lost. The actions of a turn run in order, the rest still running if one fails; if the last one "
     "returns an error, call screenshot. Coordinates are in the screenshot's pixels. Each tool that acts returns "
     "`vdo`, the step as a line of a vncdo script that replays it."
@@ -118,7 +118,7 @@ class Shot:
     width: int
     height: int
     scale_factor: int
-    settled: bool | None = None
+    stable: bool | None = None
     saved: str | None = None
 
 
@@ -286,25 +286,26 @@ class Session:
             shot.saved = str(path)
         return shot
 
-    def after_action(self, settle: float | None, screenshot: bool) -> Acted:
+    def after_action(self, stable: float | None, screenshot: bool) -> Acted:
         self.unconfirmed = True
-        if settle is None:
-            settle = SETTLE if screenshot else 0
-        if settle <= 0 and not screenshot:
+        if stable is None:
+            stable = STABLE_SECONDS if screenshot else 0
+        if stable <= 0 and not screenshot:
             self.client().pause(ACTION_GAP)
             return None
-        settled = True
-        if settle > 0:
+        went_quiet = None
+        if stable > 0:
             try:
-                self.wait_for_quiet(settle)
+                self.wait_for_quiet(stable)
+                went_quiet = True
             except api.ProxyTimeoutError:
                 raise
             except TimeoutError:
-                settled = False
+                went_quiet = False
         if not screenshot:
-            return {"settled": settled}
+            return {"stable": bool(went_quiet)}
         shot = self.shot()
-        shot.settled = settled
+        shot.stable = went_quiet
         return shot
 
     def on_screen(self, client: Any, *points: tuple[int, int]) -> None:
@@ -323,7 +324,7 @@ class Session:
         client.pause(ACTION_GAP)
         return {"x": sx, "y": sy}
 
-    def click(self, x: int, y: int, button: int, count: int, settle: float | None, screenshot: bool) -> Acted:
+    def click(self, x: int, y: int, button: int, count: int, stable: float | None, screenshot: bool) -> Acted:
         check_button(button)
         if count not in (1, 2, 3):
             raise UsageError(f"count takes 1, 2 or 3 clicks, not {count}")
@@ -332,9 +333,9 @@ class Session:
         client.mouseMove(x, y)
         for _ in range(count):
             client.mousePress(button)
-        return self.after_action(settle, screenshot)
+        return self.after_action(stable, screenshot)
 
-    def drag(self, x1: int, y1: int, x2: int, y2: int, button: int, settle: float | None, screenshot: bool) -> Acted:
+    def drag(self, x1: int, y1: int, x2: int, y2: int, button: int, stable: float | None, screenshot: bool) -> Acted:
         check_button(button)
         client = self.client()
         self.on_screen(client, (x1, y1), (x2, y2))
@@ -342,9 +343,9 @@ class Session:
         client.mouseDown(button)
         client.mouseDrag(x2, y2)
         client.mouseUp(button)
-        return self.after_action(settle, screenshot)
+        return self.after_action(stable, screenshot)
 
-    def scroll(self, x: int, y: int, direction: str, amount: int, settle: float | None, screenshot: bool) -> Acted:
+    def scroll(self, x: int, y: int, direction: str, amount: int, stable: float | None, screenshot: bool) -> Acted:
         if direction not in SCROLL_BUTTONS:
             raise UsageError(f"direction takes {', '.join(SCROLL_BUTTONS)}, not {direction!r}")
         if amount < 1:
@@ -353,28 +354,28 @@ class Session:
         self.on_screen(client, (x, y))
         client.mouseMove(x, y)
         client.mouseScroll(direction, amount)
-        return self.after_action(settle, screenshot)
+        return self.after_action(stable, screenshot)
 
-    def type_(self, text: str, settle: float | None, screenshot: bool) -> Acted:
+    def type_(self, text: str, stable: float | None, screenshot: bool) -> Acted:
         client = self.client()
         for char in text:
             if char != "\r":
                 client.keyPress(TYPED_KEY_NAMES.get(char, char))
-        return self.after_action(settle, screenshot)
+        return self.after_action(stable, screenshot)
 
-    def type_secret(self, name: str, settle: float | None, screenshot: bool) -> Acted:
+    def type_secret(self, name: str, stable: float | None, screenshot: bool) -> Acted:
         value = self.config.secrets.value(name)
         self.client().typeSecret(value)
-        return self.after_action(settle, screenshot)
+        return self.after_action(stable, screenshot)
 
-    def key(self, combo: str, count: int, settle: float | None, screenshot: bool) -> Acted:
+    def key(self, combo: str, count: int, stable: float | None, screenshot: bool) -> Acted:
         if count < 1:
             raise UsageError(f"count takes 1 or more presses, not {count}")
         Keyboard().decode(combo)
         client = self.client()
         for _ in range(count):
             client.keyPress(combo)
-        return self.after_action(settle, screenshot)
+        return self.after_action(stable, screenshot)
 
     def stable(self, seconds: float, region: list[int] | None) -> Shot:
         self.wait_for_quiet(seconds, region)
@@ -391,7 +392,7 @@ def build_server(session: Session) -> Any:
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vncdo-mcp")
     server = MCPServer("vncdotool", instructions=INSTRUCTIONS)
 
-    def result(value: Any, script: list[list[Any]], settle: float | None) -> CallToolResult:
+    def result(value: Any, script: list[list[Any]], stable: float | None) -> CallToolResult:
         content: list[Any] = []
         summary = value
         if isinstance(value, Shot):
@@ -399,14 +400,13 @@ def build_server(session: Session) -> Any:
                 type="image", data=base64.b64encode(value.png).decode(), mime_type="image/png"
             ))
             summary = {"width": value.width, "height": value.height, "scale_factor": value.scale_factor}
-            if value.settled is not None:
-                summary["settled"] = value.settled
+            if value.stable is not None:
+                summary["stable"] = value.stable
             if value.saved is not None:
                 summary["saved"] = value.saved
         if script:
-            window = SETTLE if settle is None else settle
-            if window > 0 and (summary or {}).get("settled"):
-                script = [*script, ["stable", window]]
+            if (summary or {}).get("stable"):
+                script = [*script, ["stable", STABLE_SECONDS if stable is None else stable]]
             summary = {**(summary or {}), "vdo": vdo_line(*script)}
         if summary is not None:
             content.append(TextContent(type="text", text=json.dumps(summary)))
@@ -417,7 +417,7 @@ def build_server(session: Session) -> Any:
         arguments: dict[str, Any],
         fn: Callable[[], Any],
         script: list[list[Any]] | None = None,
-        settle: float | None = 0,
+        stable: float | None = 0,
     ) -> CallToolResult:
         def run() -> Any:
             try:
@@ -435,7 +435,7 @@ def build_server(session: Session) -> Any:
             error = {"kind": kind.name, "message": message or type(exc).__name__,
                      "command": describe_call(tool, arguments)}
             return CallToolResult(content=[TextContent(type="text", text=json.dumps(error))], is_error=True)
-        return result(value, script or [], settle)
+        return result(value, script or [], stable)
 
     def tool(fn: Callable[..., Any]) -> Callable[..., Any]:
         name = fn.__name__.rstrip("_")
@@ -452,11 +452,11 @@ def build_server(session: Session) -> Any:
 
     @tool
     async def click(
-        x: int, y: int, button: int = 1, count: int = 1, screenshot: bool = False, settle: float | None = None
+        x: int, y: int, button: int = 1, count: int = 1, screenshot: bool = False, stable: float | None = None
     ) -> CallToolResult:
         return await call("click", {"x": x, "y": y, "button": button, "count": count},
-                          lambda: session.click(x, y, button, count, settle, screenshot),
-                          click_script(x, y, button, count), settle)
+                          lambda: session.click(x, y, button, count, stable, screenshot),
+                          click_script(x, y, button, count), stable)
 
     @tool
     async def move(x: int, y: int) -> CallToolResult:
@@ -464,34 +464,34 @@ def build_server(session: Session) -> Any:
 
     @tool
     async def drag(
-        x1: int, y1: int, x2: int, y2: int, button: int = 1, screenshot: bool = False, settle: float | None = None
+        x1: int, y1: int, x2: int, y2: int, button: int = 1, screenshot: bool = False, stable: float | None = None
     ) -> CallToolResult:
         return await call("drag", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "button": button},
-                          lambda: session.drag(x1, y1, x2, y2, button, settle, screenshot),
-                          drag_script(x1, y1, x2, y2, button), settle)
+                          lambda: session.drag(x1, y1, x2, y2, button, stable, screenshot),
+                          drag_script(x1, y1, x2, y2, button), stable)
 
     @tool
     async def scroll(
-        x: int, y: int, direction: str, amount: int = 3, screenshot: bool = False, settle: float | None = None
+        x: int, y: int, direction: str, amount: int = 3, screenshot: bool = False, stable: float | None = None
     ) -> CallToolResult:
         return await call("scroll", {"x": x, "y": y, "direction": direction, "amount": amount},
-                          lambda: session.scroll(x, y, direction, amount, settle, screenshot),
-                          [["scroll", direction, amount, x, y]], settle)
+                          lambda: session.scroll(x, y, direction, amount, stable, screenshot),
+                          [["scroll", direction, amount, x, y]], stable)
 
     @tool
-    async def type_(text: str, screenshot: bool = False, settle: float | None = None) -> CallToolResult:
-        return await call("type", {"text": text}, lambda: session.type_(text, settle, screenshot),
-                          [["type", text.replace("\r", "")]], settle)
+    async def type_(text: str, screenshot: bool = False, stable: float | None = None) -> CallToolResult:
+        return await call("type", {"text": text}, lambda: session.type_(text, stable, screenshot),
+                          [["type", text.replace("\r", "")]], stable)
 
     @tool
-    async def type_secret(name: str, screenshot: bool = False, settle: float | None = None) -> CallToolResult:
-        return await call("type_secret", {"name": name}, lambda: session.type_secret(name, settle, screenshot),
-                          [["typesecret", name]], settle)
+    async def type_secret(name: str, screenshot: bool = False, stable: float | None = None) -> CallToolResult:
+        return await call("type_secret", {"name": name}, lambda: session.type_secret(name, stable, screenshot),
+                          [["typesecret", name]], stable)
 
     @tool
-    async def key(combo: str, count: int = 1, screenshot: bool = False, settle: float | None = None) -> CallToolResult:
+    async def key(combo: str, count: int = 1, screenshot: bool = False, stable: float | None = None) -> CallToolResult:
         return await call("key", {"combo": combo, "count": count},
-                          lambda: session.key(combo, count, settle, screenshot), key_script(combo, count), settle)
+                          lambda: session.key(combo, count, stable, screenshot), key_script(combo, count), stable)
 
     @tool
     async def stable(seconds: float = 1.0, region: list[int] | None = None) -> CallToolResult:

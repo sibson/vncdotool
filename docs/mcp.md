@@ -85,20 +85,20 @@ claude mcp add vncdotool -e VNCDOTOOL_SECRET_LOGIN=hunter2 -- uvx --from 'vncdot
 ```
 
 A region is `[x, y, width, height]`. Every acting tool also takes
-`screenshot=false` and `settle`:
+`screenshot=false` and `stable`, in seconds:
 
 | Call | Waits | Returns |
 |---|---|---|
 | `click(x, y)` | 50 ms | `vdo` |
-| `click(x, y, settle=2)` | until the screen has gone 2 seconds without changing | `vdo`, `settled` |
-| `click(x, y, screenshot=true)` | the same, for 0.5 seconds | the screenshot, `settled` and `vdo` |
-| `click(x, y, screenshot=true, settle=0)` | no wait | the screenshot, `settled` and `vdo` |
+| `click(x, y, stable=2)` | until the screen has gone 2 seconds without changing | `vdo`, `stable` |
+| `click(x, y, screenshot=true)` | the same, for 0.5 seconds | the screenshot, `stable` and `vdo` |
+| `click(x, y, screenshot=true, stable=0)` | no wait | the screenshot and `vdo` |
 
 `move` leaves the same 50 ms. On a slowed test desktop that was long enough
 for a click to move the focus, but not for a dropdown to open.
 
 To batch, call several tools in one turn, with `screenshot=true` on the last.
-Pass `settle=0.5` to a click that moves the focus, and to anything that opens
+Pass `stable=0.5` to a click that moves the focus, and to anything that opens
 or closes a menu, dialog or page, when another action follows it. Input sent
 straight after one of those can be lost.
 
@@ -106,7 +106,7 @@ If one action of a batch fails, those after it still run: text meant for a
 field that was never clicked goes wherever the focus was. Check the last
 screenshot, or call `screenshot` if the last call failed. A screen that never
 goes quiet (video, a spinner) is not an error for an acting tool: once the
-timeout passes it returns its result with `"settled": false`, since the
+timeout passes it returns its result with `"stable": false`, since the
 action was already sent; do not repeat it. `stable` fails with `TIMEOUT`
 instead.
 
@@ -148,8 +148,8 @@ nor the names of the other secrets.
 ## Leaving a Script Behind
 
 Every tool that acts adds `vdo` to its result: the step as a `.vdo` line
-under the same `--scale-down` value. `click(x=640, y=400, settle=0.5)` returns
-`"vdo": "click 1 640 400 stable 0.5"`, the `stable` standing for the settle
+under the same `--scale-down` value. `click(x=640, y=400, stable=0.5)` returns
+`"vdo": "click 1 640 400 stable 0.5"`, the `stable` standing for that
 wait. The `stable` is left out when there was no such wait or the screen
 never settled. `move`, `stable` and `resize` return theirs too; a plain `screenshot` has none.
 A `type` line carries the text it typed, in plain text, so type a password
@@ -174,6 +174,6 @@ An agent that should leave a replayable test appends each `vdo` once the
 step has worked to `DIR/test.vdo`, under a `scale-down` line giving the
 server's `--scale-down` value (`scale-down auto` by default), and
 `vncdo -C DIR test.vdo` replays it with no model in the loop. The line of
-a step that did not settle has no wait, so add a `stable` after it
+a step without a `stable` has no wait, so add a `stable` after it
 if a later step needs its effect, even when the live run did without: `vncdo`
 leaves only its [`--delay`](vncdo.md#-delay) between commands.
