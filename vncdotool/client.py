@@ -319,10 +319,11 @@ class VNCDoToolClient(rfb.RFBClient):
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
         self.transport = _ClosedTransport(self.transport)
-        waiting = [pending.deferred for pending in (self._refresh, self._resize) if pending is not None]
+        waiting = (self._refresh, self._resize)
         self._refresh = self._resize = None
-        for deferred in waiting:
-            deferred.errback(Failure(ConnectionLostError("connection lost while waiting for the server")))
+        for pending in waiting:
+            if pending is not None:
+                pending.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for the server")))
         self.factory.clientConnectionLost(self, reason)
 
     def _forceCaps(self, key: str) -> str:
@@ -1225,8 +1226,8 @@ class VNCDoToolFactory(rfb.RFBFactory):
     apple_input_wait: float = APPLE_INPUT_WAIT_SECONDS
     connecting: Deferred
 
-    def __init__(self) -> None:
-        self.deferred: Deferred = Deferred()
+    def __init__(self, handshake: Deferred | None = None) -> None:
+        self.deferred: Deferred = handshake or Deferred()
         self.deferred.addCallback(self._waitForAppleInput)
         self._disconnect_callbacks: list[Callable[[Failure], None]] = []
 

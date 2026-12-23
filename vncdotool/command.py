@@ -26,8 +26,9 @@ from types import TracebackType
 
 from twisted.internet import protocol, reactor
 from twisted.internet.address import IPv4Address, IPv6Address
+from twisted.internet.defer import Deferred
 from twisted.internet.error import CannotListenError, ConnectError, ConnectionClosed, DNSLookupError
-from twisted.internet.interfaces import IConnector, IDelayedCall, IListeningPort
+from twisted.internet.interfaces import IConnector, IListeningPort
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
@@ -121,16 +122,10 @@ def has_terminal() -> bool:
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
-    handshake_timer: IDelayedCall | None = None
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, handshake: Deferred | None = None) -> None:
+        super().__init__(handshake)
         self.report: Report = Report()
-
-    def clientConnectionMade(self, protocol: VNCDoToolClient) -> None:
-        if self.handshake_timer is not None and self.handshake_timer.active():
-            self.handshake_timer.cancel()
-        super().clientConnectionMade(protocol)
 
     def requireCredentials(self, *, username: bool) -> None:
         ask_username = username and self.username is None
@@ -608,14 +603,17 @@ def resolve_cursor_mode(
 
 
 def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
-    factory = VNCDoCLIFactory()
+    def expired(_: object, after: float) -> NoReturn:
+        where = format_address(options.host, options.port, options.address_family)
+        raise TimeoutError(f"connect to {where}: no handshake within {after:g}s")
+
+    handshake: Deferred = Deferred()
+    if options.timeout:
+        handshake.addTimeout(options.timeout, reactor, onTimeoutCancel=expired)
+
+    factory = VNCDoCLIFactory(handshake)
     factory.tls_ca_certs = options.tls_ca_cert
     factory.tls_allow_unverified = options.tls_insecure_skip_verify
-
-    if options.timeout:
-        where = format_address(options.host, options.port, options.address_family)
-        failure = Failure(TimeoutError(f"connect to {where}: no handshake within {options.timeout:g}s"))
-        factory.handshake_timer = reactor.callLater(options.timeout, factory.error, failure)
 
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
