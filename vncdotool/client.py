@@ -440,7 +440,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self.factory.cursor is CursorMode.SERVER
         ):
             return succeed(self)
-        return self._withTimeout(self.refreshScreen(), timeout, "pointer position: no screen update")
+        return _with_timeout(self.refreshScreen(), timeout, "pointer position: no screen update")
 
     def _setButtons(self: TClient, _: object, mask: int, down: bool) -> TClient:
         if down:
@@ -471,7 +471,7 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("captureScreen %s", fp)
         d = self._capture(fp, incremental, format=format)
-        return self._withTimeout(d, timeout, f"capture {fp}: no screen update")
+        return _with_timeout(d, timeout, f"capture {fp}: no screen update")
 
     def captureRegion(
         self, fp: TFile, x: int, y: int, w: int, h: int, incremental: bool = False, timeout: float | None = None
@@ -480,7 +480,7 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("captureRegion %s", fp)
         self._requireOnScreen((x, y, x + w, y + h))
         d = self._capture(fp, incremental, (x, y, x + w, y + h))
-        return self._withTimeout(d, timeout, f"rcapture {fp}: no screen update")
+        return _with_timeout(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred:
         if incremental:
@@ -494,16 +494,6 @@ class VNCDoToolClient(rfb.RFBClient):
     def _abandonRefresh(self, d: Deferred) -> None:
         if self._refresh is not None and self._refresh.deferred is d:
             self._refresh = None
-
-    @staticmethod
-    def _withTimeout(d: Deferred, timeout: float | None, step: str) -> Deferred:
-        if timeout is None:
-            return d
-
-        def expired(_: object, after: float) -> NoReturn:
-            raise TimeoutError(f"{step} within {after:g}s")
-
-        return d.addTimeout(timeout, reactor, onTimeoutCancel=expired)
 
     def _capture(
         self,
@@ -615,7 +605,7 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("expectScreen %s", filename)
         d = self._expectFramebuffer(filename, 0, 0, fuzz, blur)
-        return self._withTimeout(d, timeout, f"expect {filename}: no match")
+        return _with_timeout(d, timeout, f"expect {filename}: no match")
 
     def expectRegion(
         self, filename: str, x: int, y: int, fuzz: int | None = None, blur: int | None = None, timeout: float | None = None
@@ -636,7 +626,7 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("expectRegion %s (%s, %s)", filename, x, y)
         d = self._expectFramebuffer(filename, x, y, fuzz, blur)
-        return self._withTimeout(d, timeout, f"rexpect {filename}: no match")
+        return _with_timeout(d, timeout, f"rexpect {filename}: no match")
 
     def stableScreen(
         self, seconds: float, fuzz: int | None = None, blur: int | None = None, timeout: float | None = None
@@ -659,7 +649,7 @@ class VNCDoToolClient(rfb.RFBClient):
         d = _StableWatch(
             self, seconds, self._stableFuzz(fuzz), self._blur(blur), self.renderScreen
         ).start()
-        return self._withTimeout(d, _past(seconds, timeout), f"stable {seconds:g}: never settled")
+        return _with_timeout(d, _past(seconds, timeout), f"stable {seconds:g}: never settled")
 
     def stableRegion(
         self,
@@ -682,7 +672,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self._blur(blur),
             partial(self.renderRegion, x, y, w, h),
         ).start()
-        return self._withTimeout(d, _past(seconds, timeout), f"rstable {seconds:g}: never settled")
+        return _with_timeout(d, _past(seconds, timeout), f"rstable {seconds:g}: never settled")
 
     def _expectFramebuffer(
         self, filename: str, x: int, y: int, fuzz: int | None, blur: int | None
@@ -787,7 +777,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self._sendResize()
         else:
             self.framebufferUpdateRequest(incremental=False)
-        return self._withTimeout(pending.deferred, timeout, f"resize {width} {height}: no answer")
+        return _with_timeout(pending.deferred, timeout, f"resize {width} {height}: no answer")
 
     def _abandonResize(self, _: Deferred) -> None:
         self._resize = None
@@ -1277,6 +1267,16 @@ class VMWareFactory(VNCDoToolFactory):
     protocol = VMWareClient
 
 
+def _with_timeout(d: Deferred, timeout: float | None, step: str) -> Deferred:
+    if timeout is None:
+        return d
+
+    def expired(_: object, after: float) -> NoReturn:
+        raise TimeoutError(f"{step} within {after:g}s")
+
+    return d.addTimeout(timeout, reactor, onTimeoutCancel=expired)
+
+
 def format_address(
     host: str, port: int, family: websocket.AddressFamily | None = None, sep: str = ":"
 ) -> str:
@@ -1308,6 +1308,6 @@ def factory_connect(
 
     conn.addCallback(lambda client: client.handshake)
     where = format_address(host, port, family)
-    VNCDoToolClient._withTimeout(conn, factory.handshake_timeout, f"connect to {where}: no handshake")
+    _with_timeout(conn, factory.handshake_timeout, f"connect to {where}: no handshake")
     # conn.addCallback(factory.clientConnectionMade) already called by VNCDoToolClient.vncConnectionMade()
     conn.addErrback(lambda reason: factory.clientConnectionFailed(None, reason))
