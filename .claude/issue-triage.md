@@ -10,8 +10,8 @@ process in that repo; edit this file here.
 - Maintainer login (`MAINTAINER`): `sibson`.
 - Overdue threshold: **90 days**.
 - Session name: `vncdotool - Triage`.
-- Evals: `.claude/issue-triage-evals/` (fixtures in `fixtures/`). See its
-  `README.md`.
+- Evals: in sibson/agent-skills, `evals/issue-triage/vncdotool/` (fixtures in
+  `fixtures/`). `.claude/issue-triage-evals/README.md` says how to run them.
 
 The backlog runs back to 2016. What makes it tractable is that vncdotool is a
 *protocol client*, and its unit suite (`tests/unit/`) drives the protocol
