@@ -328,11 +328,11 @@ By default an acting tool returns at once, without a screenshot, leaving a
 50 ms gap before the next action as `vncdo` leaves its `--delay`. Agents are
 expected to batch, and a batch needs one picture, at its end; the server
 cannot tell which calls shared a turn, so the agent asks for it with
-`screenshot=true`. That waits for 0.5 s of quiet first. `stable` alone waits without
-taking a picture, for an action the next one depends on. The wait is
-`vncdo`'s `stable`, and named for it, not a fixed sleep: it waits for a quiet window, so a slow repaint
-only takes longer; one that pauses mid-way for longer than the window needs a
-larger `stable`.
+`screenshot=true`. That waits for 0.5 s of quiet first. The `stable` argument
+alone waits without taking a picture, for an action the next one depends on.
+It is `vncdo`'s `stable`, not a fixed sleep: it waits for a quiet window, so a
+slow repaint only takes longer; one that pauses mid-way for longer than the
+window needs a larger value.
 
 No batch call in v1. An agent batches by calling several tools in one turn,
 with `screenshot=true` on the last. That
