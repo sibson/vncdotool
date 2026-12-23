@@ -670,16 +670,9 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
 WILDCARD_BINDS = {"", "0.0.0.0", "::"}
 
 
-def listen_address(bind: str, port: int) -> str:
-    host = bind or "0.0.0.0"
-    if ":" in host:
-        host = f"[{host}]"
-    return f"{host}::{port}"
-
-
 def viewer_address(bind: str, port: int) -> str:
     # localhost can resolve to ::1 first, where a listener bound to 127.0.0.1 does not accept.
-    return listen_address("localhost" if bind in WILDCARD_BINDS else bind, port)
+    return format_address("localhost" if bind in WILDCARD_BINDS else bind, port, sep="::")
 
 
 def build_proxy(options: argparse.Namespace) -> VNCLoggingServerFactory:
@@ -812,15 +805,17 @@ DISPLAY_BASE_PORT = 5900
 PORT_LIKE_DISPLAY = 100
 
 
-def format_address(host: str, port: int, family: websocket.AddressFamily | None = None) -> str:
+def format_address(
+    host: str, port: int, family: websocket.AddressFamily | None = None, sep: str = ":"
+) -> str:
     """Render a parsed address for a log line, with any URL credentials removed."""
     if websocket.is_websocket_url(host):
         return websocket.redact(host)
     if family is not None and family == getattr(socket, "AF_UNIX", None):
         return host
-    if family == socket.AF_INET6:
-        return f"[{host}]:{port}"
-    return f"{host}:{port}"
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{host}{sep}{port}"
 
 
 def connect_failure_message(server: str, error: BaseException) -> str:
@@ -986,11 +981,11 @@ def vnclog() -> None:
     try:
         factory = build_proxy(options)
     except CannotListenError as exc:
-        where = listen_address(options.bind, options.listen)
+        where = format_address(options.bind, options.listen, sep="::")
         parser.error(f"cannot listen on {where}: {exc.socketError.strerror}")
     # stderr, because stdout may carry the recorded session (OUTPUT of `-`)
     print(
-        f"accepting connections on {listen_address(options.bind, factory.listen_port)}",
+        f"accepting connections on {format_address(options.bind, factory.listen_port, sep='::')}",
         file=sys.stderr,
         flush=True,
     )
@@ -1403,7 +1398,7 @@ def vncdo_replay() -> None:
         forever=options.forever,
     )
     reactor.listenTCP(options.listen, factory, interface=options.bind)
-    log.info("listening on %s", listen_address(options.bind, options.listen))
+    log.info("listening on %s", format_address(options.bind, options.listen, sep="::"))
     reactor.run()
 
 

@@ -8,16 +8,6 @@ read every section from the one after yours up to the one you are installing.
 
 ## Unreleased
 
-### vnclog listens on 127.0.0.1 by default
-
-`vnclog` used to accept viewers on every interface. It now accepts them
-from the same machine only. To record from a viewer on another machine,
-pass [`--bind`](vnclog.md#-bind):
-
-```
-> vnclog --bind 0.0.0.0 -s vncserver keylog.vdo
-```
-
 ### vncdo --incremental-refreshes is removed
 
 `vncdo -i` and `vncdo --incremental-refreshes` exit 2. An incremental

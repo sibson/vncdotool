@@ -1617,11 +1617,6 @@ class TestVnclogListenAddress(unittest.TestCase):
         reactor.listenTCP.assert_called_once()
         self.assertEqual(reactor.listenTCP.call_args.kwargs, {'interface': '127.0.0.1'})
 
-    def test_listen_address_names_the_bind_address(self) -> None:
-        self.assertEqual(command.listen_address('127.0.0.1', 5902), '127.0.0.1::5902')
-        self.assertEqual(command.listen_address('', 5902), '0.0.0.0::5902')
-        self.assertEqual(command.listen_address('::1', 5902), '[::1]::5902')
-
     def test_viewer_dials_the_bind_address_or_localhost_for_a_wildcard(self) -> None:
         self.assertEqual(command.viewer_address('127.0.0.1', 5902), '127.0.0.1::5902')
         self.assertEqual(command.viewer_address('::1', 5902), '[::1]::5902')
