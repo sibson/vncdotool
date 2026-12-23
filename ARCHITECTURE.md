@@ -191,14 +191,21 @@ MCP sets the proxy's wait to the command's window plus its `timeout=` plus
 `PROXY_MARGIN`, so
 the command's `TimeoutError` arrives before `ProxyTimeoutError`.
 
-## When a connection ends
+## When a connection starts and ends
 
-- Twisted's `connectionLost(reason)` is the only place it ends. Afterwards
-  `transport.connected` is false, which is what `api` and MCP check.
-- It fails everything still waiting with `ConnectionLostError`: a refresh, a
-  resize, or `factory.deferred` when the handshake never finished.
-- `factory.connecting` is the endpoint's Deferred. To give up early, cancel
-  it, then close the client it fired with, if any.
+- `factory_connect` owns the attempt until the handshake ends.
+  `factory.handshake_timeout` bounds name lookup, connecting and handshake
+  together. Expiry cancels an attempt still connecting, or closes the
+  connection. The macOS input wait comes after the handshake and is not
+  counted.
+- `client.handshake` fires when the handshake ends, whether it finished or
+  the connection was lost.
+- `client.connectionLost` fails a pending refresh or resize with
+  `ConnectionLostError`, then calls `factory.clientConnectionLost`.
+- `VNCDoToolFactory.clientConnectionLost` fails `factory.deferred` with
+  `ConnectionLostError` if it has not fired yet, then fires
+  `factory.disconnected`, which `api` and MCP read. `VNCDoCLIFactory`
+  overrides it to report the exit status, and never fires `disconnected`.
 
 ## Errors and exit statuses
 
@@ -207,7 +214,7 @@ the command's `TimeoutError` arrives before `ProxyTimeoutError`.
 | `decoders.DecodeError`, `security.SecurityError` | `abortConnection`, then `vncProtocolError` |
 | rejected credentials | `vncAuthFailed` |
 | `client.ProtocolError`, `AuthenticationError` | `factory.clientConnectionFailed`: in `VNCDoToolFactory`, an errback on `factory.deferred` before `vncConnectionMade` and nothing after it; `VNCDoCLIFactory` reports it as the exit status either way |
-| `ConnectionLostError` | failure of whatever was waiting, or of the command that wrote after the drop |
+| `ConnectionLostError` | failure of the command waiting on the server at the drop, or of one that writes after it |
 | `RegionError`, `ScaleError`, `DesktopResizeError`, `TimeoutError` | failure of that command |
 
 `vncdo` keeps the first outcome a run reports. `EXIT_STATUS_FOR_ERROR` is

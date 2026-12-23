@@ -2042,14 +2042,14 @@ class TestScreenSharingInputWait(unittest.TestCase):
         assert [w[0] for w in written] == [4, 4, 3]
 
 
-@mock.patch('vncdotool.command.factory_connect')
 class TestHandshakeTimeout(unittest.TestCase):
 
     def setUp(self) -> None:
         self.reactor = ClockReactor()
-        patcher = mock.patch('vncdotool.command.reactor', self.reactor)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for target in ('vncdotool.command.reactor', 'vncdotool.client.reactor'):
+            self.enterContext(mock.patch(target, self.reactor))
+        endpoint = self.enterContext(mock.patch('vncdotool.client.HostnameEndpoint'))
+        self.attempt = endpoint.return_value.connect.return_value = Deferred()
         self.options = mock.Mock(
             verbose=False,
             workdir=None,
@@ -2059,10 +2059,11 @@ class TestHandshakeTimeout(unittest.TestCase):
             port=5900,
             address_family=socket.AF_INET,
             timeout=60,
+            scale_down=None,
             report=command.Report(),
         )
 
-    def test_a_server_that_never_finishes_the_handshake_exits_timeout(self, connect) -> None:
+    def test_a_server_that_never_finishes_the_handshake_exits_timeout(self) -> None:
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             factory = command.build_tool(self.options, ['key', 'a'])
@@ -2071,21 +2072,29 @@ class TestHandshakeTimeout(unittest.TestCase):
         assert factory.exit_status == command.ExitStatus.TIMEOUT
         assert 'connect to 10.0.0.5:5900: no handshake within 60s' in stderr.getvalue()
 
-    def test_connecting_in_time_disarms_the_handshake_bound(self, connect) -> None:
+    def connected(self, factory):
+        client = factory.buildProtocol(None)
+        client.transport = mock.Mock()
+        self.attempt.callback(client)
+        return client
+
+    def test_connecting_in_time_disarms_the_handshake_bound(self) -> None:
         factory = command.build_tool(self.options, [])
 
         self.reactor.advance(59)
-        factory.clientConnectionMade(mock.Mock())
+        self.connected(factory).vncConnectionMade()
 
         assert not [c for c in self.reactor.getDelayedCalls() if c.func != self.reactor.stop]
 
-    def test_the_apple_input_wait_does_not_count_as_handshake_time(self, connect) -> None:
+    def test_the_apple_input_wait_does_not_count_as_handshake_time(self) -> None:
         self.options.timeout = 2
         factory = command.build_tool(self.options, [])
-        client = mock.Mock(_version_server=APPLE_SCREEN_SHARING_VERSION)
-        client.pause.return_value = Deferred()
+        client = self.connected(factory)
+        client._version_server = APPLE_SCREEN_SHARING_VERSION
 
-        factory.clientConnectionMade(client)
-        self.reactor.advance(3)
-
+        client.vncConnectionMade()
+        self.reactor.advance(2.5)
         assert factory.exit_status is None
+
+        self.reactor.advance(0.5)
+        assert factory.exit_status == command.ExitStatus.SUCCESS

@@ -10,7 +10,7 @@ import unittest
 import warnings
 
 from PIL import Image, PngImagePlugin
-from twisted.internet.defer import CancelledError, Deferred, maybeDeferred, succeed
+from twisted.internet.defer import Deferred, maybeDeferred, succeed
 from twisted.internet.error import ConnectionDone
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
@@ -1091,25 +1091,13 @@ class TestVNCDoToolFactory(TestCase):
         self.factory.deferred.addErrback(failures.append)
         assert [f.type for f in failures] == [ConnectionLostError]
 
-    def test_the_transport_of_a_lost_connection_is_not_connected(self) -> None:
-        client = VNCDoToolClient()
-        client.factory = mock.Mock()
-        client.transport = mock.Mock(connected=1)
+    def test_the_factory_notes_a_lost_connection(self) -> None:
+        self.factory.clientConnectionMade(mock.Mock())
+        assert not self.factory.disconnected.called
 
-        client.connectionLost(Failure(ConnectionDone()))
+        self.factory.clientConnectionLost(None, Failure(ConnectionDone()))
 
-        assert not client.transport.connected
-
-    @mock.patch("vncdotool.client.HostnameEndpoint")
-    def test_factory_connect_keeps_the_attempt_so_it_can_be_cancelled(self, endpoint: mock.Mock) -> None:
-        endpoint.return_value.connect.return_value = Deferred()
-        factory_connect(self.factory, "vnchost", 5900, socket.AF_INET)
-
-        self.factory.connecting.cancel()
-
-        failures: list = []
-        self.factory.deferred.addErrback(failures.append)
-        assert [f.type for f in failures] == [CancelledError]
+        assert self.factory.disconnected.called
 
     def _refused(self, security_type: bytes, *server: bytes) -> Failure:
         client = VNCDoToolClient()
@@ -2050,6 +2038,54 @@ class TestResize(TestCase):
 
         (failure,) = fired
         self.assertIsInstance(failure.value, ConnectionLostError)
+
+
+class TestHandshakeTimeout(TestCase):
+    def setUp(self) -> None:
+        self.clock = Clock()
+        self.enterContext(mock.patch("vncdotool.client.reactor", self.clock))
+        endpoint = self.enterContext(mock.patch("vncdotool.client.HostnameEndpoint"))
+        self.attempt = endpoint.return_value.connect.return_value = Deferred()
+        self.factory = VNCDoToolFactory()
+        self.factory.handshake_timeout = 5
+        self.failures: list = []
+        self.factory.deferred.addErrback(self.failures.append)
+        factory_connect(self.factory, "vnchost", 5900, socket.AF_INET)
+
+    def connected(self) -> VNCDoToolClient:
+        client = self.factory.buildProtocol(None)
+        client.transport = mock.Mock()
+        self.attempt.callback(client)
+        return client
+
+    def test_an_attempt_that_never_connects_is_cancelled(self) -> None:
+        self.clock.advance(5)
+
+        assert self.attempt.called
+        assert [str(f.value) for f in self.failures] == ["connect to vnchost:5900: no handshake within 5s"]
+
+    def test_a_connection_whose_handshake_never_finishes_is_closed(self) -> None:
+        client = self.connected()
+
+        self.clock.advance(5)
+
+        client.transport.loseConnection.assert_called_once_with()
+        assert [f.type for f in self.failures] == [TimeoutError]
+
+    def test_the_bound_ends_with_the_handshake(self) -> None:
+        client = self.connected()
+
+        client.vncConnectionMade()
+
+        assert not self.clock.getDelayedCalls()
+
+    def test_the_bound_ends_with_the_connection(self) -> None:
+        client = self.connected()
+
+        client.connectionLost(Failure(ConnectionDone()))
+
+        assert not self.clock.getDelayedCalls()
+        assert [f.type for f in self.failures] == [ConnectionLostError]
 
 
 def _connected(jpeg_quality):

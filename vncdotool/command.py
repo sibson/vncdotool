@@ -26,7 +26,6 @@ from types import TracebackType
 
 from twisted.internet import protocol, reactor
 from twisted.internet.address import IPv4Address, IPv6Address
-from twisted.internet.defer import Deferred
 from twisted.internet.error import CannotListenError, ConnectError, ConnectionClosed, DNSLookupError
 from twisted.internet.interfaces import IConnector, IListeningPort
 from twisted.python.failure import Failure
@@ -51,6 +50,7 @@ from .client import (
     apply_dialect,
     apply_scale_down,
     factory_connect,
+    format_address,
 )
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
 from .loggingproxy import VNCLoggingServerFactory
@@ -123,8 +123,8 @@ class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
 
-    def __init__(self, handshake: Deferred | None = None) -> None:
-        super().__init__(handshake)
+    def __init__(self) -> None:
+        super().__init__()
         self.report: Report = Report()
 
     def requireCredentials(self, *, username: bool) -> None:
@@ -603,17 +603,10 @@ def resolve_cursor_mode(
 
 
 def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
-    def expired(_: object, after: float) -> NoReturn:
-        where = format_address(options.host, options.port, options.address_family)
-        raise TimeoutError(f"connect to {where}: no handshake within {after:g}s")
-
-    handshake: Deferred = Deferred()
-    if options.timeout:
-        handshake.addTimeout(options.timeout, reactor, onTimeoutCancel=expired)
-
-    factory = VNCDoCLIFactory(handshake)
+    factory = VNCDoCLIFactory()
     factory.tls_ca_certs = options.tls_ca_cert
     factory.tls_allow_unverified = options.tls_insecure_skip_verify
+    factory.handshake_timeout = options.timeout or None
 
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
@@ -793,19 +786,6 @@ def _parse_scale_down_command(text: str, client: type[VNCDoToolClient]) -> Scale
 
 DISPLAY_BASE_PORT = 5900
 PORT_LIKE_DISPLAY = 100
-
-
-def format_address(
-    host: str, port: int, family: websocket.AddressFamily | None = None, sep: str = ":"
-) -> str:
-    """Render a parsed address for a log line, with any URL credentials removed."""
-    if websocket.is_websocket_url(host):
-        return websocket.redact(host)
-    if family is not None and family == getattr(socket, "AF_UNIX", None):
-        return host
-    if ":" in host:
-        host = f"[{host}]"
-    return f"{host}{sep}{port}"
 
 
 def connect_failure_message(server: str, error: BaseException) -> str:

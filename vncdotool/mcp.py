@@ -176,12 +176,7 @@ def key_script(combo: str, count: int) -> list[list[Any]]:
 
 
 def drop(proxy: Any) -> None:
-    def close() -> None:
-        connecting = proxy.factory.connecting
-        connecting.cancel()
-        connecting.addCallback(lambda client: client and client.transport.loseConnection())
-
-    IReactorThreads(reactor).callFromThread(close)
+    IReactorThreads(reactor).callFromThread(proxy.protocol.transport.loseConnection)
 
 
 class Session:
@@ -197,14 +192,14 @@ class Session:
             "tls_ca_certs": config.tls_ca_cert,
             "tls_allow_unverified": config.tls_insecure_skip_verify,
             "force_caps": config.force_caps,
+            "handshake_timeout": config.timeout or None,
         })
         apply_dialect(factory, config.dialect)
         apply_scale_down(factory, config.scale_down)
         return factory
 
     def client(self) -> Any:
-        protocol = self.proxy and self.proxy.protocol
-        if protocol and not protocol.transport.connected:
+        if self.proxy is not None and self.proxy.factory.disconnected.called:
             unconfirmed = self.unconfirmed
             self.forget()
             if unconfirmed:
@@ -221,8 +216,8 @@ class Session:
                 username=self.config.username,
                 cursor=CursorMode.OMIT,
             )
-            self.proxy = proxy
             proxy.pause(0)
+            self.proxy = proxy
         return self.proxy
 
     def proxy_timeout(self, window: float) -> float | None:

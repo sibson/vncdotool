@@ -84,7 +84,7 @@ class ScaleError(VNCDoException):
 
 
 class DesktopResizeError(VNCDoException):
-    """A server would not resize its desktop, or never said whether it had"""
+    """A server would not resize its desktop, or a resize was already in flight"""
 
 
 class ConnectionLostError(VNCDoException):
@@ -257,8 +257,6 @@ class _PendingResize:
 
 @implementer(ITransport)
 class _ClosedTransport:
-    connected = False
-
     def __init__(self, transport: Any) -> None:
         self._transport = transport
 
@@ -310,6 +308,10 @@ class VNCDoToolClient(rfb.RFBClient):
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
 
+    def __init__(self) -> None:
+        super().__init__()
+        self.handshake: Deferred = Deferred(lambda _: self.transport.loseConnection())
+
     def connectionMade(self) -> None:
         super().connectionMade()
 
@@ -324,7 +326,12 @@ class VNCDoToolClient(rfb.RFBClient):
         for pending in waiting:
             if pending is not None:
                 pending.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for the server")))
+        self._endHandshake()
         self.factory.clientConnectionLost(self, reason)
+
+    def _endHandshake(self) -> None:
+        if not self.handshake.called:
+            self.handshake.callback(None)
 
     def _forceCaps(self, key: str) -> str:
         if self.factory.force_caps and len(key) == 1:
@@ -488,7 +495,8 @@ class VNCDoToolClient(rfb.RFBClient):
         if self._refresh is not None and self._refresh.deferred is d:
             self._refresh = None
 
-    def _withTimeout(self, d: Deferred, timeout: float | None, step: str) -> Deferred:
+    @staticmethod
+    def _withTimeout(d: Deferred, timeout: float | None, step: str) -> Deferred:
         if timeout is None:
             return d
 
@@ -910,6 +918,7 @@ class VNCDoToolClient(rfb.RFBClient):
         if self.requested_jpeg_quality is not None:
             encodings.append(JPEG_QUALITY_ENCODINGS[self.requested_jpeg_quality])
         self.setEncodings(encodings)
+        self._endHandshake()
         self.factory.clientConnectionMade(self)
 
     def bell(self) -> None:
@@ -1224,12 +1233,12 @@ class VNCDoToolFactory(rfb.RFBFactory):
     fuzz: int | None = None
     blur: int = 0
     apple_input_wait: float = APPLE_INPUT_WAIT_SECONDS
-    connecting: Deferred
+    handshake_timeout: float | None = None
 
-    def __init__(self, handshake: Deferred | None = None) -> None:
-        self.deferred: Deferred = handshake or Deferred()
+    def __init__(self) -> None:
+        self.deferred: Deferred = Deferred()
         self.deferred.addCallback(self._waitForAppleInput)
-        self._disconnect_callbacks: list[Callable[[Failure], None]] = []
+        self.disconnected: Deferred = Deferred()
 
     def _waitForAppleInput(self, protocol: VNCDoToolClient) -> VNCDoToolClient | Deferred:
         if protocol._version_server != APPLE_SCREEN_SHARING_VERSION or self.apple_input_wait <= 0:
@@ -1248,11 +1257,9 @@ class VNCDoToolFactory(rfb.RFBFactory):
         return protocol
 
     def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:
-        for cb in self._disconnect_callbacks:
-            cb(reason)
-        self._disconnect_callbacks.clear()
         lost = ConnectionLostError(f"connection lost during the handshake: {reason.getErrorMessage()}")
         self.clientConnectionFailed(connector, Failure(lost))
+        self.disconnected.callback(None)
 
     def clientConnectionFailed(self, connector: IConnector | None, reason: Failure) -> None:
         if not self.deferred.called:
@@ -1268,6 +1275,19 @@ class KasmVNCFactory(VNCDoToolFactory):
 
 class VMWareFactory(VNCDoToolFactory):
     protocol = VMWareClient
+
+
+def format_address(
+    host: str, port: int, family: websocket.AddressFamily | None = None, sep: str = ":"
+) -> str:
+    """Render a parsed address for a log line, with any URL credentials removed."""
+    if websocket.is_websocket_url(host):
+        return websocket.redact(host)
+    if family is not None and family == getattr(socket, "AF_UNIX", None):
+        return host
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{host}{sep}{port}"
 
 
 def factory_connect(
@@ -1286,5 +1306,8 @@ def factory_connect(
     else:
         raise ValueError(family)
 
+    conn.addCallback(lambda client: client.handshake)
+    where = format_address(host, port, family)
+    VNCDoToolClient._withTimeout(conn, factory.handshake_timeout, f"connect to {where}: no handshake")
     # conn.addCallback(factory.clientConnectionMade) already called by VNCDoToolClient.vncConnectionMade()
-    factory.connecting = conn.addErrback(lambda reason: factory.clientConnectionFailed(None, reason))
+    conn.addErrback(lambda reason: factory.clientConnectionFailed(None, reason))

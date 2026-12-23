@@ -2,6 +2,8 @@
 import unittest
 from unittest import mock
 
+from twisted.internet.defer import succeed
+
 from vncdotool import client, websocket
 
 
@@ -122,6 +124,30 @@ class TestHandshakeOffer(unittest.TestCase):
 
     def test_wss_origin_is_https(self) -> None:
         assert self.build("wss://h:5943/vnc/s").origin == "https://h:5943"
+
+
+class TestTunnel(unittest.TestCase):
+
+    def test_losing_the_connection_before_the_upgrade_drops_the_socket(self) -> None:
+        tunnel = websocket._wrapping_factory_class()(
+            mock.Mock(), "ws://h:5942/vnc/s", reactor=mock.Mock(), enableCompression=False
+        ).buildProtocol(None)
+        tunnel.state = tunnel.STATE_CONNECTING
+        tunnel.transport = mock.Mock()
+
+        tunnel.loseConnection()
+
+        tunnel.transport.abortConnection.assert_called_once_with()
+
+    @mock.patch.object(websocket, "HostnameEndpoint")
+    def test_connect_fires_with_the_protocol_inside_the_tunnel(self, endpoint) -> None:
+        tunnel = mock.Mock()
+        endpoint.return_value.connect.return_value = succeed(tunnel)
+        fired: list = []
+
+        websocket.connect(mock.Mock(), mock.Mock(), "ws://h:5942/vnc/s").addCallback(fired.append)
+
+        assert fired == [tunnel._proto]
 
 
 class TestFactoryConnectDispatch(unittest.TestCase):
