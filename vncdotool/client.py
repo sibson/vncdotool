@@ -151,7 +151,7 @@ class _StableWatch:
         else:
             changed = self._changedBox(self.baseline, frame)
             if changed:
-                if self._isMoreThanACursor(changed, self.baseline, frame):
+                if self._contentChanged(changed, self.baseline, frame):
                     self._restart()
                 self.before_baseline, self.baseline = self.baseline, frame
         self._request(incremental=True)
@@ -159,7 +159,7 @@ class _StableWatch:
     def _changedBox(self, old: Image.Image, new: Image.Image) -> imagematch.Box | None:
         return imagematch.changed_box(new, old, self.fuzz, self.blur)
 
-    def _isMoreThanACursor(self, box: imagematch.Box, old: Image.Image, new: Image.Image) -> bool:
+    def _contentChanged(self, box: imagematch.Box, old: Image.Image, new: Image.Image) -> bool:
         width, height = box[2] - box[0], box[3] - box[1]
         max_width, max_height = self.LARGEST_CURSOR_IN_PIXELS
         if self.before_baseline is None or width > max_width or height > max_height:
