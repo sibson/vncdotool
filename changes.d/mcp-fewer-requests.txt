@@ -1,0 +1,3 @@
+An agent driving `vncdo-mcp` from Claude Code takes about a fifth fewer model
+requests per task; the tools now load at session start, adding about 1,900 tokens
+to its context, unless the server's entry sets `"alwaysLoad": false` (@sibson)

@@ -86,17 +86,38 @@ claude mcp add vncdotool -e VNCDOTOOL_SECRET_LOGIN=hunter2 -- uvx --from 'vncdot
 
 A region is `[x, y, width, height]`. Every acting tool takes
 `screenshot=true` and `settle=0.5`: after acting it waits until the screen
-has gone `settle` seconds without changing, then returns a screenshot. To
-batch, pass `screenshot=false` and call `screenshot` at the end. A screen
-that never goes quiet (video, a spinner) is not an error: once the timeout
-passes the tool returns the screenshot with `"settled": false`, since the
-action was already sent; do not repeat it.
+has gone `settle` seconds without changing, then returns a screenshot. With
+`screenshot=false` it returns after 50 ms: `settle` applies only with a
+screenshot. `move` leaves the same gap. On a slowed test desktop that was long
+enough for a click to move the focus, but not for a dropdown to open.
+
+To batch, call several tools in one turn, with `screenshot=false` on each
+whose effect the next one does not need. Leave the screenshot on, or call
+`stable` next, for a click that moves the focus and for anything that opens or
+closes a menu, dialog or page. Input sent straight after one of those can be
+lost.
+
+If one action of a batch fails, those after it still run: text meant for a
+field that was never clicked goes wherever the focus was. Check the last
+screenshot, or call `screenshot` if the last call failed. A screen that never
+goes quiet (video, a spinner) is not an error for an acting tool: once the
+timeout passes it returns the screenshot with `"settled": false`, since the
+action was already sent; do not repeat it. `stable` fails with `TIMEOUT`
+instead.
 
 Screenshots are shrunk as `vncdo --scale-down auto` shrinks captures, unless
 `--scale-down` at launch or `VNCDOTOOL_SCALE_DOWN` says otherwise. Regions
 are in the screenshot's pixels too.
 
 --8<-- "docs/snippets/scale-down.md"
+
+In Claude Code these tools load at the start of the session, which adds about
+1,900 tokens to its context. Claude Code normally hides an MCP server's tools
+until the model searches for them, which costs a model request before the
+first action. If your sessions seldom touch the screen, keep the tools behind
+the search: set `"alwaysLoad": false` in the server's entry in your MCP
+configuration, which needs
+[Claude Code 2.1.287 or later](https://code.claude.com/docs/en/mcp#defer-a-servers-tools).
 
 ## Errors
 
@@ -105,7 +126,11 @@ A failed tool returns an error result whose text is
 [`vncdo --json`](vncdo.md#-json): `kind` is the name of
 the [exit status](vncdo.md#exit-status) `vncdo` would give for the same
 failure, and `command` the tool call, with `type`'s text left out. After a connection failure, or once the
-server closes the connection, the next call connects again.
+server closes the connection, the next call connects again. The exception is
+a connection the server closes after a `move` or an action with
+`screenshot=false`, before any later screenshot. That action may never have
+arrived, so the next call fails with `CONNECTION_LOST` and does nothing else.
+The call after it connects again, even in the same batch.
 
 The server never prompts, since stdin carries MCP. A server that asks for
 a credential the configuration lacks, such as the username macOS Screen
@@ -120,7 +145,8 @@ nor the names of the other secrets.
 Every tool that acts adds `vdo` to its result: the step as a `.vdo` line
 under the same `--scale-down` value. `click(x=640, y=400)` returns
 `"vdo": "click 1 640 400 stable 0.5"`, the `stable` standing for the settle
-wait, which is left out when the screen never settled. `move`,
+wait. The `stable` is left out when the screen never settled, and with
+`screenshot=false`. `move`,
 `stable` and `resize` return theirs too; a plain `screenshot` has none.
 A `type` line carries the text it typed, in plain text, so type a password
 with `type_secret`: its line is `typesecret LOGIN`, which replays under
@@ -143,4 +169,7 @@ claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver -
 An agent that should leave a replayable test appends each `vdo` once the
 step has worked to `DIR/test.vdo`, under a `scale-down` line giving the
 server's `--scale-down` value (`scale-down auto` by default), and
-`vncdo -C DIR test.vdo` replays it with no model in the loop.
+`vncdo -C DIR test.vdo` replays it with no model in the loop. The line of
+a step that passed `screenshot=false` has no wait, so add a `stable` after it
+if a later step needs its effect, even when the live run did without: `vncdo`
+leaves only its [`--delay`](vncdo.md#-delay) between commands.

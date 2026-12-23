@@ -26,6 +26,7 @@ from vncdotool.client import (
 )
 from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
+from vncdotool.keys import UnsupportedKeyError
 from vncdotool.loggingproxy import VNCLoggingServerProxy
 from vncdotool.replay import Capture
 from vncdotool.secret import Secrets
@@ -485,6 +486,16 @@ class TestSessionVdoRoundTrip(unittest.TestCase):
         self.addCleanup(os.unlink, path)
         command.build_command_list(factory, [path])
         return factory
+
+    def test_a_unicode_keysym_is_recorded_as_its_character(self) -> None:
+        sp = VNCLoggingServerProxy()
+        sp.last_event = 0.0
+        recorded: list[str] = []
+        sp.recorder = recorded.append
+
+        sp.handle_keyEvent(0x01000000 + ord("≈"), True)
+
+        self.assertIn("keydown '≈'", recorded[0])
 
     def test_quote_and_hash_round_trip(self) -> None:
         factory = self.build_from_script(self.record_keys("'#"))
@@ -963,6 +974,13 @@ class TestBuildTool(unittest.TestCase):
         factory = command.build_tool(self.options, [])
 
         factory.deferred.errback(Failure(IOError('cannot write capture')))
+
+        assert factory.exit_status == command.ExitStatus.COMMAND_FAILED
+
+    def test_a_key_the_server_cannot_receive_exits_command_failed(self, reactor, connect) -> None:
+        factory = command.build_tool(self.options, [])
+
+        factory.deferred.errback(Failure(UnsupportedKeyError('option-e')))
 
         assert factory.exit_status == command.ExitStatus.COMMAND_FAILED
 
@@ -1764,7 +1782,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         factory = command.build_tool(self.options(report), ['move', '1', '2', 'type', 'a b', 'key', 'a'])
         client = mock.Mock()
         client.name = b'desk'
-        client._decodeKey.side_effect = [[0x61], [0x20], [0x62], ValueError('no such key')]
+        client._keyboard.decode.side_effect = [[0x61], [0x20], [0x62], ValueError('no such key')]
 
         with contextlib.redirect_stderr(io.StringIO()):
             factory.deferred.callback(client)
@@ -1776,7 +1794,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         report = command.JSONReport()
         factory = command.build_tool(self.options(report), ['type', 'hunter2'])
         client = mock.Mock()
-        client._decodeKey.side_effect = ValueError('no such key')
+        client._keyboard.decode.side_effect = ValueError('no such key')
 
         with contextlib.redirect_stderr(io.StringIO()):
             factory.deferred.callback(client)
@@ -1789,7 +1807,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         options.secrets = Secrets(values={'LOGIN': 'hunter2'})
         factory = command.build_tool(options, ['typesecret', 'LOGIN'])
         client = mock.Mock()
-        client._decodeKey.side_effect = ValueError('refused')
+        client._keyboard.decode.side_effect = ValueError('refused')
 
         with contextlib.redirect_stderr(io.StringIO()):
             factory.deferred.callback(client)

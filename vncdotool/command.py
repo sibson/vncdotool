@@ -50,7 +50,7 @@ from .client import (
     apply_scale_down,
     factory_connect,
 )
-from .keys import TYPED_KEY_NAMES, UnknownKeyError, decode_key
+from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
 from .loggingproxy import VNCLoggingServerFactory
 from .replay import Capture
 from .secret import SecretError, Secrets
@@ -447,7 +447,7 @@ def build_command_list(
         if cmd in KEY_ACTIONS:
             key = args.pop(0)
             try:
-                decode_key(key)
+                Keyboard().decode(key)
             except UnknownKeyError as exc:
                 raise CommandParseError(str(exc)) from exc
             count = (_leading_ints(args, 1) or [1]) if cmd == "key" else [1]

@@ -231,7 +231,7 @@ the format it announces:
 Without it vncdo accepts the server's format, and asks for `rgbx8888` only
 when it cannot decode the one announced. `rgb565` halves the bytes on the
 wire at the cost of color depth, and raises the default
-[fuzz](#-fuzz) to what 5- and 6-bit channels cannot express.
+[fuzz](#-fuzz) of `expect` to what 5- and 6-bit channels cannot express.
 
 ### `--disable-desktop-resizing`
 
@@ -279,9 +279,9 @@ otherwise, or together, they exit 2.
 `rexpect`, `stable` and `rstable` to call it a match, from 0 (exact) to 255.
 [`expect`](commands.md#expect-filename-fuzz) says what the bound measures. A
 FUZZ written after a command wins over `--fuzz` for that command. Without
-either, the bound is whatever the negotiated pixel format cannot express: 0
-for 8 bits a channel, more for [`rgb565`](#-pixel-format). A bound outside
-0 to 255 exits 2.
+either, `stable` and `rstable` use 0, and `expect` and `rexpect` use whatever
+the negotiated pixel format cannot express: 0 for 8 bits a channel, more for
+[`rgb565`](#-pixel-format). A bound outside 0 to 255 exits 2.
 
 ```
 > vncdo --fuzz 16 expect somescreen.png
@@ -390,9 +390,10 @@ and `_`.
 
 The script `login.vdo` holds `typesecret LOGIN` and runs unchanged under
 all three; the second reads `VNCDOTOOL_SECRET_CI_LOGIN`. Each value is read when the script is read, before connecting, and
-kept only in memory. A malformed `--secret`, or a source that fails (a
-missing file, no credential store entry, a command exiting non-zero), exits
-2 naming the secret and its source, never a value.
+kept only in memory. A source that fails (a missing file, no credential
+store entry, a command exiting non-zero) exits 2 naming the secret and its
+source, never a value. A malformed `--secret` exits 2 without repeating it,
+since it may be the password itself.
 
 ## Running
 

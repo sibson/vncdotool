@@ -159,7 +159,7 @@ INTERNET_TASKS = {
         "In that browser, get the text vncdotool into the page's text field and make the page's checkbox go "
         "away. Tell me once both are done.",
         ["click", "1", "418", "652", "pause", "5", "stable", "1", "click", "1", "398", "1184", "pause", "5",
-         "stable", "1", "click", "1", "588", "952", "type", "vncdotool", "stable", "1"],
+         "stable", "1", "click", "1", "588", "952", "stable", "1", "type", "vncdotool", "stable", "1"],
         None, settle=["click", "1", "2400", "1300", "stable", "1"],
         groups=[[(298, 543, 160, 96)], [(298, 920, 582, 65)]]),
     "editor": internet_task(
@@ -308,7 +308,7 @@ def opencode_cmd(task, model, surface, run_dir, prompt):
 
 
 def tool_calls(transcript):
-    calls, pending = [], {}
+    calls, pending, responses = [], {}, set()
     result = {"denied": 0}
     for line in transcript.open():
         try:
@@ -321,6 +321,9 @@ def tool_calls(transcript):
             result["denied"] += 1
         if not isinstance(msg.get("message"), dict):
             msg.pop("message", None)
+        # `claude -p` writes a line per content block, so one response's id repeats across lines.
+        if msg.get("type") == "assistant" and (msg.get("message") or {}).get("id"):
+            responses.add(msg["message"]["id"])
         if msg.get("type") == "result":
             result.update(cost_usd=msg.get("total_cost_usd"), turns=msg.get("num_turns"),
                           answer=msg.get("result") or "")
@@ -346,6 +349,7 @@ def tool_calls(transcript):
             result["turns"] = (result.get("turns") or 0) + 1
         if part.get("type") == "text" and part.get("text"):
             result["answer"] = part["text"]
+    result["requests"] = len(responses) or result.get("turns")
     return calls, result
 
 
@@ -437,8 +441,8 @@ def run_one(out, name, model, surface, index):
     write_calls(calls, run_dir / "calls.txt")
     answer = outcome.pop("answer", "")
     record = {"task": name, "model": model, "surface": surface, "rc": rc, "seconds": seconds,
-              "turns": outcome.get("turns"), "cost_usd": round(outcome.get("cost_usd") or 0, 4),
-              "denied": outcome["denied"]}
+              "turns": outcome.get("turns"), "requests": outcome["requests"],
+              "cost_usd": round(outcome.get("cost_usd") or 0, 4), "denied": outcome["denied"]}
     record.update(task["grade"](state, answer, run_dir))
     record.update(friction(calls))
     record["answer"] = answer[-400:]
@@ -447,7 +451,7 @@ def run_one(out, name, model, surface, index):
 
 
 def table(records):
-    cols = ["task", "model", "surface", "goal_met", "turns", "cost_usd", "seconds", "vnc_calls",
+    cols = ["task", "model", "surface", "goal_met", "turns", "requests", "cost_usd", "seconds", "vnc_calls",
             "usage_errors", "connection_errors", "timeouts", "other_errors", "unsettled", "denied"]
     rows = [cols] + [[str(r.get(c)) for c in cols] for r in records]
     widths = [max(len(row[i]) for row in rows) for i in range(len(cols))]

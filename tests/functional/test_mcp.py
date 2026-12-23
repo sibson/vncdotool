@@ -63,7 +63,7 @@ class DrivesTheServer(TestCaseMixin):
 
     async def record(self, argv: list[str], cwd: str) -> list[str]:
         steps = (
-            ("key", {"combo": self.scene, "screenshot": False}),
+            ("key", {"combo": self.scene}),
             ("stable", {"seconds": 1.0}),
             ("screenshot", {"save": f"{self.scene}.png"}),
         )

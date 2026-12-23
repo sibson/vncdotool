@@ -44,10 +44,10 @@ Two properties follow, and both belong in the user documentation:
 
 ### Why a region variant is not speculative
 
-A server painting a clock or a blinking cursor never satisfies a whole-screen
-window. Without `rstable` the only answer for those servers is "time out and
-fail"; with it, the caller excludes the noisy corner and waits on the region it
-cares about. That is the recovery path, not a symmetry exercise.
+A server painting a clock or an animation never satisfies a whole-screen window.
+Without `rstable` the only answer for those servers is "time out and fail";
+with it, the caller excludes the noisy corner and waits on the region it cares
+about. That is the recovery path, not a symmetry exercise.
 
 `rstable` needs all four geometry numbers. `rexpect FILE X Y [FUZZ]` gets away
 with two because the reference image's own dimensions supply the width and
@@ -63,8 +63,8 @@ about — `rcapture` appends its geometry after the base command's arguments,
 
 ## What "unchanged" compares
 
-`imagematch.matches(frame, baseline, fuzz, blur)` is the comparison `expect`
-uses, run against the previous frame instead of against a file. See
+`imagematch.changed_box` is the comparison `expect` uses, through `matches`, run
+against the last frame that changed instead of against a file. See
 [expect-matching.md](expect-matching.md) for the metric and the measurements
 behind it.
 
@@ -74,12 +74,13 @@ not mistake a lossy re-encoding for one. Sharing it means FUZZ carries one
 meaning across both commands, `--fuzz` and `--blur` reach both,
 and the goldens that calibrated the metric calibrate this too.
 
-One difference is worth knowing and not worth acting on. `expect` compares the
-screen against a file that was written in some other pixel format, so its
-default fuzz is what the negotiated format cannot express; `stable` compares
-two frames that came from the same server in the same format, where that
-quantisation cancels and the honest default would be 0. Sharing `--fuzz`
-is worth more than the two or three units this gives away.
+The default FUZZ differs. `expect` may compare the screen against a file written
+in another pixel format, so it allows for what the negotiated format cannot
+express. `stable` compares two frames from the same server in the same format,
+where that rounding cancels, so a small difference is a real change and the
+default is 0. A frame is scored only when a FUZZ or a blur is set: at 1920x1080
+the exact comparison takes under 1 ms, and scoring a whole-screen change takes
+about 60 ms.
 
 ## How the window is driven
 
@@ -89,7 +90,8 @@ Nothing samples on a timer.
 
 Per commit, against the last accepted frame:
 
-- differs by more than FUZZ → adopt as the new baseline, restart the window
+- differs by more than FUZZ → adopt as the new baseline, and restart the window
+  unless the change is a text cursor blinking (below)
 - differs by FUZZ or less → discard, leave the window running
 - window reaches SECONDS → fire the deferred
 
@@ -105,6 +107,46 @@ that many, and only then commits, so no consumer ever observes a half-applied
 message. What no message boundary marks is the end of a *logical* redraw, which
 may span several updates. That is the gap `stable` fills, and RFB offers no
 marker for it.
+
+### Text cursors
+
+RFB reports the mouse pointer but not the text cursor, so a cursor has to be
+recognised from the pixels it changes. `imagematch.changed_box` gives the box
+around every pixel that moved further than FUZZ, and `_StableWatch` calls the
+change a blink when that box is at most 32x64 pixels, is the same box as the
+change before it, and either:
+
+- undoes the change before it: a block or underline cursor; or
+- is at least three times as high as it is wide: a bar. macOS fades its bar
+  through more shades than repeat within a short window.
+
+The first blink in a place restarts the window, since nothing yet tells it from
+a late letter. So does the first blink after any other change, because only the
+last two changes are compared. Remembering the cursor and leaving its box out of
+the comparison would avoid that, but needs rules for when to look there again: a
+spinner may start where the cursor was. The cost of not doing it is a late
+answer, never an early one: usually one blink, but `stable 1` took 13 s in a
+simulation where something else changed every 1.03 s.
+
+RFB reports neither font size nor display scaling, so the size limit is a fixed
+number of the server's pixels, whatever `--scale-down` is. A larger cursor
+restarts the window every time.
+
+On macOS 15, an idle TextEdit window changed 87 times in 12 s, always the same
+2x13 box, with no gap longer than 0.65 s. Without this rule `stable 1` never
+returned there. With it, `stable 1` replayed from 90 start times took 1.64 s at
+most.
+
+A spinner is not a cursor, even when it is one character of `/ | \ -`. It means
+work is still running, so ignoring it would let a script carry on too early,
+with no error. The rule cannot tell these from a cursor:
+
+- a spinner with only two pictures;
+- something thin and upright that keeps changing in one place, such as a level
+  meter.
+
+`--blur` widens the box by its radius on each side, which can make a bar too
+wide to pass for one.
 
 ### Keeping a request outstanding
 
@@ -158,8 +200,8 @@ waits forever. A caller through `api.connect()` can also rely on the proxy's
 `timeout`, which cancels the watch, but that bound covers the whole call
 rather than the time past `seconds`.
 
-Beside `expectScreen`/`expectRegion`, and resolving `fuzz` and `blur` through
-the same `_fuzz`/`_blur`. `stableRegion` calls `_requireOnScreen`,
+Beside `expectScreen`/`expectRegion`, with the same `_blur` but a `_stableFuzz`
+that defaults to 0. `stableRegion` calls `_requireOnScreen`,
 so an off-screen region fails at once rather than settling against the black
 padding `Image.crop` supplies.
 
@@ -196,7 +238,8 @@ transport the file already uses, and a `twisted.internet.task.Clock` for the
 window, calling `commitUpdate` directly with prepared frames. Never start the
 reactor. Cases worth one test each: window restarts on a change beyond FUZZ,
 survives a repaint within FUZZ, a request stays outstanding across the window,
-no baseline means a non-incremental first request.
+no baseline means a non-incremental first request. `TestStablePastATextCursor`
+covers each kind of cursor, and the changes that must not pass for one.
 
 Functional, against the fleet (`tests/functional/test_stable.py`): the window
 is really waited out, including one longer than `--timeout`.
@@ -213,9 +256,6 @@ tests in the suite are therefore smoke over a live server, and say so.
 
 ## Open questions
 
-- Whether the default fuzz should be 0 rather than the pixel format's bound,
-  since both frames come from the same server in the same format. It would
-  cost `--fuzz` reaching this command.
 - Whether any common server sends periodic no-op updates that a pixel
   comparison would correctly ignore but that would still churn CPU on a large
   framebuffer. Not yet checked against the fleet.
