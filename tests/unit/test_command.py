@@ -11,7 +11,8 @@ from struct import pack
 from unittest import mock, skipUnless
 
 from twisted.internet.defer import Deferred
-from twisted.internet.error import ConnectionDone, ConnectionRefusedError, DNSLookupError
+from twisted.internet.address import IPv4Address
+from twisted.internet.error import CannotListenError, ConnectionDone, ConnectionRefusedError, DNSLookupError
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
@@ -1580,7 +1581,17 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
         self.parse(['--viewer', "vncviewer -Encoding 'Raw'", '-'])
         _, executable, args = command.reactor.spawnProcess.call_args.args[:3]
         assert executable == 'vncviewer'
-        assert args == ['vncviewer', '-Encoding', 'Raw', 'localhost::5910']
+        assert args == ['vncviewer', '-Encoding', 'Raw', '127.0.0.1::5910']
+
+    def test_viewer_dials_an_ipv6_bind_address_in_brackets(self) -> None:
+        self.build_proxy.return_value.listen_port = 5910
+        self.parse(['--bind', '::1', '--viewer', 'vncviewer', '-'])
+        assert command.reactor.spawnProcess.call_args.args[2] == ['vncviewer', '[::1]::5910']
+
+    def test_viewer_dials_localhost_for_a_wildcard_bind(self) -> None:
+        self.build_proxy.return_value.listen_port = 5910
+        self.parse(['--bind', '0.0.0.0', '--viewer', 'vncviewer', '-'])
+        assert command.reactor.spawnProcess.call_args.args[2] == ['vncviewer', 'localhost::5910']
 
     def test_a_viewer_that_cannot_start_is_a_usage_error(self) -> None:
         self.build_proxy.return_value.listen_port = 5910
@@ -1589,6 +1600,26 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
 
     def test_an_unbalanced_viewer_quote_is_a_usage_error(self) -> None:
         assert '--viewer' in self.usage_error(['--viewer', "vncviewer 'Raw", '-'])
+
+    def test_bind_defaults_to_loopback(self) -> None:
+        assert self.parse(['-']).bind == '127.0.0.1'
+
+    def test_bind_reaches_the_proxy(self) -> None:
+        assert self.parse(['--bind', '0.0.0.0', '-']).bind == '0.0.0.0'
+
+
+class TestVnclogListenAddress(unittest.TestCase):
+    def test_build_proxy_listens_on_the_bind_address(self) -> None:
+        options = argparse.Namespace(
+            host='127.0.0.1', port=5900, password_required=False, server='127.0.0.1',
+            address_family=socket.AF_INET, listen=5902, bind='127.0.0.1',
+        )
+        with mock.patch('vncdotool.command.reactor') as reactor:
+            reactor.listenTCP.return_value.getHost.return_value = IPv4Address('TCP', '127.0.0.1', 5902)
+            command.build_proxy(options, argparse.ArgumentParser())
+
+        reactor.listenTCP.assert_called_once()
+        self.assertEqual(reactor.listenTCP.call_args.kwargs, {'interface': '127.0.0.1'})
 
 
 class TestVncdoReplayArgumentParsing(CLIParsingTestCase):
@@ -1617,6 +1648,12 @@ class TestVncdoReplayArgumentParsing(CLIParsingTestCase):
         options = self.factory.call_args.kwargs
         assert options['forever'] is True
         assert command.reactor.listenTCP.call_args.args[0] == 5999
+
+    def test_an_address_that_cannot_be_bound_is_a_usage_error(self) -> None:
+        command.reactor.listenTCP.side_effect = CannotListenError(
+            '10.255.255.1', 5999, OSError(49, "Can't assign requested address"))
+        assert "cannot listen on 10.255.255.1::5999: Can't assign requested address" in self.usage_error(
+            ['--server', 'capture.zip', '--bind', '10.255.255.1'])
 
     def test_commands_follow_the_archive(self) -> None:
         self.run_replay(['-s', '127.0.0.1::5999', 'capture.zip', 'capture', 'out.png'])

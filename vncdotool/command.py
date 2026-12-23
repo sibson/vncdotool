@@ -26,8 +26,8 @@ from types import TracebackType
 
 from twisted.internet import protocol, reactor
 from twisted.internet.address import IPv4Address, IPv6Address
-from twisted.internet.error import ConnectError, ConnectionClosed, DNSLookupError
-from twisted.internet.interfaces import IConnector, IDelayedCall
+from twisted.internet.error import CannotListenError, ConnectError, ConnectionClosed, DNSLookupError
+from twisted.internet.interfaces import IConnector, IDelayedCall, IListeningPort
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
@@ -52,7 +52,7 @@ from .client import (
 )
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
 from .loggingproxy import VNCLoggingServerFactory
-from .replay import Capture
+from .replay import DEFAULT_BIND, Capture
 from .secret import SecretError, Secrets
 
 log = logging.getLogger()
@@ -667,13 +667,22 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     return factory
 
 
-def build_proxy(options: argparse.Namespace) -> VNCLoggingServerFactory:
+def listen(
+    options: argparse.Namespace, parser: argparse.ArgumentParser, factory: protocol.ServerFactory
+) -> IListeningPort:
+    try:
+        return reactor.listenTCP(options.listen, factory, interface=options.bind)
+    except CannotListenError as exc:
+        where = format_address(options.bind, options.listen, sep="::")
+        parser.error(f"cannot listen on {where}: {exc.socketError.strerror}")
+
+
+def build_proxy(options: argparse.Namespace, parser: argparse.ArgumentParser) -> VNCLoggingServerFactory:
     factory = VNCLoggingServerFactory(options.host, int(options.port))
     factory.password_required = options.password_required
     factory.server_address = options.server
     factory.address_family = options.address_family
-    port = reactor.listenTCP(options.listen, cast(protocol.ServerFactory, factory))
-    address = port.getHost()
+    address = listen(options, parser, cast(protocol.ServerFactory, factory)).getHost()
     assert isinstance(address, (IPv4Address, IPv6Address))
     factory.listen_port = address.port
 
@@ -795,15 +804,17 @@ DISPLAY_BASE_PORT = 5900
 PORT_LIKE_DISPLAY = 100
 
 
-def format_address(host: str, port: int, family: websocket.AddressFamily | None = None) -> str:
+def format_address(
+    host: str, port: int, family: websocket.AddressFamily | None = None, sep: str = ":"
+) -> str:
     """Render a parsed address for a log line, with any URL credentials removed."""
     if websocket.is_websocket_url(host):
         return websocket.redact(host)
     if family is not None and family == getattr(socket, "AF_UNIX", None):
         return host
-    if family == socket.AF_INET6:
-        return f"[{host}]:{port}"
-    return f"{host}:{port}"
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{host}{sep}{port}"
 
 
 def connect_failure_message(server: str, error: BaseException) -> str:
@@ -887,6 +898,13 @@ def vnclog() -> None:
         help="listen for client connections on PORT [%(default)s]",
     )
     parser.add_argument(
+        "--bind",
+        metavar="ADDR",
+        default=DEFAULT_BIND,
+        help="listen for client connections on ADDR [%(default)s]; 0.0.0.0 or :: lets "
+        "other hosts reach the server through vnclog",
+    )
+    parser.add_argument(
         "--file-per-client",
         action="store_true",
         default=False,
@@ -896,7 +914,7 @@ def vnclog() -> None:
     parser.add_argument(
         "--viewer",
         metavar="CMD",
-        help="launch a viewer: CMD, split as a shell would, with localhost::PORT appended",
+        help="launch a viewer: CMD, split as a shell would, with vnclog's HOST::PORT appended",
     )
     # ideally we wouldn't need this, VNCLoggingClient should sniff and set this properly
     parser.add_argument(
@@ -959,10 +977,10 @@ def vnclog() -> None:
         except ValueError as exc:
             parser.error(f"--viewer: {exc}")
 
-    factory = build_proxy(options)
+    factory = build_proxy(options, parser)
     # stderr, because stdout may carry the recorded session (OUTPUT of `-`)
     print(
-        f"accepting connections on ::{factory.listen_port}",
+        f"accepting connections on {format_address(options.bind, factory.listen_port, sep='::')}",
         file=sys.stderr,
         flush=True,
     )
@@ -984,11 +1002,12 @@ def vnclog() -> None:
     factory.password = options.password
 
     if viewer:
+        host = "localhost" if options.bind in ("", "0.0.0.0", "::") else options.bind
         try:
             reactor.spawnProcess(
                 ExitingProcess(),
                 viewer[0],
-                viewer + [f"localhost::{factory.listen_port}"],
+                viewer + [format_address(host, factory.listen_port, sep="::")],
                 env=os.environ,
             )
         except OSError as exc:
@@ -1271,7 +1290,6 @@ def vncdo_replay() -> None:
     can drive the session against it. See docs/vncdo-replay.md."""
     from vncdotool import __version__
     from .replay import (
-        DEFAULT_BIND,
         DEFAULT_CLIENT_TIMEOUT,
         DEFAULT_PORT,
         DEFAULT_SERVER,
@@ -1375,8 +1393,8 @@ def vncdo_replay() -> None:
         client_timeout=options.client_timeout,
         forever=options.forever,
     )
-    reactor.listenTCP(options.listen, factory, interface=options.bind)
-    log.info("listening on %s:%s", options.bind, options.listen)
+    listen(options, parser, factory)
+    log.info("listening on %s", format_address(options.bind, options.listen, sep="::"))
     reactor.run()
 
 

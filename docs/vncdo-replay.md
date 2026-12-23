@@ -110,7 +110,7 @@ replies, so `--server` serves it unpaced, with a warning.
 local clients can connect. A `--capture-raw-unsafe` archive is served with
 its original handshake, which replays whatever credentials that exchange
 carried; give `--bind` only for a capture you know carries nothing
-sensitive.
+sensitive. An address vncdo-replay cannot listen on exits 2.
 
 ### `--client-timeout`
 
