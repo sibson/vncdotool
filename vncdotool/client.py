@@ -149,25 +149,25 @@ class _StableWatch:
             self.baseline = frame
             self._restart()
         else:
-            box = self._changed(self.baseline, frame)
-            if box is not None:
-                if not self._isCursorBlink(box, self.baseline, frame):
+            changed = self._changedBox(self.baseline, frame)
+            if changed:
+                if self._isMoreThanACursor(changed, self.baseline, frame):
                     self._restart()
                 self.before_baseline, self.baseline = self.baseline, frame
         self._request(incremental=True)
 
-    def _changed(self, old: Image.Image, new: Image.Image) -> imagematch.Box | None:
+    def _changedBox(self, old: Image.Image, new: Image.Image) -> imagematch.Box | None:
         return imagematch.changed_box(new, old, self.fuzz, self.blur)
 
-    def _isCursorBlink(self, box: imagematch.Box, old: Image.Image, new: Image.Image) -> bool:
+    def _isMoreThanACursor(self, box: imagematch.Box, old: Image.Image, new: Image.Image) -> bool:
         width, height = box[2] - box[0], box[3] - box[1]
         max_width, max_height = self.LARGEST_CURSOR_IN_PIXELS
         if self.before_baseline is None or width > max_width or height > max_height:
-            return False
+            return True
         fading_bar = height >= 3 * width
         if fading_bar:
-            return self._changed(self.before_baseline, old) == box
-        return self._changed(self.before_baseline, new) is None
+            return self._changedBox(self.before_baseline, old) != box
+        return bool(self._changedBox(self.before_baseline, new))
 
     def _restart(self) -> None:
         if self.timer is not None and self.timer.active():
