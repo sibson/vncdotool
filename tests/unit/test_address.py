@@ -1,0 +1,131 @@
+import socket
+import unittest
+from unittest import mock, skipUnless
+
+from vncdotool import websocket
+from vncdotool.address import format_address, parse_server
+
+
+class TestParseServer(unittest.TestCase):
+
+    def test_default(self) -> None:
+        family, host, port = parse_server('')
+        assert family == socket.AF_INET
+        assert host == '127.0.0.1'
+        assert port == 5900
+
+    def test_host_display(self) -> None:
+        family, host, port = parse_server('10.11.12.13:10')
+        assert family == socket.AF_INET
+        assert host == '10.11.12.13'
+        assert port == 5910
+
+    def test_host_port(self) -> None:
+        family, host, port = parse_server('10.11.12.13::4444')
+        assert family == socket.AF_INET
+        assert host == '10.11.12.13'
+        assert port == 4444
+
+    def test_just_host(self) -> None:
+        family, host, port = parse_server('10.11.12.13')
+        assert family == socket.AF_INET
+        assert host == '10.11.12.13'
+        assert port == 5900
+
+    def test_just_display(self) -> None:
+        family, host, port = parse_server(':10')
+        assert family == socket.AF_INET
+        assert host == '127.0.0.1'
+        assert port == 5910
+
+    def test_missing_display(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_server(":")
+
+    def test_missing_port(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_server("::")
+
+    def test_invalid(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_server(":::")
+
+    def test_just_port(self) -> None:
+        family, host, port = parse_server('::1111')
+        assert family == socket.AF_INET
+        assert host == '127.0.0.1'
+        assert port == 1111
+
+    def test_ipv6_host_display(self) -> None:
+        family, host, port = parse_server('[::1]:10')
+        assert family == socket.AF_INET6
+        assert host == '::1'
+        assert port == 5910
+
+    def test_ipv6_host_port(self) -> None:
+        family, host, port = parse_server('[::1]::4444')
+        assert family == socket.AF_INET6
+        assert host == '::1'
+        assert port == 4444
+
+    def test_ipv6_just_host(self) -> None:
+        family, host, port = parse_server('[::1]')
+        assert family == socket.AF_INET6
+        assert host == '::1'
+        assert port == 5900
+
+    def test_ipv6_broken(self) -> None:
+        with self.assertRaises(ValueError):
+            parse_server("[::1")
+
+    @skipUnless(hasattr(socket, "AF_UNIX"), reason="AF_UNIX not supported by old Windows")
+    @mock.patch("os.path.exists")
+    def test_unix_socket(self, exists) -> None:
+        exists.return_value = True
+        family, host, port = parse_server('/some/path/unix.skt')
+        assert family == socket.AF_UNIX
+        assert host == '/some/path/unix.skt'
+        assert port == 5900
+
+    def test_dns_name(self) -> None:
+        family, host, port = parse_server('localhost')
+        assert family == socket.AF_UNSPEC
+        assert host == 'localhost'
+        assert port == 5900
+
+    def test_websocket_url_keeps_path_and_query(self) -> None:
+        family, host, port = parse_server(
+            "ws://localhost:4444/vnc/c2ec57a?password=selenoid"
+        )
+        assert family == websocket.WEBSOCKET
+        assert host == "ws://localhost:4444/vnc/c2ec57a?password=selenoid"
+        assert port == 4444
+
+    def test_websocket_url_default_port(self) -> None:
+        family, host, port = parse_server("ws://example.com/websockify")
+        assert family == websocket.WEBSOCKET
+        assert host == "ws://example.com:80/websockify"
+        assert port == 80
+
+    def test_secure_websocket_url_default_port(self) -> None:
+        family, host, port = parse_server("wss://example.com")
+        assert family == websocket.WEBSOCKET
+        assert host == "wss://example.com:443/"
+        assert port == 443
+
+
+class TestFormatAddress(unittest.TestCase):
+
+    def test_host_and_port(self) -> None:
+        assert format_address("10.11.12.13", 5900) == "10.11.12.13:5900"
+
+    def test_websocket_url_query_is_hidden(self) -> None:
+        formatted = format_address("ws://h:4444/vnc/s?password=secret", 4444)
+        assert "secret" not in formatted
+        assert formatted == "ws://h:4444/vnc/s?<redacted>"
+
+    def test_ipv6_host_is_bracketed(self) -> None:
+        assert format_address("::1", 5933, socket.AF_INET6) == "[::1]:5933"
+
+    def test_unix_socket_is_its_path(self) -> None:
+        assert format_address("/tmp/vnc.skt", 5900, getattr(socket, "AF_UNIX", None)) == "/tmp/vnc.skt"
