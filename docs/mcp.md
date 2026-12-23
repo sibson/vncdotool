@@ -132,10 +132,10 @@ A failed tool returns an error result whose text is
 the [exit status](vncdo.md#exit-status) `vncdo` would give for the same
 failure, and `command` the tool call, with `type`'s text left out. After a connection failure, or once the
 server closes the connection, the next call connects again. The exception is
-a connection the server closes after a `move` or an action without a
-screenshot, before any later screenshot. That action may never have
-arrived, so the next call fails with `CONNECTION_LOST` and does nothing else.
-The call after it connects again, even in the same batch.
+a connection the server closes when no screenshot has come back since the
+last action or `move`. That action may never have arrived, so the next call
+fails with `CONNECTION_LOST` and does nothing else. The call after it connects
+again, even in the same batch.
 
 The server never prompts, since stdin carries MCP. A server that asks for
 a credential the configuration lacks, such as the username macOS Screen
@@ -173,7 +173,7 @@ claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver -
 An agent that should leave a replayable test appends each `vdo` once the
 step has worked to `DIR/test.vdo`, under a `scale-down` line giving the
 server's `--scale-down` value (`scale-down auto` by default), and
-`vncdo -C DIR test.vdo` replays it with no model in the loop. The line of
-a step without a `stable` has no wait, so add a `stable` after it
-if a later step needs its effect, even when the live run did without: `vncdo`
-leaves only its [`--delay`](vncdo.md#-delay) between commands.
+`vncdo -C DIR test.vdo` replays it with no model in the loop. A line
+without a `stable` does not wait; add one if a later step needs its effect,
+even when the live run did not: `vncdo` leaves only its
+[`--delay`](vncdo.md#-delay) between commands.

@@ -127,11 +127,6 @@ class TestSession(unittest.TestCase):
         self.assertIsNone(shot.stable)
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
 
-    def test_an_action_without_a_screenshot_does_not_wait(self) -> None:
-        self.assertIsNone(self.session.act(lambda: self.session.click(1, 1, 1, 1)))
-        self.assertIn(("mousePress", 1), self.fake.calls)
-        self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
-
     def test_stable_without_a_screenshot_waits_and_returns_no_image(self) -> None:
         self.assertEqual(self.session.act(lambda: self.session.click(1, 1, 1, 1), 2.0), {"stable": True})
         self.assertIn(("stableScreen", 2.0, 60.0), self.fake.calls)
@@ -213,6 +208,9 @@ BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
     "click_wheel_button": lambda session: session.click(1, 1, 4, 1),
     "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0),
     "stable_negative": lambda session: session.stable(-1, None),
+    "stable_nan": lambda session: session.stable(float("nan"), None),
+    "action_stable_negative": lambda session: session.act(lambda: session.key("a", 1), -1),
+    "action_stable_nan": lambda session: session.act(lambda: session.key("a", 1), float("nan")),
     "key_no_presses": lambda session: session.key("a", 0),
     "shot_three_numbers": lambda session: session.shot([1, 2, 3]),
     "stable_three_numbers": lambda session: session.stable(1.0, [1, 2, 3]),
@@ -325,11 +323,12 @@ VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
     "click": ("click", {"x": 64, "y": 40}, "click 1 64 40"),
     "click_with_a_screenshot": ("click", {"x": 64, "y": 40, "screenshot": True}, "click 1 64 40 stable 0.5"),
     "double_click": ("click", {"x": 5, "y": 6, "button": 3, "count": 2}, "dclick 3 5 6"),
-    "triple_click": ("click", {"x": 5, "y": 6, "count": 3, "stable": 0}, "dclick 1 5 6 click 1"),
+    "triple_click": ("click", {"x": 5, "y": 6, "count": 3, "screenshot": True, "stable": 0},
+                     "dclick 1 5 6 click 1"),
     "move": ("move", {"x": 7, "y": 8}, "move 7 8"),
     "scroll": ("scroll", {"x": 1, "y": 2, "direction": "down"}, "scroll down 3 1 2"),
     "key": ("key", {"combo": "ctrl-c", "stable": 1.5}, "key ctrl-c stable 1.5"),
-    "type": ("type", {"text": "it's #1\r\n", "stable": 0}, "type 'it'\"'\"'s #1\n'"),
+    "type": ("type", {"text": "it's #1\r\n"}, "type 'it'\"'\"'s #1\n'"),
     "type_secret": ("type_secret", {"name": "LOGIN"}, "typesecret LOGIN"),
     "stable": ("stable", {"seconds": 2.0}, "stable 2"),
     "stable_region": ("stable", {"seconds": 1.0, "region": [1, 2, 3, 4]}, "rstable 1 1 2 3 4"),
@@ -347,6 +346,32 @@ class ReturnsItsVdoLine:
                                (self.tool, self.arguments))
         self.assertFalse(called.is_error, called.content)
         self.assertEqual(json.loads(called.content[-1].text)["vdo"], self.line)
+
+
+ACTING_TOOLS: dict[str, dict[str, Any]] = {
+    "click": {"x": 1, "y": 2},
+    "drag": {"x1": 1, "y1": 2, "x2": 3, "y2": 4},
+    "scroll": {"x": 1, "y": 2, "direction": "up"},
+    "type": {"text": "a"},
+    "type_secret": {"name": "LOGIN"},
+    "key": {"combo": "a"},
+}
+
+
+class TakesStableAndScreenshot:
+    tool: str
+    arguments: dict[str, Any]
+
+    def test_it_waits_as_long_as_asked_then_returns_a_screenshot(self) -> None:
+        fake = FakeClient()
+        _, called = call_tools(session_for(fake, secrets=Secrets(values={"LOGIN": "x"})),
+                               (self.tool, {**self.arguments, "screenshot": True, "stable": 2}))
+        self.assertFalse(called.is_error, called.content)
+        self.assertIn(("stableScreen", 2, 60.0), fake.calls)
+        self.assertEqual([content.type for content in called.content], ["image", "text"])
+        summary = json.loads(called.content[-1].text)
+        self.assertIs(summary["stable"], True)
+        self.assertTrue(summary["vdo"].endswith(" stable 2"), summary["vdo"])
 
 
 class TestErrors(unittest.TestCase):
@@ -454,21 +479,21 @@ class TestServer(unittest.TestCase):
         self.assertEqual([json.loads(content.text) for content in pressed.content], [{"vdo": "key a"}])
 
     def test_a_drag_line_is_the_cli_drag_recipe(self) -> None:
-        _, dragged = call_tools(session_for(FakeClient()), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12, "stable": 0}))
+        _, dragged = call_tools(session_for(FakeClient()), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12}))
         self.assertEqual(json.loads(dragged.content[-1].text)["vdo"], "mousedown 1 1 2 drag 11 12 mouseup 1")
 
     def test_a_key_line_carries_its_count_only_when_repeated(self) -> None:
         _, once, many = call_tools(
             session_for(FakeClient()),
-            ("key", {"combo": "right", "stable": 0}),
-            ("key", {"combo": "right", "count": 50, "stable": 0}),
+            ("key", {"combo": "right"}),
+            ("key", {"combo": "right", "count": 50}),
         )
         self.assertEqual(json.loads(once.content[-1].text)["vdo"], "key right")
         self.assertEqual(json.loads(many.content[-1].text)["vdo"], "key right 50")
 
     def test_a_typed_line_reads_back_as_the_text_through_the_script_lexer(self) -> None:
         text = "it's #1\n\"quoted\"\ttab"
-        _, typed = call_tools(session_for(FakeClient()), ("type", {"text": text, "stable": 0}))
+        _, typed = call_tools(session_for(FakeClient()), ("type", {"text": text}))
         lex = shlex.shlex(json.loads(typed.content[-1].text)["vdo"], posix=True)
         lex.whitespace_split = True
         self.assertEqual(list(lex), ["type", text])
@@ -709,6 +734,10 @@ def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: 
     for name, (tool, arguments, line) in VDO_LINES.items():
         case = type(f"TestVdoLine_{name}", (ReturnsItsVdoLine, unittest.TestCase),
                     {"tool": tool, "arguments": arguments, "line": line})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    for tool, arguments in ACTING_TOOLS.items():
+        case = type(f"TestActing_{tool}", (TakesStableAndScreenshot, unittest.TestCase),
+                    {"tool": tool, "arguments": arguments})
         tests.addTests(loader.loadTestsFromTestCase(case))
     return tests
 

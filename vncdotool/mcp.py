@@ -145,6 +145,11 @@ def check_region(region: list[int] | None) -> None:
         raise UsageError(f"region takes [x, y, width, height], not {region}")
 
 
+def check_stable(seconds: float) -> None:
+    if not seconds >= 0:
+        raise UsageError(f"stable takes 0 or more seconds, not {seconds:g}")
+
+
 def check_button(button: int) -> None:
     if button not in (1, 2, 3):
         raise UsageError(f"button takes 1 (left), 2 (middle) or 3 (right), not {button}; scroll turns the wheel")
@@ -242,8 +247,7 @@ class Session:
 
     def wait_for_quiet(self, seconds: float, region: list[int] | None = None) -> None:
         check_region(region)
-        if seconds < 0:
-            raise UsageError(f"stable takes 0 or more seconds, not {seconds:g}")
+        check_stable(seconds)
         client = self.client()
         client.timeout = self.proxy_timeout(seconds)
         try:
@@ -296,7 +300,8 @@ class Session:
 
     def act(
         self, action: Callable[[], None], stable: float = 0, screenshot: bool = False
-    ) -> Shot | dict[str, bool] | None:
+    ) -> Shot | dict[str, bool]:
+        check_stable(stable)
         action()
         self.unconfirmed = True
         quiet = self.went_quiet(stable) if stable > 0 else None
@@ -306,7 +311,7 @@ class Session:
             return shot
         if quiet is None:
             self.client().pause(ACTION_GAP)
-            return None
+            return {}
         return {"stable": quiet}
 
     def on_screen(self, client: Any, *points: tuple[int, int]) -> None:
@@ -389,7 +394,7 @@ def build_server(session: Session) -> Any:
 
     def result(value: Any, script: list[list[Any]], stable: float) -> CallToolResult:
         content: list[Any] = []
-        summary = value or {}
+        summary = value
         if isinstance(value, Shot):
             content.append(ImageContent(
                 type="image", data=base64.b64encode(value.png).decode(), mime_type="image/png"

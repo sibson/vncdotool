@@ -25,9 +25,9 @@ allowlist refused a shell loop, so it wrote `key right` fifty times in one
   (`key right 50` is today an error, `unknown cmd "50"`). `key 5 3`
   presses `5` three times.
 - `.vdo`: the same line, `key right 50`, so the agent appends what it ran.
-- MCP: `key(combo, count=1, screenshot, settle)`, the name `click` already
+- MCP: `key(combo, count=1, screenshot, stable)`, the name `click` already
   uses for its repeat. A `count` under 1 is a usage error. Its `vdo` is
-  `key right 50`, `count` 1 writes `key right`. One settle and one
+  `key right 50`, `count` 1 writes `key right`. One `stable` wait and one
   screenshot after the last press, not per press.
 - `keydown` and `keyup` take no count: a repeated hold is meaningless.
 - Wire: N full KeyEvent down/up pairs, back to back, like `type`. RFB
