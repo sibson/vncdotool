@@ -122,8 +122,6 @@ class Shot:
 def error_kind(exc: BaseException) -> ExitStatus:
     if isinstance(exc, (UsageError, SecretError, RegionError, UnknownKeyError)):
         return ExitStatus.USAGE
-    if isinstance(exc, ConnectionLostError):
-        return ExitStatus.CONNECTION_LOST
     if isinstance(exc, TimeoutError):
         return ExitStatus.TIMEOUT
     for error_type, status in EXIT_STATUS_FOR_ERROR.items():
@@ -177,23 +175,13 @@ def key_script(combo: str, count: int) -> list[list[Any]]:
     return [["key", combo, count] if count > 1 else ["key", combo]]
 
 
-class MCPFactory(VNCDoToolFactory):
-    lost = False
-
-    def clientConnectionLost(self, connector: Any, reason: Any) -> None:
-        self.lost = True
-        super().clientConnectionLost(connector, reason)
-
-
 def drop(proxy: Any) -> None:
-    def lose(protocol: Any) -> Any:
-        protocol.transport.loseConnection()
-        return protocol
+    def close() -> None:
+        connecting = proxy.factory.connecting
+        connecting.cancel()
+        connecting.addCallback(lambda client: client and client.transport.loseConnection())
 
-    if proxy.protocol is not None:
-        IReactorThreads(reactor).callFromThread(proxy.protocol.transport.loseConnection)
-    else:
-        IReactorThreads(reactor).callFromThread(proxy.factory.deferred.addCallback, lose)
+    IReactorThreads(reactor).callFromThread(close)
 
 
 class Session:
@@ -205,7 +193,7 @@ class Session:
 
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
-        factory = type("MCPSessionFactory", (MCPFactory,), {
+        factory = type("MCPSessionFactory", (VNCDoToolFactory,), {
             "tls_ca_certs": config.tls_ca_cert,
             "tls_allow_unverified": config.tls_insecure_skip_verify,
             "force_caps": config.force_caps,
@@ -215,7 +203,8 @@ class Session:
         return factory
 
     def client(self) -> Any:
-        if self.proxy is not None and self.proxy.factory.lost:
+        protocol = self.proxy and self.proxy.protocol
+        if protocol and not protocol.transport.connected:
             unconfirmed = self.unconfirmed
             self.forget()
             if unconfirmed:

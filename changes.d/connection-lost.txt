@@ -1,0 +1,5 @@
+Fix `api.connect` clients hanging when the server drops the connection:
+`disconnect()` afterwards returns at once, and a server that closes during the
+handshake fails the first command with `ConnectionLostError`. `vncdo` now exits
+11, not 30, when the connection drops during a capture, expect, stable or
+resize (@sibson)

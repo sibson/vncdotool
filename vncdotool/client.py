@@ -257,6 +257,8 @@ class _PendingResize:
 
 @implementer(ITransport)
 class _ClosedTransport:
+    connected = False
+
     def __init__(self, transport: Any) -> None:
         self._transport = transport
 
@@ -317,11 +319,10 @@ class VNCDoToolClient(rfb.RFBClient):
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
         self.transport = _ClosedTransport(self.transport)
-        if self._resize is not None:
-            self._resizeFailed("connection lost before the server answered")
-        if self._refresh is not None:
-            refresh, self._refresh = self._refresh, None
-            refresh.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
+        waiting = [pending.deferred for pending in (self._refresh, self._resize) if pending is not None]
+        self._refresh = self._resize = None
+        for deferred in waiting:
+            deferred.errback(Failure(ConnectionLostError("connection lost while waiting for the server")))
         self.factory.clientConnectionLost(self, reason)
 
     def _forceCaps(self, key: str) -> str:
@@ -1222,6 +1223,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
     fuzz: int | None = None
     blur: int = 0
     apple_input_wait: float = APPLE_INPUT_WAIT_SECONDS
+    connecting: Deferred
 
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()
@@ -1248,6 +1250,8 @@ class VNCDoToolFactory(rfb.RFBFactory):
         for cb in self._disconnect_callbacks:
             cb(reason)
         self._disconnect_callbacks.clear()
+        lost = ConnectionLostError(f"connection lost during the handshake: {reason.getErrorMessage()}")
+        self.clientConnectionFailed(connector, Failure(lost))
 
     def clientConnectionFailed(self, connector: IConnector | None, reason: Failure) -> None:
         if not self.deferred.called:
@@ -1282,4 +1286,4 @@ def factory_connect(
         raise ValueError(family)
 
     # conn.addCallback(factory.clientConnectionMade) already called by VNCDoToolClient.vncConnectionMade()
-    conn.addErrback(lambda reason: factory.clientConnectionFailed(None, reason))
+    factory.connecting = conn.addErrback(lambda reason: factory.clientConnectionFailed(None, reason))

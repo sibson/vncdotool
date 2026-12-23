@@ -93,11 +93,12 @@ class ThreadedVNCClientProxy:
             event.set()
 
         def disconnector(_: Any) -> None:
-            if self.protocol is None:
+            transport: Any = self.protocol and self.protocol.transport
+            if not transport or not transport.connected:
                 event.set()
                 return
             self.factory._disconnect_callbacks.append(on_disconnected)
-            self.protocol.transport.loseConnection()
+            transport.loseConnection()
 
         IReactorThreads(reactor).callFromThread(self.factory.deferred.addBoth, disconnector)
         event.wait(timeout=self.timeout)

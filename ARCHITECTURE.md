@@ -191,6 +191,15 @@ MCP sets the proxy's wait to the command's window plus its `timeout=` plus
 `PROXY_MARGIN`, so
 the command's `TimeoutError` arrives before `ProxyTimeoutError`.
 
+## When a connection ends
+
+- Twisted's `connectionLost(reason)` is the only place it ends. Afterwards
+  `transport.connected` is false, which is what `api` and MCP check.
+- It fails everything still waiting with `ConnectionLostError`: a refresh, a
+  resize, or `factory.deferred` when the handshake never finished.
+- `factory.connecting` is the endpoint's Deferred. To give up early, cancel
+  it, then close the client it fired with, if any.
+
 ## Errors and exit statuses
 
 | Raised | Becomes |
@@ -198,7 +207,7 @@ the command's `TimeoutError` arrives before `ProxyTimeoutError`.
 | `decoders.DecodeError`, `security.SecurityError` | `abortConnection`, then `vncProtocolError` |
 | rejected credentials | `vncAuthFailed` |
 | `client.ProtocolError`, `AuthenticationError` | `factory.clientConnectionFailed`: in `VNCDoToolFactory`, an errback on `factory.deferred` before `vncConnectionMade` and nothing after it; `VNCDoCLIFactory` reports it as the exit status either way |
-| `ConnectionLostError` | failure of the command that wrote after the drop, or of a refresh in flight; an in-flight resize fails with `DesktopResizeError` instead |
+| `ConnectionLostError` | failure of whatever was waiting, or of the command that wrote after the drop |
 | `RegionError`, `ScaleError`, `DesktopResizeError`, `TimeoutError` | failure of that command |
 
 `vncdo` keeps the first outcome a run reports. `EXIT_STATUS_FOR_ERROR` is

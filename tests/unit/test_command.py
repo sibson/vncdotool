@@ -19,7 +19,9 @@ from twisted.python.failure import Failure
 from vncdotool import command, pixelformat, websocket
 from vncdotool.client import (
     APPLE_INPUT_WAIT_SECONDS,
+    APPLE_SCREEN_SHARING_VERSION,
     AuthenticationError,
+    ConnectionLostError,
     ProtocolError,
     RegionError,
     VNCDoToolScaledClient,
@@ -847,6 +849,11 @@ class TestVNCDoCLIFactory(unittest.TestCase):
     def test_clean_close_before_commands_run(self, reactor) -> None:
         # the server hanging up cleanly is not evidence the commands ran
         self.factory.clientConnectionLost(None, Failure(ConnectionDone()))
+
+        assert self.factory.exit_status == command.ExitStatus.CONNECTION_LOST
+
+    def test_connection_lost_during_a_command(self, reactor) -> None:
+        self.factory.error(Failure(ConnectionLostError('connection lost while waiting for the server')))
 
         assert self.factory.exit_status == command.ExitStatus.CONNECTION_LOST
 
@@ -2068,6 +2075,17 @@ class TestHandshakeTimeout(unittest.TestCase):
         factory = command.build_tool(self.options, [])
 
         self.reactor.advance(59)
-        factory.deferred.callback(mock.Mock())
+        factory.clientConnectionMade(mock.Mock())
 
         assert not [c for c in self.reactor.getDelayedCalls() if c.func != self.reactor.stop]
+
+    def test_the_apple_input_wait_does_not_count_as_handshake_time(self, connect) -> None:
+        self.options.timeout = 2
+        factory = command.build_tool(self.options, [])
+        client = mock.Mock(_version_server=APPLE_SCREEN_SHARING_VERSION)
+        client.pause.return_value = Deferred()
+
+        factory.clientConnectionMade(client)
+        self.reactor.advance(3)
+
+        assert factory.exit_status is None

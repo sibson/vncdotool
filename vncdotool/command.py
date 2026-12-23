@@ -40,6 +40,7 @@ from .client import (
     APPLE_INPUT_WAIT_SECONDS,
     SCROLL_BUTTONS,
     AuthenticationError,
+    ConnectionLostError,
     ProtocolError,
     ScaleDown,
     TClient,
@@ -91,6 +92,7 @@ EXIT_STATUS_FOR_ERROR: dict[type[BaseException], ExitStatus] = {
     ConnectError: ExitStatus.CONNECTION_FAILED,
     DNSLookupError: ExitStatus.CONNECTION_FAILED,
     ConnectionClosed: ExitStatus.CONNECTION_LOST,
+    ConnectionLostError: ExitStatus.CONNECTION_LOST,
 }
 
 
@@ -119,10 +121,16 @@ def has_terminal() -> bool:
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
+    handshake_timer: IDelayedCall | None = None
 
     def __init__(self) -> None:
         super().__init__()
         self.report: Report = Report()
+
+    def clientConnectionMade(self, protocol: VNCDoToolClient) -> None:
+        if self.handshake_timer is not None and self.handshake_timer.active():
+            self.handshake_timer.cancel()
+        super().clientConnectionMade(protocol)
 
     def requireCredentials(self, *, username: bool) -> None:
         ask_username = username and self.username is None
@@ -407,21 +415,6 @@ def _type_text(factory: VNCDoCLIFactory, text: str, delay: float | None) -> None
             factory.deferred.addCallback(VNCDoToolClient.pause, delay)
 
 
-def _arm_timeout(
-    factory: VNCDoCLIFactory, timeout: float, step: str
-) -> IDelayedCall:
-    failure = Failure(TimeoutError(f"{step} within {timeout:g}s"))
-    return reactor.callLater(timeout, factory.error, failure)
-
-
-def _disarm_timeouts(result: object, timers: list[IDelayedCall]) -> object:
-    for timer in timers:
-        if timer is not None and timer.active():
-            timer.cancel()
-    timers.clear()
-    return result
-
-
 def build_command_list(
     factory: VNCDoCLIFactory,
     args: list[str],
@@ -621,8 +614,8 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
 
     if options.timeout:
         where = format_address(options.host, options.port, options.address_family)
-        handshake = [_arm_timeout(factory, options.timeout, f"connect to {where}: no handshake")]
-        factory.deferred.addBoth(_disarm_timeouts, handshake)
+        failure = Failure(TimeoutError(f"connect to {where}: no handshake within {options.timeout:g}s"))
+        factory.handshake_timer = reactor.callLater(options.timeout, factory.error, failure)
 
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
