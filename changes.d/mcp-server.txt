@@ -1,1 +1,1 @@
-Add `vncdo-mcp`, an MCP server that gives an AI agent one VNC session and returns a screenshot after each action, in the `vncdotool[mcp]` extra: `uvx --from 'vncdotool[mcp]' vncdo-mcp -s HOST` (@sibson, #589)
+Add `vncdo-mcp`, an MCP server that gives an AI agent one VNC session and, when asked, a screenshot of an action's result once the screen settles, in the `vncdotool[mcp]` extra: `uvx --from 'vncdotool[mcp]' vncdo-mcp -s HOST` (@sibson, #589, #651)

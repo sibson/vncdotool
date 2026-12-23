@@ -13,7 +13,7 @@ first, and keep using it once it has.
 | 1b | `vncdo --help` epilogue and `llms.txt` | accepted |
 | 2 | Non-interactive safety | accepted; split into 2.0 issues #565, #566 |
 | 3 | Pointer and input ergonomics | accepted: additive except `type`, which is #567; `--auth` waits on #568 |
-| 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; settle 0.5 s before a screenshot, no batch call in v1 |
+| 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; no screenshot unless asked, settle 0.5 s before one, no batch call in v1 |
 | 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
 | 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `-C`/`--workdir` for paths |
 | 7 | `--json` | accepted; shape in 7, `capture -` rejected |
@@ -324,17 +324,18 @@ reconnect, scale, settle, and render to memory rather than a temp file
 (`renderScreen()` already does). The tools, their arguments and what each
 returns are in `docs/mcp.md`.
 
-By default every acting tool settles and then returns a screenshot, so one
-call acts and returns a fresh screenshot. With `screenshot=false` it does
-neither, only leaving a 50 ms gap before the next action, as `vncdo` leaves
-its `--delay`. So the agent keeps the screenshot, or calls `stable`, where
-the next action needs what this one changed. The settle is a `stable`, not a
-fixed sleep: it waits for a quiet window, so a slow repaint only takes
-longer; one that pauses mid-way for longer than the window needs a larger
-`settle` or an explicit `stable`.
+By default an acting tool returns at once, without a screenshot, leaving a
+50 ms gap before the next action as `vncdo` leaves its `--delay`. Agents are
+expected to batch, and a batch needs one picture, at its end; the server
+cannot tell which calls shared a turn, so the agent asks for it with
+`screenshot=true`. That settles for 0.5 s first. `settle` alone waits without
+taking a picture, for an action the next one depends on. The settle is a
+`stable`, not a fixed sleep: it waits for a quiet window, so a slow repaint
+only takes longer; one that pauses mid-way for longer than the window needs a
+larger `settle` or an explicit `stable`.
 
 No batch call in v1. An agent batches by calling several tools in one turn,
-with `screenshot=false` where the next one does not need the effect. That
+with `screenshot=true` on the last. That
 saves the round trips and keeps an error naming the action that failed.
 Rejected for now: an `actions` array as in OpenAI's computer tool and
 claude-kvm's queue; one result for several actions hides which went wrong.
@@ -366,7 +367,7 @@ dead.
   with the next one. The third is the server closing the connection,
   which the session checks for before it hands out the client. That check
   fails the next call with `CONNECTION_LOST` when nothing has shown that
-  the last action arrived: a `move`, or one with `screenshot=false`, and
+  the last action arrived: a `move`, or one without a screenshot, and
   no screenshot since. The call after that one reconnects.
 - Two things save model requests. Every tool sets Claude Code's
   `_meta["anthropic/alwaysLoad"]`, which loads it without a tool search.
