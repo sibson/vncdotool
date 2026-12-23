@@ -9,7 +9,7 @@ import unittest
 import warnings
 
 from PIL import Image, PngImagePlugin
-from twisted.internet.defer import maybeDeferred, succeed
+from twisted.internet.defer import Deferred, maybeDeferred, succeed
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
@@ -2227,6 +2227,38 @@ class CommandAfterConnectionLost:
         transport.write.assert_not_called()
 
 
+INPUT_COMMANDS = (
+    ("keyPress", ("a",)),
+    ("keyDown", ("shift",)),
+    ("keyUp", ("shift",)),
+    ("typeSecret", ("ab",)),
+    ("mouseMove", (10, 20)),
+    ("mousePress", (1,)),
+    ("mouseDown", (1,)),
+    ("mouseUp", (1,)),
+    ("mouseScroll", ("down",)),
+    ("paste", ("text",)),
+)
+
+
+class InputCommand:
+    command: str
+    args: tuple
+
+    def test_is_sent_at_once_and_returns_a_deferred_with_the_client(self) -> None:
+        client = VNCDoToolClient()
+        client.transport = mock.Mock()
+        client.factory = mock.Mock(force_caps=False)
+        client.mouseMove(1, 1)
+        client.transport.reset_mock()
+
+        returned = getattr(client, self.command)(*self.args)
+
+        client.transport.write.assert_called()
+        self.assertIsInstance(returned, Deferred)
+        self.assertIs(returned.result, client)
+
+
 def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(tests)
@@ -2234,6 +2266,9 @@ def load_tests(loader, tests, pattern):
         case = type(f"TestAfterConnectionLost_{command}", (CommandAfterConnectionLost, TestCase),
                     {"command": command, "args": args})
         suite.addTest(case("test_fails_with_ConnectionLostError_and_sends_nothing"))
+    for command, args in INPUT_COMMANDS:
+        case = type(f"TestInputCommand_{command}", (InputCommand, TestCase), {"command": command, "args": args})
+        suite.addTest(case("test_is_sent_at_once_and_returns_a_deferred_with_the_client"))
     for name, (combo, keysyms) in DECODED_KEYS.items():
         case = type(f"TestDecodesKey_{name}", (DecodesKey, TestCase), {"combo": combo, "keysyms": keysyms})
         suite.addTest(case("test_decodes_to_its_keysyms"))

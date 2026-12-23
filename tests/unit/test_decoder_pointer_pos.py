@@ -9,7 +9,7 @@ from PIL import Image, ImageChops
 from twisted.internet.defer import Deferred, maybeDeferred, succeed
 from twisted.internet.task import Clock
 
-from vncdotool.client import VNCDoToolClient
+from vncdotool.client import ConnectionLostError, VNCDoToolClient
 from vncdotool.const import Encoding
 from vncdotool.cursor import CursorMode
 
@@ -243,7 +243,7 @@ class TestFirstClick(unittest.TestCase):
         self.client.mousePress(1)
         self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
 
-        self.assertIs(self.client.mousePress(1), self.client)
+        self.assertIs(self.client.mousePress(1).result, self.client)
 
         self.assertEqual(self.clicks(), [(0, 0), (0, 0)])
         self.client.framebufferUpdateRequest.assert_called_once()
@@ -252,7 +252,7 @@ class TestFirstClick(unittest.TestCase):
         self.client.mouseMove(10, 20)
         self.client.pointerEvent.reset_mock()
 
-        self.assertIs(self.client.mousePress(1), self.client)
+        self.assertIs(self.client.mousePress(1).result, self.client)
 
         self.assertEqual(self.clicks(), [(10, 20)])
         self.client.framebufferUpdateRequest.assert_not_called()
@@ -260,10 +260,49 @@ class TestFirstClick(unittest.TestCase):
     def test_cursor_server_does_not_wait_for_a_position_it_never_asked_for(self) -> None:
         self.client.factory.cursor = CursorMode.SERVER
 
-        self.assertIs(self.client.mousePress(1), self.client)
+        self.assertIs(self.client.mousePress(1).result, self.client)
 
         self.assertEqual(self.clicks(), [(0, 0)])
         self.client.framebufferUpdateRequest.assert_not_called()
+
+    def test_a_press_and_release_sent_together_both_arrive(self) -> None:
+        self.client.mouseDown(1)
+        self.client.mouseUp(1)
+
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertEqual(
+            [c.args + (c.kwargs["buttonmask"],) for c in self.client.pointerEvent.call_args_list],
+            [(150, 120, 1), (150, 120, 0)],
+        )
+        self.client.framebufferUpdateRequest.assert_called_once()
+
+    def test_a_click_leaves_a_refresh_already_under_way_to_finish(self) -> None:
+        refreshed = self.client.refreshScreen()
+        self.client.mousePress(1)
+
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertIs(refreshed.result, self.client)
+        self.assertEqual(self.clicks(), [(150, 120)])
+
+    def test_a_waiting_click_survives_a_later_refresh(self) -> None:
+        self.client.mousePress(1)
+        refreshed = self.client.refreshScreen()
+
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertIs(refreshed.result, self.client)
+        self.assertEqual(self.clicks(), [(150, 120)])
+
+    def test_a_click_still_waiting_when_the_connection_drops_fails(self) -> None:
+        failures: list = []
+        self.client.mousePress(1).addErrback(failures.append)
+
+        self.client.connectionLost(mock.Mock())
+
+        self.assertEqual([f.type for f in failures], [ConnectionLostError])
+        self.assertEqual(self.clicks(), [])
 
 
 def load_tests(loader, tests, pattern):

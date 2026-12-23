@@ -43,19 +43,23 @@ time. `step` is now how many moves the drag takes, 10 by default, whatever
 the distance. Drop the argument, or pass the number of moves you want: a
 200 pixel drag with `step=20` made 10 moves and now makes 20.
 
-### A mouse button can return a Deferred
+### Input methods return a Deferred
 
-`mousePress`, `mouseDown`, `mouseUp` and `mouseScroll` return a Deferred,
-firing with the client, when they are the first thing a connection does and
-no `mouseMove` came before them: the event goes out once the server has had
-the chance to say where its pointer is. `vncdo` scripts and `api.connect()`
-callers need no change. In a Twisted app that calls the client
-directly, wait on the result before sending anything that has to follow it,
-or call `mouseMove` first:
+`keyPress`, `keyDown`, `keyUp`, `typeSecret`, `mouseMove`, `mousePress`,
+`mouseDown`, `mouseUp`, `mouseScroll` and `paste` return a Deferred that fires
+with the client, as `captureScreen` and the other waits do. They used to return
+the client. `vncdo` scripts and `api.connect()` callers need no change.
+
+In a Twisted app that calls the client directly, chain on the Deferred instead
+of on the client:
 
 ```python
-maybeDeferred(client.mousePress, 1).addCallback(lambda client: client.keyPress("a"))
+client.mousePress(1).addCallback(lambda client: client.keyPress("a"))
 ```
+
+A mouse button, scroll or drag sent before any `mouseMove` on a new connection
+[waits for the pointer's position](commands.md#click-button-x-y). A key or a
+move sent meanwhile without chaining goes out ahead of it.
 
 A subclass that overrides `mouseDown` or `mouseUp` to see every button event
 should override `pointerEvent` instead: `mousePress` and `mouseScroll` no

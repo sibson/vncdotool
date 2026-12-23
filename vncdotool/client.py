@@ -307,6 +307,7 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
+    _pointer_waits: tuple[Deferred, ...] = ()
 
     def connectionMade(self) -> None:
         super().connectionMade()
@@ -322,6 +323,9 @@ class VNCDoToolClient(rfb.RFBClient):
         if self._refresh is not None:
             refresh, self._refresh = self._refresh, None
             refresh.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
+        waits, self._pointer_waits = self._pointer_waits, ()
+        for wait in waits:
+            wait.errback(Failure(ConnectionLostError("connection lost while waiting for a screen update")))
         self.factory.clientConnectionLost(self, reason)
 
     def _forceCaps(self, key: str) -> str:
@@ -335,7 +339,7 @@ class VNCDoToolClient(rfb.RFBClient):
         reactor.callLater(duration, d.callback, self)
         return d
 
-    def keyPress(self: TClient, key: str) -> TClient:
+    def keyPress(self, key: str) -> Deferred:
         """Send a key press to the server
 
         :param key: a character, a name from :const:`KEY_NAMES`, or several joined by - or +.
@@ -343,7 +347,7 @@ class VNCDoToolClient(rfb.RFBClient):
         keys = self._keyboard.decode(self._forceCaps(key))
         log.debug("keyPress %s", keys)
         self._press(keys)
-        return self
+        return succeed(self)
 
     def _press(self, keys: list[int]) -> None:
         for k in keys:
@@ -351,7 +355,7 @@ class VNCDoToolClient(rfb.RFBClient):
         for k in reversed(keys):
             self.keyEvent(k, down=False)
 
-    def typeSecret(self: TClient, text: str, delay: float = 0.0) -> TClient | Deferred:
+    def typeSecret(self, text: str, delay: float = 0.0) -> Deferred:
         presses = [
             self._keyboard.decode(self._forceCaps(TYPED_KEY_NAMES.get(char, char)))
             for char in text if char != "\r"
@@ -359,7 +363,7 @@ class VNCDoToolClient(rfb.RFBClient):
         if not delay:
             for keys in presses:
                 self._press(keys)
-            return self
+            return succeed(self)
         typed: Deferred = succeed(None)
         for index, keys in enumerate(presses):
             if index:
@@ -367,23 +371,23 @@ class VNCDoToolClient(rfb.RFBClient):
             typed.addCallback(lambda _, pressed: self._press(pressed), keys)
         return typed.addCallback(lambda _: self)
 
-    def keyDown(self: TClient, key: str) -> TClient:
+    def keyDown(self, key: str) -> Deferred:
         keys = self._keyboard.hold(self._forceCaps(key))
         log.debug("keyDown %s", keys)
         for k in keys:
             self.keyEvent(k, down=True)
 
-        return self
+        return succeed(self)
 
-    def keyUp(self: TClient, key: str) -> TClient:
+    def keyUp(self, key: str) -> Deferred:
         keys = self._keyboard.release(self._forceCaps(key))
         log.debug("keyUp %s", keys)
         for k in keys:
             self.keyEvent(k, down=False)
 
-        return self
+        return succeed(self)
 
-    def mousePress(self: TClient, button: int, timeout: float | None = None) -> TClient | Deferred:
+    def mousePress(self, button: int, timeout: float | None = None) -> Deferred:
         """Send a mouse click at the pointer's position
 
         :param button: [1-n]
@@ -393,16 +397,16 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("mousePress %s", button)
         mask = self._buttonMask(button)
-        return self._afterFirstUpdate(partial(self._click, mask), timeout)
+        return self._afterPointerUpdate(partial(self._click, mask), timeout)
 
     def mouseScroll(
-        self: TClient, direction: str, amount: int = 1, timeout: float | None = None
-    ) -> TClient | Deferred:
+        self, direction: str, amount: int = 1, timeout: float | None = None
+    ) -> Deferred:
         log.debug("mouseScroll %s %d", direction, amount)
         mask = self._buttonMask(SCROLL_BUTTONS[direction])
-        return self._afterFirstUpdate(partial(self._click, mask, amount), timeout)
+        return self._afterPointerUpdate(partial(self._click, mask, amount), timeout)
 
-    def mouseDown(self: TClient, button: int, timeout: float | None = None) -> TClient | Deferred:
+    def mouseDown(self, button: int, timeout: float | None = None) -> Deferred:
         """Send a mouse button down at the pointer's position
 
         :param button: [1-n]
@@ -410,9 +414,9 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("mouseDown %s", button)
         mask = self._buttonMask(button)
-        return self._afterFirstUpdate(partial(self._setButtons, mask, True), timeout)
+        return self._afterPointerUpdate(partial(self._setButtons, mask, True), timeout)
 
-    def mouseUp(self: TClient, button: int, timeout: float | None = None) -> TClient | Deferred:
+    def mouseUp(self, button: int, timeout: float | None = None) -> Deferred:
         """Send mouse button released at the pointer's position
 
         :param button: [1-n]
@@ -420,28 +424,32 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("mouseUp %s", button)
         mask = self._buttonMask(button)
-        return self._afterFirstUpdate(partial(self._setButtons, mask, False), timeout)
+        return self._afterPointerUpdate(partial(self._setButtons, mask, False), timeout)
 
-    def _afterFirstUpdate(self: TClient, act: Callable[[], None], timeout: float | None) -> TClient | Deferred:
-        if not self._needsFirstUpdate():
+    def _afterPointerUpdate(self, act: Callable[[], None], timeout: float | None) -> Deferred:
+        if not self._needsPointerUpdate():
+            act()
+            return succeed(self)
+
+        def updated(_: object) -> VNCDoToolClient:
             act()
             return self
 
-        def updated(_: object) -> TClient:
-            act()
-            return self
+        return self._pointerUpdate(timeout).addCallback(updated)
 
-        return self._firstUpdate(timeout).addCallback(updated)
-
-    def _needsFirstUpdate(self) -> bool:
+    def _needsPointerUpdate(self) -> bool:
         return (
             self._moved_at is None
             and self.screen is None
             and self.factory.cursor is not CursorMode.SERVER
         )
 
-    def _firstUpdate(self, timeout: float | None) -> Deferred:
-        return self._withTimeout(self.refreshScreen(), timeout, "pointer position: no screen update")
+    def _pointerUpdate(self, timeout: float | None) -> Deferred:
+        if self._refresh is None:
+            self.refreshScreen().addErrback(lambda _: None)
+        updated: Deferred = Deferred()
+        self._pointer_waits += (updated,)
+        return self._withTimeout(updated, timeout, "pointer position: no screen update")
 
     def _click(self, mask: int, count: int = 1) -> None:
         for _ in range(count):
@@ -743,11 +751,11 @@ class VNCDoToolClient(rfb.RFBClient):
     def pointer(self) -> tuple[int, int]:
         return self.x, self.y
 
-    def mouseMove(self: TClient, x: int, y: int) -> TClient:
+    def mouseMove(self, x: int, y: int) -> Deferred:
         """Move the mouse pointer to position (x, y)"""
         log.debug("mouseMove %d,%d", x, y)
         self._movePointer(x, y)
-        return self
+        return succeed(self)
 
     def _movePointer(self, x: int, y: int) -> None:
         self._checkPosition(x, y)
@@ -769,8 +777,8 @@ class VNCDoToolClient(rfb.RFBClient):
         self._checkPosition(x, y)
         if step < 1:
             raise ValueError(f"drag step count {step}: must be at least 1")
-        if self._needsFirstUpdate():
-            yield self._firstUpdate(timeout)
+        if self._needsPointerUpdate():
+            yield self._pointerUpdate(timeout)
         ox, oy = self.x, self.y
         dx, dy = x - ox, y - oy
         for s in range(1, step + 1):
@@ -931,9 +939,9 @@ class VNCDoToolClient(rfb.RFBClient):
     def copy_text(self, text: str) -> None:
         log.info(f"clipboard copy {text!r}")
 
-    def paste(self: TClient, message: str) -> TClient:
+    def paste(self, message: str) -> Deferred:
         self.clientCutText(message)
-        return self
+        return succeed(self)
 
     def updateRectangle(
         self,
@@ -989,8 +997,9 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
         refresh = self._refresh
+        painted = bool(rectangles) and self.screen is not None
         if refresh is not None:
-            if not rectangles or self.screen is None:
+            if not painted:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
                 self.framebufferUpdateRequest(
@@ -1003,7 +1012,13 @@ class VNCDoToolClient(rfb.RFBClient):
                     return
                 log.warning("%s", refresh.received)
             self._refresh = None
+        if not painted:
+            return
+        waits, self._pointer_waits = self._pointer_waits, ()
+        if refresh is not None:
             refresh.deferred.callback(self)
+        for wait in waits:
+            wait.callback(self)
 
     def updateCursor(
         self, x: int, y: int, width: int, height: int, image: bytes, mask: bytes
@@ -1089,7 +1104,7 @@ class VNCDoToolScaledClient(VNCDoToolClient):
     def pointer(self) -> tuple[int, int]:
         return self.toScaled(self.x, self.y)
 
-    def mouseMove(self: TScaledClient, x: int, y: int) -> TScaledClient:
+    def mouseMove(self, x: int, y: int) -> Deferred:
         return super().mouseMove(*self.toNative(x, y))
 
     def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS, timeout: float | None = None) -> Deferred:
