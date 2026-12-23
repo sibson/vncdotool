@@ -667,14 +667,6 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     return factory
 
 
-WILDCARD_BINDS = {"", "0.0.0.0", "::"}
-
-
-def viewer_address(bind: str, port: int) -> str:
-    # localhost can resolve to ::1 first, where a listener bound to 127.0.0.1 does not accept.
-    return format_address("localhost" if bind in WILDCARD_BINDS else bind, port, sep="::")
-
-
 def build_proxy(options: argparse.Namespace) -> VNCLoggingServerFactory:
     factory = VNCLoggingServerFactory(options.host, int(options.port))
     factory.password_required = options.password_required
@@ -1007,11 +999,12 @@ def vnclog() -> None:
     factory.password = options.password
 
     if viewer:
+        host = "localhost" if options.bind in ("", "0.0.0.0", "::") else options.bind
         try:
             reactor.spawnProcess(
                 ExitingProcess(),
                 viewer[0],
-                viewer + [viewer_address(options.bind, factory.listen_port)],
+                viewer + [format_address(host, factory.listen_port, sep="::")],
                 env=os.environ,
             )
         except OSError as exc:

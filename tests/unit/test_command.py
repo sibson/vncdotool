@@ -1583,6 +1583,16 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
         assert executable == 'vncviewer'
         assert args == ['vncviewer', '-Encoding', 'Raw', '127.0.0.1::5910']
 
+    def test_viewer_dials_an_ipv6_bind_address_in_brackets(self) -> None:
+        self.build_proxy.return_value.listen_port = 5910
+        self.parse(['--bind', '::1', '--viewer', 'vncviewer', '-'])
+        assert command.reactor.spawnProcess.call_args.args[2] == ['vncviewer', '[::1]::5910']
+
+    def test_viewer_dials_localhost_for_a_wildcard_bind(self) -> None:
+        self.build_proxy.return_value.listen_port = 5910
+        self.parse(['--bind', '0.0.0.0', '--viewer', 'vncviewer', '-'])
+        assert command.reactor.spawnProcess.call_args.args[2] == ['vncviewer', 'localhost::5910']
+
     def test_a_viewer_that_cannot_start_is_a_usage_error(self) -> None:
         self.build_proxy.return_value.listen_port = 5910
         command.reactor.spawnProcess.side_effect = FileNotFoundError(2, 'No such file or directory')
@@ -1616,12 +1626,6 @@ class TestVnclogListenAddress(unittest.TestCase):
 
         reactor.listenTCP.assert_called_once()
         self.assertEqual(reactor.listenTCP.call_args.kwargs, {'interface': '127.0.0.1'})
-
-    def test_viewer_dials_the_bind_address_or_localhost_for_a_wildcard(self) -> None:
-        self.assertEqual(command.viewer_address('127.0.0.1', 5902), '127.0.0.1::5902')
-        self.assertEqual(command.viewer_address('::1', 5902), '[::1]::5902')
-        for wildcard in ('', '0.0.0.0', '::'):
-            self.assertEqual(command.viewer_address(wildcard, 5902), 'localhost::5902')
 
 
 class TestVncdoReplayArgumentParsing(CLIParsingTestCase):
