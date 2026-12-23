@@ -58,14 +58,14 @@ with the same environment variables, and mean what
 |---|---|---|
 | `screenshot` | `region?, save?` | PNG + `{width, height, scale_factor}`, and `saved` + `vdo` with `save` |
 | `click` | `x, y, button=1, count=1` | `vdo`; a screenshot with `screenshot=true` |
-| `move` | `x, y` | `{x, y}` |
+| `move` | `x, y` | `{x, y}`, `vdo` |
 | `drag` | `x1, y1, x2, y2, button=1` | `vdo`; a screenshot with `screenshot=true` |
 | `scroll` | `x, y, direction, amount=3` | `vdo`; a screenshot with `screenshot=true` |
 | `type` | `text` | `vdo`; a screenshot with `screenshot=true` |
 | `type_secret` | `name` | `vdo`; a screenshot with `screenshot=true` |
 | `key` | `combo` (`enter`, `Page_Down`, `ctrl-c`, `ctrl+s`, `ctrl-alt-del`), `count=1` | `vdo`; a screenshot with `screenshot=true` |
-| `stable` | `seconds=1, region?` | screenshot |
-| `resize` | `width, height` | `{width, height, scale_factor}` |
+| `stable` | `seconds=1, region?` | screenshot, `vdo` |
+| `resize` | `width, height` | `{width, height, scale_factor}`, `vdo` |
 
 `type_secret` types a password the launch command declared, as
 [`typesecret`](commands.md#typesecret-name) does. The agent sends the name,

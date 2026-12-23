@@ -110,7 +110,7 @@ class TestSession(unittest.TestCase):
         self.session = session_for(self.fake)
 
     def test_a_click_settles_and_returns_a_scaled_screenshot(self) -> None:
-        shot = self.session.click(10, 20, 1, 1, None, True)
+        shot = self.session.act(lambda: self.session.click(10, 20, 1, 1), 0.5, True)
         self.assertIn(("mouseMove", 10, 20), self.fake.calls)
         self.assertIn(("mousePress", 1), self.fake.calls)
         self.assertIn(("stableScreen", 0.5, 60.0), self.fake.calls)
@@ -118,28 +118,28 @@ class TestSession(unittest.TestCase):
         self.assertEqual((shot.width, shot.height, shot.scale_factor, shot.stable), (128, 96, 2, True))
 
     def test_a_triple_click_presses_three_times(self) -> None:
-        self.session.click(1, 1, 1, 3, None, False)
+        self.session.click(1, 1, 1, 3)
         self.assertEqual(self.fake.calls.count(("mousePress", 1)), 3)
 
     def test_stable_zero_does_not_wait(self) -> None:
-        shot = self.session.key("ctrl-c", 1, 0, True)
+        shot = self.session.act(lambda: self.session.key("ctrl-c", 1), 0, True)
         assert isinstance(shot, Shot)
         self.assertIsNone(shot.stable)
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
 
     def test_an_action_without_a_screenshot_does_not_wait(self) -> None:
-        self.assertIsNone(self.session.click(1, 1, 1, 1, None, False))
+        self.assertIsNone(self.session.act(lambda: self.session.click(1, 1, 1, 1)))
         self.assertIn(("mousePress", 1), self.fake.calls)
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
 
-    def test_a_settle_without_a_screenshot_waits_and_returns_no_image(self) -> None:
-        self.assertEqual(self.session.click(1, 1, 1, 1, 2.0, False), {"stable": True})
+    def test_stable_without_a_screenshot_waits_and_returns_no_image(self) -> None:
+        self.assertEqual(self.session.act(lambda: self.session.click(1, 1, 1, 1), 2.0), {"stable": True})
         self.assertIn(("stableScreen", 2.0, 60.0), self.fake.calls)
 
     def test_an_action_nobody_waits_for_leaves_a_gap_before_the_next(self) -> None:
-        self.session.key("a", 1, None, False)
+        self.session.act(lambda: self.session.key("a", 1))
         self.session.move(1, 1)
-        self.session.key("b", 1, None, False)
+        self.session.act(lambda: self.session.key("b", 1))
         self.assertEqual(self.fake.calls[1:], [
             ("keyPress", "a"), ("pause", ACTION_GAP),
             ("mouseMove", 1, 1), ("pause", ACTION_GAP),
@@ -148,47 +148,47 @@ class TestSession(unittest.TestCase):
 
     def test_an_unknown_key_sends_nothing(self) -> None:
         with self.assertRaisesRegex(UnknownKeyError, r'^unknown key "Foo": '):
-            self.session.key("ctrl-Foo", 1, 0, False)
+            self.session.key("ctrl-Foo", 1)
         self.assertEqual(self.fake.calls, [])
 
-    def test_a_settle_wait_extends_the_timeout_only_while_it_runs(self) -> None:
-        self.session.key("a", 1, 2.0, True)
+    def test_a_stable_wait_extends_the_timeout_only_while_it_runs(self) -> None:
+        self.session.act(lambda: self.session.key("a", 1), 2.0, True)
         self.assertEqual(self.fake.timeouts_seen, [62.0 + PROXY_MARGIN])
         self.assertEqual(self.fake.timeout, 60.0 + PROXY_MARGIN)
 
-    def test_a_settle_that_times_out_keeps_the_action_and_says_so(self) -> None:
+    def test_a_stable_wait_that_times_out_keeps_the_action_and_says_so(self) -> None:
         self.fake.never_settles = True
-        shot = self.session.click(1, 1, 1, 1, 0.5, True)
+        shot = self.session.act(lambda: self.session.click(1, 1, 1, 1), 0.5, True)
         assert isinstance(shot, Shot)
         self.assertIs(shot.stable, False)
         self.assertIn(("mousePress", 1), self.fake.calls)
 
     def test_a_drag_presses_drags_and_releases(self) -> None:
-        self.session.drag(1, 2, 11, 12, 1, 0, False)
+        self.session.drag(1, 2, 11, 12, 1)
         self.assertEqual(
             self.fake.calls[1:],
-            [("mouseMove", 1, 2), ("mouseDown", 1), ("mouseDrag", 11, 12), ("mouseUp", 1), ("pause", ACTION_GAP)],
+            [("mouseMove", 1, 2), ("mouseDown", 1), ("mouseDrag", 11, 12), ("mouseUp", 1)],
         )
 
     def test_a_key_count_presses_that_many_times(self) -> None:
-        self.session.key("right", 3, 0, False)
-        self.assertEqual(self.fake.calls[1:], [("keyPress", "right")] * 3 + [("pause", ACTION_GAP)])
+        self.session.key("right", 3)
+        self.assertEqual(self.fake.calls[1:], [("keyPress", "right")] * 3)
 
     def test_typed_text_presses_named_keys_for_newline_and_minus(self) -> None:
-        self.session.type_("a-\n", 0, False)
+        self.session.type_("a-\n")
         presses = [call[1] for call in self.fake.calls if call[0] == "keyPress"]
         self.assertEqual(presses, ["a", "minus", "enter"])
 
     def test_a_secret_is_typed_by_name(self) -> None:
         session = session_for(self.fake, secrets=Secrets(values={"LOGIN": "hunter2"}))
-        session.type_secret("LOGIN", 0, False)
-        self.assertEqual(self.fake.calls[1:], [("typeSecret", "hunter2"), ("pause", ACTION_GAP)])
+        session.type_secret("LOGIN")
+        self.assertEqual(self.fake.calls[1:], [("typeSecret", "hunter2")])
 
     def test_an_undeclared_secret_connects_to_nothing(self) -> None:
         connect = mock.Mock()
         session = Session(Config(secrets=Secrets(values={"DB": "x"})), connect=connect)
         with self.assertRaisesRegex(SecretError, "^no secret 'LOGIN' was declared"):
-            session.type_secret("LOGIN", 0, False)
+            session.type_secret("LOGIN")
         connect.assert_not_called()
 
     def test_a_region_shot_is_scaled_back(self) -> None:
@@ -206,19 +206,20 @@ class TestSession(unittest.TestCase):
 
 
 BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
-    "scroll_sideways": lambda session: session.scroll(1, 1, "sideways", 1, 0, False),
-    "scroll_no_notches": lambda session: session.scroll(1, 1, "up", 0, 0, False),
-    "click_four_times": lambda session: session.click(1, 1, 1, 4, 0, False),
-    "click_button_zero": lambda session: session.click(1, 1, 0, 1, 0, False),
-    "click_wheel_button": lambda session: session.click(1, 1, 4, 1, 0, False),
-    "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0, 0, False),
-    "key_no_presses": lambda session: session.key("a", 0, 0, False),
+    "scroll_sideways": lambda session: session.scroll(1, 1, "sideways", 1),
+    "scroll_no_notches": lambda session: session.scroll(1, 1, "up", 0),
+    "click_four_times": lambda session: session.click(1, 1, 1, 4),
+    "click_button_zero": lambda session: session.click(1, 1, 0, 1),
+    "click_wheel_button": lambda session: session.click(1, 1, 4, 1),
+    "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0),
+    "stable_negative": lambda session: session.stable(-1, None),
+    "key_no_presses": lambda session: session.key("a", 0),
     "shot_three_numbers": lambda session: session.shot([1, 2, 3]),
     "stable_three_numbers": lambda session: session.stable(1.0, [1, 2, 3]),
     "move_negative": lambda session: session.move(-1, 5),
-    "click_past_the_right_edge": lambda session: session.click(128, 5, 1, 1, 0, False),
-    "drag_ending_below_the_screen": lambda session: session.drag(1, 1, 5, 96, 1, 0, False),
-    "scroll_negative": lambda session: session.scroll(5, -3, "up", 1, 0, False),
+    "click_past_the_right_edge": lambda session: session.click(128, 5, 1, 1),
+    "drag_ending_below_the_screen": lambda session: session.drag(1, 1, 5, 96, 1),
+    "scroll_negative": lambda session: session.scroll(5, -3, "up", 1),
 }
 
 
@@ -572,7 +573,7 @@ class TestServer(unittest.TestCase):
         session.client()
         first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop") as drop:
-            session.key("a", 1, 0, False)
+            session.key("a", 1)
         drop.assert_called_once_with(first)
         self.assertNotIn(("keyPress", "a"), first.calls)
         self.assertIn(("keyPress", "a"), second.calls)
@@ -581,20 +582,29 @@ class TestServer(unittest.TestCase):
         first, second = FakeClient(), FakeClient()
         clients = [first, second]
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
-        session.key("a", 1, None, False)
+        session.act(lambda: session.key("a", 1))
         first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop") as drop:
             with self.assertRaisesRegex(ConnectionLostError, "may not have reached the server"):
-                session.key("b", 1, None, False)
-            session.key("c", 1, None, False)
+                session.act(lambda: session.key("b", 1))
+            session.act(lambda: session.key("c", 1))
         drop.assert_called_once_with(first)
         self.assertEqual([call for call in second.calls if call[0] == "keyPress"], [("keyPress", "c")])
 
-    def test_a_connection_lost_before_the_settle_wait_is_reported(self) -> None:
+    def test_a_stable_wait_does_not_vouch_for_the_action_before_it(self) -> None:
+        fake = FakeClient()
+        session = session_for(fake)
+        self.assertEqual(session.act(lambda: session.key("a", 1), 0.5), {"stable": True})
+        fake.factory.lost = True
+        with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
+            session.act(lambda: session.key("b", 1))
+
+    def test_a_connection_lost_before_the_stable_wait_is_reported(self) -> None:
         fake = FakeClient()
         fake.keyPress = mock.Mock(side_effect=lambda key: setattr(fake.factory, "lost", True))
+        session = session_for(fake)
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
-            session_for(fake).key("a", 1, 0.5, True)
+            session.act(lambda: session.key("a", 1), 0.5, True)
 
     def test_a_connection_lost_after_a_move_is_reported(self) -> None:
         fake = FakeClient()
@@ -602,39 +612,39 @@ class TestServer(unittest.TestCase):
         session.move(1, 1)
         fake.factory.lost = True
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
-            session.key("a", 1, None, False)
+            session.act(lambda: session.key("a", 1))
 
     def test_a_resize_does_not_vouch_for_the_action_before_it(self) -> None:
         first, second = FakeClient(), FakeClient()
         clients = [first, second]
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
-        session.key("a", 1, None, False)
+        session.act(lambda: session.key("a", 1))
         session.resize(256, 192)
         first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
-            session.key("b", 1, None, False)
+            session.act(lambda: session.key("b", 1))
 
     def test_a_forgotten_session_leaves_nothing_unconfirmed_for_the_next(self) -> None:
         clients = [FakeClient(), FakeClient(), FakeClient()]
         first, second, third = clients
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
-        session.key("a", 1, None, False)
+        session.act(lambda: session.key("a", 1))
         with mock.patch("vncdotool.mcp.drop"):
             session.forget()
             session.client()
             second.factory.lost = True
-            session.key("b", 1, None, False)
+            session.act(lambda: session.key("b", 1))
         self.assertIn(("keyPress", "b"), third.calls)
 
     def test_a_connection_lost_after_a_screenshot_is_reopened_without_an_error(self) -> None:
         first, second = FakeClient(), FakeClient()
         clients = [first, second]
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
-        session.key("a", 1, None, False)
+        session.act(lambda: session.key("a", 1))
         session.shot()
         first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop"):
-            session.key("b", 1, None, False)
+            session.act(lambda: session.key("b", 1))
         self.assertIn(("keyPress", "b"), second.calls)
 
     def test_a_call_the_proxy_gave_up_on_reconnects(self) -> None:
@@ -649,7 +659,7 @@ class TestServer(unittest.TestCase):
         drop.assert_called_once_with(first)
         self.assertFalse(worked.is_error)
 
-    def test_a_settle_the_proxy_gave_up_on_is_an_error_not_unsettled(self) -> None:
+    def test_a_stable_wait_the_proxy_gave_up_on_is_an_error_not_unsettled(self) -> None:
         fake = FakeClient()
         fake.stableScreen = mock.Mock(side_effect=proxy_timeout())
         with mock.patch("vncdotool.mcp.drop"):

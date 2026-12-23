@@ -11,7 +11,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Union
+from typing import Any, Callable
 
 from twisted.internet import reactor
 from twisted.internet.interfaces import IReactorThreads
@@ -88,9 +88,6 @@ DESCRIPTIONS = {
     "stable": "Wait until the screen, or the region, has gone seconds without changing; then screenshot it.",
     "resize": "Ask the server to make its desktop width x height, in its own pixels.",
 }
-
-
-Acted = Union["Shot", dict[str, bool], None]
 
 
 class UsageError(ValueError):
@@ -245,6 +242,8 @@ class Session:
 
     def wait_for_quiet(self, seconds: float, region: list[int] | None = None) -> None:
         check_region(region)
+        if seconds < 0:
+            raise UsageError(f"stable takes 0 or more seconds, not {seconds:g}")
         client = self.client()
         client.timeout = self.proxy_timeout(seconds)
         try:
@@ -286,27 +285,29 @@ class Session:
             shot.saved = str(path)
         return shot
 
-    def after_action(self, stable: float | None, screenshot: bool) -> Acted:
+    def went_quiet(self, seconds: float) -> bool:
+        try:
+            self.wait_for_quiet(seconds)
+        except api.ProxyTimeoutError:
+            raise
+        except TimeoutError:
+            return False
+        return True
+
+    def act(
+        self, action: Callable[[], None], stable: float = 0, screenshot: bool = False
+    ) -> Shot | dict[str, bool] | None:
+        action()
         self.unconfirmed = True
-        if stable is None:
-            stable = STABLE_SECONDS if screenshot else 0
-        if stable <= 0 and not screenshot:
+        quiet = self.went_quiet(stable) if stable > 0 else None
+        if screenshot:
+            shot = self.shot()
+            shot.stable = quiet
+            return shot
+        if quiet is None:
             self.client().pause(ACTION_GAP)
             return None
-        went_quiet = None
-        if stable > 0:
-            try:
-                self.wait_for_quiet(stable)
-                went_quiet = True
-            except api.ProxyTimeoutError:
-                raise
-            except TimeoutError:
-                went_quiet = False
-        if not screenshot:
-            return {"stable": bool(went_quiet)}
-        shot = self.shot()
-        shot.stable = went_quiet
-        return shot
+        return {"stable": quiet}
 
     def on_screen(self, client: Any, *points: tuple[int, int]) -> None:
         width = client.protocol.width // client.scale_factor
@@ -324,7 +325,7 @@ class Session:
         client.pause(ACTION_GAP)
         return {"x": sx, "y": sy}
 
-    def click(self, x: int, y: int, button: int, count: int, stable: float | None, screenshot: bool) -> Acted:
+    def click(self, x: int, y: int, button: int, count: int) -> None:
         check_button(button)
         if count not in (1, 2, 3):
             raise UsageError(f"count takes 1, 2 or 3 clicks, not {count}")
@@ -333,9 +334,8 @@ class Session:
         client.mouseMove(x, y)
         for _ in range(count):
             client.mousePress(button)
-        return self.after_action(stable, screenshot)
 
-    def drag(self, x1: int, y1: int, x2: int, y2: int, button: int, stable: float | None, screenshot: bool) -> Acted:
+    def drag(self, x1: int, y1: int, x2: int, y2: int, button: int) -> None:
         check_button(button)
         client = self.client()
         self.on_screen(client, (x1, y1), (x2, y2))
@@ -343,9 +343,8 @@ class Session:
         client.mouseDown(button)
         client.mouseDrag(x2, y2)
         client.mouseUp(button)
-        return self.after_action(stable, screenshot)
 
-    def scroll(self, x: int, y: int, direction: str, amount: int, stable: float | None, screenshot: bool) -> Acted:
+    def scroll(self, x: int, y: int, direction: str, amount: int) -> None:
         if direction not in SCROLL_BUTTONS:
             raise UsageError(f"direction takes {', '.join(SCROLL_BUTTONS)}, not {direction!r}")
         if amount < 1:
@@ -354,28 +353,24 @@ class Session:
         self.on_screen(client, (x, y))
         client.mouseMove(x, y)
         client.mouseScroll(direction, amount)
-        return self.after_action(stable, screenshot)
 
-    def type_(self, text: str, stable: float | None, screenshot: bool) -> Acted:
+    def type_(self, text: str) -> None:
         client = self.client()
         for char in text:
             if char != "\r":
                 client.keyPress(TYPED_KEY_NAMES.get(char, char))
-        return self.after_action(stable, screenshot)
 
-    def type_secret(self, name: str, stable: float | None, screenshot: bool) -> Acted:
+    def type_secret(self, name: str) -> None:
         value = self.config.secrets.value(name)
         self.client().typeSecret(value)
-        return self.after_action(stable, screenshot)
 
-    def key(self, combo: str, count: int, stable: float | None, screenshot: bool) -> Acted:
+    def key(self, combo: str, count: int) -> None:
         if count < 1:
             raise UsageError(f"count takes 1 or more presses, not {count}")
         Keyboard().decode(combo)
         client = self.client()
         for _ in range(count):
             client.keyPress(combo)
-        return self.after_action(stable, screenshot)
 
     def stable(self, seconds: float, region: list[int] | None) -> Shot:
         self.wait_for_quiet(seconds, region)
@@ -392,9 +387,9 @@ def build_server(session: Session) -> Any:
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vncdo-mcp")
     server = MCPServer("vncdotool", instructions=INSTRUCTIONS)
 
-    def result(value: Any, script: list[list[Any]], stable: float | None) -> CallToolResult:
+    def result(value: Any, script: list[list[Any]], stable: float) -> CallToolResult:
         content: list[Any] = []
-        summary = value
+        summary = value or {}
         if isinstance(value, Shot):
             content.append(ImageContent(
                 type="image", data=base64.b64encode(value.png).decode(), mime_type="image/png"
@@ -405,11 +400,10 @@ def build_server(session: Session) -> Any:
             if value.saved is not None:
                 summary["saved"] = value.saved
         if script:
-            if (summary or {}).get("stable"):
-                script = [*script, ["stable", STABLE_SECONDS if stable is None else stable]]
-            summary = {**(summary or {}), "vdo": vdo_line(*script)}
-        if summary is not None:
-            content.append(TextContent(type="text", text=json.dumps(summary)))
+            if summary.get("stable"):
+                script = [*script, ["stable", stable]]
+            summary = {**summary, "vdo": vdo_line(*script)}
+        content.append(TextContent(type="text", text=json.dumps(summary)))
         return CallToolResult(content=content)
 
     async def call(
@@ -417,7 +411,7 @@ def build_server(session: Session) -> Any:
         arguments: dict[str, Any],
         fn: Callable[[], Any],
         script: list[list[Any]] | None = None,
-        stable: float | None = 0,
+        stable: float = 0,
     ) -> CallToolResult:
         def run() -> Any:
             try:
@@ -437,6 +431,18 @@ def build_server(session: Session) -> Any:
             return CallToolResult(content=[TextContent(type="text", text=json.dumps(error))], is_error=True)
         return result(value, script or [], stable)
 
+    async def act(
+        tool: str,
+        arguments: dict[str, Any],
+        action: Callable[[], None],
+        script: list[list[Any]],
+        stable: float | None,
+        screenshot: bool,
+    ) -> CallToolResult:
+        if stable is None:
+            stable = STABLE_SECONDS if screenshot else 0
+        return await call(tool, arguments, lambda: session.act(action, stable, screenshot), script, stable)
+
     def tool(fn: Callable[..., Any]) -> Callable[..., Any]:
         name = fn.__name__.rstrip("_")
         return server.tool(name=name, description=DESCRIPTIONS[name], meta=ALWAYS_LOAD, structured_output=False)(fn)
@@ -454,9 +460,9 @@ def build_server(session: Session) -> Any:
     async def click(
         x: int, y: int, button: int = 1, count: int = 1, screenshot: bool = False, stable: float | None = None
     ) -> CallToolResult:
-        return await call("click", {"x": x, "y": y, "button": button, "count": count},
-                          lambda: session.click(x, y, button, count, stable, screenshot),
-                          click_script(x, y, button, count), stable)
+        return await act("click", {"x": x, "y": y, "button": button, "count": count},
+                         lambda: session.click(x, y, button, count),
+                         click_script(x, y, button, count), stable, screenshot)
 
     @tool
     async def move(x: int, y: int) -> CallToolResult:
@@ -466,32 +472,32 @@ def build_server(session: Session) -> Any:
     async def drag(
         x1: int, y1: int, x2: int, y2: int, button: int = 1, screenshot: bool = False, stable: float | None = None
     ) -> CallToolResult:
-        return await call("drag", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "button": button},
-                          lambda: session.drag(x1, y1, x2, y2, button, stable, screenshot),
-                          drag_script(x1, y1, x2, y2, button), stable)
+        return await act("drag", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "button": button},
+                         lambda: session.drag(x1, y1, x2, y2, button),
+                         drag_script(x1, y1, x2, y2, button), stable, screenshot)
 
     @tool
     async def scroll(
         x: int, y: int, direction: str, amount: int = 3, screenshot: bool = False, stable: float | None = None
     ) -> CallToolResult:
-        return await call("scroll", {"x": x, "y": y, "direction": direction, "amount": amount},
-                          lambda: session.scroll(x, y, direction, amount, stable, screenshot),
-                          [["scroll", direction, amount, x, y]], stable)
+        return await act("scroll", {"x": x, "y": y, "direction": direction, "amount": amount},
+                         lambda: session.scroll(x, y, direction, amount),
+                         [["scroll", direction, amount, x, y]], stable, screenshot)
 
     @tool
     async def type_(text: str, screenshot: bool = False, stable: float | None = None) -> CallToolResult:
-        return await call("type", {"text": text}, lambda: session.type_(text, stable, screenshot),
-                          [["type", text.replace("\r", "")]], stable)
+        return await act("type", {"text": text}, lambda: session.type_(text),
+                         [["type", text.replace("\r", "")]], stable, screenshot)
 
     @tool
     async def type_secret(name: str, screenshot: bool = False, stable: float | None = None) -> CallToolResult:
-        return await call("type_secret", {"name": name}, lambda: session.type_secret(name, stable, screenshot),
-                          [["typesecret", name]], stable)
+        return await act("type_secret", {"name": name}, lambda: session.type_secret(name),
+                         [["typesecret", name]], stable, screenshot)
 
     @tool
     async def key(combo: str, count: int = 1, screenshot: bool = False, stable: float | None = None) -> CallToolResult:
-        return await call("key", {"combo": combo, "count": count},
-                          lambda: session.key(combo, count, stable, screenshot), key_script(combo, count), stable)
+        return await act("key", {"combo": combo, "count": count},
+                         lambda: session.key(combo, count), key_script(combo, count), stable, screenshot)
 
     @tool
     async def stable(seconds: float = 1.0, region: list[int] | None = None) -> CallToolResult:
