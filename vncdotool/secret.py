@@ -19,12 +19,17 @@ class SecretError(ValueError):
 def parse_declaration(text: str) -> tuple[str, str]:
     name, equals, source = text.partition("=")
     if not equals or not NAME.match(name):
-        raise SecretError(f"--secret takes NAME=SOURCE, a NAME of letters, digits and _, not {text!r}")
-    scheme, colon, rest = source.partition(":")
-    if not colon or scheme not in SOURCES or not rest:
-        raise SecretError(f"--secret {name}: the source is {', '.join(f'{s}:...' for s in SOURCES)}, not {source!r}")
+        raise SecretError("--secret takes NAME=SOURCE, a NAME of letters, digits and _, not starting with a digit")
+    scheme, _, rest = source.partition(":")
+    service, _, account = rest.rpartition("/")
+    if scheme not in SOURCES or not rest or (scheme == "keychain" and not (service and account)):
+        raise SecretError(
+            "--secret takes NAME=SOURCE, a SOURCE of env:VAR, file:PATH, keychain:SERVICE/ACCOUNT or cmd:COMMAND"
+        )
     if scheme == "env" and not NAME.match(rest):
-        raise SecretError(f"--secret {name}: env takes a NAME, read from {ENV_PREFIX}NAME, not {rest!r}")
+        raise SecretError(
+            f"--secret {name}: env:VAR reads {ENV_PREFIX}VAR, a VAR of letters, digits and _, not starting with a digit"
+        )
     return name, source
 
 
@@ -40,15 +45,15 @@ def read_source(source: str) -> str:
             return Path(rest).expanduser().read_text().removesuffix("\n")
         except OSError as exc:
             raise SecretError(exc.strerror or type(exc).__name__) from None
+        except UnicodeDecodeError:
+            raise SecretError("the value is not UTF-8 text") from None
     if scheme == "keychain":
         return read_keychain(rest)
     return read_command(rest)
 
 
 def read_keychain(entry: str) -> str:
-    service, slash, account = entry.rpartition("/")
-    if not slash or not service or not account:
-        raise SecretError(f"keychain takes SERVICE/ACCOUNT, not {entry!r}")
+    service, _, account = entry.rpartition("/")
     try:
         import keyring
     except ImportError:
@@ -73,6 +78,8 @@ def read_command(command: str) -> str:
         done = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
     except OSError as exc:
         raise SecretError(f"cannot run {argv[0]}: {exc.strerror or type(exc).__name__}") from None
+    except UnicodeDecodeError:
+        raise SecretError("the value is not UTF-8 text") from None
     if done.returncode != 0:
         raise SecretError(f"{argv[0]} exited {done.returncode}")
     return done.stdout.removesuffix("\n")

@@ -390,9 +390,10 @@ and `_`.
 
 The script `login.vdo` holds `typesecret LOGIN` and runs unchanged under
 all three; the second reads `VNCDOTOOL_SECRET_CI_LOGIN`. Each value is read when the script is read, before connecting, and
-kept only in memory. A malformed `--secret`, or a source that fails (a
-missing file, no credential store entry, a command exiting non-zero), exits
-2 naming the secret and its source, never a value.
+kept only in memory. A source that fails (a missing file, no credential
+store entry, a command exiting non-zero) exits 2 naming the secret and its
+source, never a value. A malformed `--secret` exits 2 without repeating it,
+since it may be the password itself.
 
 ## Running
 
