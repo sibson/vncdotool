@@ -7,6 +7,8 @@ from vncdotool import api
 
 
 class _Protocol:
+    screen: object = None
+
     def __init__(self) -> None:
         self.pending: list[Deferred] = []
 
@@ -117,3 +119,12 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
         for _ in range(2):
             with self.assertRaises(ConnectionRefusedError):
                 client.fast()
+
+    def test_an_attribute_is_read_from_the_connected_client(self) -> None:
+        protocol = _Protocol()
+        protocol.screen = "screen"
+        client = self.proxy(_Factory(protocol))
+        with mock.patch.object(api, "factory_connect"):
+            client.connect("vnchost")
+
+        self.assertEqual(client.screen, "screen")

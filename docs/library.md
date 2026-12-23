@@ -65,6 +65,30 @@ After connecting, `client.name` holds the desktop name the server declared
 during the handshake, as `bytes` -- decode it yourself, e.g.
 `client.name.decode()`.
 
+A capture can stay in memory. `captureScreen` writes to a file object as
+well as a filename, and since an `io.BytesIO` has no file name for Pillow to
+guess the format from, pass `format`:
+
+```python
+import io
+
+buffer = io.BytesIO()
+client.captureScreen(buffer, format="PNG")
+png = buffer.getvalue()
+```
+
+To work on the screen as a PIL `Image` without encoding it, refresh the
+screen and copy `client.screen`, which is `None` until the first screen
+update arrives:
+
+```python
+client.refreshScreen()
+image = client.screen.copy()
+```
+
+`client.screen` holds the server's pixels only: the pointer that
+`cursor=CursorMode.LOCAL` draws into a capture is not on it.
+
 It is possible to set a per-client timeout in seconds to prevent calls from blocking indefinitely.
 
 ```python

@@ -1,0 +1,3 @@
+`docs/library.md` shows how to keep a capture in memory: `captureScreen` into
+an `io.BytesIO` with `format="PNG"`, or a copy of `client.screen` as a PIL
+`Image` after `refreshScreen()` (@jeeth-kataria, #714)
