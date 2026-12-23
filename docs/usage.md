@@ -38,9 +38,10 @@ are the same:
 > vncdo move 100 100 click 1
 ```
 
-Split across two invocations, the same thing clicks at (0, 0). The second
-invocation does not yet know where the first left the pointer, so its `click`
-is sent at (0, 0) and moves the pointer there:
+Split across two invocations, the click depends on the server. The second
+invocation does not know where the first left the pointer. Some servers tell
+it, but on others, TigerVNC among them, its `click`
+[goes to (0, 0)](commands.md#click-button-x-y):
 
 ```
 > vncdo move 100 100

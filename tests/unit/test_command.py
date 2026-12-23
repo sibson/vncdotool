@@ -111,7 +111,12 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_click(self) -> None:
         self.call_build_commands_list('click 1')
-        self.assertCalled(self.client.mousePress, 1)
+        self.assertCalled(self.client.mousePress, 1, timeout=None)
+
+    def test_pointer_commands_wait_no_longer_than_the_timeout(self) -> None:
+        self.call_build_commands_list('click 1 scroll down drag 5 6', timeout=7)
+        bounded = {c.args[0] for c in self.deferred.addCallback.call_args_list if c.kwargs == {'timeout': 7}}
+        self.assertEqual(bounded, {self.client.mousePress, self.client.mouseScroll, self.client.mouseDrag})
 
     def test_click_missing(self) -> None:
         pass
@@ -388,21 +393,21 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_mousedown(self) -> None:
         self.call_build_commands_list('mousedown 1')
-        self.assertCalled(self.client.mouseDown, 1)
+        self.assertCalled(self.client.mouseDown, 1, timeout=None)
 
         self.call_build_commands_list('mdown 2')
-        self.assertCalled(self.client.mouseDown, 2)
+        self.assertCalled(self.client.mouseDown, 2, timeout=None)
 
     def test_mouseup(self) -> None:
         self.call_build_commands_list('mouseup 1')
-        self.assertCalled(self.client.mouseUp, 1)
+        self.assertCalled(self.client.mouseUp, 1, timeout=None)
 
         self.call_build_commands_list('mup 2')
-        self.assertCalled(self.client.mouseUp, 2)
+        self.assertCalled(self.client.mouseUp, 2, timeout=None)
 
     def test_drag(self) -> None:
         self.call_build_commands_list('drag 100 200')
-        self.assertCalled(self.client.mouseDrag, 100, 200)
+        self.assertCalled(self.client.mouseDrag, 100, 200, timeout=None)
 
     def test_resize(self) -> None:
         self.call_build_commands_list('resize 800 600')

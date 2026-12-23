@@ -383,49 +383,80 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return self
 
-    def mousePress(self: TClient, button: int) -> TClient:
-        """Send a mouse click at the last set position
+    def mousePress(self: TClient, button: int, timeout: float | None = None) -> TClient | Deferred:
+        """Send a mouse click at the pointer's position
 
         :param button: [1-n]
+        :param timeout: fail with :class:`TimeoutError` if the server has not
+            sent a first screen update, which may say where the pointer is,
+            within this many seconds.
         """
         log.debug("mousePress %s", button)
-        self.mouseDown(button)
-        self.mouseUp(button)
+        mask = self._buttonMask(button)
+        return self._afterFirstUpdate(partial(self._click, mask), timeout)
 
-        return self
-
-    def mouseScroll(self: TClient, direction: str, amount: int = 1) -> TClient:
+    def mouseScroll(
+        self: TClient, direction: str, amount: int = 1, timeout: float | None = None
+    ) -> TClient | Deferred:
         log.debug("mouseScroll %s %d", direction, amount)
-        button = SCROLL_BUTTONS[direction]
-        for _ in range(amount):
-            self.mousePress(button)
+        mask = self._buttonMask(SCROLL_BUTTONS[direction])
+        return self._afterFirstUpdate(partial(self._click, mask, amount), timeout)
 
-        return self
-
-    def mouseDown(self: TClient, button: int) -> TClient:
-        """Send a mouse button down at the last set position
+    def mouseDown(self: TClient, button: int, timeout: float | None = None) -> TClient | Deferred:
+        """Send a mouse button down at the pointer's position
 
         :param button: [1-n]
+        :param timeout: as for :meth:`mousePress`.
         """
         log.debug("mouseDown %s", button)
-        self.buttons |= self._buttonBit(button)
-        self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
+        mask = self._buttonMask(button)
+        return self._afterFirstUpdate(partial(self._setButtons, mask, True), timeout)
 
-        return self
-
-    def mouseUp(self: TClient, button: int) -> TClient:
-        """Send mouse button released at the last set position
+    def mouseUp(self: TClient, button: int, timeout: float | None = None) -> TClient | Deferred:
+        """Send mouse button released at the pointer's position
 
         :param button: [1-n]
+        :param timeout: as for :meth:`mousePress`.
         """
         log.debug("mouseUp %s", button)
-        self.buttons &= ~self._buttonBit(button)
+        mask = self._buttonMask(button)
+        return self._afterFirstUpdate(partial(self._setButtons, mask, False), timeout)
+
+    def _afterFirstUpdate(self: TClient, act: Callable[[], None], timeout: float | None) -> TClient | Deferred:
+        if not self._needsFirstUpdate():
+            act()
+            return self
+
+        def updated(_: object) -> TClient:
+            act()
+            return self
+
+        return self._firstUpdate(timeout).addCallback(updated)
+
+    def _needsFirstUpdate(self) -> bool:
+        return (
+            self._moved_at is None
+            and self.screen is None
+            and self.factory.cursor is not CursorMode.SERVER
+        )
+
+    def _firstUpdate(self, timeout: float | None) -> Deferred:
+        return self._withTimeout(self.refreshScreen(), timeout, "pointer position: no screen update")
+
+    def _click(self, mask: int, count: int = 1) -> None:
+        for _ in range(count):
+            self._setButtons(mask, True)
+            self._setButtons(mask, False)
+
+    def _setButtons(self, mask: int, down: bool) -> None:
+        if down:
+            self.buttons |= mask
+        else:
+            self.buttons &= ~mask
         self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
 
-        return self
-
     @staticmethod
-    def _buttonBit(button: int) -> int:
+    def _buttonMask(button: int) -> int:
         if not 1 <= button <= 8:
             raise ValueError(f"button {button}: RFB pointer buttons are 1 to 8")
         return 1 << (button - 1)
@@ -730,12 +761,16 @@ class VNCDoToolClient(rfb.RFBClient):
             raise ValueError(f"pointer position {x},{y}: RFB coordinates are 0 to 65535")
 
     @inlineCallbacks
-    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS) -> Generator[Deferred, Any, None]:
+    def mouseDrag(
+        self, x: int, y: int, step: int = DRAG_STEPS, timeout: float | None = None
+    ) -> Generator[Deferred, Any, None]:
         """Move the mouse point to position (x, y) in `step` moves, whatever the distance"""
         log.debug("mouseDrag %d,%d", x, y)
         self._checkPosition(x, y)
         if step < 1:
             raise ValueError(f"drag step count {step}: must be at least 1")
+        if self._needsFirstUpdate():
+            yield self._firstUpdate(timeout)
         ox, oy = self.x, self.y
         dx, dy = x - ox, y - oy
         for s in range(1, step + 1):
@@ -1057,8 +1092,8 @@ class VNCDoToolScaledClient(VNCDoToolClient):
     def mouseMove(self: TScaledClient, x: int, y: int) -> TScaledClient:
         return super().mouseMove(*self.toNative(x, y))
 
-    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS) -> Deferred:
-        return super().mouseDrag(*self.toNative(x, y), step)
+    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS, timeout: float | None = None) -> Deferred:
+        return super().mouseDrag(*self.toNative(x, y), step, timeout)
 
     def captureRegion(
         self, fp: TFile, x: int, y: int, w: int, h: int, incremental: bool = False, timeout: float | None = None

@@ -76,6 +76,7 @@ class TestVNCDoToolClient(TestCase):
         )
 
     def test_mouseScroll_buttons_follow_rfbproto(self) -> None:
+        self.client.mouseMove(7, 8)
         for direction, button in (("up", 4), ("down", 5), ("left", 6), ("right", 7)):
             self.client.pointerEvent.reset_mock()
             self.client.mouseScroll(direction)
@@ -105,10 +106,12 @@ class TestVNCDoToolClient(TestCase):
 
         self.assertEqual(self.client.buttons, 0)
         self.client.pointerEvent.assert_not_called()
+        self.client.mouseMove(7, 8)
         self.client.mouseDown(8)
         self.assertEqual(self.client.pointerEvent.call_args.kwargs["buttonmask"], 0x80)
 
     def test_mouseUp_refuses_a_button_outside_1_to_8_and_releases_nothing(self) -> None:
+        self.client.mouseMove(7, 8)
         self.client.mouseDown(1)
         self.client.pointerEvent.reset_mock()
 

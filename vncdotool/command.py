@@ -466,12 +466,12 @@ def build_command_list(
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
             for action in BUTTON_ACTIONS[cmd]:
-                factory.deferred.addCallback(action, button)
+                factory.deferred.addCallback(action, button, timeout=bound)
         elif cmd == "scroll":
             direction, amount, position = _parse_scroll(args)
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
-            factory.deferred.addCallback(client.mouseScroll, direction, amount)
+            factory.deferred.addCallback(client.mouseScroll, direction, amount, timeout=bound)
         elif cmd == "scale-down":
             scale_down = _parse_scale_down_command(args.pop(0) if args else "", client)
             if not issubclass(client, VNCDoToolScaledClient):
@@ -555,7 +555,7 @@ def build_command_list(
             factory.deferred.addCallback(client.resizeScreen, width, height, timeout=bound)
         elif cmd == "drag":
             x, y = int(args.pop(0)), int(args.pop(0))
-            factory.deferred.addCallback(client.mouseDrag, x, y)
+            factory.deferred.addCallback(client.mouseDrag, x, y, timeout=bound)
         elif os.path.isfile(cmd):
             with open(cmd) as script:
                 lex = shlex.shlex(script, posix=True)

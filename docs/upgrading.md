@@ -43,6 +43,24 @@ time. `step` is now how many moves the drag takes, 10 by default, whatever
 the distance. Drop the argument, or pass the number of moves you want: a
 200 pixel drag with `step=20` made 10 moves and now makes 20.
 
+### A mouse button can return a Deferred
+
+`mousePress`, `mouseDown`, `mouseUp` and `mouseScroll` return a Deferred,
+firing with the client, when they are the first thing a connection does and
+no `mouseMove` came before them: the event goes out once the server has had
+the chance to say where its pointer is. `vncdo` scripts and `api.connect()`
+callers need no change. In a Twisted app that calls the client
+directly, wait on the result before sending anything that has to follow it,
+or call `mouseMove` first:
+
+```python
+maybeDeferred(client.mousePress, 1).addCallback(lambda client: client.keyPress("a"))
+```
+
+A subclass that overrides `mouseDown` or `mouseUp` to see every button event
+should override `pointerEvent` instead: `mousePress` and `mouseScroll` no
+longer go through them.
+
 ### Missing credentials are asked for through the factory
 
 - `RFBClient.ardRequestCredentials()` is now
