@@ -82,6 +82,19 @@ def redact(address: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, "", "")) + query
 
 
+def format_address(
+    host: str, port: int, family: AddressFamily | None = None, sep: str = ":"
+) -> str:
+    """Render a parsed address for a log line, with any URL credentials removed."""
+    if is_websocket_url(host):
+        return redact(host)
+    if family is not None and family == getattr(socket, "AF_UNIX", None):
+        return host
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{host}{sep}{port}"
+
+
 @lru_cache(maxsize=None)
 def _wrapping_factory_class() -> type:
     """The autobahn factory that tunnels a stream factory over a WebSocket."""

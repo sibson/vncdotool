@@ -321,11 +321,10 @@ class VNCDoToolClient(rfb.RFBClient):
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
         self.transport = _ClosedTransport(self.transport)
-        waiting = (self._refresh, self._resize)
+        waiting: filter[_PendingRefresh | _PendingResize] = filter(None, (self._refresh, self._resize))
         self._refresh = self._resize = None
         for pending in waiting:
-            if pending is not None:
-                pending.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for the server")))
+            pending.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for the server")))
         self._endHandshake()
         self.factory.clientConnectionLost(self, reason)
 
@@ -1277,19 +1276,6 @@ def _with_timeout(d: Deferred, timeout: float | None, step: str) -> Deferred:
     return d.addTimeout(timeout, reactor, onTimeoutCancel=expired)
 
 
-def format_address(
-    host: str, port: int, family: websocket.AddressFamily | None = None, sep: str = ":"
-) -> str:
-    """Render a parsed address for a log line, with any URL credentials removed."""
-    if websocket.is_websocket_url(host):
-        return websocket.redact(host)
-    if family is not None and family == getattr(socket, "AF_UNIX", None):
-        return host
-    if ":" in host:
-        host = f"[{host}]"
-    return f"{host}{sep}{port}"
-
-
 def factory_connect(
     factory: VNCDoToolFactory, host: str, port: int, family: websocket.AddressFamily
 ) -> None:
@@ -1307,7 +1293,7 @@ def factory_connect(
         raise ValueError(family)
 
     conn.addCallback(lambda client: client.handshake)
-    where = format_address(host, port, family)
+    where = websocket.format_address(host, port, family)
     _with_timeout(conn, factory.handshake_timeout, f"connect to {where}: no handshake")
     # conn.addCallback(factory.clientConnectionMade) already called by VNCDoToolClient.vncConnectionMade()
     conn.addErrback(lambda reason: factory.clientConnectionFailed(None, reason))

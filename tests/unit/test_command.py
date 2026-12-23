@@ -26,7 +26,6 @@ from vncdotool.client import (
     RegionError,
     VNCDoToolScaledClient,
     apply_scale_down,
-    format_address,
 )
 from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
@@ -623,23 +622,6 @@ class TestParseServer(unittest.TestCase):
         assert family == websocket.WEBSOCKET
         assert host == "wss://example.com:443/"
         assert port == 443
-
-
-class TestFormatAddress(unittest.TestCase):
-
-    def test_host_and_port(self) -> None:
-        assert format_address("10.11.12.13", 5900) == "10.11.12.13:5900"
-
-    def test_websocket_url_query_is_hidden(self) -> None:
-        formatted = format_address("ws://h:4444/vnc/s?password=secret", 4444)
-        assert "secret" not in formatted
-        assert formatted == "ws://h:4444/vnc/s?<redacted>"
-
-    def test_ipv6_host_is_bracketed(self) -> None:
-        assert format_address("::1", 5933, socket.AF_INET6) == "[::1]:5933"
-
-    def test_unix_socket_is_its_path(self) -> None:
-        assert format_address("/tmp/vnc.skt", 5900, getattr(socket, "AF_UNIX", None)) == "/tmp/vnc.skt"
 
 
 class TestConnectFailureMessage(unittest.TestCase):

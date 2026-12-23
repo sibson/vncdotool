@@ -33,7 +33,7 @@ flowchart TD
 | `pixelformat.py` | The wire pixel format and pure derivations from it. |
 | `keys.py` | Key names to keysyms, and what a server needs sent in place of a key it would change. |
 | `cursor.py` | `CursorMode`, a capture policy, not wire code. |
-| `websocket.py` | WebSocket as a pseudo address family. |
+| `websocket.py` | WebSocket as a pseudo address family, and how an address is printed. |
 | `vencrypt.py` | VeNCrypt policy, no wire I/O. |
 | `security/` | One handler per security type. |
 | `decoders/` | One decoder per rectangle encoding. |
@@ -186,26 +186,15 @@ flowchart LR
   `build_tool` and `vncdo()` keep configuring the factory after
   `factory_connect`, which is safe only because `reactor.run()` comes
   last.
+- `factory_connect` ends an attempt that outlasts
+  `factory.handshake_timeout`; a front end sets the number and never cancels
+  or closes one itself.
+- `factory.disconnected` never fires under `VNCDoCLIFactory`, which reports an
+  exit status instead.
 
 MCP sets the proxy's wait to the command's window plus its `timeout=` plus
 `PROXY_MARGIN`, so
 the command's `TimeoutError` arrives before `ProxyTimeoutError`.
-
-## When a connection starts and ends
-
-- `factory_connect` owns the attempt until the handshake ends.
-  `factory.handshake_timeout` bounds name lookup, connecting and handshake
-  together. Expiry cancels an attempt still connecting, or closes the
-  connection. The macOS input wait comes after the handshake and is not
-  counted.
-- `client.handshake` fires when the handshake ends, whether it finished or
-  the connection was lost.
-- `client.connectionLost` fails a pending refresh or resize with
-  `ConnectionLostError`, then calls `factory.clientConnectionLost`.
-- `VNCDoToolFactory.clientConnectionLost` fails `factory.deferred` with
-  `ConnectionLostError` if it has not fired yet, then fires
-  `factory.disconnected`, which `api` and MCP read. `VNCDoCLIFactory`
-  overrides it to report the exit status, and never fires `disconnected`.
 
 ## Errors and exit statuses
 

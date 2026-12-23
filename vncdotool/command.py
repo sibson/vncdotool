@@ -50,7 +50,6 @@ from .client import (
     apply_dialect,
     apply_scale_down,
     factory_connect,
-    format_address,
 )
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
 from .loggingproxy import VNCLoggingServerFactory
@@ -657,7 +656,7 @@ def listen(
     try:
         return reactor.listenTCP(options.listen, factory, interface=options.bind)
     except CannotListenError as exc:
-        where = format_address(options.bind, options.listen, sep="::")
+        where = websocket.format_address(options.bind, options.listen, sep="::")
         parser.error(f"cannot listen on {where}: {exc.socketError.strerror}")
 
 
@@ -799,7 +798,7 @@ def connect_failure_message(server: str, error: BaseException) -> str:
         return str(error)
 
     family, host, port = parse_server(server)
-    message = f"cannot connect to {format_address(host, port, family)}: {cause}"
+    message = f"cannot connect to {websocket.format_address(host, port, family)}: {cause}"
     display = str(port - DISPLAY_BASE_PORT)
     if (
         family is not websocket.WEBSOCKET
@@ -951,7 +950,7 @@ def vnclog() -> None:
     factory = build_proxy(options, parser)
     # stderr, because stdout may carry the recorded session (OUTPUT of `-`)
     print(
-        f"accepting connections on {format_address(options.bind, factory.listen_port, sep='::')}",
+        f"accepting connections on {websocket.format_address(options.bind, factory.listen_port, sep='::')}",
         file=sys.stderr,
         flush=True,
     )
@@ -978,7 +977,7 @@ def vnclog() -> None:
             reactor.spawnProcess(
                 ExitingProcess(),
                 viewer[0],
-                viewer + [format_address(host, factory.listen_port, sep="::")],
+                viewer + [websocket.format_address(host, factory.listen_port, sep="::")],
                 env=os.environ,
             )
         except OSError as exc:
@@ -1190,7 +1189,7 @@ def vncdo(argv: list[str] | None = None) -> None:
     if not options.warp > 0:
         parser.error(f"--warp takes a factor greater than 0, not {options.warp:g}")
 
-    log.info("connecting to %s", format_address(options.host, options.port, options.address_family))
+    log.info("connecting to %s", websocket.format_address(options.host, options.port, options.address_family))
 
     factory = build_tool(options, args)
     factory.username = options.username
@@ -1365,7 +1364,7 @@ def vncdo_replay() -> None:
         forever=options.forever,
     )
     listen(options, parser, factory)
-    log.info("listening on %s", format_address(options.bind, options.listen, sep="::"))
+    log.info("listening on %s", websocket.format_address(options.bind, options.listen, sep="::"))
     reactor.run()
 
 
