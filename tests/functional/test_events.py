@@ -224,7 +224,7 @@ class TestVNCEVSink(TestCase):
 
         async def type_secret() -> Any:
             async with Client(params) as client:
-                return await client.call_tool("type_secret", {"name": "LOGIN", "screenshot": False, "settle": 0})
+                return await client.call_tool("type_secret", {"name": "LOGIN"})
 
         typed = asyncio.run(asyncio.wait_for(type_secret(), VNCEV.timeout + SUBPROCESS_TIMEOUT_HEADROOM))
         self.assertFalse(typed.is_error, typed.content)

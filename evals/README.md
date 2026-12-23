@@ -122,7 +122,7 @@ commit names the code that ran.
 `make eval-results` turns the history into `RESULTS.md`, the scoreboard to
 read and to paste into a pull request: a row per batch and condition, then
 per task, with goals met, and per-run means of turns, requests, vncdo errors,
-`settled: false` screenshots, allowlist denials, cost and seconds, each
+`stable: false` results, allowlist denials, cost and seconds, each
 marked with its change from the batch before. `-` under `requests` marks a
 batch recorded before requests were counted. Commit it with the history.
 `make eval-report` prints the same comparison in the terminal.
@@ -142,4 +142,4 @@ context. Each holds `transcript.jsonl`, `calls.txt` (every tool call with
 the start of its output), `final.png` and `result.json`; `results.jsonl`
 collects the records. A record carries the grade, turns, requests, cost, seconds,
 and friction counts over the agent's VNC calls: usage errors, connection
-errors, timeouts, and screenshots that came back `settled: false`.
+errors, timeouts, and actions that came back `stable: false`.

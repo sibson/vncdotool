@@ -57,15 +57,15 @@ with the same environment variables, and mean what
 | Tool | Arguments | Returns |
 |---|---|---|
 | `screenshot` | `region?, save?` | PNG + `{width, height, scale_factor}`, and `saved` + `vdo` with `save` |
-| `click` | `x, y, button=1, count=1` | screenshot after settle |
-| `move` | `x, y` | `{x, y}` |
-| `drag` | `x1, y1, x2, y2, button=1` | screenshot after settle |
-| `scroll` | `x, y, direction, amount=3` | screenshot after settle |
-| `type` | `text` | screenshot after settle |
-| `type_secret` | `name` | screenshot after settle |
-| `key` | `combo` (`enter`, `Page_Down`, `ctrl-c`, `ctrl+s`, `ctrl-alt-del`), `count=1` | screenshot after settle |
-| `stable` | `seconds=1, region?` | screenshot |
-| `resize` | `width, height` | `{width, height, scale_factor}` |
+| `click` | `x, y, button=1, count=1` | `vdo`; a screenshot with `screenshot=true` |
+| `move` | `x, y` | `{x, y}`, `vdo` |
+| `drag` | `x1, y1, x2, y2, button=1` | `vdo`; a screenshot with `screenshot=true` |
+| `scroll` | `x, y, direction, amount=3` | `vdo`; a screenshot with `screenshot=true` |
+| `type` | `text` | `vdo`; a screenshot with `screenshot=true` |
+| `type_secret` | `name` | `vdo`; a screenshot with `screenshot=true` |
+| `key` | `combo` (`enter`, `Page_Down`, `ctrl-c`, `ctrl+s`, `ctrl-alt-del`), `count=1` | `vdo`; a screenshot with `screenshot=true` |
+| `stable` | `seconds=1, region?` | screenshot, `vdo` |
+| `resize` | `width, height` | `{width, height, scale_factor}`, `vdo` |
 
 `type_secret` types a password the launch command declared, as
 [`typesecret`](commands.md#typesecret-name) does. The agent sends the name,
@@ -84,24 +84,29 @@ into the field meant for it.
 claude mcp add vncdotool -e VNCDOTOOL_SECRET_LOGIN=hunter2 -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver
 ```
 
-A region is `[x, y, width, height]`. Every acting tool takes
-`screenshot=true` and `settle=0.5`: after acting it waits until the screen
-has gone `settle` seconds without changing, then returns a screenshot. With
-`screenshot=false` it returns after 50 ms: `settle` applies only with a
-screenshot. `move` leaves the same gap. On a slowed test desktop that was long
-enough for a click to move the focus, but not for a dropdown to open.
+A region is `[x, y, width, height]`. Every acting tool also takes
+`screenshot=false` and `stable`, in seconds:
 
-To batch, call several tools in one turn, with `screenshot=false` on each
-whose effect the next one does not need. Leave the screenshot on, or call
-`stable` next, for a click that moves the focus and for anything that opens or
-closes a menu, dialog or page. Input sent straight after one of those can be
-lost.
+| Call | Waits | Returns |
+|---|---|---|
+| `click(x, y)` | 50 ms | `vdo` |
+| `click(x, y, stable=2)` | until the screen has gone 2 seconds without changing | `vdo`, `stable` |
+| `click(x, y, screenshot=true)` | the same, for 0.5 seconds | the screenshot, `stable` and `vdo` |
+| `click(x, y, screenshot=true, stable=0)` | no wait | the screenshot and `vdo` |
+
+`move` leaves the same 50 ms. On a slowed test desktop that was long enough
+for a click to move the focus, but not for a dropdown to open.
+
+To batch, call several tools in one turn, with `screenshot=true` on the last.
+Pass `stable=0.5` to a click that moves the focus, and to anything that opens
+or closes a menu, dialog or page, when another action follows it. Input sent
+straight after one of those can be lost.
 
 If one action of a batch fails, those after it still run: text meant for a
 field that was never clicked goes wherever the focus was. Check the last
 screenshot, or call `screenshot` if the last call failed. A screen that never
 goes quiet (video, a spinner) is not an error for an acting tool: once the
-timeout passes it returns the screenshot with `"settled": false`, since the
+timeout passes it returns its result with `"stable": false`, since the
 action was already sent; do not repeat it. `stable` fails with `TIMEOUT`
 instead.
 
@@ -127,26 +132,25 @@ A failed tool returns an error result whose text is
 the [exit status](vncdo.md#exit-status) `vncdo` would give for the same
 failure, and `command` the tool call, with `type`'s text left out. After a connection failure, or once the
 server closes the connection, the next call connects again. The exception is
-a connection the server closes after a `move` or an action with
-`screenshot=false`, before any later screenshot. That action may never have
-arrived, so the next call fails with `CONNECTION_LOST` and does nothing else.
-The call after it connects again, even in the same batch.
+a connection the server closes when no screenshot has come back since the
+last action or `move`. That action may never have arrived, so the next call
+fails with `CONNECTION_LOST` and does nothing else. The call after it connects
+again, even in the same batch.
 
 The server never prompts, since stdin carries MCP. A server that asks for
 a credential the configuration lacks, such as the username macOS Screen
 Sharing wants, fails the call with `AUTHENTICATION_FAILED`. A point off
-the screen, a button other than 1-3, a `click` `count` other than 1-3, or
-a `type_secret` name that was not declared or whose source fails, is a
-`USAGE` error and sends nothing. The error never carries a secret's value,
-nor the names of the other secrets.
+the screen, a button other than 1-3, a `click` `count` other than 1-3, a
+negative `stable`, or a `type_secret` name that was not declared or whose
+source fails, is a `USAGE` error and sends nothing. The error never carries
+a secret's value, nor the names of the other secrets.
 
 ## Leaving a Script Behind
 
 Every tool that acts adds `vdo` to its result: the step as a `.vdo` line
-under the same `--scale-down` value. `click(x=640, y=400)` returns
-`"vdo": "click 1 640 400 stable 0.5"`, the `stable` standing for the settle
-wait. The `stable` is left out when the screen never settled, and with
-`screenshot=false`. `move`,
+under the same `--scale-down` value. `click(x=640, y=400, stable=0.5)` returns
+`"vdo": "click 1 640 400 stable 0.5"`. The line has no `stable` when the
+call did not wait for a quiet screen, or the screen never settled. `move`,
 `stable` and `resize` return theirs too; a plain `screenshot` has none.
 A `type` line carries the text it typed, in plain text, so type a password
 with `type_secret`: its line is `typesecret LOGIN`, which replays under
@@ -169,7 +173,7 @@ claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver -
 An agent that should leave a replayable test appends each `vdo` once the
 step has worked to `DIR/test.vdo`, under a `scale-down` line giving the
 server's `--scale-down` value (`scale-down auto` by default), and
-`vncdo -C DIR test.vdo` replays it with no model in the loop. The line of
-a step that passed `screenshot=false` has no wait, so add a `stable` after it
-if a later step needs its effect, even when the live run did without: `vncdo`
-leaves only its [`--delay`](vncdo.md#-delay) between commands.
+`vncdo -C DIR test.vdo` replays it with no model in the loop. A line
+without a `stable` does not wait; add one if a later step needs its effect,
+even when the live run did not: `vncdo` leaves only its
+[`--delay`](vncdo.md#-delay) between commands.

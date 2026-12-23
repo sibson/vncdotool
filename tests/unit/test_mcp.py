@@ -35,6 +35,7 @@ from vncdotool.mcp import (
     Config,
     MCPFactory,
     Session,
+    Shot,
     UsageError,
     build_server,
     describe_call,
@@ -109,30 +110,31 @@ class TestSession(unittest.TestCase):
         self.session = session_for(self.fake)
 
     def test_a_click_settles_and_returns_a_scaled_screenshot(self) -> None:
-        shot = self.session.click(10, 20, 1, 1, 0.5, True)
+        shot = self.session.act(lambda: self.session.click(10, 20, 1, 1), 0.5, True)
         self.assertIn(("mouseMove", 10, 20), self.fake.calls)
         self.assertIn(("mousePress", 1), self.fake.calls)
         self.assertIn(("stableScreen", 0.5, 60.0), self.fake.calls)
-        assert shot is not None
-        self.assertEqual((shot.width, shot.height, shot.scale_factor, shot.settled), (128, 96, 2, True))
+        assert isinstance(shot, Shot)
+        self.assertEqual((shot.width, shot.height, shot.scale_factor, shot.stable), (128, 96, 2, True))
 
     def test_a_triple_click_presses_three_times(self) -> None:
-        self.session.click(1, 1, 1, 3, 0.5, False)
+        self.session.click(1, 1, 1, 3)
         self.assertEqual(self.fake.calls.count(("mousePress", 1)), 3)
 
-    def test_settle_zero_does_not_wait(self) -> None:
-        self.assertIsNotNone(self.session.key("ctrl-c", 1, 0, True))
+    def test_stable_zero_does_not_wait(self) -> None:
+        shot = self.session.act(lambda: self.session.key("ctrl-c", 1), 0, True)
+        assert isinstance(shot, Shot)
+        self.assertIsNone(shot.stable)
         self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
 
-    def test_an_action_without_a_screenshot_does_not_wait(self) -> None:
-        self.assertIsNone(self.session.click(1, 1, 1, 1, 0.5, False))
-        self.assertIn(("mousePress", 1), self.fake.calls)
-        self.assertNotIn("stableScreen", [call[0] for call in self.fake.calls])
+    def test_stable_without_a_screenshot_waits_and_returns_no_image(self) -> None:
+        self.assertEqual(self.session.act(lambda: self.session.click(1, 1, 1, 1), 2.0), {"stable": True})
+        self.assertIn(("stableScreen", 2.0, 60.0), self.fake.calls)
 
     def test_an_action_nobody_waits_for_leaves_a_gap_before_the_next(self) -> None:
-        self.session.key("a", 1, 0.5, False)
+        self.session.act(lambda: self.session.key("a", 1))
         self.session.move(1, 1)
-        self.session.key("b", 1, 0.5, False)
+        self.session.act(lambda: self.session.key("b", 1))
         self.assertEqual(self.fake.calls[1:], [
             ("keyPress", "a"), ("pause", ACTION_GAP),
             ("mouseMove", 1, 1), ("pause", ACTION_GAP),
@@ -141,47 +143,47 @@ class TestSession(unittest.TestCase):
 
     def test_an_unknown_key_sends_nothing(self) -> None:
         with self.assertRaisesRegex(UnknownKeyError, r'^unknown key "Foo": '):
-            self.session.key("ctrl-Foo", 1, 0, False)
+            self.session.key("ctrl-Foo", 1)
         self.assertEqual(self.fake.calls, [])
 
-    def test_a_settle_wait_extends_the_timeout_only_while_it_runs(self) -> None:
-        self.session.key("a", 1, 2.0, True)
+    def test_a_stable_wait_extends_the_timeout_only_while_it_runs(self) -> None:
+        self.session.act(lambda: self.session.key("a", 1), 2.0, True)
         self.assertEqual(self.fake.timeouts_seen, [62.0 + PROXY_MARGIN])
         self.assertEqual(self.fake.timeout, 60.0 + PROXY_MARGIN)
 
-    def test_a_settle_that_times_out_keeps_the_action_and_says_so(self) -> None:
+    def test_a_stable_wait_that_times_out_keeps_the_action_and_says_so(self) -> None:
         self.fake.never_settles = True
-        shot = self.session.click(1, 1, 1, 1, 0.5, True)
-        assert shot is not None
-        self.assertIs(shot.settled, False)
+        shot = self.session.act(lambda: self.session.click(1, 1, 1, 1), 0.5, True)
+        assert isinstance(shot, Shot)
+        self.assertIs(shot.stable, False)
         self.assertIn(("mousePress", 1), self.fake.calls)
 
     def test_a_drag_presses_drags_and_releases(self) -> None:
-        self.session.drag(1, 2, 11, 12, 1, 0, False)
+        self.session.drag(1, 2, 11, 12, 1)
         self.assertEqual(
             self.fake.calls[1:],
-            [("mouseMove", 1, 2), ("mouseDown", 1), ("mouseDrag", 11, 12), ("mouseUp", 1), ("pause", ACTION_GAP)],
+            [("mouseMove", 1, 2), ("mouseDown", 1), ("mouseDrag", 11, 12), ("mouseUp", 1)],
         )
 
     def test_a_key_count_presses_that_many_times(self) -> None:
-        self.session.key("right", 3, 0, False)
-        self.assertEqual(self.fake.calls[1:], [("keyPress", "right")] * 3 + [("pause", ACTION_GAP)])
+        self.session.key("right", 3)
+        self.assertEqual(self.fake.calls[1:], [("keyPress", "right")] * 3)
 
     def test_typed_text_presses_named_keys_for_newline_and_minus(self) -> None:
-        self.session.type_("a-\n", 0, False)
+        self.session.type_("a-\n")
         presses = [call[1] for call in self.fake.calls if call[0] == "keyPress"]
         self.assertEqual(presses, ["a", "minus", "enter"])
 
     def test_a_secret_is_typed_by_name(self) -> None:
         session = session_for(self.fake, secrets=Secrets(values={"LOGIN": "hunter2"}))
-        session.type_secret("LOGIN", 0, False)
-        self.assertEqual(self.fake.calls[1:], [("typeSecret", "hunter2"), ("pause", ACTION_GAP)])
+        session.type_secret("LOGIN")
+        self.assertEqual(self.fake.calls[1:], [("typeSecret", "hunter2")])
 
     def test_an_undeclared_secret_connects_to_nothing(self) -> None:
         connect = mock.Mock()
         session = Session(Config(secrets=Secrets(values={"DB": "x"})), connect=connect)
         with self.assertRaisesRegex(SecretError, "^no secret 'LOGIN' was declared"):
-            session.type_secret("LOGIN", 0, False)
+            session.type_secret("LOGIN")
         connect.assert_not_called()
 
     def test_a_region_shot_is_scaled_back(self) -> None:
@@ -199,19 +201,23 @@ class TestSession(unittest.TestCase):
 
 
 BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
-    "scroll_sideways": lambda session: session.scroll(1, 1, "sideways", 1, 0, False),
-    "scroll_no_notches": lambda session: session.scroll(1, 1, "up", 0, 0, False),
-    "click_four_times": lambda session: session.click(1, 1, 1, 4, 0, False),
-    "click_button_zero": lambda session: session.click(1, 1, 0, 1, 0, False),
-    "click_wheel_button": lambda session: session.click(1, 1, 4, 1, 0, False),
-    "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0, 0, False),
-    "key_no_presses": lambda session: session.key("a", 0, 0, False),
+    "scroll_sideways": lambda session: session.scroll(1, 1, "sideways", 1),
+    "scroll_no_notches": lambda session: session.scroll(1, 1, "up", 0),
+    "click_four_times": lambda session: session.click(1, 1, 1, 4),
+    "click_button_zero": lambda session: session.click(1, 1, 0, 1),
+    "click_wheel_button": lambda session: session.click(1, 1, 4, 1),
+    "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0),
+    "stable_negative": lambda session: session.stable(-1, None),
+    "stable_nan": lambda session: session.stable(float("nan"), None),
+    "action_stable_negative": lambda session: session.act(lambda: session.key("a", 1), -1),
+    "action_stable_nan": lambda session: session.act(lambda: session.key("a", 1), float("nan")),
+    "key_no_presses": lambda session: session.key("a", 0),
     "shot_three_numbers": lambda session: session.shot([1, 2, 3]),
     "stable_three_numbers": lambda session: session.stable(1.0, [1, 2, 3]),
     "move_negative": lambda session: session.move(-1, 5),
-    "click_past_the_right_edge": lambda session: session.click(128, 5, 1, 1, 0, False),
-    "drag_ending_below_the_screen": lambda session: session.drag(1, 1, 5, 96, 1, 0, False),
-    "scroll_negative": lambda session: session.scroll(5, -3, "up", 1, 0, False),
+    "click_past_the_right_edge": lambda session: session.click(128, 5, 1, 1),
+    "drag_ending_below_the_screen": lambda session: session.drag(1, 1, 5, 96, 1),
+    "scroll_negative": lambda session: session.scroll(5, -3, "up", 1),
 }
 
 
@@ -314,14 +320,16 @@ class TestSave(unittest.TestCase):
 
 
 VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
-    "click": ("click", {"x": 64, "y": 40}, "click 1 64 40 stable 0.5"),
-    "double_click": ("click", {"x": 5, "y": 6, "button": 3, "count": 2}, "dclick 3 5 6 stable 0.5"),
-    "triple_click": ("click", {"x": 5, "y": 6, "count": 3, "settle": 0}, "dclick 1 5 6 click 1"),
+    "click": ("click", {"x": 64, "y": 40}, "click 1 64 40"),
+    "click_with_a_screenshot": ("click", {"x": 64, "y": 40, "screenshot": True}, "click 1 64 40 stable 0.5"),
+    "double_click": ("click", {"x": 5, "y": 6, "button": 3, "count": 2}, "dclick 3 5 6"),
+    "triple_click": ("click", {"x": 5, "y": 6, "count": 3, "screenshot": True, "stable": 0},
+                     "dclick 1 5 6 click 1"),
     "move": ("move", {"x": 7, "y": 8}, "move 7 8"),
-    "scroll": ("scroll", {"x": 1, "y": 2, "direction": "down"}, "scroll down 3 1 2 stable 0.5"),
-    "key": ("key", {"combo": "ctrl-c", "settle": 1.5}, "key ctrl-c stable 1.5"),
-    "type": ("type", {"text": "it's #1\r\n", "settle": 0}, "type 'it'\"'\"'s #1\n'"),
-    "type_secret": ("type_secret", {"name": "LOGIN"}, "typesecret LOGIN stable 0.5"),
+    "scroll": ("scroll", {"x": 1, "y": 2, "direction": "down"}, "scroll down 3 1 2"),
+    "key": ("key", {"combo": "ctrl-c", "stable": 1.5}, "key ctrl-c stable 1.5"),
+    "type": ("type", {"text": "it's #1\r\n"}, "type 'it'\"'\"'s #1\n'"),
+    "type_secret": ("type_secret", {"name": "LOGIN"}, "typesecret LOGIN"),
     "stable": ("stable", {"seconds": 2.0}, "stable 2"),
     "stable_region": ("stable", {"seconds": 1.0, "region": [1, 2, 3, 4]}, "rstable 1 1 2 3 4"),
     "resize": ("resize", {"width": 800, "height": 600}, "resize 800 600"),
@@ -338,6 +346,32 @@ class ReturnsItsVdoLine:
                                (self.tool, self.arguments))
         self.assertFalse(called.is_error, called.content)
         self.assertEqual(json.loads(called.content[-1].text)["vdo"], self.line)
+
+
+ACTING_TOOLS: dict[str, dict[str, Any]] = {
+    "click": {"x": 1, "y": 2},
+    "drag": {"x1": 1, "y1": 2, "x2": 3, "y2": 4},
+    "scroll": {"x": 1, "y": 2, "direction": "up"},
+    "type": {"text": "a"},
+    "type_secret": {"name": "LOGIN"},
+    "key": {"combo": "a"},
+}
+
+
+class TakesStableAndScreenshot:
+    tool: str
+    arguments: dict[str, Any]
+
+    def test_it_waits_as_long_as_asked_then_returns_a_screenshot(self) -> None:
+        fake = FakeClient()
+        _, called = call_tools(session_for(fake, secrets=Secrets(values={"LOGIN": "x"})),
+                               (self.tool, {**self.arguments, "screenshot": True, "stable": 2}))
+        self.assertFalse(called.is_error, called.content)
+        self.assertIn(("stableScreen", 2, 60.0), fake.calls)
+        self.assertEqual([content.type for content in called.content], ["image", "text"])
+        summary = json.loads(called.content[-1].text)
+        self.assertIs(summary["stable"], True)
+        self.assertTrue(summary["vdo"].endswith(" stable 2"), summary["vdo"])
 
 
 class TestErrors(unittest.TestCase):
@@ -437,30 +471,29 @@ class TestServer(unittest.TestCase):
     def test_an_unsettled_action_leaves_the_stable_wait_out_of_its_line(self) -> None:
         fake = FakeClient()
         fake.never_settles = True
-        _, clicked = call_tools(session_for(fake), ("key", {"combo": "a"}))
-        summary = json.loads(clicked.content[-1].text)
-        self.assertEqual((summary["settled"], summary["vdo"]), (False, "key a"))
+        _, pressed = call_tools(session_for(fake), ("key", {"combo": "a", "stable": 1}))
+        self.assertEqual([json.loads(content.text) for content in pressed.content], [{"stable": False, "vdo": "key a"}])
 
-    def test_an_action_without_a_screenshot_leaves_the_stable_wait_out_of_its_line(self) -> None:
-        _, pressed = call_tools(session_for(FakeClient()), ("key", {"combo": "a", "screenshot": False}))
+    def test_an_action_returns_only_its_line_by_default(self) -> None:
+        _, pressed = call_tools(session_for(FakeClient()), ("key", {"combo": "a"}))
         self.assertEqual([json.loads(content.text) for content in pressed.content], [{"vdo": "key a"}])
 
     def test_a_drag_line_is_the_cli_drag_recipe(self) -> None:
-        _, dragged = call_tools(session_for(FakeClient()), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12, "settle": 0}))
+        _, dragged = call_tools(session_for(FakeClient()), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12}))
         self.assertEqual(json.loads(dragged.content[-1].text)["vdo"], "mousedown 1 1 2 drag 11 12 mouseup 1")
 
     def test_a_key_line_carries_its_count_only_when_repeated(self) -> None:
         _, once, many = call_tools(
             session_for(FakeClient()),
-            ("key", {"combo": "right", "settle": 0}),
-            ("key", {"combo": "right", "count": 50, "settle": 0}),
+            ("key", {"combo": "right"}),
+            ("key", {"combo": "right", "count": 50}),
         )
         self.assertEqual(json.loads(once.content[-1].text)["vdo"], "key right")
         self.assertEqual(json.loads(many.content[-1].text)["vdo"], "key right 50")
 
     def test_a_typed_line_reads_back_as_the_text_through_the_script_lexer(self) -> None:
         text = "it's #1\n\"quoted\"\ttab"
-        _, typed = call_tools(session_for(FakeClient()), ("type", {"text": text, "settle": 0}))
+        _, typed = call_tools(session_for(FakeClient()), ("type", {"text": text}))
         lex = shlex.shlex(json.loads(typed.content[-1].text)["vdo"], posix=True)
         lex.whitespace_split = True
         self.assertEqual(list(lex), ["type", text])
@@ -473,9 +506,9 @@ class TestServer(unittest.TestCase):
             logging.getLogger().debug("marker")
             listed, typed, undeclared, lost = call_tools(
                 session,
-                ("type_secret", {"name": "LOGIN"}),
+                ("type_secret", {"name": "LOGIN", "screenshot": True}),
                 ("type_secret", {"name": "ADMIN"}),
-                ("type_secret", {"name": "LOGIN", "screenshot": False}),
+                ("type_secret", {"name": "LOGIN"}),
             )
         fake.typeSecret.assert_called_with("hunter2")
         texts = [content.text for result in (typed, undeclared, lost) for content in result.content
@@ -490,9 +523,9 @@ class TestServer(unittest.TestCase):
     def test_an_unsettled_action_is_not_a_tool_error(self) -> None:
         fake = FakeClient()
         fake.never_settles = True
-        _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1}))
+        _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1, "screenshot": True}))
         self.assertFalse(clicked.is_error)
-        self.assertIs(json.loads(clicked.content[1].text)["settled"], False)
+        self.assertIs(json.loads(clicked.content[1].text)["stable"], False)
 
     def test_a_usage_error_is_a_tool_error_naming_the_call(self) -> None:
         _, result = call_tools(session_for(FakeClient()), ("scroll", {"x": 1, "y": 1, "direction": "sideways"}))
@@ -565,7 +598,7 @@ class TestServer(unittest.TestCase):
         session.client()
         first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop") as drop:
-            session.key("a", 1, 0, False)
+            session.key("a", 1)
         drop.assert_called_once_with(first)
         self.assertNotIn(("keyPress", "a"), first.calls)
         self.assertIn(("keyPress", "a"), second.calls)
@@ -574,20 +607,29 @@ class TestServer(unittest.TestCase):
         first, second = FakeClient(), FakeClient()
         clients = [first, second]
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
-        session.key("a", 1, 0.5, False)
+        session.act(lambda: session.key("a", 1))
         first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop") as drop:
             with self.assertRaisesRegex(ConnectionLostError, "may not have reached the server"):
-                session.key("b", 1, 0.5, False)
-            session.key("c", 1, 0.5, False)
+                session.act(lambda: session.key("b", 1))
+            session.act(lambda: session.key("c", 1))
         drop.assert_called_once_with(first)
         self.assertEqual([call for call in second.calls if call[0] == "keyPress"], [("keyPress", "c")])
 
-    def test_a_connection_lost_before_the_settle_wait_is_reported(self) -> None:
+    def test_a_stable_wait_does_not_vouch_for_the_action_before_it(self) -> None:
+        fake = FakeClient()
+        session = session_for(fake)
+        self.assertEqual(session.act(lambda: session.key("a", 1), 0.5), {"stable": True})
+        fake.factory.lost = True
+        with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
+            session.act(lambda: session.key("b", 1))
+
+    def test_a_connection_lost_before_the_stable_wait_is_reported(self) -> None:
         fake = FakeClient()
         fake.keyPress = mock.Mock(side_effect=lambda key: setattr(fake.factory, "lost", True))
+        session = session_for(fake)
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
-            session_for(fake).key("a", 1, 0.5, True)
+            session.act(lambda: session.key("a", 1), 0.5, True)
 
     def test_a_connection_lost_after_a_move_is_reported(self) -> None:
         fake = FakeClient()
@@ -595,39 +637,39 @@ class TestServer(unittest.TestCase):
         session.move(1, 1)
         fake.factory.lost = True
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
-            session.key("a", 1, 0.5, False)
+            session.act(lambda: session.key("a", 1))
 
     def test_a_resize_does_not_vouch_for_the_action_before_it(self) -> None:
         first, second = FakeClient(), FakeClient()
         clients = [first, second]
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
-        session.key("a", 1, 0.5, False)
+        session.act(lambda: session.key("a", 1))
         session.resize(256, 192)
         first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
-            session.key("b", 1, 0.5, False)
+            session.act(lambda: session.key("b", 1))
 
     def test_a_forgotten_session_leaves_nothing_unconfirmed_for_the_next(self) -> None:
         clients = [FakeClient(), FakeClient(), FakeClient()]
         first, second, third = clients
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
-        session.key("a", 1, 0.5, False)
+        session.act(lambda: session.key("a", 1))
         with mock.patch("vncdotool.mcp.drop"):
             session.forget()
             session.client()
             second.factory.lost = True
-            session.key("b", 1, 0.5, False)
+            session.act(lambda: session.key("b", 1))
         self.assertIn(("keyPress", "b"), third.calls)
 
     def test_a_connection_lost_after_a_screenshot_is_reopened_without_an_error(self) -> None:
         first, second = FakeClient(), FakeClient()
         clients = [first, second]
         session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
-        session.key("a", 1, 0.5, False)
+        session.act(lambda: session.key("a", 1))
         session.shot()
         first.factory.lost = True
         with mock.patch("vncdotool.mcp.drop"):
-            session.key("b", 1, 0.5, False)
+            session.act(lambda: session.key("b", 1))
         self.assertIn(("keyPress", "b"), second.calls)
 
     def test_a_call_the_proxy_gave_up_on_reconnects(self) -> None:
@@ -642,11 +684,11 @@ class TestServer(unittest.TestCase):
         drop.assert_called_once_with(first)
         self.assertFalse(worked.is_error)
 
-    def test_a_settle_the_proxy_gave_up_on_is_an_error_not_unsettled(self) -> None:
+    def test_a_stable_wait_the_proxy_gave_up_on_is_an_error_not_unsettled(self) -> None:
         fake = FakeClient()
         fake.stableScreen = mock.Mock(side_effect=proxy_timeout())
         with mock.patch("vncdotool.mcp.drop"):
-            _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1}))
+            _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1, "screenshot": True}))
         self.assertTrue(clicked.is_error)
         self.assertEqual(json.loads(clicked.content[0].text)["kind"], "TIMEOUT")
 
@@ -692,6 +734,10 @@ def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: 
     for name, (tool, arguments, line) in VDO_LINES.items():
         case = type(f"TestVdoLine_{name}", (ReturnsItsVdoLine, unittest.TestCase),
                     {"tool": tool, "arguments": arguments, "line": line})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    for tool, arguments in ACTING_TOOLS.items():
+        case = type(f"TestActing_{tool}", (TakesStableAndScreenshot, unittest.TestCase),
+                    {"tool": tool, "arguments": arguments})
         tests.addTests(loader.loadTestsFromTestCase(case))
     return tests
 

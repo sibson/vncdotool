@@ -183,7 +183,7 @@ SHELL_ALLOW = ["vncdo *", "VNCDOTOOL_PASSWORD=* vncdo *", "ls *", "cd *", "mkdir
 
 EXIT_STATUS = re.compile(r'(?i)(?:exit code|exit=|exit_status"?:)\s*(\d+)')
 ERROR_KIND = re.compile(r'"kind": "([A-Z_]+)"')
-UNSETTLED = re.compile(r'"settled": false')
+UNSETTLED = re.compile(r'"(?:stable|settled)": false')
 RUNS_VNCDO = re.compile(r'(?:^|&&|\|\||;|\n)\s*(?:\w+=\S*\s+)*(?:\S*/)?vncdo\s')
 KIND_STATUS = {"USAGE": 2, "AUTHENTICATION_FAILED": 3, "CONNECTION_FAILED": 10, "CONNECTION_LOST": 11,
                "PROTOCOL_ERROR": 20, "COMMAND_FAILED": 30, "TIMEOUT": 40}
