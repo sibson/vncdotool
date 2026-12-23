@@ -20,6 +20,6 @@ marks a change users will notice that does not break what worked.
 
 Wrap lines however you like; they are joined into one line and a leading `- `
 is added for you. `make release-preview` shows every fragment as the
-release notes will have it. `make release` writes them into `CHANGELOG.md`
+release notes will have it. The release PR writes them into `CHANGELOG.md`
 under the new version, sorted by file name, and deletes them in the release
 commit.

@@ -42,7 +42,7 @@ install, upgrading, history and contributing pages around them.
 ## Breaking changes
 
 A breaking change gets a one-line `[BREAKING]` changelog fragment and a
-heading in `upgrading.md` under `## Unreleased`, which `make release`
+heading in `upgrading.md` under `## Unreleased`, which the release PR
 renames to the version. The fragment says in one sentence what broke and
 ends "see Upgrading"; the heading holds what to do, with an example where the
 fix is not a one-word rename. The fragment carries no URL: a changelog line
