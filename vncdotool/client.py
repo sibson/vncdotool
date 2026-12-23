@@ -96,9 +96,11 @@ class _StableWatch:
     """Bookkeeping for one :meth:`VNCDoToolClient.stableScreen` call.
 
     Waits for a trailing window of ``seconds`` in which no framebuffer update
-    moved the screen further than ``fuzz`` from the frame before it.  See
-    ``specs/screen-stability.md``.
+    moved the screen further than ``fuzz`` since the last change, a blinking
+    text cursor aside.
     """
+
+    LARGEST_CURSOR_IN_PIXELS = (32, 64)
 
     def __init__(
         self,
@@ -114,6 +116,7 @@ class _StableWatch:
         self.blur = blur
         self.render = render
         self.baseline: Image.Image | None = None
+        self.before_baseline: Image.Image | None = None
         self.settled: Deferred = Deferred(client._cancelRefresh)
         self.timer: Any = None
 
@@ -142,14 +145,29 @@ class _StableWatch:
         if self.settled.called:
             return
         frame = self.render()
-        if self.baseline is None or self._changed(frame):
+        if self.baseline is None:
             self.baseline = frame
             self._restart()
+        else:
+            changed = self._changedBox(self.baseline, frame)
+            if changed:
+                if self._contentChanged(changed, self.baseline, frame):
+                    self._restart()
+                self.before_baseline, self.baseline = self.baseline, frame
         self._request(incremental=True)
 
-    def _changed(self, frame: Image.Image) -> bool:
-        assert self.baseline is not None
-        return not imagematch.matches(frame, self.baseline, self.fuzz, self.blur)
+    def _changedBox(self, old: Image.Image, new: Image.Image) -> imagematch.Box | None:
+        return imagematch.changed_box(new, old, self.fuzz, self.blur)
+
+    def _contentChanged(self, box: imagematch.Box, old: Image.Image, new: Image.Image) -> bool:
+        width, height = box[2] - box[0], box[3] - box[1]
+        max_width, max_height = self.LARGEST_CURSOR_IN_PIXELS
+        if self.before_baseline is None or width > max_width or height > max_height:
+            return True
+        fading_bar = height >= 3 * width
+        if fading_bar:
+            return self._changedBox(self.before_baseline, old) != box
+        return bool(self._changedBox(self.before_baseline, new))
 
     def _restart(self) -> None:
         if self.timer is not None and self.timer.active():
@@ -598,19 +616,21 @@ class VNCDoToolClient(rfb.RFBClient):
     ) -> Deferred:
         """Wait until the display stops changing
 
+        A blinking text cursor does not count as change.
+
         :param seconds: length of the trailing window during which the screen
             must not have changed.  The call takes at least this long, and
             longer whenever an update restarts the window.
-        :param fuzz: how far any one pixel may sit from where it was in the
-            previous frame and still count as unchanged, on the scale
-            :meth:`expectScreen` takes, and with the same default.
+        :param fuzz: how far any one pixel may drift since the last change and
+            still count as unchanged, on the scale :meth:`expectScreen` takes.
+            The default is 0.
         :param blur: blur both frames by this radius before comparing.
         :param timeout: fail with :class:`TimeoutError` if the screen has not
             settled this many seconds after ``seconds`` could first have elapsed.
         """
         log.debug("stableScreen %f", seconds)
         d = _StableWatch(
-            self, seconds, self._fuzz(fuzz), self._blur(blur), self.renderScreen
+            self, seconds, self._stableFuzz(fuzz), self._blur(blur), self.renderScreen
         ).start()
         return self._withTimeout(d, _past(seconds, timeout), f"stable {seconds:g}: never settled")
 
@@ -631,7 +651,7 @@ class VNCDoToolClient(rfb.RFBClient):
         d = _StableWatch(
             self,
             seconds,
-            self._fuzz(fuzz),
+            self._stableFuzz(fuzz),
             self._blur(blur),
             partial(self.renderRegion, x, y, w, h),
         ).start()
@@ -667,6 +687,9 @@ class VNCDoToolClient(rfb.RFBClient):
             return imagematch.fuzz_for_format(self.pixel_format)
         except pixelformat.UnsupportedPixelFormat:
             return 0
+
+    def _stableFuzz(self, fuzz: int | None) -> int:
+        return (self.fuzz if fuzz is None else fuzz) or 0
 
     def _blur(self, blur: int | None) -> int:
         return self.blur if blur is None else blur

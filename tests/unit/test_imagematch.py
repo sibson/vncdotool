@@ -25,6 +25,30 @@ def quantized(image: Image.Image, tolerance: tuple[int, int, int]) -> Image.Imag
     return Image.merge("RGB", bands)
 
 
+class TestChangedBox(unittest.TestCase):
+    def test_identical_screens_have_none(self) -> None:
+        screen = solid((123, 45, 67))
+        self.assertIsNone(imagematch.changed_box(screen, screen.copy(), 0))
+
+    def test_covers_the_pixels_that_differ(self) -> None:
+        screen = solid((0, 0, 0))
+        self.assertEqual(imagematch.changed_box(patched(screen, (9, 9, 9)), screen, 0), (8, 8, 10, 10))
+
+    def test_leaves_out_pixels_within_the_fuzz(self) -> None:
+        screen = solid((0, 0, 0))
+        noisy = solid((2, 2, 2))
+        self.assertIsNone(imagematch.changed_box(noisy, screen, 5))
+        self.assertEqual(imagematch.changed_box(patched(noisy, (200, 200, 200)), screen, 5), (8, 8, 10, 10))
+
+    def test_grows_by_the_blur(self) -> None:
+        screen = solid((0, 0, 0))
+        self.assertEqual(imagematch.changed_box(patched(screen, (255, 255, 255)), screen, 0, 1), (7, 7, 11, 11))
+
+    def test_is_the_whole_screen_when_the_size_changed(self) -> None:
+        wider = solid((0, 0, 0), (40, 30))
+        self.assertEqual(imagematch.changed_box(wider, solid((0, 0, 0)), 0), (0, 0, 40, 30))
+
+
 class TestWorstDelta(unittest.TestCase):
     def test_identical_screens_are_zero_apart(self) -> None:
         screen = solid((123, 45, 67))
@@ -139,7 +163,7 @@ class FormatFuzz:
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object) -> unittest.TestSuite:
     suite = unittest.TestSuite()
-    for case in (TestWorstDelta, TestMatches, TestBoundForChannels):
+    for case in (TestChangedBox, TestWorstDelta, TestMatches, TestBoundForChannels):
         suite.addTests(loader.loadTestsFromTestCase(case))
     for name in sorted(pixelformat.PIXEL_FORMATS):
         built = type(f"TestFuzzFor_{name}", (FormatFuzz, unittest.TestCase), {"name": name})

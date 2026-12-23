@@ -1525,13 +1525,7 @@ class TestScreenSharingInputWait(TestCase):
         self.assertEqual(self.sent(), b"")
 
 
-class TestStableScreen(TestCase):
-    """`stable` waits out a window in which nothing changed.
-
-    A `Clock` stands in for the reactor so the window can be advanced without
-    running one.
-    """
-
+class ClockedClient(TestCase):
     def setUp(self) -> None:
         self.clock = Clock()
         patcher = mock.patch("vncdotool.client.reactor", self.clock)
@@ -1543,6 +1537,14 @@ class TestStableScreen(TestCase):
         self.client.factory = mock.Mock()
         self.client.framebufferUpdateRequest = mock.Mock()
         self.client.screen = Image.new("RGB", (4, 4), "black")
+
+
+class TestStableScreen(ClockedClient):
+    """`stable` waits out a window in which nothing changed.
+
+    A `Clock` stands in for the reactor so the window can be advanced without
+    running one.
+    """
 
     def waitStable(self, seconds, fuzz, region=None):
         d = (
@@ -1592,7 +1594,7 @@ class TestStableScreen(TestCase):
         failed: list = []
         self.client.stableScreen(1.0, 0, timeout=1.5).addErrback(failed.append)
 
-        for colour in ("white", "black", "white", "black"):
+        for colour in ("white", "red", "blue", "black"):
             self.clock.advance(0.5)
             self.paint(colour)
         assert failed == []
@@ -1685,20 +1687,104 @@ class TestStableScreen(TestCase):
         assert len(fired) == 1
 
 
-class TestWaitTimeout(TestCase):
+class TestStablePastATextCursor(ClockedClient):
+    BAR = (40, 20, 42, 33)
+    CELL = (40, 20, 48, 36)
 
     def setUp(self) -> None:
-        self.clock = Clock()
-        patcher = mock.patch("vncdotool.client.reactor", self.clock)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        super().setUp()
+        self.client.screen = Image.new("RGB", (200, 100), "white")
+        self.settled: list = []
 
-        self.client = VNCDoToolClient()
-        self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock()
-        self.client.framebufferUpdateRequest = mock.Mock()
-        self.client.screen = Image.new("RGB", (4, 4), "black")
+    def fill(self, box, colour) -> None:
+        assert self.client.screen is not None
+        self.client.screen.paste(colour, box)
+        self.client.commitUpdate([(0, 0, 200, 100)])
 
+    def settles_during(self, box, colours, step=0.4, fuzz=0) -> bool:
+        self.client.stableScreen(1.0, fuzz).addCallback(self.settled.append)
+        for colour in colours:
+            self.clock.advance(step)
+            self.fill(box, colour)
+        return bool(self.settled)
+
+    def test_settles_past_a_bar_that_fades(self) -> None:
+        fade = [(level, level, level) for level in range(240, 0, -30)]
+        assert self.settles_during(self.BAR, fade)
+
+    def test_settles_past_a_block_that_blinks(self) -> None:
+        assert self.settles_during(self.CELL, ["black", "white"] * 3)
+
+    def test_settles_past_an_underline_that_blinks(self) -> None:
+        assert self.settles_during((40, 34, 48, 36), ["black", "white"] * 3)
+
+    def test_settles_past_a_blink_that_varies_within_the_fuzz(self) -> None:
+        blink = ["black", (254, 254, 254), (2, 2, 2), "white", (1, 1, 1), (253, 253, 253)]
+        assert self.settles_during(self.CELL, blink, fuzz=5)
+
+    def test_settles_past_a_cursor_in_a_region(self) -> None:
+        self.client.stableRegion(1.0, 30, 10, 60, 60, 0).addCallback(self.settled.append)
+        for colour in ["black", "white"] * 3:
+            self.clock.advance(0.4)
+            self.fill(self.CELL, colour)
+        assert self.settled == [self.client]
+
+    def test_waits_for_a_spinner(self) -> None:
+        assert not self.settles_during(self.CELL, ["red", "green", "blue", "black"] * 3)
+
+    def test_waits_for_a_spinner_drawn_where_a_cursor_blinked(self) -> None:
+        assert not self.settles_during(self.CELL, ["black", "white", "black"], step=0.2)
+        for colour in ["red", "green", "blue", "black"] * 3:
+            self.clock.advance(0.4)
+            self.fill(self.CELL, colour)
+        assert self.settled == []
+
+    def test_any_change_counts_in_16_bit_colour(self) -> None:
+        self.client.pixel_format = PIXEL_FORMATS["rgb565"]
+        self.client.stableScreen(1.0).addCallback(self.settled.append)
+
+        self.clock.advance(0.9)
+        self.fill((100, 60, 180, 76), (248, 252, 248))
+        self.clock.advance(0.9)
+        assert self.settled == []
+
+    def test_waits_for_a_blink_larger_than_a_character(self) -> None:
+        assert not self.settles_during((40, 20, 100, 36), ["black", "white"] * 4)
+
+    def test_waits_for_a_bar_taller_than_a_cursor(self) -> None:
+        assert not self.settles_during((40, 10, 48, 90), ["black", "white"] * 4)
+
+    def test_waits_for_text_still_being_typed(self) -> None:
+        self.client.stableScreen(1.0, 0).addCallback(self.settled.append)
+        for column in range(6):
+            self.clock.advance(0.4)
+            self.fill((column * 10, 20, column * 10 + 3, 33), "black")
+
+        self.clock.advance(0.9)
+        assert self.settled == []
+        self.clock.advance(0.2)
+        assert self.settled == [self.client]
+
+    def test_waits_for_a_change_beside_a_blinking_cursor(self) -> None:
+        assert not self.settles_during(self.BAR, ["black", "white"], step=0.3)
+        self.fill((100, 60, 108, 76), "black")
+
+        self.clock.advance(0.9)
+        assert self.settled == []
+        self.clock.advance(0.2)
+        assert self.settled == [self.client]
+
+    def test_waits_for_a_change_drawn_over_the_cursor(self) -> None:
+        assert not self.settles_during(self.BAR, ["black", "white"], step=0.3)
+        self.fill((0, 0, 120, 80), "grey")
+
+        self.clock.advance(0.9)
+        assert self.settled == []
+        self.clock.advance(0.2)
+        assert self.settled == [self.client]
+
+
+class TestWaitTimeout(ClockedClient):
     def outcome(self, d):
         fired: list = []
         d.addBoth(fired.append)
@@ -1758,7 +1844,7 @@ class TestWaitTimeout(TestCase):
     def test_a_region_that_never_settles_names_rstable(self) -> None:
         fired = self.outcome(self.client.stableRegion(1.0, 0, 0, 2, 2, 0, timeout=1.0))
 
-        for colour in ("white", "black", "white"):
+        for colour in ("white", "red", "blue"):
             self.clock.advance(0.6)
             assert self.client.screen is not None
             self.client.screen.paste(Image.new("RGB", (2, 2), colour))

@@ -40,7 +40,7 @@ flowchart TD
 | `messages/` | One handler per server message other than FramebufferUpdate. |
 | `rfb.py` | `RFBClient`: the protocol state machine and the hooks subclasses override. Vendored. |
 | `client.py` | `VNCDoToolClient` and its factory: framebuffer, commands, waits, scaling, dialects, errors. |
-| `imagematch.py` | Whether two images are the same screen. |
+| `imagematch.py` | Whether two images are the same screen, and where they differ. |
 | `api.py` | Blocking facade over the reactor for non-Twisted callers. |
 | `secret.py` | Where a declared secret's value comes from: environment, file, keychain or command. |
 | `capture.py` | Capture archives. No Twisted. |

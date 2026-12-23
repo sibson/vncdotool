@@ -28,6 +28,14 @@ From Python the `incremental` argument of `refreshScreen`, `captureScreen`
 and `captureRegion` stays, since one connection there spans many calls; see
 [Incremental Refreshes](library.md#incremental-refreshes).
 
+### stable ignores a blinking text cursor
+
+`stable`, `rstable`, `stableScreen` and `stableRegion` return once only a text
+cursor is still blinking. They also start the wait again for any change in
+16-bit colour (`--pixel-format rgb565`), where they used to allow a fuzz of 8.
+A script needs no change. To allow small differences there again, pass the
+fuzz yourself: `stable 1 8`.
+
 ### mouseDrag's step counts steps
 
 `VNCDoToolClient.mouseDrag(x, y, step)` used to move `step` pixels at a
