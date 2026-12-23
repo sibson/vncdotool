@@ -27,7 +27,7 @@ from types import TracebackType
 from twisted.internet import protocol, reactor
 from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.error import CannotListenError, ConnectError, ConnectionClosed, DNSLookupError
-from twisted.internet.interfaces import IConnector, IDelayedCall
+from twisted.internet.interfaces import IConnector, IDelayedCall, IListeningPort
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
@@ -667,15 +667,22 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     return factory
 
 
-def build_proxy(options: argparse.Namespace) -> VNCLoggingServerFactory:
+def listen(
+    options: argparse.Namespace, parser: argparse.ArgumentParser, factory: protocol.ServerFactory
+) -> IListeningPort:
+    try:
+        return reactor.listenTCP(options.listen, factory, interface=options.bind)
+    except CannotListenError as exc:
+        where = format_address(options.bind, options.listen, sep="::")
+        parser.error(f"cannot listen on {where}: {exc.socketError.strerror}")
+
+
+def build_proxy(options: argparse.Namespace, parser: argparse.ArgumentParser) -> VNCLoggingServerFactory:
     factory = VNCLoggingServerFactory(options.host, int(options.port))
     factory.password_required = options.password_required
     factory.server_address = options.server
     factory.address_family = options.address_family
-    port = reactor.listenTCP(
-        options.listen, cast(protocol.ServerFactory, factory), interface=options.bind
-    )
-    address = port.getHost()
+    address = listen(options, parser, cast(protocol.ServerFactory, factory)).getHost()
     assert isinstance(address, (IPv4Address, IPv6Address))
     factory.listen_port = address.port
 
@@ -970,11 +977,7 @@ def vnclog() -> None:
         except ValueError as exc:
             parser.error(f"--viewer: {exc}")
 
-    try:
-        factory = build_proxy(options)
-    except CannotListenError as exc:
-        where = format_address(options.bind, options.listen, sep="::")
-        parser.error(f"cannot listen on {where}: {exc.socketError.strerror}")
+    factory = build_proxy(options, parser)
     # stderr, because stdout may carry the recorded session (OUTPUT of `-`)
     print(
         f"accepting connections on {format_address(options.bind, factory.listen_port, sep='::')}",
@@ -1390,7 +1393,7 @@ def vncdo_replay() -> None:
         client_timeout=options.client_timeout,
         forever=options.forever,
     )
-    reactor.listenTCP(options.listen, factory, interface=options.bind)
+    listen(options, parser, factory)
     log.info("listening on %s", format_address(options.bind, options.listen, sep="::"))
     reactor.run()
 

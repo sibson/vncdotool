@@ -1607,12 +1607,6 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
     def test_bind_reaches_the_proxy(self) -> None:
         assert self.parse(['--bind', '0.0.0.0', '-']).bind == '0.0.0.0'
 
-    def test_an_address_that_cannot_be_bound_is_a_usage_error(self) -> None:
-        self.build_proxy.side_effect = CannotListenError(
-            '10.255.255.1', 5902, OSError(49, "Can't assign requested address"))
-        assert "cannot listen on 10.255.255.1::5902: Can't assign requested address" in self.usage_error(
-            ['--bind', '10.255.255.1', '-'])
-
 
 class TestVnclogListenAddress(unittest.TestCase):
     def test_build_proxy_listens_on_the_bind_address(self) -> None:
@@ -1622,7 +1616,7 @@ class TestVnclogListenAddress(unittest.TestCase):
         )
         with mock.patch('vncdotool.command.reactor') as reactor:
             reactor.listenTCP.return_value.getHost.return_value = IPv4Address('TCP', '127.0.0.1', 5902)
-            command.build_proxy(options)
+            command.build_proxy(options, argparse.ArgumentParser())
 
         reactor.listenTCP.assert_called_once()
         self.assertEqual(reactor.listenTCP.call_args.kwargs, {'interface': '127.0.0.1'})
@@ -1654,6 +1648,12 @@ class TestVncdoReplayArgumentParsing(CLIParsingTestCase):
         options = self.factory.call_args.kwargs
         assert options['forever'] is True
         assert command.reactor.listenTCP.call_args.args[0] == 5999
+
+    def test_an_address_that_cannot_be_bound_is_a_usage_error(self) -> None:
+        command.reactor.listenTCP.side_effect = CannotListenError(
+            '10.255.255.1', 5999, OSError(49, "Can't assign requested address"))
+        assert "cannot listen on 10.255.255.1::5999: Can't assign requested address" in self.usage_error(
+            ['--server', 'capture.zip', '--bind', '10.255.255.1'])
 
     def test_commands_follow_the_archive(self) -> None:
         self.run_replay(['-s', '127.0.0.1::5999', 'capture.zip', 'capture', 'out.png'])
