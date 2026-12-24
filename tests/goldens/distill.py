@@ -93,20 +93,17 @@ class _Recorder(client.VNCDoToolClient):
         return s2c[: self.init_end], steps
 
 
-def _make_client(pixel_format: str, jpeg_quality: Optional[int] = None) -> _Recorder:
+def split(
+    s2c: bytes, pixel_format: str, jpeg_quality: Optional[int] = None
+) -> Tuple[bytes, List[Step]]:
     """SetPixelFormat and SetEncodings are client-to-server (RFC 6143 sections
     7.5.1 and 7.5.2), so a replay of s2c alone is told neither the layout the
     server switched to nor the encodings that were asked for. Without the
     format the recorder permutes every channel. Without the quality level it
     refuses the capture's own JPEG rectangles.
     """
-    return cast(_Recorder, make_client(_Recorder, pixel_format, jpeg_quality))
-
-
-def split(
-    s2c: bytes, pixel_format: str, jpeg_quality: Optional[int] = None
-) -> Tuple[bytes, List[Step]]:
-    return _make_client(pixel_format, jpeg_quality).split(s2c)
+    recorder = cast(_Recorder, make_client(_Recorder, pixel_format, jpeg_quality))
+    return recorder.split(s2c)
 
 
 _NUMBER_ARRAY = re.compile(r"\[\s+((?:-?\d+,\s+)*-?\d+)\s+\]")
