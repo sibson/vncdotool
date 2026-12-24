@@ -89,7 +89,7 @@ not, so an `except RuntimeError` no longer catches it.
 the limit on the factory you pass it, where `None` waits forever:
 
 ```python
-factory.wait_timeout = 30
+factory.server_timeout = 30
 build_command_list(factory, args)
 ```
 

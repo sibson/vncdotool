@@ -433,7 +433,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def _limitWait(self, d: Deferred, timeout: float | None, step: str, window: float = 0) -> Deferred:
         if timeout is None:
-            timeout = self.factory.wait_timeout
+            timeout = self.factory.server_timeout
         return _with_timeout(d, None if timeout is None else window + timeout, step)
 
     def _setButtons(self: TClient, _: object, mask: int, down: bool) -> TClient:
@@ -1215,8 +1215,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
     fuzz: int | None = None
     blur: int = 0
     apple_input_wait: float = APPLE_INPUT_WAIT_SECONDS
-    handshake_timeout: float | None = None
-    wait_timeout: float | None = None
+    server_timeout: float | None = None
 
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()
@@ -1288,6 +1287,6 @@ def factory_connect(
 
     conn.addCallback(lambda client: client.handshake)
     where = format_address(host, port, family)
-    _with_timeout(conn, factory.handshake_timeout, f"connect to {where}: no handshake")
+    _with_timeout(conn, factory.server_timeout, f"connect to {where}: no handshake")
     # conn.addCallback(factory.clientConnectionMade) already called by VNCDoToolClient.vncConnectionMade()
     conn.addErrback(lambda reason: factory.clientConnectionFailed(None, reason))

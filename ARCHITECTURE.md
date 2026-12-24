@@ -189,15 +189,15 @@ flowchart LR
   `build_tool` and `vncdo()` keep configuring the factory after
   `factory_connect`, which is safe only because `reactor.run()` comes
   last.
-- `factory_connect` ends an attempt that outlasts
-  `factory.handshake_timeout`; a front end sets the number and never cancels
-  or closes one itself.
-- `VNCDoToolClient._limitWait` ends a wait on the server that outlasts
-  `factory.wait_timeout`, unless the call was given its own `timeout=`.
+- `factory.server_timeout` limits each wait on the server. `factory_connect`
+  ends an attempt whose handshake outlasts it, and
+  `VNCDoToolClient._limitWait` ends any later wait that does, unless the call
+  was given its own `timeout=`. A front end sets the number and never cancels
+  or closes an attempt itself.
 - `factory.disconnected` never fires under `VNCDoCLIFactory`, which reports an
   exit status instead.
 
-MCP sets the proxy's wait to the command's window plus `factory.wait_timeout`
+MCP sets the proxy's wait to the command's window plus `factory.server_timeout`
 plus `PROXY_MARGIN`, so the command's `TimeoutError` arrives before `ProxyTimeoutError`.
 
 ## Errors and exit statuses

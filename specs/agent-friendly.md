@@ -255,7 +255,7 @@ dead.
   fails; the instructions warn the agent instead.
 - A `stable` wait that times out is not a tool error: the action was sent, so
   the result says `"stable": false` rather than inviting a retry. The
-  wait is bounded on the reactor (`VNCDoToolFactory.wait_timeout`), because the
+  wait is bounded on the reactor (`VNCDoToolFactory.server_timeout`), because the
   proxy queues each call behind the last and an unbounded watch on a busy
   screen would block every later one.
 - No recording, per item 6: no `checkpoint` or `export_script` tool. An

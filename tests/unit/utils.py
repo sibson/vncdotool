@@ -35,7 +35,7 @@ def make_client() -> VNCDoToolClient:
     client.factory = mock.Mock()
     client.factory.shared = 0
     client.factory.password = None
-    client.factory.wait_timeout = None
+    client.factory.server_timeout = None
     # A bare Mock's attributes are all truthy, so the pseudo-encoding flags
     # need pinning to real booleans.
     client.factory.cursor = CursorMode.OMIT

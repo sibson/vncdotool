@@ -194,7 +194,7 @@ class TestSession(unittest.TestCase):
         self.assertIn(("stableRegion", 1.0, 1, 1, 4, 4), self.fake.calls)
 
     def test_a_wait_gives_up_before_the_proxy_does(self) -> None:
-        self.assertEqual(self.session.factory_class().wait_timeout, 60.0)
+        self.assertEqual(self.session.factory_class().server_timeout, 60.0)
         self.assertEqual(self.session.proxy_timeout(0), 60.0 + PROXY_MARGIN)
 
 
@@ -690,13 +690,11 @@ class TestDrop(unittest.TestCase):
 
 
 class TestConnecting(unittest.TestCase):
-    def test_the_timeout_bounds_the_handshake_and_each_wait(self) -> None:
-        factory = Session(Config(timeout=7)).factory_class()
-        self.assertEqual((factory.handshake_timeout, factory.wait_timeout), (7, 7))
+    def test_the_timeout_limits_each_wait_on_the_server(self) -> None:
+        self.assertEqual(Session(Config(timeout=7)).factory_class().server_timeout, 7)
 
-    def test_a_zero_timeout_bounds_neither(self) -> None:
-        factory = Session(Config(timeout=0)).factory_class()
-        self.assertEqual((factory.handshake_timeout, factory.wait_timeout), (None, None))
+    def test_a_zero_timeout_waits_forever(self) -> None:
+        self.assertIsNone(Session(Config(timeout=0)).factory_class().server_timeout)
 
     def test_a_handshake_that_timed_out_is_tried_again_by_the_next_call(self) -> None:
         first, second = FakeClient(), FakeClient()

@@ -103,12 +103,12 @@ A call that outlasts `client.timeout` raises `vncdotool.api.ProxyTimeoutError`,
 a `TimeoutError`, and is cancelled in the reactor so the next call can run;
 cancelling a `resizeScreen` closes the connection.
 
-To limit each wait on the server instead, set `wait_timeout` on the factory. A
+To limit each wait on the server instead, set `server_timeout` on the factory. A
 wait that runs out raises `TimeoutError` naming the step, and frees the
 connection for the next call:
 
 ```python
-client.factory.wait_timeout = 30
+client.factory.server_timeout = 30
 try:
     client.expectScreen('login.png')
 except TimeoutError as e:
@@ -116,13 +116,25 @@ except TimeoutError as e:
 client.expectScreen('installed.png', timeout=600)
 ```
 
-`wait_timeout` is `None` by default, which waits forever. It covers
+`server_timeout` is `None` by default, which waits forever. After connecting, it covers
 `expectScreen`, `expectRegion`, `captureScreen`, `captureRegion`,
 `stableScreen`, `stableRegion` and `resizeScreen`. Each takes a `timeout=`
 that replaces it for one call; `timeout=None` means use the factory's.
 It also covers the [wait for the pointer's position](commands.md#click-button-x-y)
 that the first mouse button, scroll or drag makes when no `mouseMove` came
 before it. `refreshScreen` and `pause` are not limited.
+
+It limits connecting and the handshake too, but `api.connect()` starts those
+before it returns, so set it on the factory class:
+
+```python
+from vncdotool.client import VNCDoToolFactory
+
+class Factory(VNCDoToolFactory):
+    server_timeout = 30
+
+client = api.connect('vnchost:display', factory_class=Factory)
+```
 
 For `stableScreen` and `stableRegion` the deadline is `seconds` plus the limit
 after the call, however often a change restarts the window. A `resizeScreen`

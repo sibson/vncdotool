@@ -211,7 +211,7 @@ class PositionlessCommand:
     def test_an_update_that_never_comes_times_out_and_sends_nothing(self) -> None:
         clock = Clock()
         failures: list = []
-        self.client.factory.wait_timeout = 5
+        self.client.factory.server_timeout = 5
         with mock.patch("vncdotool.client.reactor", clock):
             self.send().addErrback(failures.append)
             clock.advance(5)

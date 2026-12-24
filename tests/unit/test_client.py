@@ -60,7 +60,7 @@ class TestVNCDoToolClient(TestCase):
     def setUp(self) -> None:
         self.client = VNCDoToolClient()
         self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock(wait_timeout=None)
+        self.client.factory = mock.Mock(server_timeout=None)
 
         self.client.framebufferUpdateRequest = mock.Mock()
         self.client.pointerEvent = mock.Mock()
@@ -851,7 +851,7 @@ class TestScale(TestCase):
     @staticmethod
     def client(width: int, height: int, scale_down=None) -> VNCDoToolScaledClient:
         client = VNCDoToolScaledClient()
-        client.factory = mock.Mock(cursor=CursorMode.OMIT, wait_timeout=None)
+        client.factory = mock.Mock(cursor=CursorMode.OMIT, server_timeout=None)
         client.transport = mock.Mock()
         client.scale_down = scale_down
         client.updateDesktopSize(width, height)
@@ -1560,7 +1560,7 @@ class ClockedClient(TestCase):
 
         self.client = VNCDoToolClient()
         self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock(wait_timeout=None)
+        self.client.factory = mock.Mock(server_timeout=None)
         self.client.framebufferUpdateRequest = mock.Mock()
         self.client.screen = Image.new("RGB", (4, 4), "black")
 
@@ -1828,7 +1828,7 @@ class TestWaitTimeout(ClockedClient):
     @mock.patch("vncdotool.client.Image.open")
     def test_an_expect_that_never_matches_times_out_and_stops_waiting(self, image_open) -> None:
         image_open.return_value = Image.new("RGB", (4, 4), "white")
-        self.client.factory.wait_timeout = 2
+        self.client.factory.server_timeout = 2
         fired = self.outcome(self.client.expectScreen("white.png", 0))
 
         self.clock.advance(1)
@@ -1862,7 +1862,7 @@ class TestWaitTimeout(ClockedClient):
         self.assertEqual(self.clock.getDelayedCalls(), [])
 
     def test_a_capture_that_gets_no_update_times_out(self) -> None:
-        self.client.factory.wait_timeout = 2
+        self.client.factory.server_timeout = 2
         fired = self.outcome(self.client.captureScreen("shot.png"))
 
         self.clock.advance(2)
@@ -1870,7 +1870,7 @@ class TestWaitTimeout(ClockedClient):
         self.assertTimedOut(fired, "capture shot.png: no screen update within 2s")
 
     def test_a_limit_on_one_call_wins_over_the_factory(self) -> None:
-        self.client.factory.wait_timeout = 60
+        self.client.factory.server_timeout = 60
         fired = self.outcome(self.client.captureScreen("shot.png", timeout=2))
 
         self.clock.advance(2)
@@ -1878,7 +1878,7 @@ class TestWaitTimeout(ClockedClient):
         self.assertTimedOut(fired, "capture shot.png: no screen update within 2s")
 
     def test_a_region_that_never_settles_names_rstable(self) -> None:
-        self.client.factory.wait_timeout = 1.0
+        self.client.factory.server_timeout = 1.0
         fired = self.outcome(self.client.stableRegion(1.0, 0, 0, 2, 2, 0))
 
         for colour in ("white", "red", "blue"):
@@ -1908,7 +1908,7 @@ class TestResize(TestCase):
 
         self.client = VNCDoToolClient()
         self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock(wait_timeout=None)
+        self.client.factory = mock.Mock(server_timeout=None)
         self.client.framebufferUpdateRequest = mock.Mock()
         self.client.width, self.client.height = 256, 192
 
@@ -1934,7 +1934,7 @@ class TestResize(TestCase):
 
     def test_an_unanswered_resize_times_out_and_drops_the_connection(self) -> None:
         self.advertise()
-        self.client.factory.wait_timeout = 5
+        self.client.factory.server_timeout = 5
         fired = self.outcome(self.client.resizeScreen(320, 240))
 
         self.clock.advance(5)
@@ -2059,7 +2059,7 @@ class TestHandshakeTimeout(TestCase):
         endpoint = self.enterContext(mock.patch("vncdotool.client.HostnameEndpoint"))
         self.attempt = endpoint.return_value.connect.return_value = Deferred()
         self.factory = VNCDoToolFactory()
-        self.factory.handshake_timeout = 5
+        self.factory.server_timeout = 5
         self.failures: list = []
         self.factory.deferred.addErrback(self.failures.append)
         factory_connect(self.factory, "vnchost", 5900, socket.AF_INET)
@@ -2293,7 +2293,7 @@ class CommandAfterConnectionLost:
         image_open.return_value.__enter__.return_value.size = (11, 22)
         client = VNCDoToolClient()
         transport = client.transport = mock.Mock()
-        client.factory = mock.Mock(wait_timeout=None)
+        client.factory = mock.Mock(server_timeout=None)
         client.factory.force_caps = False
         client._packet = bytearray(TestVNCDoToolClient.MSG_HANDSHAKE)
         client._handleInitial()

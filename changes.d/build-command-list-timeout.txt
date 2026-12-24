@@ -1,2 +1,2 @@
 [BREAKING] `vncdotool.command.build_command_list` no longer takes `timeout=`; the
-limit is `wait_timeout` on the factory; see Upgrading (@sibson)
+limit is `server_timeout` on the factory; see Upgrading (@sibson)
