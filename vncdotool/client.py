@@ -15,6 +15,7 @@ from pathlib import Path
 from struct import pack
 from typing import IO, Any, Callable, Generator, Iterable, NoReturn, Sequence, TypeVar, Union, cast
 
+from PIL import Image, PngImagePlugin
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred, inlineCallbacks, returnValue, succeed
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
@@ -23,7 +24,7 @@ from twisted.internet.protocol import connectionDone
 from twisted.python.failure import Failure
 from zope.interface import implementer
 
-from . import decoders, pixelformat, rfb, websocket
+from . import decoders, imagematch, pixelformat, rfb, websocket
 from .address import format_address
 from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
@@ -38,23 +39,6 @@ ScaleDown = Union[int, tuple[int, int]]
 SCALE_FACTOR_STAMP = "vncdotool-scale-factor"
 
 log = logging.getLogger(__name__)
-
-# Enable using vncdotool without PIL. Of course capture and expect
-# won't work but at least we can still offer key, type, press and
-# move.
-try:
-    from PIL import Image, PngImagePlugin
-
-    from . import imagematch
-except ImportError:
-    class _RuntimeImportError:
-        def __getattr__(self, _: str) -> Any:
-            raise ImportError("PIL")
-
-    Image = _RuntimeImportError()  # type: ignore[assignment]
-    imagematch = _RuntimeImportError()  # type: ignore[assignment]
-    PngImagePlugin = _RuntimeImportError()  # type: ignore[assignment]
-    PIL = _RuntimeImportError()
 
 SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
 DRAG_STEPS = 10
