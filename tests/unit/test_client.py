@@ -930,7 +930,8 @@ class TestScale(TestCase):
     def test_a_region_capture_is_scaled_too(self) -> None:
         client = self.client(2000, 1000, 2)
         out = io.BytesIO()
-        client._captureSave(None, out, client_box(client, 10, 20, 30, 40), format="PNG")
+        nx, ny, nw, nh = client.regionToNative(10, 20, 30, 40)
+        client._captureSave(None, out, (nx, ny, nx + nw, ny + nh), format="PNG")
         self.assertEqual(Image.open(out).size, (30, 40))
 
     def test_a_move_is_given_in_scaled_space(self) -> None:
@@ -1030,11 +1031,6 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         reference.save(out, format="PNG", pnginfo=info)
         out.seek(0)
         self.assertMatched(client.expectRegion(out, 10, 0, 0), client)  # type: ignore[arg-type]
-
-
-def client_box(client: VNCDoToolClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
-    nx, ny, nw, nh = client.regionToNative(x, y, w, h)
-    return nx, ny, nx + nw, ny + nh
 
 
 class TestVNCDoToolFactory(TestCase):

@@ -1625,7 +1625,7 @@ class TestJSONReport(unittest.TestCase):
         return json.loads(report.render(status))
 
     def connected_client(self, scale_down=None):
-        client = command.VNCDoToolClient() if scale_down is None else scaled_cli_client(scale_down)
+        client = scaled_cli_client(scale_down)
         client.updateDesktopSize(1280, 800)
         client.name, client.x, client.y = b'desk', 640, 400
         return client

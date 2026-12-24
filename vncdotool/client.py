@@ -607,10 +607,9 @@ class VNCDoToolClient(rfb.RFBClient):
             scale_factor = 0
         if scale_factor < 1:
             raise ScaleError(f"reference carries an unreadable scale stamp {stamp!r}")
-        if self.scale_factor > 1 and scale_factor not in (1, self.scale_factor):
-            raise ScaleError(
-                f"reference was captured at scale factor {scale_factor}, but this session is at {self.scale_factor}"
-            )
+        n = self.scale_factor
+        if n > 1 and scale_factor not in (1, n):
+            raise ScaleError(f"reference was captured at scale factor {scale_factor}, but this session is at {n}")
         return scale_factor
 
     def expectScreen(
@@ -753,7 +752,8 @@ class VNCDoToolClient(rfb.RFBClient):
 
     @property
     def pointer(self) -> tuple[int, int]:
-        return self.x // self.scale_factor, self.y // self.scale_factor
+        n = self.scale_factor
+        return self.x // n, self.y // n
 
     def mouseMove(self, x: int, y: int) -> Deferred:
         """Move the mouse pointer to position (x, y)"""

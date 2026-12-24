@@ -457,7 +457,15 @@ def build_command_list(
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
             factory.deferred.addCallback(client.mouseScroll, direction, amount, timeout=bound)
         elif cmd == "scale-down":
-            scale_down = _parse_scale_down_command(args.pop(0) if args else "", factory.scale_down)
+            text = args.pop(0) if args else ""
+            try:
+                scale_down = parse_scale_down(text)
+            except argparse.ArgumentTypeError as exc:
+                raise CommandParseError(f"scale-down {exc}") from exc
+            if factory.scale_down not in (None, scale_down):
+                raise CommandParseError(
+                    f"the script says scale-down {text}, but --scale-down or VNCDOTOOL_SCALE_DOWN says otherwise"
+                )
             factory.deferred.addCallback(client.setScaleDown, scale_down)
         elif cmd == "pointer":
             factory.deferred.addCallback(report.pointer)
@@ -764,16 +772,6 @@ def declared_secrets(parser: argparse.ArgumentParser, declarations: list[str]) -
         return Secrets.declared(declarations)
     except SecretError as exc:
         parser.error(str(exc))
-
-
-def _parse_scale_down_command(text: str, session: ScaleDown | None) -> ScaleDown:
-    try:
-        scale_down = parse_scale_down(text)
-    except argparse.ArgumentTypeError as exc:
-        raise CommandParseError(f"scale-down {exc}") from exc
-    if session not in (None, scale_down):
-        raise CommandParseError(f"the script says scale-down {text}, but --scale-down or VNCDOTOOL_SCALE_DOWN says otherwise")
-    return scale_down
 
 
 DISPLAY_BASE_PORT = 5900
