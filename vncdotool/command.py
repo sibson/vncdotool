@@ -92,6 +92,13 @@ EXIT_STATUS_FOR_ERROR: dict[type[BaseException], ExitStatus] = {
 }
 
 
+def exit_status_for(exc: BaseException, default: ExitStatus = ExitStatus.COMMAND_FAILED) -> ExitStatus:
+    for error_type, status in EXIT_STATUS_FOR_ERROR.items():
+        if isinstance(exc, error_type):
+            return status
+    return default
+
+
 def log_exceptions(
     type_: type[BaseException], value: BaseException, tb: TracebackType | None
 ) -> None:
@@ -155,17 +162,10 @@ class VNCDoCLIFactory(VNCDoToolFactory):
     ) -> None:
         if self.exit_status is not None:
             return
-        status = self.status_for(reason, default)
+        status = exit_status_for(reason.value, default)
         self.report.failed(status, message or reason.getErrorMessage())
         log.debug(reason.getTraceback())
         self.done(status)
-
-    @staticmethod
-    def status_for(reason: Failure, default: ExitStatus) -> ExitStatus:
-        for error_type, status in EXIT_STATUS_FOR_ERROR.items():
-            if reason.check(error_type):
-                return status
-        return default
 
     def done(self, exit_code: ExitStatus) -> None:
         # first outcome wins; the expected close follows a completed run
