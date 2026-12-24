@@ -429,9 +429,9 @@ class VNCDoToolClient(rfb.RFBClient):
             self.factory.cursor is CursorMode.SERVER
         ):
             return succeed(self)
-        return self._limitWait(self.refreshScreen(), None, "pointer position: no screen update")
+        return self._withServerTimeout(self.refreshScreen(), None, "pointer position: no screen update")
 
-    def _limitWait(self, d: Deferred, timeout: float | None, step: str, window: float = 0) -> Deferred:
+    def _withServerTimeout(self, d: Deferred, timeout: float | None, step: str, window: float = 0) -> Deferred:
         if timeout is None:
             timeout = self.factory.server_timeout
         return _with_timeout(d, None if timeout is None else window + timeout, step)
@@ -465,7 +465,7 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("captureScreen %s", fp)
         d = self._capture(fp, incremental, format=format)
-        return self._limitWait(d, timeout, f"capture {fp}: no screen update")
+        return self._withServerTimeout(d, timeout, f"capture {fp}: no screen update")
 
     def captureRegion(
         self, fp: TFile, x: int, y: int, w: int, h: int, incremental: bool = False, timeout: float | None = None
@@ -474,7 +474,7 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("captureRegion %s", fp)
         self._requireOnScreen((x, y, x + w, y + h))
         d = self._capture(fp, incremental, (x, y, x + w, y + h))
-        return self._limitWait(d, timeout, f"rcapture {fp}: no screen update")
+        return self._withServerTimeout(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred:
         if incremental:
@@ -599,7 +599,7 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("expectScreen %s", filename)
         d = self._expectFramebuffer(filename, 0, 0, fuzz, blur)
-        return self._limitWait(d, timeout, f"expect {filename}: no match")
+        return self._withServerTimeout(d, timeout, f"expect {filename}: no match")
 
     def expectRegion(
         self, filename: str, x: int, y: int, fuzz: int | None = None, blur: int | None = None, timeout: float | None = None
@@ -620,7 +620,7 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("expectRegion %s (%s, %s)", filename, x, y)
         d = self._expectFramebuffer(filename, x, y, fuzz, blur)
-        return self._limitWait(d, timeout, f"rexpect {filename}: no match")
+        return self._withServerTimeout(d, timeout, f"rexpect {filename}: no match")
 
     def stableScreen(
         self, seconds: float, fuzz: int | None = None, blur: int | None = None, timeout: float | None = None
@@ -643,7 +643,7 @@ class VNCDoToolClient(rfb.RFBClient):
         d = _StableWatch(
             self, seconds, self._stableFuzz(fuzz), self._blur(blur), self.renderScreen
         ).start()
-        return self._limitWait(d, timeout, f"stable {seconds:g}: never settled", window=seconds)
+        return self._withServerTimeout(d, timeout, f"stable {seconds:g}: never settled", window=seconds)
 
     def stableRegion(
         self,
@@ -666,7 +666,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self._blur(blur),
             partial(self.renderRegion, x, y, w, h),
         ).start()
-        return self._limitWait(d, timeout, f"rstable {seconds:g}: never settled", window=seconds)
+        return self._withServerTimeout(d, timeout, f"rstable {seconds:g}: never settled", window=seconds)
 
     def _expectFramebuffer(
         self, filename: str, x: int, y: int, fuzz: int | None, blur: int | None
@@ -769,7 +769,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self._sendResize()
         else:
             self.framebufferUpdateRequest(incremental=False)
-        return self._limitWait(pending.deferred, timeout, f"resize {width} {height}: no answer")
+        return self._withServerTimeout(pending.deferred, timeout, f"resize {width} {height}: no answer")
 
     def _abandonResize(self, _: Deferred) -> None:
         self._resize = None

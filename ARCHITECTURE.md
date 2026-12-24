@@ -191,7 +191,7 @@ flowchart LR
   last.
 - `factory.server_timeout` limits each wait on the server. `factory_connect`
   ends an attempt whose handshake outlasts it, and
-  `VNCDoToolClient._limitWait` ends any later wait that does, unless the call
+  `VNCDoToolClient._withServerTimeout` ends any later wait that does, unless the call
   was given its own `timeout=`. A front end sets the number and never cancels
   or closes an attempt itself.
 - `factory.disconnected` never fires under `VNCDoCLIFactory`, which reports an
