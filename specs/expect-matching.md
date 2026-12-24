@@ -1,14 +1,15 @@
 # What `expect` Compares: Design
 
-Status: built. What a `jpeg-lossy` fixture records is in
+`expect` compares through `vncdotool/imagematch.py`, pure Pillow with no
+Twisted, so the client and the golden suite share one comparison and neither
+reaches into the other. What a `jpeg-lossy` fixture records is in
 [decoder-goldens.md](decoder-goldens.md).
 
-## Problem
+## Why not histograms
 
-`expect FILE FUZZ` blocks a script until the screen matches FILE. It decides by
-comparing *histograms* and thresholding their root-mean-square difference, so
-it throws away every spatial relationship in the image before deciding whether
-two images are the same. Two failures follow.
+`expect` once compared *histograms* and thresholded their root-mean-square
+difference, which throws away every spatial relationship in the image before
+deciding whether two images are the same. Two failures follow.
 
 It cannot see a small change. An 8x8 pixel patch changing on a 256x192 screen
 moves the histogram RMS by 4.9, while re-encoding the same unchanged screen as
@@ -26,9 +27,7 @@ and the nearest wrong scene are:
 | tight + JPEG level 9, bgrx8888 | **274** | **178** |
 
 Two of the three overlap: no threshold accepts every correct frame and rejects
-every wrong one. rgb565 works today only because `_expectMatch` falls through
-to `_quantizedMatch`, which is a different comparison the documentation does
-not mention. The documented metric serves the exact-match case alone.
+every wrong one.
 
 ## The comparison
 
@@ -69,7 +68,7 @@ Per comparison, and `expect` runs one per framebuffer update:
 
 | | 256x192 | 1920x1080 |
 |---|---|---|
-| histogram RMS (today) | 0.09 ms | 3.2 ms |
+| histogram RMS | 0.09 ms | 3.2 ms |
 | YIQ delta | 1.28 ms | 49.7 ms |
 | YIQ delta, blurred | ~1.8 ms | ~68 ms |
 
@@ -129,9 +128,7 @@ overloading it would leave `tolerance_kind` ambiguous.
 
 The default fuzz is computed from the negotiated pixel format, not chosen: a
 format whose channel tolerance is (7, 3, 7) admits a worst-case YIQ delta of
-7.7, so rgb565 defaults to 8 and an 8-bit-per-channel format to 0. This is the
-`_quantizedMatch` rule, promoted from a hidden fallback to the documented
-default.
+7.7, so rgb565 defaults to 8 and an 8-bit-per-channel format to 0.
 
 `expect FILE FUZZ` keeps its optional third token, meaning that same bound and
 **overriding `--fuzz` for that one command**. The option sets a run's
@@ -139,10 +136,10 @@ default; the token tunes one wait. One script can wait on a smooth login dialog
 and then on a desktop playing video, which the option alone cannot express.
 
 `expect somescreen.png 0` -- the spelling in `docs/usage.md` and in every
-script that copied it -- goes on meaning "exact." A script passing a large RMS
-number gets a lax match rather than the tight one it asked for; the number is
-on a different scale now. That is a breaking change, taken deliberately while
-the version is `2.0.0.dev0`.
+script that copied it -- means "exact." A script passing a large RMS
+number, from before 2.0, gets a lax match rather than the tight one it asked
+for, since the scales differ. That breaking change was taken deliberately in a
+major version.
 
 The Python API takes the same two as keyword arguments, each falling back to
 the run's own setting:
@@ -150,32 +147,20 @@ the run's own setting:
     expectScreen(filename, fuzz=None, blur=None)
     expectRegion(filename, x, y, fuzz=None, blur=None)
 
-`maxrms` becomes `fuzz`. It is a public keyword and the rename is a breaking
-change for API callers, taken outright with no deprecated alias: the argument
-it named no longer exists, and accepting a root-mean-square number under any
-spelling would mean keeping the comparison this design removes.
-
-## What this retires
-
-The committed fixtures are recorded wire bytes and do not change. Proving the
-new path works means re-capturing against the fleet, which `make goldens`
-already does.
+Rejected: a deprecated alias for `maxrms`, the keyword `fuzz` replaced. The
+argument it named no longer exists, and accepting a root-mean-square number
+under any spelling would mean keeping the histogram comparison.
 
 ## The level-5 fixture
 
-A `tigervnc-tight-jpeg5-bgrx8888` fixture lands with this change, as its proof.
 Level 9 is the one quality tigervnc encodes without chroma subsampling, so a
-fixture captured there exercises none of what makes a lossy encoding hard --
-every claim in Measurements about why the old comparison fails, and about why
-blur is not optional, rests on bytes no committed fixture holds.
+fixture captured there exercises none of what makes a lossy encoding hard.
+`tigervnc-tight-jpeg5-bgrx8888` holds the bytes the Measurements rest on, for
+why histograms fail and why blur is not optional.
 
-It could not land first. A fixture records how far its frames may sit from the
-oracle, and `conditions.json` states that as an RGB triple -- `[8, 8, 8]` for
-the level-9 capture -- which level-5 bytes miss by a wide margin: 229 against a
-bound of 8. So `test_goldens.py` moves onto this comparison with the client,
-and a `jpeg-lossy` fixture records `{fuzz, blur}` in place of the triple. The
-`format-quantization` kind keeps the triple; it is the format's own number and
-nothing about it changed. Under blurred YIQ the same fixture reads 14 against a
+It records `{fuzz, blur}` rather than the RGB triple a `format-quantization`
+fixture carries, because level-5 bytes miss the level-9 triple of `[8, 8, 8]`
+by a wide margin: 229. Under blurred YIQ the same fixture reads 14 against a
 nearest wrong scene of 87.
 
 Two independent captures of level 5, taken minutes apart from the same fleet,
@@ -183,24 +168,21 @@ produced identical separation figures across every candidate metric -- the
 encoder is deterministic enough that a re-capture is a re-derivation, not a new
 experiment.
 
-Step labelling needs nothing. Both a level-5 and a level-0 capture distilled
-eight labelled steps with no missing keysym patch, so the 48x48 flat patch
-survives the encoder even at the worst quality tigervnc offers.
+`tests/goldens/scene.vdo` gives its `expect` lines no number: a token beats the
+option, so a `0` there would demand an exact match and time a lossy capture out.
+Without it a lossless capture still gets exactness from its pixel format, and an
+rgb565 capture the step its 5-bit red cannot express.
 
 ## Alternatives
 
-**Smallest change that satisfies the request.** Make `_quantizedMatch`'s bound
-caller-supplied and leave everything else alone: per-channel RGB maximum, one
-number. It works for the committed level-9 fixture (worst correct 4, nearest
-wrong 180) and fails on real level-5 bytes (229 against 180), where the design
-is meant to be heading. Rejected for that.
+**A per-channel RGB maximum with a caller-supplied bound**, the smallest
+change: one number, no color model. It works for the committed level-9 fixture (worst correct 4, nearest
+wrong 180) and fails on real level-5 bytes (229 against 180).
 
 **Per-pixel threshold plus a count allowance**, as Playwright and pixelmatch do
 (`threshold` with `maxDiffPixels`), and as ImageMagick does (`-fuzz` with the
 `AE` metric, the only fuzz-affected one). The per-pixel half is what this design
-takes, name included; what it rejects is the count allowance on top.
-
-That
+takes, name included; what it rejects is the count allowance on top. That
 allowance survives every encoding measured, but it goes blind on noisy
 content, because the count absorbing the compression noise absorbs a small
 change with it. It suits whole-page screenshots over a lossless transport,
@@ -216,88 +198,3 @@ match a needle somewhere in a search window rather than the whole screen. That
 is `rexpect`'s job and this design leaves it alone, but the prior art is a
 reminder that whole-screen matching is the unusual choice, and that a
 whole-screen aggregate is where sensitivity goes to die.
-
-## Phasing
-
-Five commits, in this order because each one leaves the suite green and the
-next depends on it.
-
-**1. The comparison, wired to nothing.** A new `vncdotool/imagematch.py`: pure
-Pillow, no Twisted, so the client and the golden suite can share one comparison
-and neither has to reach into the other.
-
-    fuzz_for_format(pixel_format) -> int    the (7,3,7) -> 7.7 computation
-    worst_delta(a, b, blur=0) -> float      the largest YIQ delta, 0..255
-    matches(a, b, fuzz, blur=0) -> bool     with the RGB fast path
-
-`tests/unit/test_imagematch.py` drives it on synthetic images: identical frames,
-one channel off, a luma change against a chroma change of the same magnitude,
-what a blur radius does to a small patch, and the fast path agreeing with the
-float path. The per-format default is a set -- every entry in `PIXEL_FORMATS` --
-so it generates one case per format through `load_tests` rather than looping.
-
-**2. The client uses it, RMS goes.** `_expectFramebuffer` stops building
-`self.expected` from `image.histogram()` and keeps only `expected_image`.
-`_expectMatch` becomes a call into `imagematch.matches`. `_quantizedMatch` is
-deleted -- its rule is now the default fuzz rather than a fallback nobody
-documented. `expectScreen(filename, fuzz=None, blur=None)` and
-`expectRegion(filename, x, y, fuzz=None, blur=None)`; `maxrms` is gone from both.
-The client carries `fuzz` and `blur` set from the factory, the way
-`requested_jpeg_quality` already is.
-
-Six tests in `tests/unit/test_client.py` assert on `cli.expected` as a
-histogram and are rewritten against the new comparison. `CHANGELOG.md` gets the
-entry for the breaking change, under `(UNRELEASED)`.
-
-**3. The command-line surface.** `--fuzz` and `--blur` parsed and
-validated (fuzz 0..255, blur non-negative), onto the factory. `expect` and
-`rexpect` take their trailing number only when the next token parses as one,
-which incidentally fixes a live bug: `docs/usage.md` documents `expect
-password_prompt.png` with no number, and today that spelling dies on an
-unhandled `IndexError` from `float(args.pop(0))`. The `expect` and `rexpect`
-help text in `command.py`, the `docs/usage.md` prose, and cases in
-`tests/unit/test_command.py`.
-
-**4. The goldens.** `conditions.json` grows a shape per tolerance kind: a
-`jpeg-lossy` fixture records `{"fuzz": N, "blur": R}`, a `format-quantization`
-fixture keeps its RGB triple, which is the format's own number and unchanged.
-`test_goldens.py` compares through `imagematch` for the lossy kind.
-
-`capture.py` stops using one number for three jobs. `JPEG_TOLERANCE` served the
-keysym-patch read in `distill.split`, the bound the driver runs under, and the
-fixture's recorded bound; those are three different questions. The patch read
-keeps its RGB triple, proven to work at level 0. The driver runs at a fuzz of
-64, which has to be wide enough for the worst quality level anyone captures.
-The recorded bound is measured from the capture itself: the furthest any of
-its own frames landed from its scene, plus a margin of 4 for the decode
-drifting under another libjpeg. Level 9 records 6 and level 5 records 19,
-against the 64 they were driven at.
-
-`scene-lossy.vdo` is deleted. `servers.mk` gains the level-5 line.
-
-The `0` after each filename in `scene.vdo` goes too, and has to: a token beats
-the option by design, so the script kept demanding an exact match and timed the
-level-5 capture out at exit 40. Without it a lossless capture still gets
-exactness from its pixel format, and an rgb565 capture still gets the step its
-5-bit red cannot express.
-
-The existing level-9 fixture's `conditions.json` is migrated in place. Its
-bytes are not re-captured: they are 264K of binary that a re-capture would churn
-for no gain, and nothing about them changed.
-
-This is the phase that carries `tigervnc-tight-jpeg5-bgrx8888`, which cannot
-land before it: a fixture recording `[8, 8, 8]` fails the suite for as long as
-the old comparison is the one reading it.
-
-**5. The documents.** `decoder-goldens.md` loses "Sequencing a lossy capture"
-and points here instead; its matrix gains the level-5 row. Then `make testall`
-against the fleet, which CI does not run, to confirm nothing in the functional
-suite leaned on the old behaviour.
-
-## Not in scope
-
-**`waitidle`** -- block until the framebuffer stops changing, no reference image
--- is a separate change and a separate spec. It is what `scene-lossy.vdo`'s
-`pause` is really approximating, and it is what an agent driving vncdo through
-`capture` wants. It would let the golden scripts drop `expect` altogether,
-which is an argument for doing it, not for doing it here.

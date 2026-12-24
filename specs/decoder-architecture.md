@@ -63,7 +63,8 @@ Stated independently of how. Each design decision should trace to one.
   regress against that encoding's own last measurement. It is not compared
   against Raw: the server picks the encoding, and every compressing one costs
   more than a blit by construction, so the only speed question left is whether
-  vncdotool's implementation of it got slower.
+  vncdotool's implementation of it got slower. An absolute budget, N ms per
+  full-screen 1920x1080 update, was the alternative and was not taken.
 
 **Inherited constraints**
 
@@ -167,7 +168,7 @@ dict lookup and one call; the pump asks nothing about the class it holds.
 That is what makes an encoding whose framing is new cost no `rfb.py` edit. A
 pump method per base class, chosen by an `isinstance` chain, would have needed
 one for `WholeRectDecoder`, a decoder that hands over its own bytes in its own
-format ([tight-encoding.md](tight-encoding.md), R1).
+format ([tight-wire.md](tight-wire.md), section 10).
 
 Decoders import nothing from `rfb.py` at runtime (the `RFBClient` import is
 for type checking only): driving generators, advancing the
@@ -415,7 +416,7 @@ exactly one encoding and reading back the encoding it actually used:
 | CoRRE | no [1] | yes [1] | yes | no [3] | no [3] | no [3] | ? | ? |
 | Hextile | yes | yes | yes | no [3] | yes [3] | yes [3] | ? | ? |
 | ZRLE | yes | yes | yes | yes [3] | yes [3] | yes [3] | ? | ? |
-| Tight | yes | yes [2] | yes [2] | yes [3] | yes [3] | yes [3] | ? | ? |
+| Tight | yes | yes [2] | yes [2] | yes [3] | yes [3] | yes [3] | yes [4] | no [4] |
 | TRLE | no | no | no | ? | ? | ? | ? | ? |
 
 A "no" means the server answered a request for that encoding with Raw.
@@ -441,11 +442,18 @@ holds each server to. wayvnc's three are neatvnc's whole set. The TRLE column
 is unmeasured for them because `vncdo --encodings` cannot name an encoding the
 client has no decoder for.
 
-**The two Tier 2 columns are unmeasured**, and they are the servers users run.
-That matters most for Tight (#264): UltraVNC is the likeliest server in the
-fleet to speak it, and nothing here knows whether it does. Both already
-authenticate in CI (`os-servers.yml`), so the measurement is what is missing,
-not access.
+[4] Measured 2026-08-24 by offering Tight alone to each server in
+[one CI run](https://github.com/sibson/vncdotool/actions/runs/32687599596),
+before the client had a Tight decoder: UltraVNC's session ended on an unknown
+Tight rectangle, and Screen Sharing's capture completed, so no Tight rectangle
+came.
+
+QEMU, tested apart from the scene servers, emits Raw, Hextile, ZRLE and Tight
+(`QEMU_ENCODINGS` in the same file).
+
+**The rest of the two Tier 2 columns is unmeasured**, and they are the servers
+users run. Both already authenticate in CI (`os-servers.yml`), so the
+measurement is what is missing, not access.
 
 Read these asymmetrically. A "yes" is proof: the server really emitted that
 encoding. A "no" is strong evidence but not certainty, because servers choose
@@ -524,7 +532,7 @@ path:
 | | best | median |
 |---|---|---|
 | generator pump, no fast path | 634 | 680 |
-| generator pump + `buffered = False` | 561 | 606 |
+| generator pump, whole-rectangle fast path | 561 | 606 |
 
 Collapsing per-base pump methods into the one `decode` entry point cost Raw a
 separate path: it runs as a generator like every other decoder, one yield

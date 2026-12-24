@@ -1,17 +1,10 @@
 # Decoder Golden Fixtures: Design
 
-Status: scaffold built; Raw at 32bpp against tigervnc. Later matrix values are
-TDD entry points, see Phasing. Builds the fixture half of
-[testing-framework.md](testing-framework.md) Phase 2 and the capture half of
-[decoder-architecture.md](decoder-architecture.md) Phase 0.
-
-## Problem
-
 Decoder goldens need wire bytes from a real server, produced by deliberately
 chosen screen changes, and verified against something other than the decoder
-itself. The fleet offered none of the three: `draw-content.sh` painted once at
-start-up, nothing could ask a server for a particular update, and the only
-image to compare against was one the decoder itself had produced.
+itself. This is the fixture half of
+[testing-framework.md](testing-framework.md) and the capture half of
+[decoder-architecture.md](decoder-architecture.md).
 
 ## What reproducible means here
 
@@ -239,9 +232,8 @@ the channel can reach. It is per channel, not one number, because rgb565's
 scalar of 7 would accept twice the green error the format can produce.
 
 The one place the tolerance is computed is `pixelformat.py`. `capture.py`
-records it, `test_goldens.py` compares within it, and the scene driver and
-distiller below use the same call, so no fixture carries a number someone
-chose.
+records it and `test_goldens.py` compares within it, so no fixture carries a
+number someone chose.
 
 **A lossy encoding breaks that derivation, and says so in the fixture.** A
 Tight rectangle captured with `--jpeg-quality` is JPEG, whose error has
@@ -277,9 +269,8 @@ The quality level is recorded too, because how far a frame may sit from its
 oracle depends on it: at level 9 the worst frame is 1 from its scene, at level
 5 it is 14, at level 0 it is 46, against a nearest wrong scene of 87.
 
-The keysym patch keeps a per-channel triple, which is a different question:
-whether a flat 48x48 block still reads back as the value that was stamped on
-it. It does, at every quality level tigervnc offers.
+The keysym patch needs no bound. `read_patch` thresholds the glyph to black and
+white, and captures at levels 5 and 0 both distilled into eight labelled steps.
 
 **Cross-format self-consistency** (decode one scene at two formats, assert the
 framebuffers agree) is not used, though it reads like R3 stated directly. It
@@ -291,14 +282,14 @@ exact equality) is the rounding model this section rejects.
 
 ## The unit test
 
-`tests/unit/test_goldens.py` walks the fixture tree, one subtest per fixture:
+`tests/unit/test_goldens.py` walks the fixture tree and generates one test
+case per fixture:
 replay `init.bin`, then each step in order, through one client on a mocked
 transport, asserting the framebuffer against that step's oracle within the
 recorded tolerance. No fleet, no network, no reactor.
 
-Failure reports the fixture, the step and its key, the rect index, and the
-first differing pixel with coordinates and both values, and writes the decoded
-frame beside the expected one. When the bytes themselves are in doubt, the
+Failure reports the fixture, the step, and the first differing pixel with
+coordinates and both values, or for a lossy fixture the worst difference. When the bytes themselves are in doubt, the
 source archive replays through `vncdo-replay --server`.
 
 `make goldens` (bring the fleet up, run vnclog, drive the script, distill,
@@ -309,23 +300,25 @@ fixtures do.
 
 Axes are crossed only where they interact.
 
-- Raw x 4 pixel formats, 4 fixtures
-- 5 further encodings x 32bpp, 5 fixtures
-- ZRLE and Tight x the 3 non-default formats, 6 fixtures
+- Raw x the 3 requestable pixel formats, 3 fixtures
+- 5 further encodings x bgrx8888, 5 fixtures
+- ZRLE and Tight x the 2 other formats, 4 fixtures
+- Hextile x rgbx8888, 1 fixture
 - Tight x JPEG quality levels 9 and 5, 2 fixtures: level 9 is the only quality
   tigervnc encodes without chroma subsampling, so level 5 is what exercises a
   genuinely lossy encoding
 
-Seventeen fixtures at full build-out, twelve today. Each carries every scene in the
+Fifteen fixtures at full build-out. Three are not captured: Raw and ZRLE at
+rgb565, and Tight at rgbx8888. Each carries every scene in the
 catalogue, so the scene axis multiplies steps rather than fixtures.
 
 The full cross is not needed. The pixel-format axis tests pixel plumbing, which
 Raw exercises as well as anything; the scene axis tests rect logic, which one
 format exercises as well as anything. The exception is CPIXEL: ZRLE and Tight
 do not use the ordinary pixel layout, and CPIXEL's byte width depends on the
-negotiated format (RFC 6143 §7.7.6). Testing them only at 32bpp exercises the
-one case where CPIXEL and pixel coincide, and that is precisely where the
-known ZRLE hardcoded-layout defect lives.
+negotiated format (RFC 6143 §7.7.5): three bytes at 32bpp, and a whole pixel
+at 16bpp. Testing them only at 32bpp never exercises the case where the two
+coincide.
 
 **Servers.** TigerVNC is primary. x11vnc is not a second copy of everything: it
 is there because it is the only server in the fleet that emits CoRRE, plus a
@@ -339,22 +332,6 @@ pixel-format grids drive it directly instead.
 
 Which encoding a server really used is read off `vncdo -v -v`, which names the
 encoding of every rectangle it receives.
-
-## Phasing
-
-The scaffold lands at today's single pixel format and Raw alone. Every later
-axis value is then a TDD entry point: extend the matrix, watch capture fail for
-a missing feature, build the feature.
-
-1. scene player, golden geometry, fleet wiring. Proven by one functional test:
-   pressing `s` changes the screen.
-2. Distiller, fixture format, `make goldens`. Commit `tigervnc-raw-bgrx8888`.
-3. `test_goldens.py` green against it.
-
-Then: adding `rgb565` to the matrix fails for want of a flag, which builds
-`vncdo --pixel-format`. Adding RRE fails for want of encoding selection, which
-builds `--encodings` (decoder Phase 3). Each decoder phase adds its encoding
-the same way.
 
 ## Deferred
 
@@ -375,9 +352,10 @@ Recorded so they are not rediscovered as new ideas.
 ## Risks
 
 - x11vnc polls and coalesces, so one key may produce more than one update. The
-  distiller records everything between key events rather than assuming one
+  distiller records everything until the patch changes rather than assuming one
   update, and the fixture keeps whatever arrived.
 - The scene player is stepped through the keyboard path, so a server that
   mishandles a plain letter stalls a capture. The keysym patch makes that
   visible in the bytes; if it ever becomes a real obstacle, the escape is a
-  fifo poked by `docker exec`, at the cost of losing the c2s step boundaries.
+  fifo poked by `docker exec`, at the cost of losing the c2s record of what was
+  asked for.

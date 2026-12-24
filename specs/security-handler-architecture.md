@@ -115,8 +115,9 @@ holds nothing between connections. What crosses into the client:
 `sendPassword` is published and may run after the handler that read the
 challenge has returned; nothing reachable from the client can see a
 handler's locals. `vncRequestPassword`, `sendPassword`,
-`requestCredentials` and `vncAuthFailed` are documented override points in
-`docs/library.md`, so their signatures and timing are part of the contract.
+`requestCredentials` and `vncAuthFailed` are public methods subclasses
+override (`docs/upgrading.md` covers `requestCredentials`), so their signatures
+and timing are part of the contract.
 
 ## VeNCrypt
 
@@ -138,6 +139,12 @@ both were present, so a subtype needing a password is still picked when
 `requestCredentials` can prompt for it. Bytes already buffered when
 `startTLS` is called would have bypassed TLS, so the handler refuses rather
 than read them.
+
+Every TLS-backed None, VNC and Plain subtype is implemented. Bare Plain is
+refused by design, since it sends the password in the clear; SASL and Ident
+are not implemented. An X509 certificate is verified against the address
+dialled, which a Unix socket or a WebSocket URL does not record, so there it
+is refused without `--tls-insecure-skip-verify`.
 
 ## Adding a security type
 

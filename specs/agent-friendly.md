@@ -1,48 +1,9 @@
 # Agent-Friendly vncdotool
 
-Status: design accepted (items 1-7; 8 rejected). Built: 1-7 (`--auth` left out: #568 closed without a report). Exploration of
-what would make an AI agent that has to see and drive another machine -- a
-VM, a remote desktop, a device with a VNC server -- reach for vncdotool
-first, and keep using it once it has.
-
-## Decisions
-
-| # | Item | Decision |
-|---|---|---|
-| 1a | Positioning copy: PyPI description/keywords, README, docs index | accepted |
-| 1b | `vncdo --help` epilogue and `llms.txt` | accepted |
-| 2 | Non-interactive safety | accepted; split into 2.0 issues #565, #566 |
-| 3 | Pointer and input ergonomics | accepted: additive except `type`, which is #567; `--auth` waits on #568 |
-| 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; no screenshot unless asked, `stable` 0.5 s before one, no batch call in v1 |
-| 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
-| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `-C`/`--workdir` for paths |
-| 7 | `--json` | accepted; shape in 7, `capture -` rejected |
-| 8 | Skill and plugin | rejected: `llms.txt` carries the same contract |
-
-The 2.0.0 milestone (https://github.com/sibson/vncdotool/milestone/5)
-tracks the breaking changes this work found, since they must land in 2.0 or
-wait for 3.0:
-
-- #565: `-t/--timeout` limits **each blocking wait**, with a default, not
-  the whole run; `docs/vncdo.md` (Exit Status) says what it bounds. `vncdo`
-  passes it as each client wait's `timeout=`, the bound a library caller
-  uses too. A new `--wait` flag was rejected: "wait" already names an
-  action (`stable`, `pause`, the computer tools' `wait`). `stable` and
-  `rstable` are bounded at SECONDS plus the timeout, since their minimum
-  runtime is SECONDS: under the 60 s default, `stable 90` would otherwise
-  always fail. PR #571.
-- #566: no password prompt without a controlling terminal (exit 3), plus
-  `VNCDOTOOL_PASSWORD`/`USERNAME`/`SERVER`. Not breaking.
-- #567: `type` keysyms for `\n`, `\t` and text above U+00FF. The Unicode
-  part changes the wire and needs the compatibility design under 3.
-- #568: ARD always beats VNC auth (`max(valid_types)` in `rfb.py`).
-  Unconfirmed, `needs-info`: `tests/servers/screen-sharing/README.md` says
-  current macOS demands ARD anyway.
-
-Nothing else proposed here is breaking: the rest is new commands, opt-in
-flags or a new extra.
-
-## Problem
+What makes an AI agent that has to see and drive another machine -- a VM, a
+remote desktop, a device with a VNC server -- reach for vncdotool first, and
+keep using it once it has: the decisions, what was rejected, and the survey
+they rest on. Items 1 to 7 are built, 8 is rejected.
 
 An agent doing computer use runs a loop: look at the screen, decide, act,
 look again. Every turn costs a model call, so the plumbing underneath has to
@@ -51,55 +12,36 @@ the pointer lands. Once the agent has worked a flow out, repeating it through
 the model again is the expensive way to do it; a script replays it for
 nothing, deterministically, in CI.
 
-vncdotool already has the hard half of that. It speaks every common encoding
-against 18 real servers, does VeNCrypt and `ws://`/`wss://`, keeps the pointer
-out of captures by default, waits for the screen to settle (`stable`), and
-exits with a status grouped by cause. What it lacks is the agent-facing half:
+## Decisions
 
-- agents do not find it. Its PyPI summary is "Command line VNC client", its
-  keywords are `VNC` and `RFB`, and nothing about it is listed where an agent
-  harness looks for tools (MCP registries, skill/plugin marketplaces);
-- the CLI reconnects on every invocation, so pointer state, the framebuffer
-  and the handshake are all paid for again each step, and a `click` issued
-  in a later invocation than its `move` lands at (0, 0) on a server that does
-  not report its pointer's position;
-- nothing returns a screenshot sized for a model, or maps the model's
-  coordinates on that screenshot back to the server's;
-- nothing is machine-readable beyond the exit status.
+| # | Item | Decision |
+|---|---|---|
+| 1a | Positioning copy: PyPI description/keywords, README, docs index | accepted |
+| 1b | `vncdo --help` epilogue and `llms.txt` | accepted |
+| 2 | Non-interactive safety | accepted (#565, #566) |
+| 3 | Pointer and input ergonomics | accepted (#567 for `type`); `--auth` not built |
+| 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; no screenshot unless asked, `stable` 0.5 s before one, no batch call in v1 |
+| 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
+| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `-C`/`--workdir` for paths |
+| 7 | `--json` | accepted; shape in 7, `capture -` rejected |
+| 8 | Skill and plugin | rejected: `llms.txt` carries the same contract |
 
-This spec ranks the changes that close that gap. Anything that adds a
-dependency, a package, a new directory of shipped files or a CI job is marked
-**decision** and is the maintainer's call.
-
-## How agents choose a tool today
+## How agents find a tool
 
 Four channels, in the order an agent meets them:
 
-1. **Tools already wired into the harness.** An MCP server the user (or an
-   org) has configured is offered to the model as typed tools on every turn.
-   This is the strongest position there is: the model does not choose
-   vncdotool, it is handed it. Getting there means being an MCP server and
-   being listed in the registries people install from (the official MCP
-   registry's `server.json`, and the community directories). Python MCP
-   servers are conventionally launched with `uvx`, so a PyPI-published
-   server needs no install step: `uvx --from 'vncdotool[mcp]' vncdo-mcp`.
-2. **Skills and plugins.** A Claude Code skill is a `SKILL.md` whose
-   description is matched against the task; when "take a screenshot of the
-   VM" matches, its body is loaded and the agent follows it. A skill costs
-   nothing at runtime, needs no new dependency, and can teach the agent the
-   CLI's sharp edges (a position on every pointer action, `stable` before a
-   capture, read the exit status). Plugins bundle skills and MCP config together and are installed
-   from marketplaces (a git repo with a manifest).
+1. **Tools already wired into the harness.** An MCP server the user has
+   configured is offered to the model as typed tools on every turn. This is
+   the strongest position there is: the model does not choose vncdotool, it
+   is handed it. Python MCP servers are conventionally launched with `uvx`,
+   so a PyPI-published server needs no install step.
+2. **Skills and plugins**, matched against the task by description. Item 8
+   says why vncdotool ships none.
 3. **The shell.** An agent with a terminal that already knows vncdotool's
-   name runs `vncdo --help` and reads it as its whole manual. Today `--help`
-   lists the commands but not the exit codes, not the address forms beyond one
-   line, and not the fact that the pointer position does not survive between
-   invocations.
-4. **The web and the model's training data.** README, PyPI page and the docs
-   site are what a model has read about vncdotool, and what a web-search tool
-   returns. `llms.txt` (a markdown index at the docs root linking to
-   LLM-readable pages) is the cheap, conventional way to make the docs site
-   legible to that reader.
+   name runs `vncdo --help` and reads it as its whole manual.
+4. **The web and the model's training data**: the README, the PyPI page, the
+   docs site, and `llms.txt`, the conventional index that makes a docs site
+   legible to a model.
 
 What would make vncdotool win, as against the alternatives below: it is the
 only one of them tested against real servers across encodings and security
@@ -165,99 +107,62 @@ plugins install from a marketplace repo carrying
 `.claude-plugin/marketplace.json`. [llms.txt](https://llmstxt.org/) is a markdown file at the
 site root: an H1, an optional blockquote summary, then H2 sections of links.
 
-## The agent loop's needs, against what exists
+## The items
 
-| Need | Today | Gap |
-|---|---|---|
-| Act, then see the result, in one call | `vncdo move X Y click 1 stable 1 capture s.png` -- one process, works | the agent must then read the file; no stdout image; settle time is a guess unless it uses `stable` |
-| Screenshot sized for the model | full framebuffer, any size | no downscale; a 2560x1440 desktop is sent at full size or the agent resizes it itself |
-| Coordinates in screenshot space | server pixels only | an agent that saw a scaled image clicks in scaled pixels; nothing maps them back |
-| Pointer state across steps | lost per invocation: `self.x, self.y` start at 0 and are only updated by a server that sends the cursor-position pseudo-encoding (`updatePointerPos`) | `vncdo click 1` after an earlier `vncdo move 100 100` clicks at the origin on servers that never report a position, TigerVNC among them -- the single worst trap for a step-per-call agent |
-| Never block on a prompt | `getpass` prompts when the server wants a password and `-p` was not given (`VNCDoCLIFactory.requireCredentials`) | an agent shell has no TTY to answer it, and the call hangs |
-| Bounded calls | `--timeout` exists, default unbounded | an `expect` or `stable` that never matches hangs the agent's turn |
-| Machine-readable outcome | exit status grouped by cause (`docs/vncdo.md`, Exit Status) | stderr is prose; nothing on stdout says screen size, desktop name, where the pointer is, or which file was written |
-| Persistent session | `api.connect()` keeps one, but only from Python | no CLI or tool-protocol surface for it |
-| Typing arbitrary text | `type` maps each character with `ord()` | right for Latin-1; wrong keysym for anything above U+00FF, where the X convention is `0x01000000 + codepoint` (rfbproto defers keysyms to the X Window System); a newline in `type` is not `enter` |
-| Scrolling | `click 4` / `click 5` (rfbproto: button 4 up, 5 down, 6 left, 7 right) | correct but undiscoverable; no `scroll` verb |
+### 1. Say what it is for
 
-The exit-status design needs no change. Grouping by cause in tens is
-exactly what an agent wants to branch on, and is the part to surface rather
-than redesign.
+The PyPI summary and keywords, the README, `vncdo --help` and `llms.txt` lead
+with driving any machine that has a VNC server, honest screenshots, and
+replaying what an agent worked out as a script in CI. `docs/index.md` is only
+an include of the README's body, because two near copies had drifted.
 
-## Recommendations
+### 2. Make the CLI safe for a non-interactive caller
 
-Ranked by impact over effort. Effort: S is under a day, M a few days, L a
-week or more.
+`docs/vncdo.md` has the behaviour. The choices behind it:
 
-### 1. Say what it is for (impact high, effort S)
+- **Never prompt without a controlling terminal**, exit 3 instead. `getpass`
+  reads `/dev/tty`, so the test is for a terminal, not `isatty(stdin)`: a
+  script piped on stdin that prompts at the terminal keeps working.
+- **`VNCDOTOOL_PASSWORD`** keeps the password out of `ps` and out of the
+  agent's transcript, where `-p` puts it.
+- **`--timeout` bounds each blocking wait, with a default**, not the whole
+  run. An agent cannot be relied on to pass `-t`: `llms.txt` reaches only
+  agents that loaded it, and a harness killing a hung shell command leaves
+  the agent a killed process instead of exit 40. A per-wait bound fails where
+  the hang is, and never fails a long run that is making progress, which a
+  replayed script (6) is by design.
+- **`stable` and `rstable` are bounded at SECONDS plus the timeout**, since
+  their minimum runtime is SECONDS: under the 60 s default, `stable 90` would
+  otherwise always fail.
+- Rejected: a new `--wait` flag for the bound. "wait" already names an action
+  (`stable`, `pause`, the computer tools' `wait`).
 
-- `pyproject.toml` `description`: "VNC client and CLI for automation,
-  testing and AI computer-use agents"; `keywords` gain `automation`,
-  `testing`, `computer-use`, `agent`, `mcp` (the last once 4 exists).
-- README and `docs/index.md` lead with the positioning the blog post argues:
-  see and drive any machine with a VNC server; screenshots that are honest
-  (no stray pointer, exact unless asked otherwise); replay what an agent
-  worked out as a script in CI.
-- `vncdo --help` epilogue gains the exit-status table and one line on
-  pointer state ("each invocation is a new connection: put `move` and
-  `click` in the same invocation").
-- `docs/llms.txt`, served at the site root by mkdocs, linking `usage`,
-  `commands`, `library` and this proposal's eventual user doc.
+### 3. Pointer and input ergonomics
 
-No new dependency. One new file (`llms.txt`).
+`docs/commands.md` has the commands. Each `vncdo` call is a new connection,
+so a `click` issued in a later invocation than its `move` cannot rely on
+where that one left the pointer.
 
-- As built: `docs/index.md` is now only a `pymdownx.snippets` include of
-  the README between `[start:body]` and `[end:body]` markers, because the two
-  had drifted into near copies (index was carrying a stale acknowledgement).
-  The positioning is a plain list of facts rather than bold-headed claims.
+- `click`, `dclick`, `mousedown`, `mouseup` and `scroll` take an optional
+  position, so one command is one self-contained action.
+- `scroll`'s N defaults to 1, one notch, so the command says exactly what it
+  sends; the MCP tool's `amount=3` is that layer's default. One number is N,
+  two are X Y, three are N X Y.
+- Key repeat and the pacing of a drag are in
+  [key-repeat-and-drag.md](key-repeat-and-drag.md).
+- `type` sends `enter` for a newline, and the X11 Unicode keysym above
+  U+00FF, where rfbproto defers to the X Window System. Which servers honour
+  those keysyms was measured, since it is exactly the kind of thing that
+  works on one server and no other. `pastefile` remains the fallback for a
+  large Latin-1 text.
+- **Not built: an auth-type choice** (`--auth vnc,none,...`) restricting what
+  the client offers, which now takes overwriting `RFBClient.SUPPORTED_AUTHS`.
+  It was for a server on which ARD outranks a VNC password that would work
+  (#568, closed without a report; `tests/servers/screen-sharing/README.md`
+  says current macOS demands ARD anyway). It changes the wire, so check
+  rfbproto's security-type sections before designing it.
 
-### 2. Make the CLI safe for a non-interactive caller (impact high, effort S)
-
-Decided and filed; see Decisions (#565, #566).
-
-- Never prompt without a controlling terminal. `getpass` reads `/dev/tty`,
-  so the test is for a terminal, not `isatty(stdin)`: a script piped on
-  stdin that prompts at the terminal keeps working.
-- `VNCDOTOOL_PASSWORD` (and `VNCDOTOOL_USERNAME`, `VNCDOTOOL_SERVER`), read
-  the way `VNCDOTOOL_DELAY` already is. Besides agents, this keeps the
-  password out of `ps` and out of the agent's transcript, where `-p` puts it.
-- A default per-wait timeout. An agent cannot be relied on to pass `-t`: a
-  skill or `llms.txt` reaches only agents that loaded it, and a harness
-  killing a hung shell command leaves the agent a killed process instead of
-  exit 40. A per-wait bound fails where the hang is, and never fails a long
-  run that is making progress -- which a replayed script (6) is by design.
-
-### 3. Pointer and input ergonomics (impact high, effort S-M)
-
-Compatibility: everything here but `type` is additive. A number after
-`click 1` is today a parse error (`unknown cmd "640"`), and `scroll`,
-`dclick`, `pointer` and `--auth` are new names, so no script that runs
-today changes meaning. `type` is the one behaviour change, and it is #567
-in the 2.0 milestone.
-
-- `click BUTTON [X Y]`: an optional position, parsed the way
-  `_trailing_fuzz` parses a trailing number, so `click 1 640 400` is one
-  self-contained action. Same for `mousedown`/`mouseup`.
-- `scroll up|down|left|right [N] [X Y]`, sending N press/release pairs of
-  buttons 4-7 as rfbproto's PointerEvent section defines them. Built with
-  N defaulting to 1, one notch, so the command says exactly what it sends;
-  the MCP tool's `amount=3` is that layer's default. One number is N, two
-  are X Y, three are N X Y.
-- `dclick BUTTON [X Y]` -- two presses with no delay between.
-- `pointer` exposes the client's own `x, y` (already tracked, and corrected
-  by the cursor-position pseudo-encoding where a server sends it), as
-  `--json` does below; today no command reports it.
-- An auth-type choice (`--auth vnc,none,...`) restricting what the client
-  offers, which today takes overwriting `RFBClient.SUPPORTED_AUTHS`. **Wire change: check rfbproto's security-type
-  sections and the `screen-sharing` fleet entry before designing it.**
-- `type` sends `enter` for `\n` and `tab` for `\t` (as `typefile` does), and
-  a keysym of `0x01000000 + codepoint` above U+00FF. Which servers honour
-  Unicode keysyms was checked against the fleet, since it is exactly the
-  kind of thing that works on one server and no other; `docs/commands.md`
-  (`type`) gives the answer. `pastefile` /
-  `paste` (ClientCutText) remain the fallback for large or exotic text.
-
-### 4. An MCP server, as an optional extra (impact highest, effort M) -- **decision**
+### 4. An MCP server, as an optional extra
 
 This is the persistent session, the screenshot-returning action, and the
 discovery channel in one piece, so it carries most of the value.
@@ -276,11 +181,6 @@ pydantic, anyio, httpx, starlette and uvicorn), with a console script
   than vncdotool's own, and nobody using `vncdo` in CI should pay for it.
 - Rejected: a separate `vncdotool-mcp` package. Its only advantage is
   release independence, which matters little for a server this thin.
-
-**Approved:** the new optional dependency; functional-test scenarios in
-the existing job, not a new job, unless the SDK's install time argues
-otherwise; a `server.json` for the official MCP registry and a step in
-`make release` that publishes it.
 
 **Threading.** The SDK runs handlers on an asyncio loop. `docs/library.md`
 supports exactly one application thread per client, with the reactor on its
@@ -390,8 +290,8 @@ dead.
   the pointer on KasmVNC under `--dialect kasmvnc` and takes a
   screenshot, since a key-only scene passes there with no dialect at all.
 - `publish.yml`'s `publish-to-mcp-registry` job publishes `server.json`
-  from the repository root, not a `make release` step as approved. The
-  registry checks that the PyPI release it names exists, so the job runs
+  from the repository root. Rejected: a `make release` step. The registry
+  checks that the PyPI release it names exists, so the job runs
   after the PyPI upload the tag starts; a `make release` step would race
   that upload. The job stamps the tag's version into `server.json`. It
   runs a pinned `mcp-publisher` whose sigstore bundle is verified against
@@ -409,7 +309,7 @@ dead.
   Code: it appends `vncdotool@VERSION` after the script, and `vncdo-mcp`
   refuses the stray argument.
 
-### 5. Screenshot scaling with coordinate mapping (impact high, effort M)
+### 5. Screenshot scaling with coordinate mapping
 
 Computer-use models are given screenshots within a fixed pixel budget and
 answer in that image's coordinates. Vendor guidance is to downscale
@@ -447,7 +347,7 @@ agent does this itself.
   1280x800, safe for every documented model, at more cost in detail.
 - `--scale-down` (CLI, off by default) puts a session in one of two modes,
   **native** or **scaled**, for its whole length; `docs/vncdo.md`
-  (Screenshots for a Model) gives its values and what they scale. There is
+  (`--scale-down`) gives its values and what they scale. There is
   no per-command choice: two capture commands, one for the model and one
   for references, were rejected, since every caller would have to know
   which to use when. Rejected spellings: `--scale 1/N`, awkward to type
@@ -476,9 +376,9 @@ agent does this itself.
 - The scale factor is recomputed on a desktop resize. Client-side only: RFB has
   no portable server-side scaling (UltraVNC's SetScale is one server's).
 
-### 6. Agent-written scripts (impact high, effort S)
+### 6. Agent-written scripts
 
-The argument of the blog post, made concrete: the agent explores once and
+The agent explores once and
 leaves a `.vdo` script that `vncdo` replays in CI with no model in the
 loop.
 
@@ -520,10 +420,10 @@ script needs no pruning.
   launch: the server writes outside the client's own file permissions, so
   the launch command is where that write is granted.
 
-### 7. `--json` for the CLI (impact medium, effort S-M)
+### 7. `--json` for the CLI
 
 One JSON object on stdout when the run ends, success or failure; its
-fields are in `docs/vncdo.md` (Machine-Readable Output). Its `error` is the
+fields are in `docs/vncdo.md` (`--json`). Its `error` is the
 shape the MCP server's errors take (item 4), so an agent parses one format
 whichever front end it uses. The exit status is unchanged; a separate
 `status` string was dropped as a restatement of it.
@@ -533,7 +433,7 @@ whichever front end it uses. The exit status is unchanged; a separate
 - `vncdo` writes nothing to stdout but `pointer`'s answer (diagnostics go
   to stderr), so the object is the whole of stdout and needs no framing.
 - It is opt-in, not switched on when stdout is not a terminal: a script
-  piping `vncdo` today must not start receiving JSON.
+  piping `vncdo` must not start receiving JSON.
 - An error argparse raises while parsing options (an unknown option, a
   non-number `--delay`) prints no object, since `--json` is not known yet.
 - `type`'s text is replaced by its length in `command`: what an agent
@@ -546,7 +446,7 @@ Rejected: `capture -`, writing the PNG to stdout. An agent reads a file as
 easily as a pipe, so `capture shot.png` then reading the file does the same
 job, and a second stdout payload would have to be fenced off from `--json`.
 
-### 8. A skill, and a plugin (impact medium, effort S) -- rejected
+### 8. A skill, and a plugin -- rejected
 
 A `SKILL.md` teaching the CLI's contract, packaged as a Claude Code plugin
 with the MCP config from 4. Rejected: the contract -- a position on every
@@ -561,7 +461,7 @@ plugin, and a
 user who configures that much is better served by the MCP server, whose
 tools carry the settle and scaling rules themselves.
 
-### Not recommended
+### Also rejected
 
 - **A `vncdo` daemon / session socket** (`vncdo --session NAME` reusing a
   background connection). It duplicates what the MCP server gives, adds a
@@ -570,28 +470,3 @@ tools carry the settle and scaling rules themselves.
 - **Accessibility-tree or OCR output.** VNC carries pixels only; anything
   beyond that is a model's job, and bundling OCR would add a heavy
   dependency to a protocol client.
-
-## Ranking
-
-| # | Change | Impact | Effort | Decision |
-|---|---|---|---|---|
-| 1 | Positioning: PyPI, README, `--help`, `llms.txt` | high | S | -- |
-| 2 | Non-interactive safety: no TTY prompt, env vars, default timeout var | high | S | -- |
-| 3 | `click X Y`, `scroll`, `dclick`, Unicode `type` | high | S-M | -- |
-| 4 | MCP server as `vncdotool[mcp]` | highest | M | approved |
-| 5 | Scaled screenshots with coordinate mapping | high | M | -- |
-| 6 | Agent-written `.vdo` with a `scale-down` line; `-C`/`--workdir` | high | S | -- |
-| 7 | `--json` | medium | S-M | -- |
-| 8 | Skill and plugin | medium | S | rejected |
-
-## Testing
-
-Per the repo's conventions: unit tests in `tests/unit/` drive the protocol
-class with a mocked transport and never start the reactor -- coordinate
-mapping, `click X Y` parsing, `scroll` button masks, Unicode keysyms and the
-scale factor stamp are all testable there. Whole-client behaviour goes in
-the functional suite against the fleet: `--json` output and the no-TTY
-password failure through `vncdo` subprocesses, and the MCP server through a
-stdio client subprocess, one case per fleet server through `load_tests`.
-Unicode `type` needs the fleet answer before it ships: one case per server,
-generated, so a server that ignores Unicode keysyms names itself.

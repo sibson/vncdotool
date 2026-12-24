@@ -1,8 +1,7 @@
 # Screen Stability Design
 
-Status: built. Sibling of the `expect` matching design; this is the "Not in
-scope" item from it: blocking until the screen stops changing, with no
-reference image.
+Blocking until the screen stops changing, with no reference image. Sibling of
+[expect-matching.md](expect-matching.md), which waits for one.
 
 ## Problem
 
@@ -251,8 +250,6 @@ wait at all reads the right scene every time — `capture` already blocks for a
 whole-screen update. Proving the settling behaviour end to end needs a fixture
 that animates and then stops, which the scene player is not. The two scene
 tests in the suite are therefore smoke over a live server, and say so.
-
-`CHANGELOG.md` gets an entry under `(UNRELEASED)`.
 
 ## Open questions
 
