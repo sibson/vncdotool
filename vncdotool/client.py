@@ -293,7 +293,7 @@ class VNCDoToolClient(rfb.RFBClient):
     cmask: Image.Image | None = None
 
     captured_size: tuple[int, int] | None = None
-    scale_down: ScaleDown | None = None
+    scale_down: ScaleDown = 1
 
     screens: tuple[rfb.Screen, ...] = ()
     _resize: _PendingResize | None = None
@@ -341,24 +341,22 @@ class VNCDoToolClient(rfb.RFBClient):
 
     @property
     def scale_factor(self) -> int:
-        if self.scale_down is None:
-            return 1
         if isinstance(self.scale_down, int):
             return self.scale_down
         box_width, box_height = self.scale_down
         return max(self.width // (box_width + 1), self.height // (box_height + 1)) + 1
 
-    def setScaleDown(self: TClient, scale_down: ScaleDown | None) -> TClient:
+    def setScaleDown(self: TClient, scale_down: ScaleDown) -> TClient:
         self.scale_down = scale_down
         return self
 
     def toNative(self, x: int, y: int) -> tuple[int, int]:
-        n = self.scale_factor
-        return x * n + n // 2, y * n + n // 2
+        scale_factor = self.scale_factor
+        return x * scale_factor + scale_factor // 2, y * scale_factor + scale_factor // 2
 
     def regionToNative(self, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
-        n = self.scale_factor
-        return x * n, y * n, w * n, h * n
+        scale_factor = self.scale_factor
+        return x * scale_factor, y * scale_factor, w * scale_factor, h * scale_factor
 
     def pause(self, duration: float) -> Deferred:
         d: Deferred = Deferred()
@@ -581,12 +579,12 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("captureSave %s", fp)
         if box:
             self._requireOnScreen(box)
-        n = self.scale_factor
-        image = self._shrink(self._render(box), n)
+        scale_factor = self.scale_factor
+        image = self._shrink(self._render(box), scale_factor)
         stamp = None
-        if n > 1:
+        if scale_factor > 1:
             stamp = PngImagePlugin.PngInfo()
-            stamp.add_text(SCALE_FACTOR_STAMP, str(n))
+            stamp.add_text(SCALE_FACTOR_STAMP, str(scale_factor))
         image.save(fp, format=format, pnginfo=stamp)
         self.captured_size = image.size
 
@@ -596,8 +594,8 @@ class VNCDoToolClient(rfb.RFBClient):
     def _shrink(image: Image.Image, scale_factor: int) -> Image.Image:
         if scale_factor == 1:
             return image
-        n = scale_factor
-        return image.crop((0, 0, image.width // n * n, image.height // n * n)).reduce(n)
+        width, height = image.width // scale_factor, image.height // scale_factor
+        return image.crop((0, 0, width * scale_factor, height * scale_factor)).reduce(scale_factor)
 
     def _referenceScaleFactor(self, image: Image.Image) -> int:
         stamp = image.info.get(SCALE_FACTOR_STAMP, "1")
@@ -607,9 +605,10 @@ class VNCDoToolClient(rfb.RFBClient):
             scale_factor = 0
         if scale_factor < 1:
             raise ScaleError(f"reference carries an unreadable scale stamp {stamp!r}")
-        n = self.scale_factor
-        if n > 1 and scale_factor not in (1, n):
-            raise ScaleError(f"reference was captured at scale factor {scale_factor}, but this session is at {n}")
+        if self.scale_factor > 1 and scale_factor not in (1, self.scale_factor):
+            raise ScaleError(
+                f"reference was captured at scale factor {scale_factor}, but this session is at {self.scale_factor}"
+            )
         return scale_factor
 
     def expectScreen(
@@ -703,14 +702,16 @@ class VNCDoToolClient(rfb.RFBClient):
         self, filename: str, x: int, y: int, fuzz: int | None, blur: int | None
     ) -> Deferred:
         with Image.open(filename) as image:
-            n = self._referenceScaleFactor(image)
+            scale_factor = self._referenceScaleFactor(image)
             w, h = image.size
             self.expected_image = image.convert("RGB")
 
-        box = (x * n, y * n, (x + w) * n, (y + h) * n)
+        box = (x * scale_factor, y * scale_factor, (x + w) * scale_factor, (y + h) * scale_factor)
         self._requireOnScreen(box)
         matched: Deferred = Deferred(self._cancelRefresh)
-        succeed(None).addCallback(self._expectCompare, box, self._fuzz(fuzz), self._blur(blur), n).chainDeferred(matched)
+        succeed(None).addCallback(
+            self._expectCompare, box, self._fuzz(fuzz), self._blur(blur), scale_factor
+        ).chainDeferred(matched)
         return matched
 
     def _cancelRefresh(self, _: Deferred) -> None:
@@ -752,8 +753,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     @property
     def pointer(self) -> tuple[int, int]:
-        n = self.scale_factor
-        return self.x // n, self.y // n
+        return self.x // self.scale_factor, self.y // self.scale_factor
 
     def mouseMove(self, x: int, y: int) -> Deferred:
         """Move the mouse pointer to position (x, y)"""
@@ -1167,7 +1167,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
         protocol.requested_jpeg_quality = self.jpeg_quality
         protocol.fuzz = self.fuzz
         protocol.blur = self.blur
-        protocol.scale_down = self.scale_down
+        protocol.scale_down = self.scale_down or 1
         return protocol
 
     def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:

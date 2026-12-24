@@ -847,7 +847,7 @@ class TestVNCDoToolClient(TestCase):
 class TestScale(TestCase):
 
     @staticmethod
-    def client(width: int, height: int, scale_down=None) -> VNCDoToolClient:
+    def client(width: int, height: int, scale_down=1) -> VNCDoToolClient:
         client = VNCDoToolClient()
         client.factory = mock.Mock(cursor=CursorMode.OMIT)
         client.transport = mock.Mock()
@@ -964,7 +964,7 @@ class TestScale(TestCase):
 
 class TestExpectAtTheReferenceScaleFactor(TestCase):
 
-    def client(self, scale_down=None) -> VNCDoToolClient:
+    def client(self, scale_down=1) -> VNCDoToolClient:
         client = TestScale.client(40, 20, scale_down)
         client.screen = Image.new("RGB", (40, 20), "black")
         client.screen.paste((255, 0, 0), (20, 0, 40, 20))
