@@ -1,0 +1,3 @@
+Fix `vncdo-replay --server` sending its capture before the client asked for
+the screen, when the client first sent a fence, a resize, a request for
+continuous updates or a QEMU audio message (@sibson)

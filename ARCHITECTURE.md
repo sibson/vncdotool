@@ -15,10 +15,9 @@ flowchart TD
     CMD -. "vncdo mcp" .-> MCP
     CMD --> SEC[secret.py]
     CMD --> LOG[loggingproxy.py]
-    CMD --> REP[replay.py]
     LOG --> CL
-    LOG --> CAP[capture.py]
-    REP --> CAP
+    LOG --> REP[replay.py]
+    REP --> CAP[capture.py]
     CL --> RFB[rfb.py]
     CL --> IM[imagematch.py]
     CL --> ADDR[address.py]
