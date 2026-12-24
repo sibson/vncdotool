@@ -188,12 +188,13 @@ class Session:
 
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
+        timeout = config.timeout or None
         factory = type("MCPSessionFactory", (VNCDoToolFactory,), {
             "tls_ca_certs": config.tls_ca_cert,
             "tls_allow_unverified": config.tls_insecure_skip_verify,
             "force_caps": config.force_caps,
-            "handshake_timeout": config.timeout or None,
-            "wait_timeout": config.timeout or None,
+            "handshake_timeout": timeout,
+            "wait_timeout": timeout,
         })
         apply_dialect(factory, config.dialect)
         apply_scale_down(factory, config.scale_down)
