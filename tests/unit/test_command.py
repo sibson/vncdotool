@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import socket
+import sys
 import tempfile
 import unittest
 from struct import pack
@@ -1972,3 +1973,19 @@ class TestHandshakeTimeout(unittest.TestCase):
 
         self.reactor.advance(0.5)
         assert factory.exit_status == command.ExitStatus.SUCCESS
+
+
+class TestLogExceptions(unittest.TestCase):
+    def test_unhandled_exception_is_named_on_stderr(self) -> None:
+        stderr = io.StringIO()
+        try:
+            raise ValueError("boom while typing")
+        except ValueError:
+            exc_info = sys.exc_info()
+        # --logfile attaches a file handler and no stderr handler, so the
+        # stdlib's last-resort stderr fallback never applies
+        root = logging.getLogger()
+        with mock.patch.object(root, "handlers", [logging.NullHandler()]):
+            with contextlib.redirect_stderr(stderr):
+                command.log_exceptions(*exc_info)
+        assert "ValueError: boom while typing" in stderr.getvalue(), repr(stderr.getvalue())

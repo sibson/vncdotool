@@ -99,6 +99,9 @@ def log_exceptions(
     type_: type[BaseException], value: BaseException, tb: TracebackType | None
 ) -> None:
     log.critical("Unhandled exception:", exc_info=(type_, value, tb))
+    # with --logfile the file handler is the only log handler, so the
+    # traceback would not reach the terminal without this one line
+    print(f"{type_.__name__}: {value}", file=sys.stderr, flush=True)
 
 
 def log_connected(pcol: TClient) -> TClient:
