@@ -1118,7 +1118,7 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     apply_dialect(factory, options.dialect)
 
-    if options.cursor:
+    if options.cursor is not None:
         factory.cursor = options.cursor
 
     if options.disable_desktop_resizing:
