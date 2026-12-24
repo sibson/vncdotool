@@ -137,6 +137,15 @@ On macOS 15, an idle TextEdit window changed 87 times in 12 s, always the same
 returned there. With it, `stable 1` replayed from 90 start times took 1.64 s at
 most.
 
+Through `vncdo-mcp`, which waits for `stable 0.5` after each action, the same 14
+actions in TextEdit on hosted macOS 15 Macs took 161 s and 225 s without the rule
+and 20 to 24 s with it, over five runs. Returning sooner also gives a slow
+application less time. In all five runs `stable` returned before Spotlight showed
+its match for a typed name, and in three the Enter that followed did not open the
+application. Enter failed in one of the two runs without the rule too, with the
+match already showing. When the next step needs something to appear, wait for it
+with `expect`.
+
 A spinner is not a cursor, even when it is one character of `/ | \ -`. It means
 work is still running, so ignoring it would let a script carry on too early,
 with no error. The rule cannot tell these from a cursor:

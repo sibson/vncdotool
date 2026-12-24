@@ -1,4 +1,5 @@
 [WARNING] `stable`, `rstable`, `stableScreen`, `stableRegion` and the `vncdo-mcp`
-tools no longer wait for a blinking text cursor to stop; a spinner still keeps
-them waiting. In 16-bit colour any change now restarts the wait, unless you set a
-fuzz; see Upgrading (@sibson)
+tools no longer time out because a text cursor is blinking, which made most
+actions in a Mac text field slow; a spinner still keeps them waiting. In 16-bit
+colour any change now restarts the wait, unless you set a fuzz; see Upgrading
+(@sibson)
