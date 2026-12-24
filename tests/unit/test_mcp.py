@@ -75,19 +75,19 @@ class FakeClient:
 
     never_settles = False
 
-    def stableScreen(self, seconds: float, timeout: float | None = None) -> None:
+    def stableScreen(self, seconds: float) -> None:
         self.timeouts_seen.append(self.timeout)
-        self.calls.append(("stableScreen", seconds, timeout))
+        self.calls.append(("stableScreen", seconds))
         if self.never_settles:
             raise TimeoutError("never settled")
 
-    def stableRegion(self, seconds: float, x: int, y: int, w: int, h: int, timeout: float | None = None) -> None:
-        self.calls.append(("stableRegion", seconds, x, y, w, h, timeout))
+    def stableRegion(self, seconds: float, x: int, y: int, w: int, h: int) -> None:
+        self.calls.append(("stableRegion", seconds, x, y, w, h))
 
-    def captureScreen(self, fp: Any, timeout: float | None = None) -> None:
+    def captureScreen(self, fp: Any) -> None:
         self._capture(fp, self.protocol.width // 2, self.protocol.height // 2)
 
-    def captureRegion(self, fp: Any, x: int, y: int, w: int, h: int, timeout: float | None = None) -> None:
+    def captureRegion(self, fp: Any, x: int, y: int, w: int, h: int) -> None:
         self._capture(fp, w, h)
 
     def _capture(self, fp: Any, w: int, h: int) -> None:
@@ -111,7 +111,7 @@ class TestSession(unittest.TestCase):
         shot = self.session.act(lambda: self.session.click(10, 20, 1, 1), 0.5, True)
         self.assertIn(("mouseMove", 10, 20), self.fake.calls)
         self.assertIn(("mousePress", 1), self.fake.calls)
-        self.assertIn(("stableScreen", 0.5, 60.0), self.fake.calls)
+        self.assertIn(("stableScreen", 0.5), self.fake.calls)
         assert isinstance(shot, Shot)
         self.assertEqual((shot.width, shot.height, shot.scale_factor, shot.stable), (128, 96, 2, True))
 
@@ -127,7 +127,7 @@ class TestSession(unittest.TestCase):
 
     def test_stable_without_a_screenshot_waits_and_returns_no_image(self) -> None:
         self.assertEqual(self.session.act(lambda: self.session.click(1, 1, 1, 1), 2.0), {"stable": True})
-        self.assertIn(("stableScreen", 2.0, 60.0), self.fake.calls)
+        self.assertIn(("stableScreen", 2.0), self.fake.calls)
 
     def test_an_action_nobody_waits_for_leaves_a_gap_before_the_next(self) -> None:
         self.session.act(lambda: self.session.key("a", 1))
@@ -190,11 +190,10 @@ class TestSession(unittest.TestCase):
 
     def test_stable_passes_the_scaled_region_through(self) -> None:
         self.session.stable(1.0, [1, 1, 4, 4])
-        self.assertIn(("stableRegion", 1.0, 1, 1, 4, 4, 60.0), self.fake.calls)
+        self.assertIn(("stableRegion", 1.0, 1, 1, 4, 4), self.fake.calls)
 
-    def test_a_resize_gives_up_before_the_proxy_does(self) -> None:
-        self.session.resize(800, 600)
-        self.assertIn(("resizeScreen", 800, 600, 60.0), self.fake.calls)
+    def test_a_wait_gives_up_before_the_proxy_does(self) -> None:
+        self.assertEqual(self.session.factory_class().server_timeout, 60.0)
         self.assertEqual(self.session.proxy_timeout(0), 60.0 + PROXY_MARGIN)
 
 
@@ -365,7 +364,7 @@ class TakesStableAndScreenshot:
         _, called = call_tools(session_for(fake, secrets=Secrets(values={"LOGIN": "x"})),
                                (self.tool, {**self.arguments, "screenshot": True, "stable": 2}))
         self.assertFalse(called.is_error, called.content)
-        self.assertIn(("stableScreen", 2, 60.0), fake.calls)
+        self.assertIn(("stableScreen", 2), fake.calls)
         self.assertEqual([content.type for content in called.content], ["image", "text"])
         summary = json.loads(called.content[-1].text)
         self.assertIs(summary["stable"], True)
@@ -692,9 +691,11 @@ class TestDrop(unittest.TestCase):
 
 
 class TestConnecting(unittest.TestCase):
-    def test_the_handshake_is_bounded_by_the_timeout(self) -> None:
-        self.assertEqual(Session(Config(timeout=7)).factory_class().handshake_timeout, 7)
-        self.assertIsNone(Session(Config(timeout=0)).factory_class().handshake_timeout)
+    def test_the_timeout_limits_each_wait_on_the_server(self) -> None:
+        self.assertEqual(Session(Config(timeout=7)).factory_class().server_timeout, 7)
+
+    def test_a_zero_timeout_waits_forever(self) -> None:
+        self.assertIsNone(Session(Config(timeout=0)).factory_class().server_timeout)
 
     def test_a_handshake_that_timed_out_is_tried_again_by_the_next_call(self) -> None:
         first, second = FakeClient(), FakeClient()

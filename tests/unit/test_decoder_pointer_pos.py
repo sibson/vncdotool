@@ -192,8 +192,8 @@ class PositionlessCommand:
         self.client.pointerEvent = mock.Mock()
         self.client.pause = lambda duration: succeed(self.client)
 
-    def send(self, **kwargs) -> Deferred:
-        return maybeDeferred(getattr(self.client, self.command), *self.args, **kwargs)
+    def send(self) -> Deferred:
+        return maybeDeferred(getattr(self.client, self.command), *self.args)
 
     def sent(self) -> list[tuple]:
         return [c.args + tuple(c.kwargs.values()) for c in self.client.pointerEvent.call_args_list]
@@ -211,8 +211,9 @@ class PositionlessCommand:
     def test_an_update_that_never_comes_times_out_and_sends_nothing(self) -> None:
         clock = Clock()
         failures: list = []
+        self.client.factory.server_timeout = 5
         with mock.patch("vncdotool.client.reactor", clock):
-            self.send(timeout=5).addErrback(failures.append)
+            self.send().addErrback(failures.append)
             clock.advance(5)
 
         self.assertEqual([f.type for f in failures], [TimeoutError])

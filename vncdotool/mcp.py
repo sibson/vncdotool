@@ -191,7 +191,7 @@ class Session:
             "tls_ca_certs": config.tls_ca_cert,
             "tls_allow_unverified": config.tls_insecure_skip_verify,
             "force_caps": config.force_caps,
-            "handshake_timeout": config.timeout or None,
+            "server_timeout": config.timeout or None,
             "scale_down": config.scale_down,
         })
         apply_dialect(factory, config.dialect)
@@ -235,9 +235,9 @@ class Session:
         client.timeout = self.proxy_timeout(seconds)
         try:
             if region:
-                client.stableRegion(seconds, *region, timeout=self.config.timeout or None)
+                client.stableRegion(seconds, *region)
             else:
-                client.stableScreen(seconds, timeout=self.config.timeout or None)
+                client.stableScreen(seconds)
         finally:
             client.timeout = self.proxy_timeout(0)
 
@@ -260,9 +260,9 @@ class Session:
         out = io.BytesIO()
         out.name = "screenshot.png"
         if region:
-            client.captureRegion(out, *region, timeout=self.config.timeout or None)
+            client.captureRegion(out, *region)
         else:
-            client.captureScreen(out, timeout=self.config.timeout or None)
+            client.captureScreen(out)
         self.unconfirmed = False
         width, height = client.captured_size
         shot = Shot(out.getvalue(), width, height, client.scale_factor)
@@ -369,7 +369,7 @@ class Session:
 
     def resize(self, width: int, height: int) -> dict[str, Any]:
         client = self.client()
-        client.resizeScreen(width, height, timeout=self.config.timeout or None)
+        client.resizeScreen(width, height)
         protocol = client.protocol
         return {"width": protocol.width, "height": protocol.height, "scale_factor": client.scale_factor}
 
