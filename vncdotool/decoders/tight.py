@@ -10,6 +10,7 @@ from PIL import Image
 from ..const import JPEG_QUALITY_ENCODINGS, Encoding
 from ..pixelformat import TPIXEL_FORMAT, PixelFormat, tpixel_bytes
 from .base import WholeRectDecoder
+from .buffer import index_tables
 from .errors import DecodeError
 
 STREAMS = 4
@@ -34,15 +35,6 @@ MAX_WIDTH = 2048
 
 # A palette entry is one TPIXEL, so bpp of 8/16/24/32 covers every width.
 _BAND_MODES = {2: "LA", 3: "RGB", 4: "RGBA"}
-
-
-@lru_cache(maxsize=64)
-def _mono_table(zero: bytes, one: bytes) -> Tuple[bytes, ...]:
-    """Each of the 256 bytes a 1-bit row can hold, as its 8 pixels, MSB first."""
-    return tuple(
-        b"".join(one if byte & (0x80 >> bit) else zero for bit in range(8))
-        for byte in range(256)
-    )
 
 
 @lru_cache(maxsize=64)
@@ -222,7 +214,7 @@ class TightDecoder(WholeRectDecoder):
             return b""
 
         if len(palette) == 2:
-            table = _mono_table(palette[0], palette[1])
+            table = index_tables(palette, 1)[0]
             pixels = b"".join(map(table.__getitem__, data))
             stride = width * len(palette[0])
             padded = row_size * 8 * len(palette[0])
