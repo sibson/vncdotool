@@ -1,0 +1,41 @@
+{
+  "doc_path": "docs/architecture.md",
+  "doc_rev": "116adb9",
+  "question_rev": "116adb9",
+  "question_venv": ["celery==5.6.3", "redis"],
+  "pointer": "\n# Design\n\nRead `docs/architecture.md` before answering a question about how beat\nbehaves, and before a change that crosses modules or changes the stored\nformat, keys or locking semantics.\n",
+  "pointer_marker": "Read `docs/architecture.md`",
+  "pointer_block": "# Design\n\nRead `docs/architecture.md` before answering a question about how beat\nbehaves, and before a change that crosses modules or changes the stored\nformat, keys or locking semantics. Update it in the same commit when\nbehaviour it describes changes; known bugs go in GitHub issues, not there.\n\n",
+  "mentions": [
+    ["docs/tasks.md", "look at the entry; see\n[Architecture](architecture.md#due-time-and-score).", "look at the entry."],
+    ["mkdocs.yml", "  - Architecture: architecture.md\n", ""]
+  ],
+  "site_dirs": ["redbeat", "docs"],
+  "models": ["sonnet", "haiku"],
+  "fixes": [
+    {"id": "r320", "base": "74fd84e", "fix": "fafa31a",
+     "venv": ["celery<5.7", "python-dateutil", "redis", "tenacity", "pytz", "fakeredis>=2.27.0"],
+     "tests": ["tests/test_config.py", "tests/test_scheduler.py"],
+     "places": [
+       "`schedulers.py` `get_redis`: every option RedBeat consumes itself (`retry_period`, `cluster`, `sentinels`, `service_name`, `sentinel_kwargs`, `startup_nodes`) is kept from the client on `redis://` and `rediss://`",
+       "`schedulers.py` `get_redis`: the same options are kept from the client on both cluster paths, apart from the start-up nodes the cluster client needs",
+       "`schedulers.py` `get_redis`: other options in an explicit `redbeat_redis_options` reach the client",
+       "`schedulers.py` `get_redis`: options inherited from `broker_transport_options` are not forwarded on `redis://` and `rediss://`, and an inherited `retry_period` still takes effect",
+       "`schedulers.py`: a debug line names the inherited options that are not forwarded, and appears only on `redis://` and `rediss://`",
+       "`schedulers.py` `RedBeatConfig`: falling back to `broker_url` emits a `DeprecationWarning` and logs it",
+       "`schedulers.py` `RedBeatConfig`: falling back to a non-empty `broker_transport_options` emits a `DeprecationWarning` and logs it",
+       "`docs/config.rst`: `redbeat_redis_options` is documented, with the options RedBeat consumes and what happens to inherited ones",
+       "`docs/config.rst`: both fallbacks are documented as deprecated",
+       "`docs/config.rst`: the Sentinel and Cluster examples use the RedBeat settings, not the deprecated broker ones"],
+     "prompt": "Since 2.4.1 beat fails at startup when `redbeat_redis_options` contains `retry_period`:\n\n```\nTypeError: AbstractConnection.__init__() got an unexpected keyword argument 'retry_period'\n```\n\nThe same crash hits an app with no RedBeat settings at all, when `broker_transport_options` holds a broker setting such as `visibility_timeout`, because RedBeat falls back to it. Decided: options RedBeat consumes itself never reach the redis client, whichever backend is used. When `redbeat_redis_options` is set explicitly, everything else in it is passed through. When the options are inherited from `broker_transport_options`, none are forwarded for `redis://` and `rediss://` URLs, and a debug log line on the `celery.beat` logger says it is \"not forwarding\" them and names them; the sentinel and cluster backends keep using inherited options as they do today, with no such log line. Falling back to `broker_url`, or to a non-empty `broker_transport_options`, is now deprecated: each emits a `DeprecationWarning` naming the RedBeat setting to use instead, and logs the same message as a warning, since beat usually runs as a daemon. Document the settings and the deprecation."}
+  ],
+  "questions": [
+    {"id": "d4", "covered": true, "q": "`RedBeatScheduler.reserve` looks like a redundant copy of Celery's `Scheduler.reserve`. What would happen on each task sent if the override were deleted?"},
+    {"id": "d5", "covered": true, "q": "Beat A holds the lock, loads three due entries, then stalls for longer than `redbeat_lock_timeout` before sending any of them. Beat B is a standby. A then resumes. Which entries are sent by which beat, when does A notice it lost the lock, and how does its process end?"},
+    {"id": "d8", "covered": true, "q": "`redbeat_key_expiry_check = 'raise'` and Redis has an evicting `maxmemory-policy`. When beat refuses to start, has it already written the `beat_schedule` entries to Redis? Does the answer depend on how beat was launched?"},
+    {"id": "d9", "covered": true, "q": "`redbeat:celery.backend_cleanup` is in the schedule, though it is not in `beat_schedule` or in the `redbeat::statics` set and no application code saved it. How did it get there, and will beat remove it after `result_expires` is set to None and beat restarts?"},
+    {"id": "d12", "covered": true, "q": "`tick()` gets a new check that must stop beat with exit status 3 so that a supervisor restarts it. Is raising `SystemExit(3)` from `tick()` enough? What path does the exit take?"},
+    {"id": "u1", "covered": false, "q": "An entry is saved with `rrule('DAILY', dtstart=...)` where `dtstart` is in the Europe/Paris zone, then loaded back. What happens to the time zone, and how does that affect run times after a daylight-saving change?"},
+    {"id": "u2", "covered": false, "q": "RedBeat runs against a Redis Cluster in which some nodes have an evicting `maxmemory-policy` and others do not. How does the startup check read the reply, and what does an operator see in the log and the banner?"}
+  ]
+}

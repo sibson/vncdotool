@@ -10,7 +10,8 @@ commit, since Claude Code shows an agent recent commit subjects and lets it run
 every other mention of the doc, since an agent that reads of a missing file
 spends turns looking for it. The task file lists those as `mentions`, and
 `setup` stops if one is left. A task file names the doc, the pointer, the
-models and the tasks; `vncdotool.json` is this repo's.
+models, the source directories (`site_dirs`) and the tasks; `vncdotool.json`
+is this repo's, `redbeat.json` is sibson/redbeat's.
 
     python evals/docs/eval.py evals/docs/vncdotool.json setup
     python evals/docs/eval.py evals/docs/vncdotool.json run
@@ -46,16 +47,19 @@ at the base and at the fix, which should fail and pass. A fix whose
 behaviour the doc already describes leaks the answer to arm `A`, so leave
 it out.
 
-Run a new fix or covered question without the doc first. Drop it if the
-agents already get it right, since the doc then has nothing to add. Drop a
+Run a new fix or covered question without the doc first: `setup` and `run`
+with `--arm B --runs 1` and an `--out` of its own. Drop it if the agents
+already get it right, since the doc then has nothing to add. Never reuse those
+runs in the comparison: tasks kept because arm `B` failed would make arm `B`
+look worse than it is. Drop a
 fix whose pull request tests fail in every arm too, unless it is also graded
 by site recall or review: it measures the prompt, not the doc.
 
 `vncdotool-cross.json` holds fixes that change several modules and the
 docs. Their pull request tests pin internal names the prompt cannot state
 without giving the change away, so each is also graded two other ways.
-Site recall is the share of the pull request's changed files under
-`vncdotool/`, `docs/` and `specs/` that the agent changed too. A fix with
+Site recall is the share of the pull request's changed files under the task
+file's `site_dirs` that the agent changed too. A fix with
 `places` lists what the task has to change, one behaviour, help text, doc or
 spec each, taken from the pull request's diff. For each run one Opus reviewer
 sees every arm's diff, shuffled and without any edit to the doc, with the
@@ -69,6 +73,10 @@ commit. `covered` marks whether the doc addresses it. The uncovered ones
 show what the doc costs when it cannot help. One Opus grader per question
 sees every arm's answer, shuffled and unlabelled, in a checkout without the
 doc, and checks each claim against the code alone.
+
+`venv` on a fix, and `question_venv` for the questions, list packages to
+install in the checkout: for a commit that `uv run` cannot build, or so that
+answers and graders can read a dependency's source.
 
 ## What the report shows
 

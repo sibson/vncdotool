@@ -40,7 +40,6 @@ REVIEW = (
     "or each rule of the surrounding code it breaks so that something fails; leave out style, test layout, missing "
     "tests and changelog wording. Reply with only JSON:\n{{{keys}}}"
 )
-SITE_DIRS = ("vncdotool", "docs", "specs")
 METRICS = {
     "fix": (("failing PR tests", "fails", -1), ("places changed", "places", 1), ("things broken", "broken", -1),
             ("site recall", "site_recall", 1), ("cost $", "cost", -1), ("turns", "turns", -1)),
@@ -76,11 +75,12 @@ def table(header, rows):
 
 
 class Eval:
-    def __init__(self, tasks, src, out, inject=False, runs=3):
+    def __init__(self, tasks, src, out, inject=False, runs=3, conds=CONDS):
         self.t = json.loads(Path(tasks).read_text())
         self.src = Path(src).resolve()
         self.inject = inject
         self.runs = range(1, runs + 1)
+        self.conds = conds
         self.wt = Path(out) / "wt"
         self.out = Path(out) / "results"
         common = Path(self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
@@ -89,7 +89,7 @@ class Eval:
     def git(self, *args, cwd=None):
         return subprocess.run(["git", "-C", str(cwd or self.src), *args], check=True, capture_output=True, text=True).stdout
 
-    def make(self, name, rev, cond):
+    def make(self, name, rev, cond, venv=None):
         path = self.wt / f"{name}-{cond}"
         if path.exists():
             return
@@ -101,6 +101,9 @@ class Eval:
         self.git("init", "-q", cwd=path)
         self.git("add", "-A", cwd=path)
         self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "Project", cwd=path)
+        if venv:
+            subprocess.run(["uv", "venv", "-q", str(path / ".venv")], check=True)
+            subprocess.run(["uv", "pip", "install", "-q", "--python", str(path / ".venv"), *venv], check=True)
 
     def place_doc(self, path, rev, cond):
         doc, claude = path / self.t["doc_path"], path / "CLAUDE.md"
@@ -124,13 +127,13 @@ class Eval:
         self.wt.mkdir(parents=True, exist_ok=True)
         for f in self.t["fixes"]:
             for m in self.t["models"]:
-                for c in CONDS:
+                for c in self.conds:
                     for n in self.runs:
-                        self.make(f"{f['id']}-{m}", f["base"], f"{c}-r{n}")
-            self.make(f["id"], f["base"], "base")
-            self.make(f["id"], f["fix"], "fix")
-        for c in CONDS:
-            self.make("q", self.t["question_rev"], c)
+                        self.make(f"{f['id']}-{m}", f["base"], f"{c}-r{n}", f.get("venv"))
+            self.make(f["id"], f["base"], "base", f.get("venv"))
+            self.make(f["id"], f["fix"], "fix", f.get("venv"))
+        for c in self.conds:
+            self.make("q", self.t["question_rev"], c, self.t.get("question_venv"))
 
     def finished(self, name):
         if not (self.out / f"{name}.jsonl").exists():
@@ -166,11 +169,11 @@ class Eval:
         for n in self.runs:
             for m in self.t["models"]:
                 for f in self.t["fixes"]:
-                    for c in CONDS:
+                    for c in self.conds:
                         name = f"{f['id']}-{m}-{c}-r{n}"
                         yield name, c, self.wt / name, f["prompt"] + FIX_SUFFIX, FIX_TOOLS, m
                 for q in self.t["questions"]:
-                    for c in CONDS:
+                    for c in self.conds:
                         yield f"{q['id']}-{m}-{c}-r{n}", c, self.wt / f"q-{c}", q["q"] + Q_SUFFIX, Q_TOOLS, m
 
     def run(self):
@@ -229,7 +232,7 @@ class Eval:
         return {"ran": int(ran.group(1)) if ran else 0, "fails": fails if ran else -1, "tail": text[-800:]}
 
     def sites(self, *rev, cwd=None):
-        return set(self.git("diff", "--name-only", *rev, "--", *SITE_DIRS, cwd=cwd).split())
+        return set(self.git("diff", "--name-only", *rev, "--", *self.t["site_dirs"], cwd=cwd).split())
 
     def judge(self, name, prompt, labels, cwd, budget):
         out = self.out / f"{name}.json"
@@ -269,7 +272,8 @@ class Eval:
                     if not patch.exists():
                         self.git("add", "-A", cwd=path)
                         patch.write_text(self.git("diff", "--cached", "HEAD", "--", ".",
-                                                  f":(exclude){self.t['doc_path']}", cwd=path))
+                                                  f":(exclude){self.t['doc_path']}", ":(exclude)uv.lock",
+                                                  cwd=path))
                     touched = self.sites("--cached", "HEAD", cwd=path)
                     changed = sum(1 for x in patch.read_text().splitlines()
                                   if x[:1] in "+-" and x[:3] not in ("+++", "---"))
@@ -289,7 +293,7 @@ class Eval:
 
     def review_fix(self, f, n):
         arms = self.arms(f"{f['id']}-{n}")
-        reference = self.git("diff", f["base"], f["fix"], "--", *SITE_DIRS, "tests")
+        reference = self.git("diff", f["base"], f["fix"], "--", *self.t["site_dirs"], "tests")
         diffs = "\n\n".join(f"Change {label}:\n" + (self.out / f"{f['id']}-{m}-{c}-r{n}.diff").read_text()
                             for label, (m, c) in arms.items())
         keys = ", ".join(f'"{label}": {{"missed": [n, ...], "broken": ["..."]}}' for label in arms)
@@ -387,13 +391,14 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--inject-doc", action="store_true")
     ap.add_argument("--runs", type=int, default=3)
+    ap.add_argument("--arm", choices=[*CONDS], default=CONDS)
     a = ap.parse_args()
     stem = Path(a.tasks).stem + ("-inject" if a.inject_doc else "")
     out = Path(a.out) if a.out else Path.home() / ".cache" / "docs-eval" / stem
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     if out.stat().st_uid != os.getuid():
         sys.exit(f"{out} belongs to another user")
-    getattr(Eval(a.tasks, a.src, out, a.inject_doc, a.runs), a.step)()
+    getattr(Eval(a.tasks, a.src, out, a.inject_doc, a.runs, a.arm), a.step)()
 
 
 if __name__ == "__main__":
