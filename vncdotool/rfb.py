@@ -17,7 +17,6 @@ from __future__ import annotations
 import functools
 import getpass
 import logging
-import sys
 import warnings
 import zlib
 from struct import error as StructError, pack, unpack
@@ -33,11 +32,10 @@ from typing import (
 
 from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
 from cryptography.hazmat.primitives.ciphers import Cipher, modes
-from twisted.application import internet, service
 from twisted.internet import protocol
-from twisted.internet.interfaces import IConnector, ITransport
+from twisted.internet.interfaces import ITransport
 from twisted.internet.protocol import Protocol, connectionDone
-from twisted.python import log, usage
+from twisted.python import log
 from twisted.python.failure import Failure
 
 from . import decoders, messages, security, vencrypt
@@ -740,90 +738,6 @@ def _vnc_des(password: str) -> bytes:
         "ASCII"
     )  # unspecified https://www.rfc-editor.org/rfc/rfc6143#section-7.2.2
     return reverse_bits(key)
-
-
-# --- test code only, see vncviewer.py
-
-if __name__ == "__main__":
-
-    class RFBTest(RFBClient):
-        """dummy client"""
-
-        def vncConnectionMade(self) -> None:
-            print(f"Screen format: {self.pixel_format}")
-            print(f"Desktop name: {self.name!r}")
-            self.setEncodings([Encoding.RAW])
-            self.framebufferUpdateRequest()
-
-        def updateRectangle(
-            self,
-            x: int,
-            y: int,
-            width: int,
-            height: int,
-            data: bytes,
-            pixel_format: PixelFormat,
-        ) -> None:
-            print("%s " * 5 % (x, y, width, height, repr(data[:20])))
-
-    class RFBTestFactory(protocol.ClientFactory):
-        """test factory"""
-
-        protocol = RFBTest
-
-        def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:
-            print(reason)
-            from twisted.internet import reactor
-
-            reactor.stop()
-            # ~ connector.connect()
-
-        def clientConnectionFailed(
-            self, connector: IConnector, reason: Failure
-        ) -> None:
-            print("connection failed:", reason)
-            from twisted.internet import reactor
-
-            reactor.stop()
-
-    class Options(usage.Options):
-        """command line options"""
-
-        optParameters = [
-            ["display", "d", "0", "VNC display"],
-            ["host", "h", "localhost", "remote hostname"],
-            ["outfile", "o", None, "Logfile [default: sys.stdout]"],
-        ]
-
-    o = Options()
-    try:
-        o.parseOptions()
-    except usage.UsageError as errortext:
-        print(f"{sys.argv[0]}: {errortext}")
-        print(f"{sys.argv[0]}: Try --help for usage details.")
-        raise SystemExit(1)
-
-    logFile = sys.stdout
-    if o.opts["outfile"]:
-        logFile = o.opts["outfile"]
-    log.startLogging(logFile)
-
-    host = o.opts["host"]
-    port = int(o.opts["display"]) + 5900
-
-    application = service.Application("rfb test")  # create Application
-
-    # connect to this host and port, and reconnect if we get disconnected
-    vncClient = internet.TCPClient(host, port, RFBFactory())  # create the service
-    vncClient.setServiceParent(application)
-
-    # this file should be run as 'twistd -y rfb.py' but it didn't work -
-    # could't import crippled_des.py, so using this hack.
-    # now with crippled_des.py replaced with pyDes this can be no more actual
-    from twisted.internet import reactor
-
-    vncClient.startService()
-    reactor.run()
 
 
 def __getattr__(name: str) -> Any:

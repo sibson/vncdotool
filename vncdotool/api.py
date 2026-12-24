@@ -255,24 +255,3 @@ def connect(
     client.connect(host, port=port, family=family)
 
     return client
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.DEBUG)
-
-    server = sys.argv[1]
-    password = sys.argv[2]
-    client1 = connect(server, password)
-    client2 = connect(server, password)
-
-    client1.captureScreen("screenshot.png")
-
-    for key in "username":
-        client2.keyPress(key)
-
-    for key in "passw0rd":
-        client1.keyPress(key)
-
-    client1.disconnect()
-    client2.disconnect()
-    shutdown()
