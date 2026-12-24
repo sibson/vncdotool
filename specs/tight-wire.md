@@ -1,6 +1,6 @@
-# Tight encoding (RFB encoding type 7): wire-format brief
+# Tight encoding (RFB encoding type 7)
 
-Sections 1 to 9 are the wire format. Section 10 is what vncdotool's decoder does with it and why, and section 11 what it leaves out. Code cites the section numbers, so add at the end rather than renumbering.
+Sections 1 to 9 are the wire format; 10 and 11 are what vncdotool does with it.
 
 Primary source: rfbproto pinned at `152107db63cd34b3536ad8ddf54a0cfc9017a9f9` (2025-06-03, `master` head as of 2026-09-01); the copy read hashes to blob `d16232d457341201c5375d1b21bc9c0310320d41`, identical to `rfbproto.rst` at that commit. Citations are reference links resolved at the bottom; anchors are GitHub rST section slugs, with line numbers at the pinned SHA inline so a claim stays checkable if slugs change. **RFC 6143 does not define Tight at all**: encoding 7 is outside it. Secondary sources, pinned: TigerVNC 1.16.2 `b555312d70d7ff017f866649a7e7167af4eb8fca`, TurboVNC 3.3.1 `afb793371a79240171f6eadb7bbcee2aaa422b44`, LibVNCServer `42494999e6492aaab9c1db785ecd293ef10b3aed` (`src/libvncclient/tight.c` blob `3ee0d5e071f8beac66efe414ca940e95423b76f6`).
 
@@ -107,35 +107,56 @@ So a client offering encoding 7 and none of -23..-32 / -412..-512 / -763..-768 r
 - **The filter byte is conditional**: present only when bit 6 is set, never for Fill, or JPEG. Consuming it unconditionally (or never) is the most common framing bug.
 - **Palette size is stored minus one.** A byte of 1 means two colors and therefore 1-bit rows. A byte of 0 (one color) is not produced by the palette filter; a solid rectangle is sent as FillCompression instead.
 
-## 10. What vncdotool's decoder decides
+## 10. What vncdotool decodes, and why
 
-`vncdotool/decoders/tight.py`, against TigerVNC first: decoding a server's Tight rectangles is separate from authenticating to it, and no server in the fleet needs the Tight security type.
+`docs/vncdo.md` (`--encodings`, `--jpeg-quality`) says what a user sees. The
+reasons:
 
-**Pillow decodes JPEG inside the decoder**, which emits 24 bpp RGB. This is the one place the rule that a decoder unit test needs no rendering library ([decoder-architecture.md](decoder-architecture.md), R2) does not hold; Pillow is already a hard dependency. Rejected: passing JPEG bytes through to `client.py`, which changes `updateRectangle`'s `(bytes, PixelFormat)` contract for every encoding to serve one.
+- **JPEG is offered only on request.** A conforming server sends it only to a
+  client that advertised -23..-32 (§8), so offering none by default keeps a
+  capture exact. A JPEG rectangle that arrives without a level offered is
+  refused, since the capture would silently not be.
+- **`--jpeg-quality` takes the wire's own 0–9**, not a percentage: every viewer's
+  control is that same scale, and a percentage would invent a mapping onto ten
+  buckets that no two servers agree on.
+- **Pillow decodes JPEG inside the decoder**, which emits 24 bpp RGB. Rejected:
+  passing the JPEG bytes through to `client.py`, which changes
+  `updateRectangle`'s `(bytes, PixelFormat)` contract for every encoding to
+  serve one.
+- **The decoder returns a whole rectangle in its own format**, and never touches
+  the shared `RectBuffer`. One compression type covers the rectangle, so it is
+  never written in part, and a JPEG rectangle is 24 bpp whatever was negotiated,
+  so at 16 bpp it would overrun a buffer sized for the negotiated format.
+  Rejected: repacking every pixel into the negotiated layout, which is per-pixel
+  Python on JPEG rectangles; and letting `RectBuffer` change its `bypp`
+  mid-life, which makes the shape of a hot shared class mutable.
+- **The gradient filter raises `DecodeError`.** No encoder in the fleet emits
+  it, so no fixture can cover it, and §5 records a disagreement about it that
+  only a live encoder could settle. Failing loudly beats guessing. Revisit by
+  first finding a server that emits it.
+- **Tight Encoding Without Zlib and TightPNG are not offered.** No fleet server
+  emits TightPNG, so it could not be tested. Without -317 advertised, `0xA0` and
+  `0xE0` are protocol errors.
+- **Compression Level is not offered.** It is a hint with no defined meaning per
+  level, and nobody has reported a bandwidth problem it would answer.
+- **The Tight security type (16) is not implemented.** It is separate from the
+  encoding, and TightVNC accepts VNC authentication without it.
 
-**The client invites JPEG only through `--jpeg-quality`.** A conforming server sends JPEG only to a client that advertised -23..-32 (section 8), so the default keeps captures lossless, which is what a screenshot tool should do, and the flag is what makes a JPEG rectangle capturable, and so testable, at all. A JPEG rectangle nobody asked for raises `DecodeError`: a silently lossy capture is the wrong failure for a tool that captures screens for comparison.
+## 11. What the fixtures reach
 
-**The level is the 0 to 9 the wire carries, not a percentage.** The protocol has ten values and every viewer's own control is that scale, so a percentage would invent a mapping onto ten buckets that no two servers agree on.
+Which filter a fixture reaches is a property of the (scene, format) pair, not of
+the scene. At bgrx8888 the scenes give palettes of 2, 3, 4, 5, 8 and 16 colors;
+at rgb565, quantizing collapses the dense and scattered scenes far enough that
+TigerVNC sends palettes of 37, 40 and 204 colors where it sent a raw copy at
+bgrx8888.
 
-**The gradient filter raises `DecodeError`, naming what arrived.** No encoder in the fleet emits one, so no fixture can cover it, and section 5 records an unresolved disagreement about it at non-888 formats that no live encoder exists to settle. Failing loudly beats shipping a branch that is a guess at a spec ambiguity.
+Offering a quality level moves work off the other branches rather than adding to
+it: TigerVNC sends JPEG where it would have sent a full-color copy, so a lossy
+capture reaches no copy filter and nothing under the 12-byte threshold. It
+carries its own coverage contract for that reason.
 
-**A rectangle is decoded whole**, with no shared `RectBuffer`. It carries one compression type, so Tight never writes a partial rectangle, and its output format varies per rectangle: a JPEG rectangle is 24 bpp whatever was negotiated, which at a 16 bpp format is more bytes than a buffer sized from the negotiated format holds. `WholeRectDecoder` returns the bytes and their `PixelFormat` together. Rejected: repacking every pixel into the negotiated layout in the decoder, which is per-pixel Python on JPEG rectangles; and letting `RectBuffer` change its `bypp` mid-life, which is mutable shape on a hot shared class and still undersized when the output is wider than the negotiated format.
-
-**Which filter a fixture reaches depends on the scene and the pixel format together.** No single scene is the palette scene. At bgrx8888 the catalogue yields 24 basic/palette rectangles, at palette sizes 2, 3, 4, 5, 8 and 16. At rgb565 quantizing collapses the dense and scattered scenes far enough that TigerVNC sends palettes of 37, 40 and 204 colors where at bgrx8888 it sent the same rectangles as a raw copy. So a capture is read back to find out what it holds. If no scene reaches a filter, the fix is a scene, not a hand-built fixture.
-
-**Offering a quality level moves work off the other branches.** TigerVNC sends JPEG where it would have sent a full-color copy rectangle, so a lossy capture reaches no copy filter, no implicit filter and nothing under the 12-byte threshold. It does not stand in for the lossless fixture. Its tolerance is not the format's quantization step either; [decoder-goldens.md](decoder-goldens.md) has the bound.
-
-**Grayscale JPEG has no captured fixture**, since no fleet server emits it (section 4). Its unit case re-encodes a captured rectangle's own pixels with one component and splices them into that rectangle's framing, so the branch rests on this brief alone.
-
-Against TigerVNC at 256x192, Tight costs 820 bytes to Raw's 196,899 on flat regions and 69,174 to 196,803 on dense noise, and wins on every scene in the catalogue, worst case 0.68x on the gradient. [default-encodings.md](default-encodings.md) has its decode time beside the other encodings'.
-
-## 11. Not implemented
-
-- **The gradient filter.** Revisit when a server that emits it turns up, starting by finding that server, as [decoder-architecture.md](decoder-architecture.md) says of TRLE.
-- **Tight Encoding Without Zlib (-317)**, which is what makes the `0xA0`/`0xE0` control bytes legal. vncdotool does not advertise it, so those bytes are a protocol error.
-- **TightPNG (-260).** No fleet server emits it, so under the captured-fixture rule it cannot be tested.
-- **Compression level (-247..-256)**, a hint with no defined per-level meaning. Nothing measurable rides on it until someone has a bandwidth complaint.
-- **The Tight security type (16).** TightVNC on Windows also offers VNC authentication, which is what vncdotool uses with it in CI. A server offering only type 16 is refused.
+No fleet server emits 1-component JPEG (§4), so its test re-encodes a captured
+rectangle's pixels with one component inside that rectangle's framing.
 
 <!-- citations -->
 [S-tight]: https://github.com/rfbproto/rfbproto/blob/152107db63cd34b3536ad8ddf54a0cfc9017a9f9/rfbproto.rst#tight-encoding

@@ -57,7 +57,7 @@ grep -n '#<NNN>' CHANGELOG.md changes.d/*.txt
 
 ## Step 4: version dividing lines
 
-The tree supports python >= 3.9 (CI runs 3.10–3.13). Two rewrites are the big
+The tree supports python >= 3.11 (CI runs 3.11–3.14). Two rewrites are the big
 dividing lines: 1.1.0 (2023) was the python-3 modernization that touched
 nearly everything, and 1.3.0 (2026) replaced pycryptodomex with
 cryptography.io — so an auth traceback naming `pycryptodomex`, or any
@@ -278,7 +278,7 @@ python -m unittest discover tests/unit               # everything else still gre
 flake8 --count --statistics vncdotool tests          # CI-enforced lint
 ```
 
-Lint is plain flake8 (`setup.cfg`): line length 127, `extend-ignore = E203`.
+Lint is plain flake8 (`.flake8`): line length 127, `extend-ignore = E203`.
 No black, no isort.
 
 ## Repro evidence beyond the unit test

@@ -1,10 +1,16 @@
 # Decoder Golden Fixtures: Design
 
+Status: built. These are the decoder golden tests of
+[testing-framework.md](testing-framework.md)'s unit layer, for the decoders in
+[decoder-architecture.md](decoder-architecture.md).
+
+## Problem
+
 Decoder goldens need wire bytes from a real server, produced by deliberately
 chosen screen changes, and verified against something other than the decoder
-itself. This is the fixture half of
-[testing-framework.md](testing-framework.md) and the capture half of
-[decoder-architecture.md](decoder-architecture.md).
+itself. The fleet offered none of the three: `draw-content.sh` painted once at
+start-up, nothing could ask a server for a particular update, and the only
+image to compare against was one the decoder itself had produced.
 
 ## What reproducible means here
 
@@ -120,7 +126,8 @@ against the same file is the golden test's.
 
 `scene.vdo` names no fuzz, so the capture runs at the default the negotiated
 pixel format derives and tolerates that format's quantization, nothing beyond
-it.
+it. A lossy capture passes `--fuzz` instead, which a number in the script would
+override.
 
 ## Capture
 
@@ -269,8 +276,8 @@ The quality level is recorded too, because how far a frame may sit from its
 oracle depends on it: at level 9 the worst frame is 1 from its scene, at level
 5 it is 14, at level 0 it is 46, against a nearest wrong scene of 87.
 
-The keysym patch needs no bound. `read_patch` thresholds the glyph to black and
-white, and captures at levels 5 and 0 both distilled into eight labelled steps.
+The keysym patch needs no bound: `read_patch` thresholds the glyph to black and
+white. Captures at levels 5 and 0 both distilled into eight labelled steps.
 
 **Cross-format self-consistency** (decode one scene at two formats, assert the
 framebuffers agree) is not used, though it reads like R3 stated directly. It
@@ -282,9 +289,8 @@ exact equality) is the rounding model this section rejects.
 
 ## The unit test
 
-`tests/unit/test_goldens.py` walks the fixture tree and generates one test
-case per fixture:
-replay `init.bin`, then each step in order, through one client on a mocked
+`tests/unit/test_goldens.py` walks the fixture tree, one generated test case
+per fixture: replay `init.bin`, then each step in order, through one client on a mocked
 transport, asserting the framebuffer against that step's oracle within the
 recorded tolerance. No fleet, no network, no reactor.
 
@@ -316,8 +322,8 @@ The full cross is not needed. The pixel-format axis tests pixel plumbing, which
 Raw exercises as well as anything; the scene axis tests rect logic, which one
 format exercises as well as anything. The exception is CPIXEL: ZRLE and Tight
 do not use the ordinary pixel layout, and CPIXEL's byte width depends on the
-negotiated format (RFC 6143 §7.7.5): three bytes at 32bpp, and a whole pixel
-at 16bpp. Testing them only at 32bpp never exercises the case where the two
+negotiated format (RFC 6143 §7.7.5): three bytes at 32bpp, a whole pixel at
+16bpp. Testing them only at 32bpp never exercises the case where the two
 coincide.
 
 **Servers.** TigerVNC is primary. x11vnc is not a second copy of everything: it
@@ -357,5 +363,5 @@ Recorded so they are not rediscovered as new ideas.
 - The scene player is stepped through the keyboard path, so a server that
   mishandles a plain letter stalls a capture. The keysym patch makes that
   visible in the bytes; if it ever becomes a real obstacle, the escape is a
-  fifo poked by `docker exec`, at the cost of losing the c2s record of what was
-  asked for.
+  fifo poked by `docker exec`, at the cost of losing the c2s record of what
+  was asked for.

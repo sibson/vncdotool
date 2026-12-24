@@ -52,7 +52,7 @@ Firefox reaches over the compose network, published only to look at by hand.
 |------|-----------|---------|------------|
 | 5960 | 5900 | `desktop` | #621 |
 | 5961 | 8000 | `desktop` | #621 |
-| 5962 | 5000 | `the-internet` | this branch |
+| 5962 | 5000 | `the-internet` | #624 |
 
 ## 599x -- vnclog proxies the harness starts
 

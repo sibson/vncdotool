@@ -140,12 +140,6 @@ both were present, so a subtype needing a password is still picked when
 `startTLS` is called would have bypassed TLS, so the handler refuses rather
 than read them.
 
-Every TLS-backed None, VNC and Plain subtype is implemented. Bare Plain is
-refused by design, since it sends the password in the clear; SASL and Ident
-are not implemented. An X509 certificate is verified against the address
-dialled, which a Unix socket or a WebSocket URL does not record, so there it
-is refused without `--tls-insecure-skip-verify`.
-
 ## Adding a security type
 
 1. Add the type's number to `AuthTypes` in `vncdotool/const.py` if it is

@@ -1,9 +1,23 @@
 # Agent-Friendly vncdotool
 
-What makes an AI agent that has to see and drive another machine -- a VM, a
-remote desktop, a device with a VNC server -- reach for vncdotool first, and
-keep using it once it has: the decisions, what was rejected, and the survey
-they rest on. Items 1 to 7 are built, 8 is rejected.
+Status: built, except item 8, which was rejected. What makes an AI agent that has
+to see and drive another machine -- a VM, a remote desktop, a device with a VNC
+server -- reach for vncdotool first, and keep using it once it has.
+
+## Decisions
+
+| # | Item | Decision |
+|---|---|---|
+| 1 | Say what it is for: PyPI description and keywords, README, `vncdo --help` epilogue, `llms.txt` | accepted |
+| 2 | Non-interactive safety | accepted |
+| 3 | Pointer and input ergonomics | accepted, without `--auth` |
+| 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; no screenshot unless asked, `stable` 0.5 s before one, no batch call in v1 |
+| 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
+| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `-C`/`--workdir` for paths |
+| 7 | `--json` | accepted; shape in 7, `capture -` rejected |
+| 8 | Skill and plugin | rejected: `llms.txt` carries the same contract |
+
+## Problem
 
 An agent doing computer use runs a loop: look at the screen, decide, act,
 look again. Every turn costs a model call, so the plumbing underneath has to
@@ -12,41 +26,23 @@ the pointer lands. Once the agent has worked a flow out, repeating it through
 the model again is the expensive way to do it; a script replays it for
 nothing, deterministically, in CI.
 
-## Decisions
-
-| # | Item | Decision |
-|---|---|---|
-| 1a | Positioning copy: PyPI description/keywords, README, docs index | accepted |
-| 1b | `vncdo --help` epilogue and `llms.txt` | accepted |
-| 2 | Non-interactive safety | accepted (#565, #566) |
-| 3 | Pointer and input ergonomics | accepted (#567 for `type`); `--auth` not built |
-| 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; no screenshot unless asked, `stable` 0.5 s before one, no batch call in v1 |
-| 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
-| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `-C`/`--workdir` for paths |
-| 7 | `--json` | accepted; shape in 7, `capture -` rejected |
-| 8 | Skill and plugin | rejected: `llms.txt` carries the same contract |
-
-## How agents find a tool
+## How agents choose a tool
 
 Four channels, in the order an agent meets them:
 
-1. **Tools already wired into the harness.** An MCP server the user has
-   configured is offered to the model as typed tools on every turn. This is
-   the strongest position there is: the model does not choose vncdotool, it
-   is handed it. Python MCP servers are conventionally launched with `uvx`,
-   so a PyPI-published server needs no install step.
-2. **Skills and plugins**, matched against the task by description. Item 8
-   says why vncdotool ships none.
+1. **Tools already wired into the harness.** An MCP server the user (or an
+   org) has configured is offered to the model as typed tools on every turn.
+   This is the strongest position there is: the model does not choose
+   vncdotool, it is handed it. Getting there means being an MCP server and
+   being listed in the registries people install from.
+2. **Skills and plugins.** A skill's description is matched against the task, and
+   its body is loaded when it matches. Plugins bundle skills and MCP config
+   together and are installed from marketplaces.
 3. **The shell.** An agent with a terminal that already knows vncdotool's
    name runs `vncdo --help` and reads it as its whole manual.
-4. **The web and the model's training data**: the README, the PyPI page, the
-   docs site, and `llms.txt`, the conventional index that makes a docs site
-   legible to a model.
-
-What would make vncdotool win, as against the alternatives below: it is the
-only one of them tested against real servers across encodings and security
-types, and the only one with deterministic replay as a first-class outcome.
-Both are invisible unless the description says so.
+4. **The web and the model's training data.** README, PyPI page and the docs
+   site are what a model has read about vncdotool, and what a web-search tool
+   returns. `llms.txt` makes the docs site legible to that reader.
 
 ## Prior art
 
@@ -107,60 +103,43 @@ plugins install from a marketplace repo carrying
 `.claude-plugin/marketplace.json`. [llms.txt](https://llmstxt.org/) is a markdown file at the
 site root: an H1, an optional blockquote summary, then H2 sections of links.
 
-## The items
+## The design
 
 ### 1. Say what it is for
 
-The PyPI summary and keywords, the README, `vncdo --help` and `llms.txt` lead
-with driving any machine that has a VNC server, honest screenshots, and
-replaying what an agent worked out as a script in CI. `docs/index.md` is only
-an include of the README's body, because two near copies had drifted.
+`docs/index.md` is only a `pymdownx.snippets` include of the README between its
+`[start:body]` and `[end:body]` markers, since two copies drift. What
+`docs/llms.txt` holds is in [docs-structure.md](docs-structure.md).
 
-### 2. Make the CLI safe for a non-interactive caller
+### 2. A CLI safe for a non-interactive caller
 
-`docs/vncdo.md` has the behaviour. The choices behind it:
-
-- **Never prompt without a controlling terminal**, exit 3 instead. `getpass`
-  reads `/dev/tty`, so the test is for a terminal, not `isatty(stdin)`: a
-  script piped on stdin that prompts at the terminal keeps working.
-- **`VNCDOTOOL_PASSWORD`** keeps the password out of `ps` and out of the
-  agent's transcript, where `-p` puts it.
-- **`--timeout` bounds each blocking wait, with a default**, not the whole
-  run. An agent cannot be relied on to pass `-t`: `llms.txt` reaches only
-  agents that loaded it, and a harness killing a hung shell command leaves
-  the agent a killed process instead of exit 40. A per-wait bound fails where
-  the hang is, and never fails a long run that is making progress, which a
-  replayed script (6) is by design.
-- **`stable` and `rstable` are bounded at SECONDS plus the timeout**, since
-  their minimum runtime is SECONDS: under the 60 s default, `stable 90` would
-  otherwise always fail.
-- Rejected: a new `--wait` flag for the bound. "wait" already names an action
-  (`stable`, `pause`, the computer tools' `wait`).
+- `vncdo` never prompts without a controlling terminal. `getpass` reads
+  `/dev/tty`, so the test is for a terminal, not `isatty(stdin)`: a script
+  piped on stdin that prompts at the terminal keeps working.
+- `VNCDOTOOL_PASSWORD` keeps the password out of `ps` and out of the agent's
+  transcript, where `-p` puts it.
+- `-t/--timeout` bounds **each blocking wait**, with a default, not the whole
+  run; `docs/vncdo.md` (Exit Status) says what it covers. An agent cannot be
+  relied on to pass `-t`, and a harness killing a hung shell command leaves it a
+  killed process instead of exit 40. A per-wait bound fails where the hang is,
+  and never fails a long run that is making progress, which a replayed script
+  (6) is by design. `stable` and `rstable` are bounded at SECONDS plus the
+  timeout, since their minimum runtime is SECONDS: under the 60 s default,
+  `stable 90` would otherwise always fail.
+- Rejected: a new `--wait` flag. "Wait" already names an action (`stable`,
+  `pause`, the computer tools' `wait`).
 
 ### 3. Pointer and input ergonomics
 
-`docs/commands.md` has the commands. Each `vncdo` call is a new connection,
-so a `click` issued in a later invocation than its `move` cannot rely on
-where that one left the pointer.
-
-- `click`, `dclick`, `mousedown`, `mouseup` and `scroll` take an optional
-  position, so one command is one self-contained action.
+- A click, press or scroll takes an optional position, so one action is
+  self-contained: the pointer's position does not survive between invocations.
+  `docs/commands.md` gives the forms.
 - `scroll`'s N defaults to 1, one notch, so the command says exactly what it
-  sends; the MCP tool's `amount=3` is that layer's default. One number is N,
-  two are X Y, three are N X Y.
-- Key repeat and the pacing of a drag are in
-  [key-repeat-and-drag.md](key-repeat-and-drag.md).
-- `type` sends `enter` for a newline, and the X11 Unicode keysym above
-  U+00FF, where rfbproto defers to the X Window System. Which servers honour
-  those keysyms was measured, since it is exactly the kind of thing that
-  works on one server and no other. `pastefile` remains the fallback for a
-  large Latin-1 text.
-- **Not built: an auth-type choice** (`--auth vnc,none,...`) restricting what
-  the client offers, which now takes overwriting `RFBClient.SUPPORTED_AUTHS`.
-  It was for a server on which ARD outranks a VNC password that would work
-  (#568, closed without a report; `tests/servers/screen-sharing/README.md`
-  says current macOS demands ARD anyway). It changes the wire, so check
-  rfbproto's security-type sections before designing it.
+  sends; the MCP tool's `amount=3` is that layer's default.
+- Rejected: `--auth`, to choose among the security types a server offers. The
+  report behind it, ARD being chosen over VNC authentication (#568), was closed
+  unconfirmed, and `tests/servers/screen-sharing/README.md` finds that current
+  macOS demands ARD anyway.
 
 ### 4. An MCP server, as an optional extra
 
@@ -290,10 +269,10 @@ dead.
   the pointer on KasmVNC under `--dialect kasmvnc` and takes a
   screenshot, since a key-only scene passes there with no dialect at all.
 - `publish.yml`'s `publish-to-mcp-registry` job publishes `server.json`
-  from the repository root. Rejected: a `make release` step. The registry
-  checks that the PyPI release it names exists, so the job runs
-  after the PyPI upload the tag starts; a `make release` step would race
-  that upload. The job stamps the tag's version into `server.json`. It
+  from the repository root. The
+  registry checks that the PyPI release it names exists, so the job runs
+  after the PyPI upload the tag starts; a step in the release script would
+  race that upload. The job stamps the tag's version into `server.json`. It
   runs a pinned `mcp-publisher` whose sigstore bundle is verified against
   the registry's release workflow. It logs in with GitHub OIDC, so no
   token is stored, and holds only `contents: read` and `id-token: write`.
@@ -378,7 +357,7 @@ agent does this itself.
 
 ### 6. Agent-written scripts
 
-The agent explores once and
+The argument of the blog post, made concrete: the agent explores once and
 leaves a `.vdo` script that `vncdo` replays in CI with no model in the
 loop.
 
@@ -433,7 +412,7 @@ whichever front end it uses. The exit status is unchanged; a separate
 - `vncdo` writes nothing to stdout but `pointer`'s answer (diagnostics go
   to stderr), so the object is the whole of stdout and needs no framing.
 - It is opt-in, not switched on when stdout is not a terminal: a script
-  piping `vncdo` must not start receiving JSON.
+  piping `vncdo` today must not start receiving JSON.
 - An error argparse raises while parsing options (an unknown option, a
   non-number `--delay`) prints no object, since `--json` is not known yet.
 - `type`'s text is replaced by its length in `command`: what an agent
@@ -461,7 +440,7 @@ plugin, and a
 user who configures that much is better served by the MCP server, whose
 tools carry the settle and scaling rules themselves.
 
-### Also rejected
+### Not recommended
 
 - **A `vncdo` daemon / session socket** (`vncdo --session NAME` reusing a
   background connection). It duplicates what the MCP server gives, adds a

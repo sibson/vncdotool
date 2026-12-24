@@ -83,7 +83,6 @@ class RFBClient(Protocol):
     MAX_CLIENT_VERSION = (3, 8)
     SUPPORTED_AUTHS = set(security.HANDLERS)
     _UNMIGRATED_ENCODINGS = {
-        Encoding.ZRLE,
         Encoding.PSEUDO_LAST_RECT,
     }
     SUPPORTED_ENCODINGS = set(decoders.DECODERS) | _UNMIGRATED_ENCODINGS

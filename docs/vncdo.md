@@ -196,8 +196,8 @@ The names are `raw`, `copyrect`, `rre`, `corre`, `hextile`, `zrle` and
 `tight`; any other exits 2, listing them. Two parts of tight are not
 implemented: the gradient filter and Tight Encoding Without Zlib. A rectangle
 using any of them ends the session with a message naming what arrived,
-exiting 20. The tight *security type*, which TightVNC servers want before
-they authenticate you, is not implemented either.
+exiting 20. The tight *security type* is not implemented either. TightVNC
+does not need it: vncdo logs in there with a VNC password.
 
 ### `--jpeg-quality`
 
@@ -372,7 +372,7 @@ comes from. It may be given more than once. SOURCE is one of:
 
 | Source | Value |
 |---|---|
-| `env:VAR` | the environment variable `VNCDOTOOL_SECRET_VAR`; `VAR` is letters, digits and `_` |
+| `env:VAR` | the environment variable `VNCDOTOOL_SECRET_VAR`; `VAR` follows the rule for NAME below |
 | `file:PATH` | the file's contents, with one trailing newline removed |
 | `keychain:SERVICE/ACCOUNT` | the OS credential store: macOS Keychain, Windows Credential Locker, Secret Service on Linux. Needs `pip install 'vncdotool[keyring]'` |
 | `cmd:COMMAND` | what COMMAND prints, with one trailing newline removed. It runs without a shell and with no input, for `op read op://...`, `pass show ...` or `vault kv get ...` |
@@ -380,7 +380,7 @@ comes from. It may be given more than once. SOURCE is one of:
 A secret's environment variable is always `VNCDOTOOL_SECRET_` and a name.
 `VNCDOTOOL_SECRET_LOGIN` declares the secret `LOGIN` with its value, with no
 flag. A `--secret` of the same name wins over it. A NAME is letters, digits
-and `_`.
+and `_`, and does not start with a digit.
 
 > vncdo --secret LOGIN=keychain:lab-vnc/admin login.vdo
 >

@@ -15,7 +15,7 @@ hypervisor consoles, hardware devices.
 - Screenshots hold what the server drew, without the mouse pointer.
 - An MCP server, `vncdo-mcp`, gives an agent one session that stays open.
 - A session can be saved as a `.vdo` script and replayed in CI.
-- Every change is tested against the servers under
+- Tested in CI against the servers listed as supported under
   [Server Support](#server-support);
   please report any problems you have.
 
@@ -72,14 +72,10 @@ server, [Selenoid](https://aerokube.com/selenoid/).
 **Supported on their own OS** — the same journey, but only on the pull
 requests that touch code able to affect it, since these servers need a
 Windows, macOS or KVM runner: UltraVNC, TightVNC and TigerVNC on Windows,
-QEMU/KVM on Linux, and Apple Screen Sharing on macOS for connect, auth and
-input. Screen Sharing drops input for a few seconds after it starts
-sending the screen, so `vncdo` asks for the screen at connect and waits
-`--quirk-apple-input-wait` seconds (3; 0 skips it) before running any
-command. Screen
-Sharing's rendering is checked by
-hand rather than in CI: a hosted macOS runner has no attached display, so
-its captures come back near-solid whatever the client does.
+QEMU/KVM on Linux, and Apple Screen Sharing on macOS. Screen Sharing drops
+input for a few seconds after it starts sending the screen, so `vncdo` asks
+for the screen at connect and waits `--quirk-apple-input-wait` seconds (3; 0
+skips it) before running any command.
 
 **Compatible** — a user reported it working, or we ran the compatibility suite
 against it once. Not tracked by CI, so it ages. Nothing listed yet.

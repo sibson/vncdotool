@@ -1,33 +1,13 @@
 # What `expect` Compares: Design
 
-`expect` compares through `vncdotool/imagematch.py`, pure Pillow with no
-Twisted, so the client and the golden suite share one comparison and neither
-reaches into the other. What a `jpeg-lossy` fixture records is in
-[decoder-goldens.md](decoder-goldens.md).
+Status: built. `docs/commands.md` (`expect`) says what a script writes. What a
+`jpeg-lossy` fixture records is in [decoder-goldens.md](decoder-goldens.md).
 
-## Why not histograms
+## Problem
 
-`expect` once compared *histograms* and thresholded their root-mean-square
-difference, which throws away every spatial relationship in the image before
-deciding whether two images are the same. Two failures follow.
-
-It cannot see a small change. An 8x8 pixel patch changing on a 256x192 screen
-moves the histogram RMS by 4.9, while re-encoding the same unchanged screen as
-a high-quality JPEG moves it by 126. Anything the encoding does swamps
-everything the user is waiting for.
-
-It has no usable threshold under a lossy encoding, and none under a reduced
-pixel format either. Replaying the committed goldens, the worst correct match
-and the nearest wrong scene are:
-
-| fixture | worst correct | nearest wrong |
-|---|---|---|
-| tight, bgrx8888 | 0 | 25 |
-| tight, rgb565 | **4146** | **353** |
-| tight + JPEG level 9, bgrx8888 | **274** | **178** |
-
-Two of the three overlap: no threshold accepts every correct frame and rejects
-every wrong one.
+`expect FILE FUZZ` blocks a script until the screen matches FILE. The comparison
+has to see a small change on a large screen, and must not mistake a lossy
+re-encoding or a reduced pixel format for one.
 
 ## The comparison
 
@@ -135,54 +115,43 @@ format whose channel tolerance is (7, 3, 7) admits a worst-case YIQ delta of
 default; the token tunes one wait. One script can wait on a smooth login dialog
 and then on a desktop playing video, which the option alone cannot express.
 
-`expect somescreen.png 0` -- the spelling in `docs/usage.md` and in every
-script that copied it -- means "exact." A script passing a large RMS
-number, from before 2.0, gets a lax match rather than the tight one it asked
-for, since the scales differ. That breaking change was taken deliberately in a
-major version.
-
 The Python API takes the same two as keyword arguments, each falling back to
 the run's own setting:
 
     expectScreen(filename, fuzz=None, blur=None)
     expectRegion(filename, x, y, fuzz=None, blur=None)
 
-Rejected: a deprecated alias for `maxrms`, the keyword `fuzz` replaced. The
-argument it named no longer exists, and accepting a root-mean-square number
-under any spelling would mean keeping the histogram comparison.
+Rejected: a deprecated alias for 1.x's `maxrms`. Accepting a root-mean-square
+number under any spelling would mean keeping the histogram comparison.
 
 ## The level-5 fixture
 
-Level 9 is the one quality tigervnc encodes without chroma subsampling, so a
-fixture captured there exercises none of what makes a lossy encoding hard.
-`tigervnc-tight-jpeg5-bgrx8888` holds the bytes the Measurements rest on, for
-why histograms fail and why blur is not optional.
-
-It records `{fuzz, blur}` rather than the RGB triple a `format-quantization`
-fixture carries, because level-5 bytes miss the level-9 triple of `[8, 8, 8]`
-by a wide margin: 229. Under blurred YIQ the same fixture reads 14 against a
-nearest wrong scene of 87.
+`tigervnc-tight-jpeg5-bgrx8888` is what holds this comparison to a lossy
+encoding. Level 9 is the one quality tigervnc encodes without chroma
+subsampling, so a fixture captured there exercises none of what makes one hard.
 
 Two independent captures of level 5, taken minutes apart from the same fleet,
-produced identical separation figures across every candidate metric -- the
-encoder is deterministic enough that a re-capture is a re-derivation, not a new
-experiment.
-
-`tests/goldens/scene.vdo` gives its `expect` lines no number: a token beats the
-option, so a `0` there would demand an exact match and time a lossy capture out.
-Without it a lossless capture still gets exactness from its pixel format, and an
-rgb565 capture the step its 5-bit red cannot express.
+produced identical separation figures across every candidate metric, so a
+re-capture is a re-derivation, not a new experiment.
 
 ## Alternatives
 
-**A per-channel RGB maximum with a caller-supplied bound**, the smallest
-change: one number, no color model. It works for the committed level-9 fixture (worst correct 4, nearest
-wrong 180) and fails on real level-5 bytes (229 against 180).
+**The root-mean-square difference of two histograms**, which 1.x used. It throws
+away every spatial relationship before comparing. An 8x8 pixel patch changing on
+a 256x192 screen moves it by 4.9, while re-encoding the same unchanged screen as
+a high-quality JPEG moves it by 126. Under Measurements, no threshold accepts
+every correct frame and rejects every wrong one at rgb565 or at any JPEG level.
+
+**A per-channel RGB maximum**, one number. It works for the level-9 fixture
+(worst correct 4, nearest wrong 180) and fails on level-5 bytes (229 against
+180).
 
 **Per-pixel threshold plus a count allowance**, as Playwright and pixelmatch do
 (`threshold` with `maxDiffPixels`), and as ImageMagick does (`-fuzz` with the
 `AE` metric, the only fuzz-affected one). The per-pixel half is what this design
-takes, name included; what it rejects is the count allowance on top. That
+takes, name included; what it rejects is the count allowance on top.
+
+That
 allowance survives every encoding measured, but it goes blind on noisy
 content, because the count absorbing the compression noise absorbs a small
 change with it. It suits whole-page screenshots over a lossless transport,

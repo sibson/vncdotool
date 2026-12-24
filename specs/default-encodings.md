@@ -80,4 +80,4 @@ default, where before everyone got Raw. CI offers the default list to every
 server it runs: the functional suite's readiness probe uses it, which is how
 libvncserver-example's CPIXEL quirk surfaced
 ([cpixel-depth-quirk.md](cpixel-depth-quirk.md)). Which servers answer with
-Tight is in [decoder-architecture.md](decoder-architecture.md).
+Tight is in [decoder-architecture.md](decoder-architecture.md), and QEMU does too.
