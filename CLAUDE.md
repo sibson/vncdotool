@@ -79,7 +79,7 @@ without asking:
 `docs/rfbproto/rfbproto.rst` is then greppable, which beats fetching the
 rendered page a section at a time.
 
-Lint is plain flake8, configured in `setup.cfg`: line length 127,
+Lint is plain flake8, configured in `.flake8`: line length 127,
 `extend-ignore = E203`. CI runs `flake8 --count --statistics vncdotool tests`,
 so run that before pushing. No black, no isort.
 
