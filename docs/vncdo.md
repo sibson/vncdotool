@@ -196,8 +196,8 @@ The names are `raw`, `copyrect`, `rre`, `corre`, `hextile`, `zrle` and
 `tight`; any other exits 2, listing them. Two parts of tight are not
 implemented: the gradient filter and Tight Encoding Without Zlib. A rectangle
 using any of them ends the session with a message naming what arrived,
-exiting 20. The tight *security type*, which TightVNC servers want before
-they authenticate you, is not implemented either.
+exiting 20. The tight *security type* is not implemented either. TightVNC
+does not need it: vncdo logs in there with a VNC password.
 
 ### `--jpeg-quality`
 
