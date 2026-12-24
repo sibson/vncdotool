@@ -12,7 +12,6 @@ client's fencing on a shared session reaches nobody but itself.
 import socket
 import struct
 import threading
-from unittest import TestCase
 
 from PIL import Image
 
@@ -21,9 +20,9 @@ from vncdotool.const import Encoding, FenceFlags, MsgC2S, MsgS2C
 from .utils import (
     HOST,
     TIGERVNC,
+    FleetTestCase,
     distinct_colours,
     has_expected_content,
-    port_open,
     run_vncdo,
     screenshot_dir,
 )
@@ -96,13 +95,8 @@ BASE_ENCODINGS = [
 ]
 
 
-class TestFenceOnTheWire(TestCase):
-
-    def setUp(self) -> None:
-        if not port_open(HOST, TIGERVNC.port):
-            self.fail(
-                f"{TIGERVNC.name} not reachable on {HOST}:{TIGERVNC.port} -- {TIGERVNC.how_to_start}"
-            )
+class TestFenceOnTheWire(FleetTestCase):
+    server = TIGERVNC
 
     def test_offering_fence_makes_tigervnc_send_one(self) -> None:
         peer = _Peer([*BASE_ENCODINGS, Encoding.PSEUDO_FENCE])
@@ -129,13 +123,8 @@ class TestFenceOnTheWire(TestCase):
         )
 
 
-class TestFenceThroughTheClient(TestCase):
-
-    def setUp(self) -> None:
-        if not port_open(HOST, TIGERVNC.port):
-            self.fail(
-                f"{TIGERVNC.name} not reachable on {HOST}:{TIGERVNC.port} -- {TIGERVNC.how_to_start}"
-            )
+class TestFenceThroughTheClient(FleetTestCase):
+    server = TIGERVNC
 
     def _assert_captures(self, path) -> None:
         result = run_vncdo(TIGERVNC, "capture", str(path))

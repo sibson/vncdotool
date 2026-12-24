@@ -4,12 +4,11 @@ compare screenshots: the stripped archive should decode identically."""
 import subprocess
 from pathlib import Path
 from tempfile import mkdtemp
-from unittest import TestCase
 
 from PIL import Image
 
 from .test_proxy import _await_capture, _start_vnclog, _stop_proxy
-from .utils import HOST, TIGERVNC_AUTH, VNCDO_REPLAY, port_open, start_replay_server, vncdo_argv
+from .utils import HOST, TIGERVNC_AUTH, VNCDO_REPLAY, FleetTestCase, start_replay_server, vncdo_argv
 
 ROUNDTRIP_PROXY_PORT = 5996
 REPLAY_PORT = 5997
@@ -18,10 +17,11 @@ TIMEOUT = 60.0
 SCREENSHOT = "screen.png"
 
 
-class TestCaptureReplayRoundtrip(TestCase):
+class TestCaptureReplayRoundtrip(FleetTestCase):
+    server = TIGERVNC_AUTH
+
     def setUp(self) -> None:
-        if not port_open(HOST, TIGERVNC_AUTH.port):
-            self.fail(f"tigervnc-auth not reachable on {HOST}:{TIGERVNC_AUTH.port} -- {TIGERVNC_AUTH.how_to_start}")
+        super().setUp()
         self.tmp = Path(mkdtemp())
         self.live = self.tmp / "live"
         self.replayed = self.tmp / "replayed"

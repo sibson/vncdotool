@@ -4,7 +4,6 @@ from __future__ import annotations
 import tempfile
 import time
 from pathlib import Path
-from unittest import TestCase
 
 from PIL import Image
 
@@ -12,25 +11,16 @@ from tests import TestCaseMixin
 from tests.goldens import click_targets, scenes
 
 from .utils import (
-    HOST,
     SCENE_SERVERS,
     TIGERVNC,
     FleetTestCase,
     VNCServer,
-    assert_fleet_current,
-    port_open,
     run_vncdo,
 )
 
 
-class TestScenePlayer(TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        assert_fleet_current(TIGERVNC)
-
-    def setUp(self) -> None:
-        if not port_open(HOST, TIGERVNC.port):
-            self.fail(f"{TIGERVNC.name} is not listening on {TIGERVNC.port}; {TIGERVNC.how_to_start}")
+class TestScenePlayer(FleetTestCase):
+    server = TIGERVNC
 
     def _capture(self, *args: str) -> Image.Image:
         with tempfile.TemporaryDirectory() as tmp:

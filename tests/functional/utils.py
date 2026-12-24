@@ -548,10 +548,13 @@ class FleetTestCase(TestCase):
 
     def setUp(self) -> None:
         if not server_is_up(self.server):
-            self.fail(
-                f"{self.server.name} is not listening on {self.server.port}; "
+            unreachable = (
+                f"{self.server.name} not reachable on {HOST}:{self.server.port} -- "
                 f"{self.server.how_to_start}"
             )
+            if absent_server_skips(self.server):
+                self.skipTest(unreachable)
+            self.fail(unreachable)
         if self.server.session is not None:
             session = self.server.session()
             session.__enter__()
@@ -819,20 +822,6 @@ class _VNCServerTestMixin(TestCaseMixin):
 
     server: VNCServer
 
-    def setUp(self) -> None:
-        if not server_is_up(self.server):
-            unreachable = (
-                f"{self.server.name} not reachable on {HOST}:{self.server.port} -- "
-                f"{self.server.how_to_start}"
-            )
-            if absent_server_skips(self.server):
-                self.skipTest(unreachable)
-            self.fail(unreachable)
-        if self.server is SELENOID:
-            session = selenoid_session()
-            session.__enter__()
-            self.addCleanup(session.__exit__, None, None, None)
-
     def run_vncdo_ok(self, *args: str, options: Sequence[str] = ()) -> subprocess.CompletedProcess:
         result = run_vncdo(self.server, *args, options=options)
         self.assertEqual(
@@ -1052,9 +1041,7 @@ class CursorPositionIndependent(TestCaseMixin):
         assert_pointer_position_is_invisible(self, self.server.name, shots)
 
 
-def register_server_tests(
-    servers: List[VNCServer], namespace: Dict[str, object], base: type = TestCase
-) -> None:
+def register_server_tests(servers: List[VNCServer], namespace: Dict[str, object]) -> None:
     """Add one TestCase subclass per server to a test module's namespace.
 
     Gives `unittest discover` a separate pass/fail/skip per server instead of
@@ -1062,7 +1049,7 @@ def register_server_tests(
     """
     for server in servers:
         name = "TestServer_" + server.name.replace("-", "_")
-        bases: Tuple[type, ...] = (_VNCServerTestMixin, base)
+        bases: Tuple[type, ...] = (_VNCServerTestMixin, FleetTestCase)
         if server.has_pointer:
             bases = (CursorShapeOffered,) + bases
         if server not in CURSOR_TESTED_SERVERS and not server.cursor_position_unverifiable:

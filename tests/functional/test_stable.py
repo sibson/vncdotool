@@ -15,24 +15,16 @@ from __future__ import annotations
 import tempfile
 import time
 from pathlib import Path
-from unittest import TestCase
 
 from PIL import Image
 
 from tests.goldens import scenes
 
-from .utils import HOST, TIGERVNC, port_open, run_vncdo
+from .utils import TIGERVNC, FleetTestCase, run_vncdo
 
 
-class TestStable(TestCase):
+class TestStable(FleetTestCase):
     server = TIGERVNC
-
-    def setUp(self) -> None:
-        if not port_open(HOST, self.server.port):
-            self.fail(
-                f"{self.server.name} is not listening on {self.server.port}; "
-                f"{self.server.how_to_start}"
-            )
 
     def run_ok(self, *args: str, timeout: float | None = None):
         result = run_vncdo(self.server, *args, timeout=timeout)

@@ -1,21 +1,18 @@
 """VeNCrypt against the live TigerVNC and wayvnc fleet."""
 
-from unittest import TestCase
-
 from PIL import Image
 
 from tests import TestCaseMixin
 from vncdotool.command import ExitStatus
 
 from .utils import (
-    HOST,
     PNG_MAGIC,
     TIGERVNC_VENCRYPT,
     TIGERVNC_VENCRYPT_ANON,
     VENCRYPT_CA_CERT,
     WAYVNC,
     WAYVNC_CA_CERT,
-    port_open,
+    FleetTestCase,
     run_vncdo,
     screenshot_dir,
 )
@@ -29,15 +26,6 @@ ANON_NO_PASSWORD = VENCRYPT_ANON._replace(password=None)
 
 
 class _VeNCryptTestMixin(TestCaseMixin):
-    server = VENCRYPT
-
-    def setUp(self) -> None:
-        if not port_open(HOST, self.server.port):
-            self.fail(
-                f"{self.server.name} not reachable on {HOST}:{self.server.port} -- "
-                f"{self.server.how_to_start}"
-            )
-
     def assert_captured(self, server, *args: str) -> None:
         png = screenshot_dir() / f"{server.name}-{self.id().rsplit('.', 1)[-1]}.png"
         result = run_vncdo(server, *args, "capture", str(png))
@@ -65,7 +53,7 @@ class _VeNCryptTestMixin(TestCaseMixin):
         return result.stderr
 
 
-class TestVeNCryptX509(_VeNCryptTestMixin, TestCase):
+class TestVeNCryptX509(_VeNCryptTestMixin, FleetTestCase):
     server = VENCRYPT
 
     def test_x509_vnc_connects_when_the_certificate_verifies(self) -> None:
@@ -84,7 +72,7 @@ class TestVeNCryptX509(_VeNCryptTestMixin, TestCase):
         self.assert_captured(VENCRYPT, "--tls-insecure-skip-verify")
 
 
-class TestVeNCryptAnonymous(_VeNCryptTestMixin, TestCase):
+class TestVeNCryptAnonymous(_VeNCryptTestMixin, FleetTestCase):
     server = VENCRYPT_ANON
 
     def test_anonymous_tls_is_refused_by_default(self) -> None:
@@ -99,7 +87,7 @@ class TestVeNCryptAnonymous(_VeNCryptTestMixin, TestCase):
         self.assert_captured(ANON_NO_PASSWORD, "--tls-insecure-skip-verify")
 
 
-class TestWayvnc(_VeNCryptTestMixin, TestCase):
+class TestWayvnc(_VeNCryptTestMixin, FleetTestCase):
     server = WAYVNC_BARE
 
     def test_x509_plain_captures_a_screen(self) -> None:

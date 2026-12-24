@@ -15,12 +15,11 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any, List
-from unittest import TestCase
 
 from mcp import Client, StdioServerParameters
 
 from .test_mcp import VNCDO_MCP
-from .utils import HOST, SUBPROCESS_TIMEOUT_HEADROOM, VNCEV, X11VNC, port_open, run_vncdo, vncdo_argv
+from .utils import SUBPROCESS_TIMEOUT_HEADROOM, VNCEV, X11VNC, FleetTestCase, run_vncdo, vncdo_argv
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_FILE = ROOT / "tests" / "servers" / "docker-compose.yml"
@@ -65,17 +64,15 @@ def wait_for_log_line(
     return logs
 
 
-class TestVNCEVSink(TestCase):
+class TestVNCEVSink(FleetTestCase):
     """Client conformance: what vncev saw the client actually send."""
+
+    server = VNCEV
 
     def setUp(self) -> None:
         if not _docker_compose_available():
             self.fail("docker not available")
-        if not port_open(HOST, VNCEV.port):
-            self.fail(
-                f"vncev not reachable on {HOST}:{VNCEV.port} -- "
-                "start the servers first with `make servers-up`"
-            )
+        super().setUp()
 
     def test_keypress_seen_by_vncev(self) -> None:
         offset = len(_compose_logs("vncev"))
@@ -263,21 +260,19 @@ class TestVNCEVSink(TestCase):
             position = match.end()
 
 
-class TestX11SideSink(TestCase):
+class TestX11SideSink(FleetTestCase):
     """Server processing: did x11vnc's X display see a real X event.
 
     Relies on the window-manager-less Xvfb display leaving focus on the
     root window xev listens on, which no window manager is there to steal.
     """
 
+    server = X11VNC
+
     def setUp(self) -> None:
         if not _docker_compose_available():
             self.fail("docker not available")
-        if not port_open(HOST, X11VNC.port):
-            self.fail(
-                f"x11vnc not reachable on {HOST}:{X11VNC.port} -- start the servers first "
-                "with `make servers-up`"
-            )
+        super().setUp()
 
     def test_keypress_seen_by_xev(self) -> None:
         offset = len(_compose_logs("x11vnc"))

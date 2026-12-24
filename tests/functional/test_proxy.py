@@ -7,11 +7,10 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
-from unittest import TestCase
 
 from vncdotool.const import AuthTypes
 
-from .utils import HOST, QEMU, TIGERVNC_AUTH, VNCEV, VNCLOG, port_open, run_vncdo
+from .utils import HOST, QEMU, TIGERVNC_AUTH, VNCEV, VNCLOG, FleetTestCase, run_vncdo
 
 CAPTURE_WS_PROXY_PORT = 5992
 PROXY_PORT = 5993
@@ -82,13 +81,11 @@ def _stop_proxy(proxy: subprocess.Popen) -> None:
             proxy.wait(timeout=PROXY_SHUTDOWN_TIMEOUT)
 
 
-class TestVNCLOGProxy(TestCase):
+class TestVNCLOGProxy(FleetTestCase):
+    server = VNCEV
+
     def setUp(self) -> None:
-        if not port_open(HOST, VNCEV.port):
-            self.fail(
-                f"vncev not reachable on {HOST}:{VNCEV.port} -- "
-                "start the servers first with `make servers-up`"
-            )
+        super().setUp()
         self.output_dir = Path(tempfile.mkdtemp())
         self.proxy = _start_vnclog(PROXY_PORT, f"{HOST}::{VNCEV.port}", "--file-per-client", str(self.output_dir))
 
@@ -105,13 +102,11 @@ class TestVNCLOGProxy(TestCase):
         self.assertIn("keyup z", recorded, f"vnclog recorded:\n{recorded!r}")
 
 
-class TestVNCLOGProxyAuth(TestCase):
+class TestVNCLOGProxyAuth(FleetTestCase):
+    server = TIGERVNC_AUTH
+
     def setUp(self) -> None:
-        if not port_open(HOST, TIGERVNC_AUTH.port):
-            self.fail(
-                f"tigervnc-auth not reachable on {HOST}:{TIGERVNC_AUTH.port} -- "
-                "start the servers first with `make servers-up`"
-            )
+        super().setUp()
         self.output_dir = Path(tempfile.mkdtemp())
         self.proxy = _start_vnclog(
             AUTH_PROXY_PORT, f"{HOST}::{TIGERVNC_AUTH.port}", "--file-per-client", str(self.output_dir)
@@ -131,15 +126,13 @@ class TestVNCLOGProxyAuth(TestCase):
         self.assertIn("keyup z", recorded, f"vnclog recorded:\n{recorded!r}")
 
 
-class TestVNCLOGCapture(TestCase):
+class TestVNCLOGCapture(FleetTestCase):
     """`vnclog --capture-raw FILE.zip` against vncev, which uses auth None."""
 
+    server = VNCEV
+
     def setUp(self) -> None:
-        if not port_open(HOST, VNCEV.port):
-            self.fail(
-                f"vncev not reachable on {HOST}:{VNCEV.port} -- "
-                "start the servers first with `make servers-up`"
-            )
+        super().setUp()
         self.capture = Path(tempfile.mkdtemp()) / "capture.zip"
         self.proxy = _start_vnclog(CAPTURE_PROXY_PORT, f"{HOST}::{VNCEV.port}", "--capture-raw", str(self.capture))
 
@@ -195,17 +188,15 @@ class TestVNCLOGCapture(TestCase):
         self.assertIn("already exists", second.stderr.lower())
 
 
-class TestVNCLOGCaptureVNCAuth(TestCase):
+class TestVNCLOGCaptureVNCAuth(FleetTestCase):
     """`vnclog --capture-raw FILE.zip` against tigervnc-auth.
 
     Only a live run proves the strip against a real handshake."""
 
+    server = TIGERVNC_AUTH
+
     def setUp(self) -> None:
-        if not port_open(HOST, TIGERVNC_AUTH.port):
-            self.fail(
-                f"tigervnc-auth not reachable on {HOST}:{TIGERVNC_AUTH.port} -- "
-                "start the servers first with `make servers-up`"
-            )
+        super().setUp()
         self.capture = Path(tempfile.mkdtemp()) / "capture.zip"
         self.proxy = _start_vnclog(
             CAPTURE_AUTH_PROXY_PORT, f"{HOST}::{TIGERVNC_AUTH.port}", "--capture-raw", str(self.capture)
@@ -249,15 +240,13 @@ class TestVNCLOGCaptureVNCAuth(TestCase):
         self.assertIn("keyup z", session_vdo, f"vnclog recorded:\n{session_vdo!r}")
 
 
-class TestVNCLOGCaptureWebSocket(TestCase):
+class TestVNCLOGCaptureWebSocket(FleetTestCase):
     """`vnclog --capture-raw FILE.zip -s ws://...` against the qemu fleet service."""
 
+    server = QEMU
+
     def setUp(self) -> None:
-        if not port_open(HOST, QEMU.port):
-            self.fail(
-                f"qemu not reachable on {HOST}:{QEMU.port} -- "
-                "start the servers first with `make servers-up`"
-            )
+        super().setUp()
         self.capture = Path(tempfile.mkdtemp()) / "capture.zip"
         self.proxy = _start_vnclog(CAPTURE_WS_PROXY_PORT, QEMU.address, "--capture-raw", str(self.capture))
 
