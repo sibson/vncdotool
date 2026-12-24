@@ -1,17 +1,15 @@
 # Server Testing Framework Design
 
-Status: built. Companion to
-[server-compatibility-plan.md](server-compatibility-plan.md); this document
-designs the Phase 0 framework that plan calls for. "Open questions / TODOs"
-below are follow-on work, not gaps in the framework itself.
+Status: built. "Open questions / TODOs" below are follow-on work, not gaps in the
+framework itself. Which servers are run, and how vncdotool gets access to them,
+is in [server-compatibility-plan.md](server-compatibility-plan.md).
 
 ## Problem
 
-vncdotool talks to many VNC server implementations and breaks against them
-invisibly: only LibVNCServer is meaningfully covered today. This calls for a
-common set of scenarios run against real servers, a road for evidence from
-servers that cannot be hosted, and regression coverage that survives without
-any server at all.
+vncdotool talks to many VNC server implementations and can break against one
+without anybody noticing. That calls for a common set of scenarios run against
+real servers, a road for evidence from servers that cannot be hosted, and
+regression coverage that survives without any server at all.
 
 ## Principle
 
@@ -20,9 +18,8 @@ discovery. Captures are for discovery against servers that can't be run.**
 
 Replay of recorded traffic is inherently flaky and never runs in CI. A bug
 found against a live server or a capture is *distilled* into a byte-level
-unit test (the `test_issue_90` pattern: feed crafted bytes into
-`VNCDoToolClient` with a mocked transport: no socket, no reactor,
-deterministic). The live tier and the capture kit are bug *sources*; the
+unit test (feed crafted bytes into `VNCDoToolClient` with a mocked
+transport: no socket, no reactor, deterministic). The live tier and the capture kit are bug *sources*; the
 unit suite is where bugs stay fixed.
 
 ## The three legs
@@ -36,10 +33,10 @@ unit suite is where bugs stay fixed.
 - **Decoder golden tests**: per-encoding FBU byte sequences (raw, RRE,
   hextile, ZRLE, Tight, and so on) fed to the client, decoded framebuffer
   asserted pixel-exactly. Fixture bytes are captured once (via the capture
-  tool, against any server that speaks the encoding) and committed. This
-  replaces the pexpect golden-PNG tests with a stronger net: deterministic
-  by construction, and coverage per encoding rather than per whatever
-  LibVNCServer's example happens to negotiate.
+  tool, against any server that speaks the encoding) and committed. They
+  are deterministic by construction, where comparing a live server's
+  screen with a golden PNG is not, and they cover each encoding rather
+  than whatever one server happens to negotiate.
 - `api.py` logic continues to be covered here with mocked transports.
 
 ### 2. Live fleet (smoke + discovery)
@@ -50,11 +47,15 @@ servers on Windows/macOS runners (`os-servers.yml`).
 **Scenario grid**: a small core scenario set — connect, key press, mouse
 move, screenshot (and expect where a desktop renders) — implemented as
 plain `unittest` test methods on the server-test mixin, one method per
-scenario and one subclass per server. No scenario registry / NamedTuple
-machinery: the method grid *is* the matrix. A reduced capability model
-survives on the server descriptors (`renders_desktop`, `size`, auth
-fields) to drive honest skips, for example, the `vncev` event sink, which
-renders no desktop.
+scenario and one subclass per server. The method grid *is* the matrix. The
+server descriptors carry what a scenario must know about a server
+(`renders_desktop`, `size`, auth fields): the `vncev` event sink, for
+example, renders no desktop.
+
+Rejected: a scenario registry with capability-gated matching and generated
+`test_<scenario>` methods (#341). Its other consumers never landed, and a
+`capabilities` property with no caller is an unused abstraction. Revisit if a
+second plain method needs the same gate.
 
 The Docker fleet runs this grid against two servers
 (`test_server_compat_docker.py`). TigerVNC is the fast path: `vncdo` broken
@@ -78,8 +79,8 @@ Tier 2 keeps a subclass per server for the same reason as
 libvncserver-example: for an OS-hosted server the smoke grid is the only
 coverage there is.
 
-**Fleet identity**: the fleet is machine-global, fixed ports 5931-5943 and
-one compose project, while checkouts are many, and the Dockerfile bakes
+**Fleet identity**: the fleet is machine-global, fixed ports
+(`tests/servers/PORTS.md`) and one compose project, while checkouts are many, and the Dockerfile bakes
 committed files (the scene PNGs, `scene_player.py`, the entrypoints) into
 its images. So a checkout that never ran `make servers-up` tests against
 whichever checkout did, reading that checkout's baked files back off the
@@ -100,12 +101,10 @@ fleet is fetched or rebuilt.
 
 - One hang-containment mechanism for every hang class: the kernel reaps the
   child. No reactor thread in the test process, no `api.shutdown()`
-  ordering, no poisoned reactor coupling tests to each other. This is what
-  lets the framework cope with a client that (pre-Phase 1) still hangs
-  against hostile servers: CI fails on timeout, never hangs.
+  ordering, no poisoned reactor coupling tests to each other. If a client
+  hangs, CI fails on the timeout instead of hanging with it.
 - It exercises the command-line tool's surface (arg parsing, exit codes,
-  `--nocursor`, and more) as a side effect, so the old pexpect command-line
-  tests fold in here.
+  `--cursor`, and more) as a side effect.
 
 **Input verification (event sinks, not pixels)**: "did the server process
 `type foo`" is asserted against an event log, never a screenshot.
@@ -113,8 +112,7 @@ fleet is fetched or rebuilt.
 - *vncev container* (client conformance): libvncserver's `vncev` as a
   compose service printing every received event; tests assert keysyms,
   press/release pairs, and order from `docker compose logs`. Verifies what
-  the client put on the wire, server-independent. Direct pexpect
-  replacement.
+  the client put on the wire, server-independent.
 - *X-side sink* (server processing): X-based fleet containers (x11vnc/Xvfb,
   Xvnc) run `xev`/`xinput test` inside, logging to stdout or a file; tests
   read it via `docker compose logs` / `docker exec`. Verifies the server
@@ -128,7 +126,6 @@ questions.
 coverage of its *lifecycle*, not of server compatibility. That means
 `api.connect`, error propagation, timeouts, and `api.shutdown` cleanliness,
 tested against a single known-good container. One reactor per process means
-
 exactly one module (`test_api_lifecycle.py`) may ever touch `vncdotool.api`
 in-process; it is safe inside the shared functional discover because every
 other module is subprocess-only and never touches that reactor, regardless
@@ -143,19 +140,11 @@ server compatibility is already proven by the subprocess grid.
 For servers that cannot be run (RealVNC, Proxmox, and others), contributors
 submit evidence instead of access.
 
-**Capture tool**: a `--capture-raw ARCHIVE.zip` flag on the existing proxy
-command-line tool (`vnclog`). Contributor pip-installs released vncdotool,
-points their client (or a `vncdo` script) through the proxy at their server,
-and gets a capture archive to attach to an issue. No repo checkout required.
-
-Capture archive format. Bytes stay dumb, and parsing happens at
-replay/distill time, so the format never needs versioning:
-
-    session.vdo   # what was driven (vncdo script / logged commands)
-    s2c.bin       # raw server-to-client stream
-    c2s.bin       # raw client-to-server stream
-    meta.json     # server version string, security types offered,
-                  # vncdotool version, geometry, timestamps
+**Capture tool**: `vnclog --capture-raw ARCHIVE.zip`. A contributor needs only a
+released vncdotool, not a checkout. [`docs/capture.md`](../docs/capture.md) says
+how to make a capture, what the archive holds, and what is stripped from it. The
+bytes stay dumb, and parsing happens at replay or distill time, so the format
+never needs versioning.
 
 **Auth is stripped at capture time, before bytes touch disk.** The recorded
 handshake is not the credential exchange that happened; it is a synthetic
@@ -168,48 +157,32 @@ handshake is not the credential exchange that happened; it is a synthetic
 
 The bracketed steps depend on the version the original client negotiated.
 Pre-3.7 has the server pick the type in a 4-byte field, and pre-3.8 `none`
-carries no SecurityResult. Nothing from the real auth exchange is written:
-not zeroed, not shortened, *absent*.
+carries no SecurityResult.
 
-This replaces equal-length zero redaction, and is a stronger guarantee for
-a contributor to reason about: "the archive contains no credential bytes"
-rather than "the credential bytes are zeros." It is also what makes replay
-a dumb byte-pusher: the archive already describes a session any client can
-connect to without a password, whatever the original server demanded.
+Rejected: overwriting the credential bytes with zeros of equal length. "The
+archive contains no credential bytes" is a stronger guarantee for a contributor
+to reason about than "the credential bytes are zeros." Stripping also makes
+replay a dumb byte-pusher, since any client can connect to the archived session
+without a password.
 
-**Stripping requires following the handshake.** Skipping the auth exchange
-means knowing where it ends, which needs a grammar for it. vncdotool has
-one for `none`, VNC auth and ARD, and none for tight, vencrypt, rsa-aes or
-MS-Logon. A session negotiating one of those still aborts the capture by
-default, exactly as the zero-redaction design did, with the reason restated:
-not "the secret can't be found" but "the end of it can't be found." The
-escape hatch below is the same one.
-
-**`--capture-raw-unsafe` records the handshake verbatim**, every auth type
-alike, for the bug that lives in the negotiation itself, and for ARD,
-whose Diffie-Hellman exchange is now removed by stripping along with
-everything else. Its archives carry a real key exchange and whatever credentials it
-protected; the paved-road doc says so, and says to use a disposable
-password and rotate it. It supersedes `--capture-raw-unsafe-auth`, which is
-removed rather than aliased: the kit is unreleased.
+Skipping the auth exchange means knowing where it ends, so a session whose auth
+type vnclog has no grammar for aborts the capture. `--capture-raw-unsafe` is the
+way past that, and the way to record a bug in the negotiation itself.
 
 **Replay tool**: `vncdo-replay`, a shipped console script, two modes:
 
     vncdo-replay --server capture.zip    # serve the recorded s2c.bin
     vncdo-replay capture.zip             # run the recorded session.vdo
 
-The two are separate processes on purpose. An earlier revision had the
-server fork its own client so a single command reproduced the whole
-session; driving it turned out to be the wrong job for the thing serving
-the bytes, and it made the tool awkward to point at a GUI viewer or at a
-`vncdo` invocation with an extra command appended. Two composable tools,
-one terminal each.
+The two are separate processes on purpose. Rejected: a server that forks its
+own client so one command reproduces the whole session. That makes it awkward
+to point a GUI viewer at the server, or a `vncdo` invocation with an extra
+command appended.
 
 There is no security-type divergence check: a stripped archive offers
 `none` and cannot diverge, and an unsafe one is served as-is and left to
-desync if the live client chose differently. Rationale for the handshake
-pacing, the framebuffer-hold behaviour, and the client-mode wrapper is in
-`docs/capture.md`.
+desync if the live client chose differently. The handshake pacing and the
+framebuffer hold are explained in `docs/vncdo-replay.md`.
 
 No recorded capture is ever replayed in CI. One inline-bytes end-to-end
 test, `tests/functional/test_replay.py`, does run in CI to guard the
@@ -235,17 +208,6 @@ reach at all and needs an explicit `rfbDoCopyRect`. It costs one
 `cmake --build` target and one image stage, the fleet already building
 libvncserver from a pinned release.
 
-## What this removes
-
-- **pexpect**: replaced by `subprocess.run` + event-sink log assertions.
-- **Native libvncserver build** (`make libvnc-examples`, host toolchain
-  requirement, build harness): if libvncserver's example server stays in
-  the matrix, it becomes one more compose service, built in-container and
-  pinned/cached like the rest of the fleet.
-- **Golden PNG comparisons against a live server**: superseded by unit
-  decoder goldens (leg 1).
-- **Replay/transcripts as CI fixtures**: never existed; explicitly out.
-
 ## What each suite proves
 
 None of them subsumes another.
@@ -264,46 +226,8 @@ None of them subsumes another.
 ## Compatibility matrix visibility
 
 The CI grid is the matrix: server × scenario as test names, visible per
-run. A hand-maintained caveats table lives in the compatibility plan doc.
-A generated `docs/compatibility.rst` is explicitly **not** a requirement;
-revisit only if someone asks for it.
-
-## In-flight PRs
-
-- **#340** (digest pins, versions.md, image build cache): orthogonal and
-  compatible; proceed.
-- **#341** (scenario registry framework): closed, superseded by this
-  design. Its `Scenario`/`ScenarioContext`/`SCENARIOS` registry, the
-  capability-gated `requires` matching, and the generated
-  `test_<scenario>` methods all existed to serve the recorder-replay and
-  Tier 3 checklist consumers that never landed; nothing else in the fleet
-  reads them, so none of it carried forward. The one genuine idea inside
-  it (a server declaring what it can do, so a test can skip a capability
-  it lacks rather than weaken its own assertion) stays deferred rather
-  than added speculatively: `renders_desktop` and `size` already gate
-  inline where the plain-method grid needs it, and a `capabilities`
-  property with no caller is exactly the unused abstraction this repo's
-  own conventions rule out. Revisit if a second plain method needs the
-  same gate. The other salvageable piece, the deferred input-reactive
-  surface, is recorded below instead of in code.
-- **#342** (issue-90 byte-level reproduction): the template for leg 1
-  distilled tests; lands independently.
-
-## Phasing
-
-1. Fleet smoke grid as subprocess tests + vncev/X event sinks; fold
-   command-line tests in; retire pexpect and the native build. (Reworks
-   #341's branch terrain.)
-2. Decoder golden unit tests: capture per-encoding fixture bytes, commit,
-   delete golden-PNG suite. Scaffolded at Raw and one pixel format; the
-   remaining matrix values arrive with the client features that can request
-   them, per `decoder-goldens.md`.
-3. `--capture-raw` flag + auth stripping + contributor paved-road doc.
-4. `vncdo-replay` as distillation aid.
-5. In-process API lifecycle suite against one container.
-
-Each phase is independently landable; 1 and 2 remove the most CI fragility
-and can proceed while 3–5 follow.
+run. `README.md` (Server Support) is the hand-maintained summary. Rejected: a
+generated compatibility page; revisit only if someone asks for it.
 
 ## Open questions / TODOs
 
@@ -329,11 +253,7 @@ and can proceed while 3–5 follow.
   geometry, and the payload adds under a megabyte against the ~250MB a guest
   with Xorg costs. QEMU would then be an ordinary scene server, reaching
   both grids and the goldens through the existing pipeline rather than a
-  second fixture shape. The goldens need the container's RFB port published
-  as well, since `vnclog` cannot dial the WebSocket the fleet exposes.
-- **Fleet expansion** (TightVNC, more): follows the plan's tier process;
-  this framework adds a server as one descriptor, plus its membership of
-  whichever server lists it belongs in.
+  second fixture shape.
 - **macOS Screen Sharing input is not asserted to land**: its key and
   pointer tests check only that the session survives the event (#593).
 - **Keysym-echo test surface**: the scene player
@@ -345,7 +265,3 @@ and can proceed while 3–5 follow.
   echoing every keystroke at a fixed position (for example, a full-screen
   `xterm`), which is image work with real flakiness risk (font rendering,
   timing) and its own spike.
-- **Phase 1 interplay**: once "fail loudly, never hang" lands in the
-  client, per-test subprocess timeouts can tighten, and the in-process API
-  suite can grow adversarial cases (misbehaving-server lifecycle) using the
-  replay tool locally.

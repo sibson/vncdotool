@@ -1,9 +1,9 @@
 # Decoder Golden Fixtures: Design
 
 Status: scaffold built; Raw at 32bpp against tigervnc. Later matrix values are
-TDD entry points, see Phasing. Builds the fixture half of
-[testing-framework.md](testing-framework.md) Phase 2 and the capture half of
-[decoder-architecture.md](decoder-architecture.md) Phase 0.
+TDD entry points, see Phasing. These are the decoder golden tests of
+[testing-framework.md](testing-framework.md)'s unit layer, for the decoders in
+[decoder-architecture.md](decoder-architecture.md).
 
 ## Problem
 
@@ -127,7 +127,8 @@ against the same file is the golden test's.
 
 `scene.vdo` names no fuzz, so the capture runs at the default the negotiated
 pixel format derives and tolerates that format's quantization, nothing beyond
-it.
+it. A lossy capture passes `--fuzz` instead, which a number in the script would
+override.
 
 ## Capture
 

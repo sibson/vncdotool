@@ -127,10 +127,3 @@ appear as pages.
 
 The `vncdotool` console script, an alias of `vncdo`, gets one line in
 `vncdo.md`, not a page of its own.
-
-## Known disagreement to settle separately
-
-README lists TightVNC on Windows as supported, but
-`specs/server-compatibility-plan.md` says the Tight security type, which
-TightVNC asks for before VNC auth, is not implemented. One of them is wrong. Only a run against the server can say
-which, so it is not part of this restructure.

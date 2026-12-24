@@ -49,8 +49,9 @@ scaled by `--warp`.
 
 ## expect FILENAME [FUZZ]
 
-Wait until the screen matches the image in FILENAME. Only screens the same
-size as the image can match.
+Wait until the screen matches the image in FILENAME. An image smaller than
+the screen is compared with the screen's top-left corner; use
+[`rexpect`](#rexpect-filename-x-y-fuzz) to compare it anywhere else.
 
 FUZZ is how far any one pixel may sit from the target, a whole number from 0
 (exact, the common case) to 255, measured as a perceived color difference
