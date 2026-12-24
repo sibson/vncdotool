@@ -581,25 +581,18 @@ def connect(server: VNCServer, timeout: Optional[float] = None) -> api.ThreadedV
 
 
 @contextlib.contextmanager
-def probe_context(server: VNCServer) -> Iterator[Optional[Dict[str, str]]]:
+def probe_context(server: VNCServer) -> Iterator[None]:
     """What a bare `vncdo capture` of this server needs around it."""
-    fetch_fleet_cert(server)
-    env = {"SSL_CERT_FILE": str(server.tls_ca)} if server.tls_ca else None
     if server.session is None:
-        yield env
+        yield
     else:
         with server.session():
-            yield env
+            yield
 
 
-def capture_screenshot(
-    server: VNCServer,
-    path: Path,
-    timeout: Optional[float] = None,
-    env: Optional[Mapping[str, str]] = None,
-) -> Path:
+def capture_screenshot(server: VNCServer, path: Path, timeout: Optional[float] = None) -> Path:
     """Capture through the CLI, which is what carries a server's extra_args."""
-    result = run_vncdo(server, "capture", str(path), timeout=timeout, env=env)
+    result = run_vncdo(server, "capture", str(path), timeout=timeout)
     if result.returncode != 0:
         raise AssertionError(
             f"{server.name}: vncdo capture exited {result.returncode}, "
@@ -653,9 +646,9 @@ def wait_until_ready(
             continue
         try:
             normalize_size(server)
-            with probe_context(server) as env, tempfile.TemporaryDirectory() as tmp:
+            with probe_context(server), tempfile.TemporaryDirectory() as tmp:
                 probe = Path(tmp) / f"{server.name}-ready.png"
-                capture_screenshot(server, probe, timeout=attempt_timeout, env=env)
+                capture_screenshot(server, probe, timeout=attempt_timeout)
                 with Image.open(probe) as image:
                     colours = distinct_colours(image)
                     size = image.size
@@ -717,7 +710,11 @@ def run_vncdo(
     fetch_fleet_cert(server)
     argv = vncdo_argv(server, *args, options=options)
     budget = (server.timeout if timeout is None else timeout) + SUBPROCESS_TIMEOUT_HEADROOM
-    child_env = None if env is None else {**os.environ, **env}
+    child_env = {**os.environ, **(env or {})}
+    if server.tls_ca is not None:
+        if not server.tls_ca.exists():
+            raise AssertionError(f"{server.name} has not written {server.tls_ca}")
+        child_env["SSL_CERT_FILE"] = str(server.tls_ca)
     try:
         # stdin closed so an unexpected getpass() prompt fails instead of blocking.
         return subprocess.run(

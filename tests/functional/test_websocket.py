@@ -7,20 +7,15 @@ already drives input and captures against every product here.
 """
 from __future__ import annotations
 
-import ssl
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Dict, Optional
 
 from PIL import Image
 
 from tests import TestCaseMixin
 
 from .utils import (
-    HOST,
-    QEMU_TLS,
-    QEMU_TLS_CA,
     SUPPORTED_SERVERS,
     WEBSOCKET_SERVERS,
     FleetTestCase,
@@ -39,24 +34,8 @@ class WebSocketTests(TestCaseMixin):
 
     server: VNCServer
 
-    def env(self) -> Optional[Dict[str, str]]:
-        if not self.server.address.startswith("wss://"):
-            return None
-        # SSL_CERT_FILE is how OpenSSL, and so Twisted's platform trust, is
-        # pointed at a private CA. There is no vncdotool option that skips
-        # verification.
-        if self.server is QEMU_TLS:
-            if not QEMU_TLS_CA.exists():
-                self.fail(f"{self.server.name} has not written {QEMU_TLS_CA}")
-            return {"SSL_CERT_FILE": str(QEMU_TLS_CA)}
-        certificate = ssl.get_server_certificate((HOST, self.server.port))
-        path = Path(tempfile.mkdtemp()) / f"{self.server.name}.pem"
-        path.write_text(certificate)
-        self.addCleanup(path.unlink)
-        return {"SSL_CERT_FILE": str(path)}
-
     def run_ok(self, *args: str) -> str:
-        result = run_vncdo(self.server, *args, env=self.env())
+        result = run_vncdo(self.server, *args)
         self.assertEqual(
             result.returncode, 0,
             f"{self.server.name}: vncdo exited {result.returncode}, stderr:\n{result.stderr}",
@@ -101,7 +80,7 @@ class QueryStringTests(WebSocketTests):
 class TLSWebSocketTests(WebSocketTests):
 
     def test_untrusted_certificate_is_refused(self) -> None:
-        result = run_vncdo(self.server, "pause", "0")
+        result = run_vncdo(self.server._replace(tls_ca=None), "pause", "0")
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("certificate verify failed", result.stderr)
 
