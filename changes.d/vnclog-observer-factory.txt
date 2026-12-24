@@ -1,0 +1,6 @@
+`loggingproxy.VNCLoggingServerFactory` holds only the proxy's own settings. The
+attributes it copied from `VNCDoToolFactory` (`cursor`, `pseudodesktop`,
+`qemu_extended_key`, `last_rect`, `fence`, `force_caps`, `shared`, `password`) are gone,
+and so are its `clientConnectionMade` and `clientConnectionFailed`: the client that
+decodes the session reports to a `VNCLoggingObserverFactory`. What `vnclog` records and
+logs is the same (@sibson)

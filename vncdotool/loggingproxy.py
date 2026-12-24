@@ -13,7 +13,7 @@ from typing import IO, Callable, Iterable, Sequence, cast
 from twisted.internet import reactor
 from twisted.internet.endpoints import UNIXClientEndpoint
 from twisted.internet.error import ReactorNotRunning
-from twisted.internet.interfaces import IAddress, ITCPTransport, ITransport
+from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport, ITransport
 from twisted.internet.protocol import Protocol, connectionDone
 from twisted.protocols import portforward
 from twisted.python.failure import Failure
@@ -23,8 +23,7 @@ from . import __version__ as VNCDOTOOL_VERSION
 from . import websocket
 from .capture import CaptureWriter, HandshakeScrubber
 from .const import AuthTypes, Encoding, MsgC2S, QemuClientMessage
-from .client import VNCDoToolClient
-from .cursor import CursorMode
+from .client import VNCDoToolClient, VNCDoToolFactory
 from .keys import KEYMAP, keysym_char
 from .rfb import PixelFormat
 
@@ -243,6 +242,13 @@ class VNCLoggingClient(VNCDoToolClient):
         super()._handleRectangle(block)
 
 
+class VNCLoggingObserverFactory(VNCDoToolFactory):
+    protocol = VNCLoggingClient
+
+    def clientConnectionFailed(self, connector: IConnector | None, reason: Failure) -> None:
+        log.error("vnclog stopped decoding this session: %s", reason)
+
+
 class VNCLoggingClientProxy(portforward.ProxyClient):
     """Accept data from a server and forward to logger and downstream client.
 
@@ -258,7 +264,7 @@ class VNCLoggingClientProxy(portforward.ProxyClient):
     def startLogging(self, peer: VNCLoggingServerProxy) -> None:
         self.vnclog = VNCLoggingClient()
         self.vnclog.transport = NullTransport()
-        self.vnclog.factory = self.peer.factory
+        self.vnclog.factory = VNCLoggingObserverFactory()
         self.vnclog.capture = peer.capture
         # XXX double call to connectionMade?
         self.vnclog.connectionMade()
@@ -508,19 +514,10 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
 
 class VNCLoggingServerFactory(portforward.ProxyFactory):
     protocol = VNCLoggingServerProxy
-    shared = True
 
     address_family: websocket.AddressFamily = socket.AF_INET
 
-    cursor = CursorMode.OMIT
-    pseudodesktop = True
-    qemu_extended_key = True
-    last_rect = True
-    fence = False
-    force_caps = False
-
     password_required = False
-    password: str | None = None
     listen_port: int = 0
 
     output: IO[str] | str = sys.stdout
@@ -562,12 +559,6 @@ class VNCLoggingServerFactory(portforward.ProxyFactory):
 
     def getRecordedSession(self) -> bytes:
         return self._capture_vdo.getvalue().encode() if self._capture_vdo else b""
-
-    def clientConnectionMade(self, client: VNCLoggingServerProxy) -> None:
-        pass
-
-    def clientConnectionFailed(self, client: VNCLoggingClient, reason: object) -> None:
-        log.error("vnclog stopped decoding this session: %s", reason)
 
     def clientConnectionLost(self, client: VNCLoggingServerProxy) -> None:
         if self._out:

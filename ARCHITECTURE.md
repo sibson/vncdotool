@@ -165,10 +165,8 @@ A connection setting travels option → factory → protocol. Each has a
 class-attribute default on `VNCDoToolFactory`; a front end sets it on its
 factory instance or on a generated subclass (MCP). The protocol receives
 it in `buildProtocol` or reads `self.factory.<attr>` when it needs it.
-`VNCLoggingServerFactory` stands in for the factory of `vnclog`'s observer
-client and must carry the same attributes: a new `self.factory.<attr>`
-read without one there fails the observer with an `AttributeError` that
-the proxy logs and swallows.
+`vnclog`'s observer client gets a `VNCLoggingObserverFactory` with every
+default, one for each viewer: no `vnclog` option reaches it.
 
 ## Commands as a Deferred chain
 
@@ -261,5 +259,4 @@ change to one silently misses the other:
 - the options `vncdo()` and `mcp.parse_args` both declare;
 - `loggingproxy.TYPE_LEN` and `replay.client_message_length`;
 - each MCP `*_script` function and its `Session` method;
-- a `DECODERS` entry, its `const.Encoding` member and `ENCODING_NAMES`;
-- a `VNCDoToolFactory` attribute and `VNCLoggingServerFactory`'s copy.
+- a `DECODERS` entry, its `const.Encoding` member and `ENCODING_NAMES`.

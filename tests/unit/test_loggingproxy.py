@@ -146,12 +146,23 @@ class TestObserverEncodingsOffered(ProxyPair):
         )
 
 
+class TestObserverPerViewer(ProxyPair):
+
+    def test_a_later_viewer_gets_an_observer_of_its_own(self) -> None:
+        with self.assertNoLogs("vncdotool.loggingproxy", level=logging.WARNING):
+            self.client_proxy.startLogging(self.server_proxy)
+            self.client_proxy.dataReceived(
+                pack("!HH16sI", 2, 1, NATIVE.to_bytes(), 4) + b"next"
+            )
+
+        assert self.client_proxy.vnclog is not None
+        self.assertEqual(self.client_proxy.vnclog.name, b"next")
+        self.assertIsNot(self.client_proxy.vnclog.factory, self.observer.factory)
+
+
 class TestObserverFailureIsReported(ProxyPair):
 
     def test_an_unreadable_server_message_is_reported_not_raised(self) -> None:
-        """VNCDoToolClient reports a protocol error to its factory, and the
-        observer's factory is the proxy's own.
-        """
         unknown_message = bytes([250])
 
         with self.assertLogs("vncdotool.loggingproxy", level=logging.ERROR) as logged:
