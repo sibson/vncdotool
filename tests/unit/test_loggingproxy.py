@@ -245,12 +245,29 @@ class TestMessageSplitAcrossReads(ProxyPair):
         self.assertEqual(self.server_proxy.buffer, bytearray())
 
 
-class TestSetDesktopSize(ProxyPair):
-    def test_a_key_after_a_resize_is_recorded(self) -> None:
-        self.server_proxy.dataReceived(SET_DESKTOP_SIZE)
+class TestKeyAfterAnUnrecordedMessage(ProxyPair):
+    def assertKeyRecordedAfter(self, message: bytes) -> None:
+        self.server_proxy.dataReceived(message)
         self.server_proxy.dataReceived(KEY_A_DOWN)
 
         self.assertIn("keydown a", self.recorded())
+
+    def test_resize(self) -> None:
+        self.assertKeyRecordedAfter(SET_DESKTOP_SIZE)
+
+    def test_enable_continuous_updates(self) -> None:
+        self.assertKeyRecordedAfter(
+            pack("!BBHHHH", MsgC2S.ENABLE_CONTINUOUS_UPDATES, 1, 0, 0, 800, 600)
+        )
+
+    def test_extended_clipboard(self) -> None:
+        self.assertKeyRecordedAfter(pack("!BxxxiI", MsgC2S.CLIENT_CUT_TEXT, -4, 1 << 25))
+
+    def test_qemu_audio_format_then_enable(self) -> None:
+        header = MsgC2S.QEMU_CLIENT_MESSAGE, QemuClientMessage.AUDIO
+        self.assertKeyRecordedAfter(
+            pack("!BBHBBI", *header, 2, 3, 2, 44100) + pack("!BBH", *header, 0)
+        )
 
 
 class TestOutboundConnectDispatch(TestCase):

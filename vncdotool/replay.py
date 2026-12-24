@@ -93,7 +93,9 @@ def client_message_length(buffer: bytes | bytearray) -> int:
     if kind == MsgC2S.CLIENT_CUT_TEXT:
         if len(buffer) < 8:
             return NEED_MORE
-        return 8 + unpack("!I", buffer[4:8])[0]
+        return 8 + abs(unpack("!i", buffer[4:8])[0])
+    if kind == MsgC2S.ENABLE_CONTINUOUS_UPDATES:
+        return 10
     if kind == MsgC2S.CLIENT_FENCE:
         if len(buffer) < 9:
             return NEED_MORE
@@ -103,10 +105,13 @@ def client_message_length(buffer: bytes | bytearray) -> int:
             return NEED_MORE
         return 8 + 16 * buffer[6]
     if kind == MsgC2S.QEMU_CLIENT_MESSAGE:
-        if len(buffer) < 2:
+        if len(buffer) < 4:
             return NEED_MORE
         if buffer[1] == QemuClientMessage.EXTENDED_KEY_EVENT:
             return 12
+        if buffer[1] == QemuClientMessage.AUDIO:
+            sets_format = unpack("!H", buffer[2:4])[0] == 2
+            return 10 if sets_format else 4
         return UNKNOWN_MESSAGE
     return UNKNOWN_MESSAGE
 

@@ -22,7 +22,7 @@ from zope.interface import implementer
 from . import __version__ as VNCDOTOOL_VERSION
 from . import websocket
 from .capture import CaptureWriter, HandshakeScrubber
-from .const import AuthTypes, Encoding, MsgC2S
+from .const import AuthTypes, Encoding, MsgC2S, QemuClientMessage
 from .client import VNCDoToolClient
 from .cursor import CursorMode
 from .keys import KEYMAP, keysym_char
@@ -138,7 +138,7 @@ class RFBServer(Protocol):
         elif ptype == MsgC2S.CLIENT_FENCE:
             (flags,) = unpack_from("!xxxI", block)
             self.handle_clientFence(flags, block[8:])
-        elif ptype == MsgC2S.QEMU_CLIENT_MESSAGE:
+        elif ptype == MsgC2S.QEMU_CLIENT_MESSAGE and block[0] == QemuClientMessage.EXTENDED_KEY_EVENT:
             down_flag, keysym, keycode = unpack("!xHII", block)
             self.handle_keyEventExtended(keysym, down_flag, keycode)
 
