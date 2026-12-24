@@ -130,8 +130,7 @@ debugging session into a good bug report.
 - Handle `ServerCutText` with a signed length and ignore Extended
   Clipboard payloads gracefully instead of misreading them as a huge
   unsigned read (prime suspect for #322).
-- ~~Fix the CoRRE decoder bugs~~: done in #405. Still open: enable
-  `PixelFormat.VALIDATE` in tests.
+- ~~Fix the CoRRE decoder bugs~~: done in #405.
 - On unknown rectangle encodings, include the encoding name/number and the
   negotiated list in the error so reports like #264 arrive pre-diagnosed.
 
