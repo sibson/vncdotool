@@ -63,8 +63,8 @@ chaining, a key or a move sent meanwhile goes out ahead of it, and a second
 button event or a `refreshScreen` replaces it, so the first is never sent.
 Chain them, or call `mouseMove` first.
 
-A subclass that overrides `mouseDown`, `mouseUp` or `mousePress` must accept
-`timeout` and return the Deferred too.
+A subclass that overrides `mouseDown`, `mouseUp` or `mousePress` must return
+the Deferred too.
 
 ### Missing credentials are asked for through the factory
 

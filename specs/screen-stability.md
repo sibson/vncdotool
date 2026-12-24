@@ -196,9 +196,10 @@ motivating case is an agent that believes it. Fail loudly; the recovery is
     VNCDoToolClient.stableRegion(seconds, x, y, w, h, fuzz=None, blur=None, timeout=None) -> Deferred
 
 They fail with `TimeoutError` at `seconds + timeout`; `None`, the default,
-waits forever. A caller through `api.connect()` can also rely on the proxy's
-`timeout`, which cancels the watch, but that bound covers the whole call
-rather than the time past `seconds`.
+takes `VNCDoToolFactory.server_timeout`, which waits forever unless set. A
+caller through `api.connect()` can also rely on the proxy's `timeout`, which
+cancels the watch, but that bound covers the whole call rather than the time
+past `seconds`.
 
 Beside `expectScreen`/`expectRegion`, with the same `_blur` but a `_stableFuzz`
 that defaults to 0. `stableRegion` calls `_requireOnScreen`,
