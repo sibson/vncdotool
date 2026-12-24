@@ -1,14 +1,12 @@
 from PIL import Image
 
 from .utils import (
-    HOST,
     LIBVNCSERVER_EXAMPLE,
     TIGERVNC_RESIZE,
     FleetTestCase,
     distinct_colours,
     has_expected_content,
     normalize_size,
-    port_open,
     run_vncdo,
     screenshot_dir,
 )
@@ -71,6 +69,16 @@ class TestDesktopResize(FleetTestCase):
             f"{LIBVNCSERVER_EXAMPLE.name}: resized capture is a single flat colour, no screen content was decoded",
         )
 
+    def test_a_refusing_server_reports_it_rather_than_going_quiet(self) -> None:
+        result = run_vncdo(self.server, "resize", "320", "240")
+
+        self.assertNotEqual(
+            result.returncode, 0,
+            f"{self.server.name}: vncdo reported a resize it did not get:\n"
+            f"{result.stdout}",
+        )
+        self.assertIn("resize", result.stderr.lower())
+
 
 class TestClientInitiatedResize(FleetTestCase):
     """TigerVNC's Xvnc is the fleet's only server that grants SetDesktopSize."""
@@ -102,18 +110,3 @@ class TestClientInitiatedResize(FleetTestCase):
                 has_expected_content(self.server, distinct_colours(image)),
                 f"{self.server.name}: capture after a resize is a single flat colour",
             )
-
-    def test_a_refusing_server_reports_it_rather_than_going_quiet(self) -> None:
-        if not port_open(HOST, LIBVNCSERVER_EXAMPLE.port):
-            self.fail(
-                f"{LIBVNCSERVER_EXAMPLE.name} not reachable on {HOST}:{LIBVNCSERVER_EXAMPLE.port} -- "
-                f"{LIBVNCSERVER_EXAMPLE.how_to_start}"
-            )
-        result = run_vncdo(LIBVNCSERVER_EXAMPLE, "resize", "320", "240")
-
-        self.assertNotEqual(
-            result.returncode, 0,
-            f"{LIBVNCSERVER_EXAMPLE.name}: vncdo reported a resize it did not get:\n"
-            f"{result.stdout}",
-        )
-        self.assertIn("resize", result.stderr.lower())

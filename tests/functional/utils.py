@@ -536,6 +536,10 @@ def server_is_up(server: VNCServer) -> bool:
     return False
 
 
+def unreachable_message(server: VNCServer) -> str:
+    return f"{server.name} not reachable on {HOST}:{server.port} -- {server.how_to_start}"
+
+
 class FleetTestCase(TestCase):
     """Base for a grid that runs one body against several fleet servers."""
 
@@ -548,10 +552,7 @@ class FleetTestCase(TestCase):
 
     def setUp(self) -> None:
         if not server_is_up(self.server):
-            unreachable = (
-                f"{self.server.name} not reachable on {HOST}:{self.server.port} -- "
-                f"{self.server.how_to_start}"
-            )
+            unreachable = unreachable_message(self.server)
             if absent_server_skips(self.server):
                 self.skipTest(unreachable)
             self.fail(unreachable)
