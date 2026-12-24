@@ -12,14 +12,13 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
-from unittest import mock
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 from PIL import Image
 
 from tests.goldens import scenes
-from vncdotool import client, pixelformat
-from vncdotool.cursor import CursorMode
+from tests.unit.utils import make_client
+from vncdotool import client
 
 
 @dataclass
@@ -101,18 +100,7 @@ def _make_client(pixel_format: str, jpeg_quality: Optional[int] = None) -> _Reco
     format the recorder permutes every channel. Without the quality level it
     refuses the capture's own JPEG rectangles.
     """
-    recorder = _Recorder()
-    recorder.requested_pixel_format = pixelformat.PIXEL_FORMATS[pixel_format]
-    recorder.requested_jpeg_quality = jpeg_quality
-    recorder.transport = mock.Mock()
-    recorder.factory = mock.Mock()
-    recorder.factory.shared = 0
-    recorder.factory.password = None
-    recorder.factory.cursor = CursorMode.OMIT
-    recorder.factory.pseudodesktop = False
-    recorder.factory.last_rect = False
-    recorder.factory.qemu_extended_key = False
-    return recorder
+    return cast(_Recorder, make_client(_Recorder, pixel_format, jpeg_quality))
 
 
 def split(

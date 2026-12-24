@@ -9,6 +9,7 @@ from pathlib import Path
 from struct import pack, unpack
 from unittest import TestCase, mock
 
+from tests.unit.utils import make_client
 from vncdotool import decoders, rfb
 from vncdotool.client import VNCDoToolClient
 from vncdotool.const import Encoding
@@ -18,15 +19,6 @@ FIXTURE = (
     Path(__file__).resolve().parent
     / "fixtures" / "goldens" / "tigervnc-raw-bgrx8888"
 )
-
-
-def make_client() -> VNCDoToolClient:
-    client = VNCDoToolClient()
-    client.transport = mock.Mock()
-    client.factory = mock.Mock()
-    client.factory.shared = 0
-    client.factory.password = None
-    return client
 
 
 def pump(client: rfb.RFBClient, decoder, x: int, y: int, width: int, height: int) -> None:
