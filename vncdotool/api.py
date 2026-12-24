@@ -17,7 +17,7 @@ from typing import Any, TypeVar, overload
 
 from PIL import Image
 from twisted.internet import reactor
-from twisted.internet.defer import Deferred, maybeDeferred
+from twisted.internet.defer import Deferred
 from twisted.internet.interfaces import IReactorThreads
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
@@ -103,44 +103,18 @@ class ThreadedVNCClientProxy:
 
         def callable_threaded_proxy(*args: Any, **kwargs: Any) -> Any:
             results: queue.Queue[Any] = queue.Queue()
-            running: list[Deferred] = []
-            abandoned = threading.Event()
+            call: Deferred = Deferred()
+            call.addCallback(method, *args, **kwargs).addBoth(results.put)
 
-            def threaded_call(
-                protocol: VNCDoToolClient, *args: Any, **kwargs: Any
-            ) -> Deferred | VNCDoToolClient:
-                def deliver(result: Any) -> VNCDoToolClient:
-                    results.put(result)
-                    return protocol
+            def run(connected: VNCDoToolClient | Failure) -> Deferred:
+                call.callback(connected)
+                return call.addCallback(lambda _: connected)
 
-                if abandoned.is_set():
-                    return protocol
-                d = maybeDeferred(method, protocol, *args, **kwargs).addBoth(deliver)
-                running.append(d)
-                return d
-
-            def abandon() -> None:
-                abandoned.set()
-                for d in running:
-                    d.cancel()
-
-            def errback_not_connected(
-                reason: Failure, *args: Any, **kwargs: Any
-            ) -> Failure:
-                results.put(reason)
-                return reason
-
-            IReactorThreads(reactor).callFromThread(
-                self.factory.deferred.addCallbacks,  # ensure we're connected
-                threaded_call,
-                errback_not_connected,
-                args,
-                kwargs,
-            )
+            IReactorThreads(reactor).callFromThread(self.factory.deferred.addBoth, run)
             try:
                 result = results.get(timeout=self.timeout)
             except queue.Empty:
-                IReactorThreads(reactor).callFromThread(abandon)
+                IReactorThreads(reactor).callFromThread(call.cancel)
                 raise ProxyTimeoutError(f"{attr}: no response within {self.timeout:g}s; the call was cancelled")
 
             if isinstance(result, Failure):
