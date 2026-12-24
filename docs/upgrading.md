@@ -83,16 +83,6 @@ Catch the builtin `TimeoutError` instead of importing one from
 `vncdotool.command`. The old class was a `RuntimeError`, and the builtin is
 not, so an `except RuntimeError` no longer catches it.
 
-### build_command_list takes no timeout
-
-`vncdotool.command.build_command_list` raises `TypeError` for `timeout=`. Set
-the limit on the factory you pass it, where `None` waits forever:
-
-```python
-factory.server_timeout = 30
-build_command_list(factory, args)
-```
-
 ### meta with a character reaches a Mac as Option
 
 macOS Screen Sharing used to drop Option from `meta-x` and type a plain `x`.
