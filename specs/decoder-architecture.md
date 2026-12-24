@@ -167,7 +167,7 @@ dict lookup and one call; the pump asks nothing about the class it holds.
 That is what makes an encoding whose framing is new cost no `rfb.py` edit. A
 pump method per base class, chosen by an `isinstance` chain, would have needed
 one for `WholeRectDecoder`, a decoder that hands over its own bytes in its own
-format ([tight-encoding.md](tight-encoding.md), R1).
+format ([tight-wire.md](tight-wire.md), section 10).
 
 Decoders import nothing from `rfb.py` at runtime (the `RFBClient` import is
 for type checking only): driving generators, advancing the
