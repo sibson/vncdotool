@@ -28,7 +28,7 @@ from .client import (
 )
 from .command import (
     AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, ExitStatus, add_server_options, add_session_options,
-    connect_failure_message, declared_secrets,
+    check_timeout, connect_failure_message, declared_secrets,
 )
 from .cursor import CursorMode
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
@@ -516,8 +516,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
                              "runs from with vncdo -C DIR; without it nothing is written")
     options = parser.parse_args(argv)
     secrets = declared_secrets(parser, options.secret)
-    if options.timeout < 0:
-        parser.error(f"--timeout takes 0 or more seconds, not {options.timeout:g}")
+    check_timeout(parser, options)
     if options.workdir is not None and not os.path.isdir(options.workdir):
         parser.error(f"--workdir {options.workdir}: no such directory")
     return Config(

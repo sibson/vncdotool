@@ -680,7 +680,7 @@ def add_server_options(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def add_standard_options(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
+def add_standard_options(parser: argparse.ArgumentParser) -> None:
     add_server_options(parser)
     parser.add_argument(
         "--logfile",
@@ -697,7 +697,6 @@ def add_standard_options(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     # REMAINDER stops option parsing at the first positional, which is what
     # optparse's disable_interspersed_args did.
     parser.add_argument("args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
-    return parser
 
 
 def trailing_args(options: argparse.Namespace) -> list[str]:
@@ -745,7 +744,12 @@ def parse_scale_down(text: str) -> ScaleDown:
     )
 
 
-def add_session_options(parser: argparse.ArgumentParser, scale_down: str | None) -> None:
+def check_timeout(parser: argparse.ArgumentParser, options: argparse.Namespace) -> None:
+    if options.timeout < 0:
+        parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
+
+
+def add_session_options(parser: argparse.ArgumentParser, scale_down: str | None = None) -> None:
     parser.add_argument(
         "-t",
         "--timeout",
@@ -1001,7 +1005,7 @@ def vncdo(argv: list[str] | None = None) -> None:
     parser = VNCDoToolArgumentParser(usage=usage, description=description)
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     add_standard_options(parser)
-    add_session_options(parser, scale_down=None)
+    add_session_options(parser)
 
     parser.add_argument(
         "--delay",
@@ -1131,8 +1135,7 @@ def vncdo(argv: list[str] | None = None) -> None:
     setup_logging(options)
     options.address_family, options.host, options.port = parse_server(options.server)
 
-    if options.timeout < 0:
-        parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
+    check_timeout(parser, options)
     if options.quirk_apple_input_wait < 0:
         parser.error(f"--quirk-apple-input-wait takes 0 or more seconds, not {options.quirk_apple_input_wait:g}")
     if not options.warp > 0:
