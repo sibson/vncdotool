@@ -86,9 +86,6 @@ class TestBuildCommandList(unittest.TestCase):
         self.call_build_commands_list('keydown a')
         self.assertCalled(self.client.keyDown, 'a')
 
-    def test_key_missing(self) -> None:
-        pass
-
     def test_x_key_names_are_accepted(self) -> None:
         self.call_build_commands_list('key Return keydown Control_L keyup ctrl+s')
         self.assertEqual(self.added(), [
@@ -109,9 +106,6 @@ class TestBuildCommandList(unittest.TestCase):
         self.call_build_commands_list('mousemove 100 200')
         self.assertCalled(self.client.mouseMove, 100, 200)
 
-    def test_move_missing(self) -> None:
-        pass
-
     def test_click(self) -> None:
         self.call_build_commands_list('click 1')
         self.assertCalled(self.client.mousePress, 1, timeout=None)
@@ -120,9 +114,6 @@ class TestBuildCommandList(unittest.TestCase):
         self.call_build_commands_list('click 1 scroll down drag 5 6', timeout=7)
         bounded = {c.args[0] for c in self.deferred.addCallback.call_args_list if c.kwargs == {'timeout': 7}}
         self.assertEqual(bounded, {self.client.mousePress, self.client.mouseScroll, self.client.mouseDrag})
-
-    def test_click_missing(self) -> None:
-        pass
 
     def added(self) -> list[tuple]:
         return [
@@ -257,9 +248,6 @@ class TestBuildCommandList(unittest.TestCase):
         keys = [args[1] for args in self.added()]
         self.assertEqual(keys, ['a', 'tab', 'b', 'enter', 'minus'])
 
-    def test_type_missing(self) -> None:
-        pass
-
     def test_typesecret_types_the_declared_value(self) -> None:
         secrets = Secrets(values={'LOGIN': 'hunter2'})
         command.build_command_list(self.factory, ['typesecret', 'LOGIN', 'key', 'enter'], delay=20, secrets=secrets)
@@ -287,9 +275,6 @@ class TestBuildCommandList(unittest.TestCase):
         with self.assertRaises(command.CommandParseError):
             self.call_build_commands_list('capture foo.mpeg')
         self.assertEqual(self.added(), [])
-
-    def test_capture_missing_filename(self) -> None:
-        pass
 
     def test_expect(self) -> None:
         self.call_build_commands_list('expect foo.png 10')
@@ -360,12 +345,6 @@ class TestBuildCommandList(unittest.TestCase):
     def test_stable_rejects_a_fuzz_off_the_scale(self) -> None:
         with self.assertRaises(command.CommandParseError):
             self.call_build_commands_list('stable 1.5 256')
-
-    def test_expect_not_png(self) -> None:
-        pass
-
-    def test_expect_missing(self) -> None:
-        pass
 
     def test_chain_key_commands(self) -> None:
         self.call_build_commands_list('type foobar key enter')

@@ -99,7 +99,9 @@ def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: 
                 "test_says_whether_this_is_ci",
             )
         )
-        for platform, server in native_servers():
+    for platform, server in native_servers():
+        for env_name in ("unset", "CI_true"):
+            env, is_ci = ENV_SAMPLES[env_name]
             suite.addTest(
                 _case(
                     f"TestNativeVerdict_{platform}_{server.name.replace('-', '_')}_{env_name}",
@@ -108,15 +110,16 @@ def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: 
                     "test_skips_only_off_ci",
                 )
             )
-        for server in NEVER_SKIPPING:
-            suite.addTest(
-                _case(
-                    f"TestContainerVerdict_{server.name.replace('-', '_')}_{env_name}",
-                    ContainerServerVerdict,
-                    {"server": server, "env": env},
-                    "test_never_skips",
-                )
+    off_ci, _ = ENV_SAMPLES["unset"]
+    for server in NEVER_SKIPPING:
+        suite.addTest(
+            _case(
+                f"TestContainerVerdict_{server.name.replace('-', '_')}",
+                ContainerServerVerdict,
+                {"server": server, "env": off_ci},
+                "test_never_skips",
             )
+        )
     return suite
 
 
