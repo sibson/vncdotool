@@ -735,32 +735,35 @@ class Capture(NamedTuple):
     meta: Dict[str, Any]
 
 
+def start_vnclog(server: VNCServer, port: int, *recorder_args: str) -> subprocess.Popen:
+    assert_cli_installed()
+    proxy = subprocess.Popen(
+        [VNCLOG, "-s", server.address or f"{HOST}::{server.port}", "--listen", str(port), *recorder_args],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
+    )
+    said = ""
+    deadline = time.monotonic() + VNCLOG_STARTUP_DEADLINE
+    while time.monotonic() < deadline and proxy.poll() is None:
+        rlist, _, _ = select.select([proxy.stderr], [], [], 0.2)
+        if rlist:
+            line = proxy.stderr.readline()
+            if "accepting connections" in line:
+                return proxy
+            said += line
+    proxy.kill()
+    with proxy.stdout, proxy.stderr:
+        proxy.wait(timeout=VNCLOG_STARTUP_DEADLINE)
+        raise AssertionError(f"vnclog never listened on {port}; stderr:\n{said}{proxy.stderr.read()}")
+
+
 def capture_through_vnclog(
     testcase: TestCase, server: VNCServer, port: int, *args: str
 ) -> Capture:
     """Run `vncdo *args` against `server` through a vnclog proxy on `port`."""
-    assert_cli_installed()
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "capture.zip"
-        proxy = subprocess.Popen(
-            [VNCLOG, "-s", f"{HOST}::{server.port}", "--listen", str(port),
-             "--capture-raw", str(archive)],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
-        )
+        proxy = start_vnclog(server, port, "--capture-raw", str(archive))
         with proxy.stdout, proxy.stderr:
-            deadline = time.monotonic() + VNCLOG_STARTUP_DEADLINE
-            ready = False
-            while time.monotonic() < deadline and not ready:
-                if proxy.poll() is not None:
-                    break
-                rlist, _, _ = select.select([proxy.stderr], [], [], 0.2)
-                if rlist and "accepting connections" in proxy.stderr.readline():
-                    ready = True
-            if not ready:
-                proxy.kill()
-                proxy.wait(timeout=VNCLOG_STARTUP_DEADLINE)
-                testcase.fail(f"vnclog never listened on {port}")
-
             result = run_vncdo(server._replace(port=port), *args)
             proxy.wait(timeout=VNCLOG_CAPTURE_DEADLINE)
 
@@ -771,7 +774,7 @@ def capture_through_vnclog(
             return Capture(zipped.read("s2c.bin"), json.loads(zipped.read("meta.json")))
 
 
-def _terminate(process: subprocess.Popen, timeout: float = 5.0) -> None:
+def terminate(process: subprocess.Popen, timeout: float = 5.0) -> None:
     if process.poll() is not None:
         return
     process.terminate()
@@ -798,7 +801,7 @@ def start_replay_server(
     )
     # Not kill(): Twisted's SIGTERM handler stops the reactor, so the
     # process exits through atexit and flushes what it still owes.
-    testcase.addCleanup(_terminate, server)
+    testcase.addCleanup(terminate, server)
     testcase.addCleanup(server.stdout.close)
     testcase.addCleanup(server.stderr.close)
 

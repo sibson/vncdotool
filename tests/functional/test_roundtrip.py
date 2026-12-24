@@ -7,8 +7,17 @@ from tempfile import mkdtemp
 
 from PIL import Image
 
-from .test_proxy import _await_capture, _start_vnclog, _stop_proxy
-from .utils import HOST, TIGERVNC_AUTH, VNCDO_REPLAY, FleetTestCase, start_replay_server, vncdo_argv
+from .test_proxy import PROXY_SHUTDOWN_TIMEOUT, _await_capture
+from .utils import (
+    HOST,
+    TIGERVNC_AUTH,
+    VNCDO_REPLAY,
+    FleetTestCase,
+    start_replay_server,
+    start_vnclog,
+    terminate,
+    vncdo_argv,
+)
 
 ROUNDTRIP_PROXY_PORT = 5996
 REPLAY_PORT = 5997
@@ -28,10 +37,8 @@ class TestCaptureReplayRoundtrip(FleetTestCase):
         self.live.mkdir()
         self.replayed.mkdir()
         self.capture = self.tmp / "roundtrip.zip"
-        self.proxy = _start_vnclog(
-            ROUNDTRIP_PROXY_PORT, f"{HOST}::{TIGERVNC_AUTH.port}", "--capture-raw", str(self.capture)
-        )
-        self.addCleanup(_stop_proxy, self.proxy)
+        self.proxy = start_vnclog(self.server, ROUNDTRIP_PROXY_PORT, "--capture-raw", str(self.capture))
+        self.addCleanup(terminate, self.proxy, PROXY_SHUTDOWN_TIMEOUT)
 
     def test_replayed_capture_decodes_to_the_same_screenshot(self) -> None:
         # Relative, from its own directory: an absolute path would have the
