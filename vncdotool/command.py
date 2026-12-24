@@ -413,13 +413,11 @@ def build_command_list(
     args: list[str],
     delay: float | None = None,
     warp: float = 1.0,
-    timeout: float | None = None,
     report: Report = Report(),
     secrets: Secrets | None = None,
 ) -> None:
     client = factory.protocol
     secrets = secrets or Secrets()
-    bound = timeout or None
 
     if delay:
         delay = float(delay) / 1000.0
@@ -452,12 +450,12 @@ def build_command_list(
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
             for action in BUTTON_ACTIONS[cmd]:
-                factory.deferred.addCallback(action, button, timeout=bound)
+                factory.deferred.addCallback(action, button)
         elif cmd == "scroll":
             direction, amount, position = _parse_scroll(args)
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
-            factory.deferred.addCallback(client.mouseScroll, direction, amount, timeout=bound)
+            factory.deferred.addCallback(client.mouseScroll, direction, amount)
         elif cmd == "scale-down":
             scale_down = _parse_scale_down_command(args.pop(0) if args else "", client)
             if not issubclass(client, VNCDoToolScaledClient):
@@ -490,15 +488,11 @@ def build_command_list(
                 raise CommandParseError(
                     f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
                 )
-            factory.deferred.addCallback(
-                client.captureScreen, filename, timeout=bound
-            )
+            factory.deferred.addCallback(client.captureScreen, filename)
             factory.deferred.addCallback(report.captured, filename)
         elif cmd == "expect":
             filename = args.pop(0)
-            factory.deferred.addCallback(
-                client.expectScreen, filename, _trailing_fuzz(args), timeout=bound
-            )
+            factory.deferred.addCallback(client.expectScreen, filename, _trailing_fuzz(args))
         elif cmd == "rcapture":
             filename = args.pop(0)
             x = int(args.pop(0))
@@ -510,38 +504,32 @@ def build_command_list(
                 raise CommandParseError(
                     f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
                 )
-            factory.deferred.addCallback(client.captureRegion, filename, x, y, w, h, timeout=bound)
+            factory.deferred.addCallback(client.captureRegion, filename, x, y, w, h)
             factory.deferred.addCallback(report.captured, filename)
         elif cmd == "rexpect":
             filename = args.pop(0)
             x = int(args.pop(0))
             y = int(args.pop(0))
-            factory.deferred.addCallback(
-                client.expectRegion, filename, x, y, _trailing_fuzz(args), timeout=bound
-            )
+            factory.deferred.addCallback(client.expectRegion, filename, x, y, _trailing_fuzz(args))
         elif cmd == "stable":
             seconds = float(args.pop(0))
-            factory.deferred.addCallback(
-                client.stableScreen, seconds, _trailing_fuzz(args, cmd), timeout=bound
-            )
+            factory.deferred.addCallback(client.stableScreen, seconds, _trailing_fuzz(args, cmd))
         elif cmd == "rstable":
             seconds = float(args.pop(0))
             x = int(args.pop(0))
             y = int(args.pop(0))
             w = int(args.pop(0))
             h = int(args.pop(0))
-            factory.deferred.addCallback(
-                client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd), timeout=bound
-            )
+            factory.deferred.addCallback(client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd))
         elif cmd in ("pause", "sleep"):
             duration = float(args.pop(0)) / warp
             factory.deferred.addCallback(client.pause, duration)
         elif cmd == "resize":
             width, height = int(args.pop(0)), int(args.pop(0))
-            factory.deferred.addCallback(client.resizeScreen, width, height, timeout=bound)
+            factory.deferred.addCallback(client.resizeScreen, width, height)
         elif cmd == "drag":
             x, y = int(args.pop(0)), int(args.pop(0))
-            factory.deferred.addCallback(client.mouseDrag, x, y, timeout=bound)
+            factory.deferred.addCallback(client.mouseDrag, x, y)
         elif os.path.isfile(cmd):
             with open(cmd) as script:
                 lex = shlex.shlex(script, posix=True)
@@ -604,7 +592,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory = VNCDoCLIFactory()
     factory.tls_ca_certs = options.tls_ca_cert
     factory.tls_allow_unverified = options.tls_insecure_skip_verify
-    factory.handshake_timeout = options.timeout or None
+    factory.handshake_timeout = factory.wait_timeout = options.timeout or None
 
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
@@ -631,7 +619,6 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             args,
             options.delay,
             options.warp,
-            options.timeout,
             factory.report,
             getattr(options, "secrets", None),
         )

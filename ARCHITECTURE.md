@@ -192,12 +192,13 @@ flowchart LR
 - `factory_connect` ends an attempt that outlasts
   `factory.handshake_timeout`; a front end sets the number and never cancels
   or closes one itself.
+- `VNCDoToolClient._limitWait` ends a wait on the server that outlasts
+  `factory.wait_timeout`, unless the call was given its own `timeout=`.
 - `factory.disconnected` never fires under `VNCDoCLIFactory`, which reports an
   exit status instead.
 
-MCP sets the proxy's wait to the command's window plus its `timeout=` plus
-`PROXY_MARGIN`, so
-the command's `TimeoutError` arrives before `ProxyTimeoutError`.
+MCP sets the proxy's wait to the command's window plus `factory.wait_timeout`
+plus `PROXY_MARGIN`, so the command's `TimeoutError` arrives before `ProxyTimeoutError`.
 
 ## Errors and exit statuses
 

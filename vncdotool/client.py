@@ -271,10 +271,6 @@ class _ClosedTransport:
         return getattr(self._transport, name)
 
 
-def _past(window: float, timeout: float | None) -> float | None:
-    return None if timeout is None else window + timeout
-
-
 class VNCDoToolClient(rfb.RFBClient):
     requested_encodings: list[rfb.Encoding] | None = None
     requested_pixel_format: rfb.PixelFormat | None = None
@@ -392,55 +388,53 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return succeed(self)
 
-    def mousePress(self, button: int, timeout: float | None = None) -> Deferred:
+    def mousePress(self, button: int) -> Deferred:
         """Send a mouse click at the pointer's position
 
         :param button: [1-n]
-        :param timeout: fail with :class:`TimeoutError` if the server has not
-            sent a first screen update, which may say where the pointer is,
-            within this many seconds.
         """
         log.debug("mousePress %s", button)
-        return self.mouseDown(button, timeout).addCallback(lambda _: self.mouseUp(button))
+        return self.mouseDown(button).addCallback(lambda _: self.mouseUp(button))
 
-    def mouseScroll(
-        self, direction: str, amount: int = 1, timeout: float | None = None
-    ) -> Deferred:
+    def mouseScroll(self, direction: str, amount: int = 1) -> Deferred:
         log.debug("mouseScroll %s %d", direction, amount)
         button = SCROLL_BUTTONS[direction]
         scrolled = succeed(self)
         for _ in range(amount):
-            scrolled.addCallback(lambda _: self.mousePress(button, timeout))
+            scrolled.addCallback(lambda _: self.mousePress(button))
         return scrolled
 
-    def mouseDown(self, button: int, timeout: float | None = None) -> Deferred:
+    def mouseDown(self, button: int) -> Deferred:
         """Send a mouse button down at the pointer's position
 
         :param button: [1-n]
-        :param timeout: as for :meth:`mousePress`.
         """
         log.debug("mouseDown %s", button)
         mask = self._buttonMask(button)
-        return self._waitForPointer(timeout).addCallback(self._setButtons, mask, True)
+        return self._waitForPointer().addCallback(self._setButtons, mask, True)
 
-    def mouseUp(self, button: int, timeout: float | None = None) -> Deferred:
+    def mouseUp(self, button: int) -> Deferred:
         """Send mouse button released at the pointer's position
 
         :param button: [1-n]
-        :param timeout: as for :meth:`mousePress`.
         """
         log.debug("mouseUp %s", button)
         mask = self._buttonMask(button)
-        return self._waitForPointer(timeout).addCallback(self._setButtons, mask, False)
+        return self._waitForPointer().addCallback(self._setButtons, mask, False)
 
-    def _waitForPointer(self, timeout: float | None) -> Deferred:
+    def _waitForPointer(self) -> Deferred:
         if (
             self._moved_at is not None or
             self.screen is not None or
             self.factory.cursor is CursorMode.SERVER
         ):
             return succeed(self)
-        return _with_timeout(self.refreshScreen(), timeout, "pointer position: no screen update")
+        return self._limitWait(self.refreshScreen(), None, "pointer position: no screen update")
+
+    def _limitWait(self, d: Deferred, timeout: float | None, step: str, window: float = 0) -> Deferred:
+        if timeout is None:
+            timeout = self.factory.wait_timeout
+        return _with_timeout(d, None if timeout is None else window + timeout, step)
 
     def _setButtons(self: TClient, _: object, mask: int, down: bool) -> TClient:
         if down:
@@ -471,7 +465,7 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("captureScreen %s", fp)
         d = self._capture(fp, incremental, format=format)
-        return _with_timeout(d, timeout, f"capture {fp}: no screen update")
+        return self._limitWait(d, timeout, f"capture {fp}: no screen update")
 
     def captureRegion(
         self, fp: TFile, x: int, y: int, w: int, h: int, incremental: bool = False, timeout: float | None = None
@@ -480,7 +474,7 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("captureRegion %s", fp)
         self._requireOnScreen((x, y, x + w, y + h))
         d = self._capture(fp, incremental, (x, y, x + w, y + h))
-        return _with_timeout(d, timeout, f"rcapture {fp}: no screen update")
+        return self._limitWait(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred:
         if incremental:
@@ -605,7 +599,7 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("expectScreen %s", filename)
         d = self._expectFramebuffer(filename, 0, 0, fuzz, blur)
-        return _with_timeout(d, timeout, f"expect {filename}: no match")
+        return self._limitWait(d, timeout, f"expect {filename}: no match")
 
     def expectRegion(
         self, filename: str, x: int, y: int, fuzz: int | None = None, blur: int | None = None, timeout: float | None = None
@@ -626,7 +620,7 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("expectRegion %s (%s, %s)", filename, x, y)
         d = self._expectFramebuffer(filename, x, y, fuzz, blur)
-        return _with_timeout(d, timeout, f"rexpect {filename}: no match")
+        return self._limitWait(d, timeout, f"rexpect {filename}: no match")
 
     def stableScreen(
         self, seconds: float, fuzz: int | None = None, blur: int | None = None, timeout: float | None = None
@@ -649,7 +643,7 @@ class VNCDoToolClient(rfb.RFBClient):
         d = _StableWatch(
             self, seconds, self._stableFuzz(fuzz), self._blur(blur), self.renderScreen
         ).start()
-        return _with_timeout(d, _past(seconds, timeout), f"stable {seconds:g}: never settled")
+        return self._limitWait(d, timeout, f"stable {seconds:g}: never settled", window=seconds)
 
     def stableRegion(
         self,
@@ -672,7 +666,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self._blur(blur),
             partial(self.renderRegion, x, y, w, h),
         ).start()
-        return _with_timeout(d, _past(seconds, timeout), f"rstable {seconds:g}: never settled")
+        return self._limitWait(d, timeout, f"rstable {seconds:g}: never settled", window=seconds)
 
     def _expectFramebuffer(
         self, filename: str, x: int, y: int, fuzz: int | None, blur: int | None
@@ -747,15 +741,13 @@ class VNCDoToolClient(rfb.RFBClient):
             raise ValueError(f"pointer position {x},{y}: RFB coordinates are 0 to 65535")
 
     @inlineCallbacks
-    def mouseDrag(
-        self, x: int, y: int, step: int = DRAG_STEPS, timeout: float | None = None
-    ) -> Generator[Deferred, Any, None]:
+    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS) -> Generator[Deferred, Any, None]:
         """Move the mouse point to position (x, y) in `step` moves, whatever the distance"""
         log.debug("mouseDrag %d,%d", x, y)
         self._checkPosition(x, y)
         if step < 1:
             raise ValueError(f"drag step count {step}: must be at least 1")
-        yield self._waitForPointer(timeout)
+        yield self._waitForPointer()
         ox, oy = self.x, self.y
         dx, dy = x - ox, y - oy
         for s in range(1, step + 1):
@@ -777,7 +769,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self._sendResize()
         else:
             self.framebufferUpdateRequest(incremental=False)
-        return _with_timeout(pending.deferred, timeout, f"resize {width} {height}: no answer")
+        return self._limitWait(pending.deferred, timeout, f"resize {width} {height}: no answer")
 
     def _abandonResize(self, _: Deferred) -> None:
         self._resize = None
@@ -1078,8 +1070,8 @@ class VNCDoToolScaledClient(VNCDoToolClient):
     def mouseMove(self, x: int, y: int) -> Deferred:
         return super().mouseMove(*self.toNative(x, y))
 
-    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS, timeout: float | None = None) -> Deferred:
-        return super().mouseDrag(*self.toNative(x, y), step, timeout)
+    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS) -> Deferred:
+        return super().mouseDrag(*self.toNative(x, y), step)
 
     def captureRegion(
         self, fp: TFile, x: int, y: int, w: int, h: int, incremental: bool = False, timeout: float | None = None
@@ -1224,6 +1216,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
     blur: int = 0
     apple_input_wait: float = APPLE_INPUT_WAIT_SECONDS
     handshake_timeout: float | None = None
+    wait_timeout: float | None = None
 
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()
