@@ -94,6 +94,14 @@ def client_message_length(buffer: bytes | bytearray) -> int:
         if len(buffer) < 8:
             return NEED_MORE
         return 8 + unpack("!I", buffer[4:8])[0]
+    if kind == MsgC2S.CLIENT_FENCE:
+        if len(buffer) < 9:
+            return NEED_MORE
+        return 9 + buffer[8]
+    if kind == MsgC2S.SET_DESKTOP_SIZE:
+        if len(buffer) < 8:
+            return NEED_MORE
+        return 8 + 16 * buffer[6]
     if kind == MsgC2S.QEMU_CLIENT_MESSAGE:
         if len(buffer) < 2:
             return NEED_MORE

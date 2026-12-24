@@ -259,7 +259,6 @@ change to one silently misses the other:
 
 - the command list in `VNCDoToolArgumentParser.format_help` and the
   branches of `build_command_list`;
-- `loggingproxy.TYPE_LEN` and `replay.client_message_length`;
 - each MCP `*_script` function and its `Session` method;
 - a `DECODERS` entry, its `const.Encoding` member and `ENCODING_NAMES`;
 - a `VNCDoToolFactory` attribute and `VNCLoggingServerFactory`'s copy.

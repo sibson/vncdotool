@@ -562,11 +562,6 @@ class TestRFBServer(TestCase):
         server.transport.setTcpNoDelay.assert_called_once_with(True)
 
     def test_client_fence_is_parsed_without_desyncing_the_next_message(self) -> None:
-        """A ptype absent from TYPE_LEN reads a zero-length header and never
-        advances the buffer, desyncing every message after it (see
-        CLIENT_CUT_TEXT). CLIENT_FENCE carries a variable payload the same
-        way, so it must consume exactly what it declares.
-        """
         server = RFBServer()
         server.transport = mock.Mock()
         server.buffer = bytearray()
