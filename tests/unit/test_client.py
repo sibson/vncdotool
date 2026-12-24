@@ -30,12 +30,10 @@ from vncdotool.client import (
     ProtocolError,
     RegionError,
     ScaleError,
-    VNCDoToolScaledClient,
     VMWareClient,
     VNCDoToolClient,
     VNCDoToolFactory,
     apply_dialect,
-    apply_scale_down,
     factory_connect,
     log,
 )
@@ -849,8 +847,8 @@ class TestVNCDoToolClient(TestCase):
 class TestScale(TestCase):
 
     @staticmethod
-    def client(width: int, height: int, scale_down=None) -> VNCDoToolScaledClient:
-        client = VNCDoToolScaledClient()
+    def client(width: int, height: int, scale_down=None) -> VNCDoToolClient:
+        client = VNCDoToolClient()
         client.factory = mock.Mock(cursor=CursorMode.OMIT)
         client.transport = mock.Mock()
         client.scale_down = scale_down
@@ -860,7 +858,7 @@ class TestScale(TestCase):
         return client
 
     def test_the_scale_factor_is_set_from_the_size_the_server_sends_on_connecting(self) -> None:
-        client = VNCDoToolScaledClient()
+        client = VNCDoToolClient()
         client.factory = mock.Mock(cursor=CursorMode.OMIT, pseudodesktop=False)
         client.transport = mock.Mock()
         client.scale_down = (1280, 1280)
@@ -897,7 +895,8 @@ class TestScale(TestCase):
     def test_a_point_maps_to_the_centre_of_its_block(self) -> None:
         client = self.client(3000, 1500, 3)
         self.assertEqual(client.toNative(10, 20), (31, 61))
-        self.assertEqual(client.toScaled(31, 61), (10, 20))
+        client.x, client.y = 31, 61
+        self.assertEqual(client.pointer, (10, 20))
 
     def test_a_region_maps_back_whole(self) -> None:
         client = self.client(2000, 1000, 2)
@@ -950,26 +949,21 @@ class TestScale(TestCase):
 
     def test_a_region_is_given_in_scaled_space(self) -> None:
         client = self.client(2000, 1000, 2)
-        with mock.patch.object(VNCDoToolClient, "stableRegion") as stable:
+        client.screen.paste("red", (20, 40, 80, 120))
+        with mock.patch("vncdotool.client._StableWatch") as watch:
             client.stableRegion(1.0, 10, 20, 30, 40)
-        stable.assert_called_once_with(1.0, 20, 40, 60, 80, None, None, None)
+        watched = watch.call_args.args[-1]()
+        self.assertEqual((watched.size, watched.getcolors()), ((60, 80), [(4800, (255, 0, 0))]))
 
-    def test_scale_mixes_into_the_factorys_protocol(self) -> None:
-        factory = KasmVNCFactory()
-        apply_scale_down(factory, (800, 600))
-        protocol = factory.buildProtocol(None)
-        self.assertIsInstance(protocol, VNCDoToolScaledClient)
-        self.assertIsInstance(protocol, KasmVNCClient)
-        self.assertEqual(protocol.scale_down, (800, 600))
-
-    def test_the_base_client_does_not_scale(self) -> None:
-        for name in ("scale_down", "scale_factor", "toNative", "toScaled", "regionToNative", "scaleImage"):
-            self.assertFalse(hasattr(VNCDoToolClient, name), name)
+    def test_the_factorys_scale_down_reaches_the_client(self) -> None:
+        factory = VNCDoToolFactory()
+        factory.scale_down = (800, 600)
+        self.assertEqual(factory.buildProtocol(None).scale_down, (800, 600))
 
 
 class TestExpectAtTheReferenceScaleFactor(TestCase):
 
-    def client(self, scale_down=None) -> VNCDoToolScaledClient:
+    def client(self, scale_down=None) -> VNCDoToolClient:
         client = TestScale.client(40, 20, scale_down)
         client.screen = Image.new("RGB", (40, 20), "black")
         client.screen.paste((255, 0, 0), (20, 0, 40, 20))
@@ -1038,7 +1032,7 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         self.assertMatched(client.expectRegion(out, 10, 0, 0), client)  # type: ignore[arg-type]
 
 
-def client_box(client: VNCDoToolScaledClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
+def client_box(client: VNCDoToolClient, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
     nx, ny, nw, nh = client.regionToNative(x, y, w, h)
     return nx, ny, nx + nw, ny + nh
 
@@ -2238,7 +2232,7 @@ class ScaledScreen:
 
     def test_the_whole_scaled_screen_maps_onto_the_screen(self) -> None:
         client = TestScale.client(*self.native, self.box)
-        width, height = client.scaleImage(client.screen).size
+        width, height = client._shrink(client.screen, client.scale_factor).size
         self.assertLessEqual((width, height), self.box)
         nx, ny, nw, nh = client.regionToNative(0, 0, width, height)
         self.assertLessEqual(nx + nw, self.native[0])
@@ -2246,11 +2240,12 @@ class ScaledScreen:
 
     def test_every_scaled_point_maps_back_to_itself(self) -> None:
         client = TestScale.client(*self.native, self.box)
-        width, height = client.scaleImage(client.screen).size
+        width, height = client._shrink(client.screen, client.scale_factor).size
         for x, y in ((0, 0), (width - 1, height - 1), (width // 2, height // 3)):
             native = client.toNative(x, y)
             self.assertLess(native, self.native)
-            self.assertEqual(client.toScaled(*native), (x, y))
+            client.x, client.y = native
+            self.assertEqual(client.pointer, (x, y))
 
 
 COMMANDS_AFTER_CONNECTION_LOST = (

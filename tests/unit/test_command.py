@@ -24,8 +24,6 @@ from vncdotool.client import (
     ConnectionLostError,
     ProtocolError,
     RegionError,
-    VNCDoToolScaledClient,
-    apply_scale_down,
 )
 from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
@@ -40,7 +38,7 @@ class TestBuildCommandList(unittest.TestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.factory = mock.Mock(protocol=command.VNCDoToolClient)
+        self.factory = mock.Mock(protocol=command.VNCDoToolClient, scale_down=None)
         self.client = command.VNCDoToolClient
         self.deferred = self.factory.deferred
 
@@ -210,39 +208,44 @@ class TestBuildCommandList(unittest.TestCase):
         self.assertEqual(out.getvalue(), '300 200\n')
 
     def test_commands_run_on_the_factorys_protocol_class(self) -> None:
-        self.factory.protocol = type(scaled_cli_client((1000, 1000)))
+        class Subclass(command.VNCDoToolClient):
+            mouseMove = mock.Mock()
+            mouseDrag = mock.Mock()
+            captureRegion = mock.Mock()
+            stableRegion = mock.Mock()
+
+        self.factory.protocol = Subclass
         self.call_build_commands_list('move 1 2 click 1 3 4 drag 5 6 rcapture r.png 1 2 3 4 rstable 1 1 2 3 4')
         called = [c.args[0] for c in self.deferred.addCallback.call_args_list]
-        for scaled in (VNCDoToolScaledClient.mouseMove, VNCDoToolScaledClient.mouseDrag, VNCDoToolScaledClient.captureRegion,
-                       VNCDoToolScaledClient.stableRegion):
-            self.assertIn(scaled, called)
+        for overridden in (Subclass.mouseMove, Subclass.mouseDrag, Subclass.captureRegion, Subclass.stableRegion):
+            self.assertIn(overridden, called)
         self.assertNotIn(self.client.mouseMove, called)
 
     def test_a_scale_line_sets_the_mode_from_there_on(self) -> None:
-        self.factory.protocol = type(scaled_cli_client(None))
         self.call_build_commands_list('scale-down 2')
-        self.assertCalled(VNCDoToolScaledClient.setScaleDown, 2)
+        self.assertCalled(command.VNCDoToolClient.setScaleDown, 2)
 
     def test_a_scale_line_without_the_flag_scales_only_what_follows(self) -> None:
         factory = command.VNCDoCLIFactory()
         factory.deferred = mock.Mock()
         command.build_command_list(factory, 'move 1 2 scale-down 2 move 3 4'.split())
-        self.assertTrue(issubclass(factory.protocol, VNCDoToolScaledClient))
-        moves = [c.args for c in factory.deferred.addCallback.call_args_list if c.args[0].__name__ == 'mouseMove']
-        self.assertEqual(moves, [(command.VNCDoToolClient.mouseMove, 1, 2), (VNCDoToolScaledClient.mouseMove, 3, 4)])
+        client = factory.buildProtocol(None)
+        client.pointerEvent = mock.Mock()
+        for queued in factory.deferred.addCallback.call_args_list:
+            queued.args[0](client, *queued.args[1:])
+        self.assertEqual([c.args[:2] for c in client.pointerEvent.call_args_list], [(1, 2), (7, 9)])
 
     def test_a_scale_line_agreeing_with_the_flag_is_accepted(self) -> None:
-        self.factory.protocol = type(scaled_cli_client((1920, 1080)))
+        self.factory.scale_down = (1920, 1080)
         self.call_build_commands_list('scale-down auto')
-        self.assertCalled(VNCDoToolScaledClient.setScaleDown, (1920, 1080))
+        self.assertCalled(command.VNCDoToolClient.setScaleDown, (1920, 1080))
 
     def test_a_scale_line_contradicting_the_flag_is_a_parse_error(self) -> None:
-        self.factory.protocol = type(scaled_cli_client(2))
+        self.factory.scale_down = 2
         with self.assertRaisesRegex(command.CommandParseError, 'scale-down 3'):
             self.call_build_commands_list('scale-down 3')
 
     def test_a_fractional_scale_line_is_a_parse_error(self) -> None:
-        self.factory.protocol = type(scaled_cli_client(None))
         with self.assertRaisesRegex(command.CommandParseError, 'whole scale factor'):
             self.call_build_commands_list('scale-down 0.5')
 
@@ -1612,8 +1615,8 @@ class TestResolveCursorMode(unittest.TestCase):
 
 def scaled_cli_client(scale_down: int | tuple[int, int]) -> command.VNCDoToolClient:
     factory = command.VNCDoCLIFactory()
-    apply_scale_down(factory, scale_down)
-    return factory.protocol()
+    factory.scale_down = scale_down
+    return factory.buildProtocol(None)
 
 
 class TestJSONReport(unittest.TestCase):
@@ -1706,6 +1709,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         factory = command.build_tool(self.options(report), ['move', '1', '2', 'type', 'a b', 'key', 'a'])
         client = mock.Mock()
         client.name = b'desk'
+        client.toNative.return_value = (1, 2)
         client._keyboard.decode.side_effect = [[0x61], [0x20], [0x62], ValueError('no such key')]
 
         with contextlib.redirect_stderr(io.StringIO()):

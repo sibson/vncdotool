@@ -45,9 +45,7 @@ from .client import (
     TClient,
     VNCDoToolClient,
     VNCDoToolFactory,
-    VNCDoToolScaledClient,
     apply_dialect,
-    apply_scale_down,
     factory_connect,
 )
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
@@ -236,7 +234,7 @@ class JSONReport(Report):
                 "name": client.name.decode("utf-8", "replace"),
                 "width": client.width,
                 "height": client.height,
-                "scale_factor": client.scale_factor if isinstance(client, VNCDoToolScaledClient) else 1,
+                "scale_factor": client.scale_factor,
             }
             x, y = client.pointer
             pointer = {"x": x, "y": y}
@@ -459,11 +457,8 @@ def build_command_list(
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
             factory.deferred.addCallback(client.mouseScroll, direction, amount, timeout=bound)
         elif cmd == "scale-down":
-            scale_down = _parse_scale_down_command(args.pop(0) if args else "", client)
-            if not issubclass(client, VNCDoToolScaledClient):
-                apply_scale_down(factory, None)
-                client = factory.protocol
-            factory.deferred.addCallback(VNCDoToolScaledClient.setScaleDown, scale_down)
+            scale_down = _parse_scale_down_command(args.pop(0) if args else "", factory.scale_down)
+            factory.deferred.addCallback(client.setScaleDown, scale_down)
         elif cmd == "pointer":
             factory.deferred.addCallback(report.pointer)
         elif cmd == "type":
@@ -614,8 +609,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             os.chdir(options.workdir)
         except OSError as exc:
             usage_exit(options.report, f"--workdir {options.workdir}: {exc.strerror}")
-    if options.scale_down is not None:
-        apply_scale_down(factory, options.scale_down)
+    factory.scale_down = options.scale_down
     factory.report = options.report
     factory.server = options.server
     factory.deferred.addCallback(factory.report.connected)
@@ -772,12 +766,12 @@ def declared_secrets(parser: argparse.ArgumentParser, declarations: list[str]) -
         parser.error(str(exc))
 
 
-def _parse_scale_down_command(text: str, client: type[VNCDoToolClient]) -> ScaleDown:
+def _parse_scale_down_command(text: str, session: ScaleDown | None) -> ScaleDown:
     try:
         scale_down = parse_scale_down(text)
     except argparse.ArgumentTypeError as exc:
         raise CommandParseError(f"scale-down {exc}") from exc
-    if issubclass(client, VNCDoToolScaledClient) and client.scale_down not in (None, scale_down):
+    if session not in (None, scale_down):
         raise CommandParseError(f"the script says scale-down {text}, but --scale-down or VNCDOTOOL_SCALE_DOWN says otherwise")
     return scale_down
 

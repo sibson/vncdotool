@@ -24,7 +24,6 @@ from vncdotool.client import (
     KasmVNCDialect,
     RegionError,
     VNCDoToolClient,
-    VNCDoToolScaledClient,
 )
 from vncdotool.command import AUTO_SCALE_BOX, ExitStatus
 from vncdotool.keys import UnknownKeyError
@@ -393,8 +392,10 @@ class TestParseArgs(unittest.TestCase):
         config = parse_args(["--dialect", "kasmvnc"])
         protocol = Session(config).factory_class().protocol
         self.assertTrue(issubclass(protocol, KasmVNCDialect))
-        self.assertTrue(issubclass(protocol, VNCDoToolScaledClient))
         self.assertIs(Session(Config()).factory_class().protocol.pointerEvent, VNCDoToolClient.pointerEvent)
+
+    def test_scale_down_reaches_the_factory(self) -> None:
+        self.assertEqual(Session(parse_args(["--scale-down", "800x600"])).factory_class().scale_down, (800, 600))
 
     def test_force_caps_reaches_the_factory(self) -> None:
         config = parse_args(["--force-caps"])

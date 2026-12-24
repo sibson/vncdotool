@@ -350,8 +350,8 @@ agent does this itself.
 - As built: a screen that N does not divide loses its last partial row
   and column of blocks (under N pixels) from a full capture, so every
   scaled pixel is a whole block and every scaled point lands on the
-  screen. A `scale-down` line with no `--scale-down` mixes the scaled client in at
-  that line, so the commands before it stay native.
+  screen. A `scale-down` line with no `--scale-down` takes effect when the
+  script reaches it, so the commands before it stay native.
 - The scale factor is recomputed on a desktop resize. Client-side only: RFB has
   no portable server-side scaling (UltraVNC's SetScale is one server's).
 

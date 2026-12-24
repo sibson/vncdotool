@@ -25,7 +25,6 @@ from .client import (
     ScaleDown,
     VNCDoToolFactory,
     apply_dialect,
-    apply_scale_down,
 )
 from .command import (
     AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, ExitStatus, add_secret_option, connect_failure_message, declared_secrets,
@@ -193,9 +192,9 @@ class Session:
             "tls_allow_unverified": config.tls_insecure_skip_verify,
             "force_caps": config.force_caps,
             "handshake_timeout": config.timeout or None,
+            "scale_down": config.scale_down,
         })
         apply_dialect(factory, config.dialect)
-        apply_scale_down(factory, config.scale_down)
         return factory
 
     def client(self) -> Any:
