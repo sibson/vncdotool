@@ -270,8 +270,8 @@ captures it. Send a `move`, to any position, before the first `capture`,
 `expect` or `stable` to keep it out.
 
 `--localcursor` and `--nocursor` are still accepted, as aliases for
-`--cursor local` and `--cursor none`; given with a `--cursor` that says
-otherwise, or together, they exit 2.
+`--cursor local` and `--cursor none`. Pass one of the three options: two
+different ones exit 2, even when they agree.
 
 ### `--fuzz`
 

@@ -1,0 +1,2 @@
+`python -m vncdotool.rfb` and `python -m vncdotool.api` no longer run a demo;
+use `vncdo` to try a server from the command line (@sibson)

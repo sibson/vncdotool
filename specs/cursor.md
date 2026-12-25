@@ -7,8 +7,10 @@ whatever position the last `move` left it. `none` and `local` offer `-239`
 and `-232`; `server` offers neither.
 
 `--localcursor` and `--nocursor` stay as aliases because they are in users'
-scripts, and turning a working script into a usage error is a worse trade
-than carrying two aliases.
+scripts, and turning a script that passes one into a usage error is a worse
+trade than carrying two aliases. The three are one argparse mutually exclusive
+group, so any two different ones are a usage error, agreeing or not: argparse
+has no notion of agreement, and nobody needs to pass both.
 
 ## Two pseudo-encodings, two halves of one job
 

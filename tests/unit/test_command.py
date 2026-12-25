@@ -1340,8 +1340,7 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_flags_default_off(self) -> None:
         options, args = self.parse(['key', 'a'])
         assert not options.force_caps
-        assert not options.localcursor
-        assert not options.nocursor
+        assert options.cursor is None
         assert not options.disable_desktop_resizing
 
     def test_no_command_is_a_usage_error(self) -> None:
@@ -1545,52 +1544,45 @@ class TestVncdoReplayArgumentParsing(CLIParsingTestCase):
         assert 'takes no commands' in self.usage_error(['--server', 'capture.zip', 'key', 'a'])
 
 
-class TestResolveCursorMode(unittest.TestCase):
-    """--cursor and the two flags it replaced, which stay accepted."""
+class TestVncdoCursorOptions(CLIParsingTestCase):
 
-    def resolve(self, cursor=None, localcursor=False, nocursor=False):
-        options = argparse.Namespace(
-            cursor=cursor, localcursor=localcursor, nocursor=nocursor
-        )
-        return command.resolve_cursor_mode(argparse.ArgumentParser(), options)
+    def setUp(self) -> None:
+        super().setUp()
+        self.connect = self.patch('vncdotool.command.factory_connect')
 
-    def usage_error(self, **kwargs) -> str:
-        stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
-            with self.assertRaises(SystemExit):
-                self.resolve(**kwargs)
-        return stderr.getvalue()
+    def cursor(self, *options):
+        with self.assertRaises(SystemExit):
+            command.vncdo([*options, 'key', 'a'])
+        return self.connect.call_args.args[0].cursor
+
+    def assertExclusive(self, *options) -> None:
+        assert 'not allowed with' in self.assertUsageError(lambda: command.vncdo([*options, 'key', 'a']))
 
     def test_the_default_omits_the_pointer(self) -> None:
-        assert self.resolve() is CursorMode.OMIT
+        assert self.cursor() is CursorMode.OMIT
 
     def test_each_mode_survives(self) -> None:
         for mode in CursorMode:
-            assert self.resolve(cursor=mode) is mode
+            assert self.cursor('--cursor', str(mode)) is mode
 
     def test_localcursor_still_means_local(self) -> None:
-        assert self.resolve(localcursor=True) is CursorMode.LOCAL
+        assert self.cursor('--localcursor') is CursorMode.LOCAL
 
     def test_nocursor_still_means_none(self) -> None:
-        assert self.resolve(nocursor=True) is CursorMode.OMIT
+        assert self.cursor('--nocursor') is CursorMode.OMIT
 
-    def test_an_alias_agreeing_with_cursor_is_accepted(self) -> None:
-        assert self.resolve(cursor=CursorMode.LOCAL, localcursor=True) is CursorMode.LOCAL
+    def test_the_same_option_may_be_repeated(self) -> None:
+        assert self.cursor('--nocursor', '--nocursor') is CursorMode.OMIT
+        assert self.cursor('--cursor', 'local', '--cursor', 'server') is CursorMode.SERVER
+
+    def test_an_alias_agreeing_with_cursor_is_a_usage_error(self) -> None:
+        self.assertExclusive('--cursor', 'local', '--localcursor')
 
     def test_the_two_aliases_cannot_both_be_given(self) -> None:
-        assert 'contradict' in self.usage_error(localcursor=True, nocursor=True)
+        self.assertExclusive('--localcursor', '--nocursor')
 
-    def test_an_alias_contradicting_cursor_is_a_usage_error(self) -> None:
-        error = self.usage_error(cursor=CursorMode.SERVER, localcursor=True)
-        assert '--cursor server contradicts --localcursor' in error
-
-    def test_an_alias_contradicting_explicit_cursor_none_is_a_usage_error(self) -> None:
-        """--cursor none looks like the default (OMIT) but was still typed --
-        an alias disagreeing with it must error like any other contradiction,
-        not be mistaken for --cursor never having been given at all.
-        """
-        error = self.usage_error(cursor=CursorMode.OMIT, localcursor=True)
-        assert '--cursor none contradicts --localcursor' in error
+    def test_an_explicit_cursor_none_is_not_mistaken_for_the_default(self) -> None:
+        self.assertExclusive('--cursor', 'none', '--localcursor')
 
 
 def scaled_cli_client(scale_down: int | tuple[int, int]) -> command.VNCDoToolClient:
