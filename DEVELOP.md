@@ -145,16 +145,19 @@ From an up-to-date, clean `main`:
 
 1. For each Python name, `vncdo` command or option the release removes or
    changes, see who uses it in `specs/downstream.md`, and repeat its search.
-1. `make release-point` for the version `main` is heading to, or
-   `make release-minor` or `make release-major` for a larger one. It opens a pull
-   request with two commits. The first sets the version in `pyproject.toml`
-   and folds `changes.d/` into `CHANGELOG.md` (preview with
-   `make release-preview`); the second moves on to the next `.dev0`. The pull
-   request lands as a merge commit once CI passes. Do not squash it: the first
-   commit is the one that gets tagged.
+1. `make release` releases the version `main` is heading to: `2.1.0.dev0`
+   becomes 2.1.0. It opens a pull request with two commits. The first sets
+   the version in `pyproject.toml` and folds `changes.d/` into `CHANGELOG.md`
+   (preview with `make release-preview`); the second moves on to the next
+   `.dev0`. The pull request lands as a merge commit once CI passes. Do not
+   squash it: the first commit is the one that gets tagged.
 1. `make release-tag` after that merge. It tags the release commit, and the
    tag makes `publish.yml` upload to PyPI and create the GitHub release.
 1. blog post/twitter
 
 Between releases `main` carries `X.Y.Z.dev0`, where `X.Y.Z` is the lowest
-version the next release can have.
+version the next release can have. When a change calls for a larger one, move
+`main` there in a pull request, with `uv version --no-sync 2.1.0.dev0`, and
+`make release` still applies. `make release-minor` and `make release-major`
+bump past the version `main` carries: from `2.1.0.dev0` they release 2.2.0 and
+3.0.0.

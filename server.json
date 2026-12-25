@@ -8,15 +8,15 @@
     "source": "github"
   },
   "websiteUrl": "https://vncdotool.readthedocs.io/en/latest/mcp/",
-  "version": "2.0.1.dev0",
+  "version": "2.1.0.dev0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "vncdotool",
-      "version": "2.0.1.dev0",
+      "version": "2.1.0.dev0",
       "runtimeHint": "uvx",
       "runtimeArguments": [
-        {"type": "named", "name": "--with", "value": "vncdotool[mcp]==2.0.1.dev0"}
+        {"type": "named", "name": "--with", "value": "vncdotool[mcp]==2.1.0.dev0"}
       ],
       "packageArguments": [
         {"type": "positional", "value": "mcp"},
