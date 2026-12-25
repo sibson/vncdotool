@@ -15,6 +15,7 @@ import threading
 from types import TracebackType
 from typing import Any, TypeVar, overload
 
+from PIL import Image
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred, maybeDeferred
 from twisted.internet.interfaces import IReactorThreads
@@ -26,13 +27,8 @@ from .address import parse_server
 from .client import TClient, VNCDoToolClient, VNCDoToolFactory, factory_connect
 from .cursor import CursorMode
 
-try:
-    from PIL import Image
-except ImportError:
-    pass
-else:
-    Image.preinit()
-    Image.init()
+Image.preinit()
+Image.init()
 
 V = TypeVar("V")
 TProxy = TypeVar("TProxy", bound="ThreadedVNCClientProxy")
