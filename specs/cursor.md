@@ -297,7 +297,7 @@ be kept as aliases either way.
 
 ## What `vnclog` does
 
-`VNCLoggingServerFactory` keeps its own `cursor`, which stays `OMIT`, so the
+The observer's `VNCDoToolFactory` keeps the default `cursor`, `OMIT`, so the
 observer discards a cursor rectangle instead of compositing one. It forwards
 the downstream client's SetEncodings verbatim and only observes, so it cannot
 be used to obtain a server-side render either.
