@@ -83,9 +83,8 @@ DESCRIPTIONS = {
 }
 
 
-Reply = tuple[bytes | None, dict[str, Any]]
-
 DEFAULT_DOWNSCALE = "1920x1080"
+Reply = tuple[bytes | None, dict[str, Any]]
 
 
 @dataclass
@@ -233,13 +232,14 @@ class Session:
         self.unconfirmed = False
         width, height = client.captured_size
         summary = {"width": width, "height": height, "scale_factor": float(client.scale_factor)}
+        png = out.getvalue()
         if save is not None and path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(out.getvalue())
+            path.write_bytes(png)
             reference = os.path.normpath(save)
             summary["saved"] = str(path)
             summary["vdo"] = vdo_line(["rexpect", reference, *region[:2]] if region else ["expect", reference])
-        return out.getvalue(), summary
+        return png, summary
 
     def went_quiet(self, seconds: float) -> bool:
         try:
@@ -369,10 +369,11 @@ def build_server(session: Session) -> Any:
                 raise
 
         png, summary = await asyncio.get_running_loop().run_in_executor(worker, run)
-        content: list[Any] = [TextContent(type="text", text=json.dumps(summary))]
-        if png is not None:
-            content.insert(0, ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png"))
-        return CallToolResult(content=content)
+        text = TextContent(type="text", text=json.dumps(summary))
+        if png is None:
+            return CallToolResult(content=[text])
+        image = ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png")
+        return CallToolResult(content=[image, text])
 
     async def act(action: Callable[[], str], stable: float | None, screenshot: bool) -> CallToolResult:
         if stable is None:

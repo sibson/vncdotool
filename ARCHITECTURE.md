@@ -262,7 +262,7 @@ are for.
 | server message | `messages.HANDLERS` | |
 | server quirk | `client.DIALECTS`, hooks only (see Variants) | |
 | `vncdo` command | a `VNCDoToolClient` method and `build_command_list` | `docs/commands.md` |
-| MCP tool | a `Session` method and `build_server` | `specs/agent-friendly.md` |
+| MCP tool | a `Session` method, through `Session.run` if it sends input, and `build_server` | `specs/agent-friendly.md` |
 | connection option | `add_session_options`, which `vncdo` and `vncdo-mcp` share, or `add_server_options`, which `vnclog` takes too; then Settings, above | |
 | exit status | `EXIT_STATUS_FOR_ERROR` | `docs/vncdo.md` |
 
