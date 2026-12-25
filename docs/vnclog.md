@@ -48,7 +48,10 @@ going on.
 The viewer authenticates with the server through the proxy, as it would
 directly. vnclog reads the session as it passes, and a part it cannot
 decode is logged, and decoding of that direction may stop, while forwarding
-carries on.
+carries on. It follows a login with no password, with a VNC password, or with
+a macOS user name and password (security type 30). With any other security
+type it logs a warning and records nothing from that session, because it
+cannot tell where the login ends.
 
 ## Options
 
@@ -73,11 +76,8 @@ server's authentication itself.
 
 ### `--password-required`
 
-An RFB 3.3 viewer, unlike a newer one, does not say which security type it
-is answering, so vnclog cannot tell whether the next 16 bytes are a VNC
-authentication response. `--password-required` says they are. Without it, a
-3.3 viewer authenticating with a password puts the script out of step with
-the session; a viewer speaking 3.7 or 3.8 needs no option.
+Accepted and ignored: vnclog reads which security type the session uses from
+the session itself.
 
 ### `--listen`
 

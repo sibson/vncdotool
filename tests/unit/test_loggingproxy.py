@@ -7,6 +7,7 @@ scripted handshake, so the observer client runs for real without a reactor.
 from __future__ import annotations
 
 import dataclasses
+import io
 import logging
 import socket
 import unittest
@@ -24,6 +25,7 @@ from vncdotool.loggingproxy import (
     VNCLoggingServerProxy,
 )
 
+VERSION_33 = b"RFB 003.003\n"
 VERSION_38 = b"RFB 003.008\n"
 NATIVE = pixelformat.PIXEL_FORMATS["bgrx8888"]
 RGB565 = pixelformat.PIXEL_FORMATS["rgb565"]
@@ -31,7 +33,11 @@ RGB565 = pixelformat.PIXEL_FORMATS["rgb565"]
 RED_565 = b"\x00\xf8"
 BLUE_565 = b"\x1f\x00"
 
+AUTH_OK = bytes(4)
+SERVER_INIT = pack("!HH16sI", 2, 1, NATIVE.to_bytes(), 4) + b"test"
+
 KEY_A_DOWN = pack("!BBxxI", MsgC2S.KEY_EVENT, 1, ord("a"))
+KEY_S_DOWN = pack("!BBxxI", MsgC2S.KEY_EVENT, 1, ord("s"))
 QEMU_SHIFT_DOWN = pack(
     "!BBHII", MsgC2S.QEMU_CLIENT_MESSAGE, QemuClientMessage.EXTENDED_KEY_EVENT, 1, 0xFFE1, 42
 )
@@ -47,10 +53,10 @@ def raw_update(x: int, y: int, w: int, h: int, pixels: bytes) -> bytes:
     )
 
 
-class ProxyPair(TestCase):
+class LoginPair(TestCase):
     def setUp(self) -> None:
         self.factory = VNCLoggingServerFactory("localhost", 5900)
-        self.factory.password_required = False
+        self.vdo = self.factory.output = io.StringIO()
 
         self.server_proxy = VNCLoggingServerProxy()
         self.server_proxy.transport = mock.Mock()
@@ -61,23 +67,117 @@ class ProxyPair(TestCase):
         self.client_proxy.peer = self.server_proxy
 
         self.server_proxy.connectionMade()
-        self.server_proxy.recorder = mock.Mock()
 
+    def exchange(self, *steps: tuple[str, bytes]) -> None:
+        proxies = {"s2c": self.client_proxy, "c2s": self.server_proxy}
+        for direction, data in steps:
+            proxies[direction].dataReceived(data)
+
+    def recorded_keys(self) -> list[str]:
+        words = self.vdo.getvalue().split()
+        return [key for action, key in zip(words, words[1:]) if action == "keydown"]
+
+
+class TestLogin(LoginPair):
+    def assert_only_the_session_is_recorded(
+        self, security_type: AuthTypes, *login: tuple[str, bytes]
+    ) -> None:
+        with self.assertLogs("vncdotool.loggingproxy", level=logging.DEBUG) as logged:
+            self.exchange(*login)
+            self.exchange(("c2s", b"\x01"), ("s2c", SERVER_INIT), ("c2s", KEY_A_DOWN))
+
+        self.assertEqual(
+            [record.getMessage() for record in logged.records],
+            [f"Client selected {security_type}", "Client shares: 1"],
+        )
+        self.assertEqual(self.recorded_keys(), ["a"])
+        assert self.client_proxy.vnclog is not None
+        self.assertEqual(self.client_proxy.vnclog.name, b"test")
+
+    def test_ard_credentials_are_not_read_as_messages(self) -> None:
+        key_len = 8
+        self.assert_only_the_session_is_recorded(
+            AuthTypes.DIFFIE_HELLMAN,
+            ("s2c", VERSION_38), ("c2s", VERSION_38),
+            ("s2c", bytes([1, AuthTypes.DIFFIE_HELLMAN])), ("c2s", bytes([AuthTypes.DIFFIE_HELLMAN])),
+            ("s2c", pack("!HH", 2, key_len) + bytes(2 * key_len)),
+            ("c2s", b"\x01" + KEY_S_DOWN * 16 + bytes(7)),
+            ("s2c", AUTH_OK),
+        )
+
+    def test_a_33_vnc_auth_response_needs_no_option(self) -> None:
+        self.assert_only_the_session_is_recorded(
+            AuthTypes.VNC_AUTHENTICATION,
+            ("s2c", VERSION_33), ("c2s", VERSION_33),
+            ("s2c", pack("!I", AuthTypes.VNC_AUTHENTICATION) + bytes(16)),
+            ("c2s", b"\x01" + KEY_S_DOWN + bytes(7)),
+            ("s2c", AUTH_OK),
+        )
+
+    def test_a_33_login_without_a_password_is_recorded(self) -> None:
+        self.assert_only_the_session_is_recorded(
+            AuthTypes.NONE,
+            ("s2c", VERSION_33), ("c2s", VERSION_33), ("s2c", pack("!I", AuthTypes.NONE)),
+        )
+
+    def test_a_38_vnc_auth_login_is_recorded(self) -> None:
+        self.assert_only_the_session_is_recorded(
+            AuthTypes.VNC_AUTHENTICATION,
+            ("s2c", VERSION_38), ("c2s", VERSION_38),
+            ("s2c", bytes([1, AuthTypes.VNC_AUTHENTICATION])),
+            ("c2s", bytes([AuthTypes.VNC_AUTHENTICATION])),
+            ("s2c", bytes(16)), ("c2s", b"\x01" + KEY_S_DOWN + bytes(7)), ("s2c", AUTH_OK),
+        )
+
+    def test_a_mac_viewer_version_is_followed(self) -> None:
+        version = b"RFB 003.889\n"
+        self.assert_only_the_session_is_recorded(
+            AuthTypes.NONE,
+            ("s2c", version), ("c2s", version),
+            ("s2c", bytes([1, AuthTypes.NONE])), ("c2s", bytes([AuthTypes.NONE])), ("s2c", AUTH_OK),
+        )
+
+    def test_both_streams_split_where_client_init_was_sent_early(self) -> None:
+        self.exchange(
+            ("s2c", VERSION_38), ("c2s", VERSION_38 + bytes([AuthTypes.NONE]) + b"\x01" + KEY_A_DOWN),
+            ("s2c", bytes([1, AuthTypes.NONE]) + AUTH_OK + SERVER_INIT),
+        )
+
+        self.assertEqual(self.recorded_keys(), ["a"])
+        assert self.client_proxy.vnclog is not None
+        self.assertEqual(self.client_proxy.vnclog.name, b"test")
+
+    def test_a_login_it_cannot_follow_is_reported_once_and_records_nothing(self) -> None:
+        response = b"\x01" + KEY_S_DOWN * 3
+        with self.assertLogs("vncdotool.loggingproxy", level=logging.WARNING) as logged:
+            self.exchange(
+                ("s2c", VERSION_38), ("c2s", VERSION_38),
+                ("s2c", bytes([1, AuthTypes.TIGHT])), ("c2s", bytes([AuthTypes.TIGHT])),
+                ("s2c", bytes(8)), ("c2s", response), ("c2s", KEY_A_DOWN),
+            )
+
+        self.assertEqual(len(logged.records), 1)
+        self.assertIn("tight(16)", logged.output[0])
+        self.assertEqual(self.vdo.getvalue(), "")
+        self.client_proxy.transport.write.assert_any_call(response)
+
+
+class ProxyPair(LoginPair):
+    def setUp(self) -> None:
+        super().setUp()
         self.client_proxy.dataReceived(VERSION_38)
         self.server_proxy.dataReceived(VERSION_38)
         self.client_proxy.dataReceived(bytes([1, AuthTypes.NONE]))
         self.server_proxy.dataReceived(bytes([AuthTypes.NONE]))
         self.client_proxy.dataReceived(b"\x00\x00\x00\x00")
         self.server_proxy.dataReceived(b"\x01")  # ClientInit: starts the observer
-        self.client_proxy.dataReceived(
-            pack("!HH16sI", 2, 1, NATIVE.to_bytes(), 4) + b"test"
-        )
+        self.client_proxy.dataReceived(SERVER_INIT)
 
         self.observer = self.client_proxy.vnclog
         assert self.observer is not None
 
     def recorded(self) -> str:
-        return "".join(call.args[0] for call in self.server_proxy.recorder.call_args_list)
+        return self.vdo.getvalue()
 
     def setPixelFormat(self, pixel_format: pixelformat.PixelFormat) -> None:
         self.server_proxy.dataReceived(
@@ -160,9 +260,7 @@ class TestObserverPerViewer(ProxyPair):
     def test_a_later_viewer_gets_an_observer_of_its_own(self) -> None:
         with self.assertNoLogs("vncdotool.loggingproxy", level=logging.WARNING):
             self.client_proxy.startLogging(self.server_proxy)
-            self.client_proxy.dataReceived(
-                pack("!HH16sI", 2, 1, NATIVE.to_bytes(), 4) + b"next"
-            )
+            self.client_proxy.dataReceived(SERVER_INIT[:-4] + b"next")
 
         assert self.client_proxy.vnclog is not None
         self.assertEqual(self.client_proxy.vnclog.name, b"next")

@@ -235,12 +235,17 @@ flowchart LR
     PX -.->|"both streams, with --capture-raw"| CW[CaptureWriter]
 ```
 
-`HandshakeScrubber` links capture and replay. On capture it rewrites the
-handshake to security type None and drops the credential exchange,
-failing closed on a type it cannot follow. On replay a fresh scrubber
-paces the recorded server bytes against the live client. Because both
-share it, a grammar change alters both the archive written and how a
-replay is paced.
+`HandshakeScrubber` links recording, capture and replay. On capture it
+rewrites the handshake to security type None and drops the credential
+exchange, failing closed on a type it cannot follow. `RFBServer` runs one of
+its own on every session, with `session_only`, which returns only what
+follows ClientInit in each stream: that is all the `handle_*` methods and the
+observer see, and a type it cannot follow records nothing. A side that sends
+ahead is held until the grammar reaches its bytes, so one tap's `feed` can
+release bytes for the other, which its next `feed` returns. On replay a fresh
+scrubber paces the recorded server bytes against the live client. Because all
+three share it, a grammar change alters the script, the archive written and
+how a replay is paced.
 
 `docs/capture.md` and `docs/vncdo-replay.md` own the archive and the
 user-visible behaviour; `specs/testing-framework.md` owns what captures

@@ -42,10 +42,11 @@ given, as for `click`.
 
 ## downscale WxH|off
 
-From this line on, work as `--downscale` does (see
-[`--downscale`](vncdo.md#-downscale)). A script written in that mode starts
-with it, so it replays with no flag. A size that differs from
-`--downscale`'s is a usage error.
+Run the whole script as `--downscale` does (see
+[`--downscale`](vncdo.md#-downscale)), the commands before this line included.
+A script written in that mode starts with it, so it replays with no flag. A
+size that differs from `--downscale`'s, or from another `downscale` line's, is a
+usage error.
 
 ## drag X Y
 

@@ -298,7 +298,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  pointer\t\tprint where this client last put or saw the pointer, as X Y\n"
             "  drag X Y\t\tmove the mouse to X,Y in steps, so a held button drags\n"
             "  resize W H\t\task the server for a W x H desktop\n"
-            "  downscale WxH|off\tfrom here on, work as --downscale does\n"
+            "  downscale WxH|off\trun the whole script as --downscale does\n"
             "  rcapture FILE X Y W H\tcapture a region of the screen\n"
             "  rexpect FILE X Y [FUZZ]\texpect that matches a region of the screen\n"
             "  rstable SECONDS X Y W H [FUZZ]\tstable for a region of the screen\n"
@@ -461,9 +461,9 @@ def build_command_list(
                 raise CommandParseError(f"downscale {exc}") from exc
             if factory.downscale not in (None, downscale):
                 raise CommandParseError(
-                    f"the script says downscale {text}, but --downscale or VNCDOTOOL_DOWNSCALE says otherwise"
+                    f"downscale {text} contradicts --downscale, VNCDOTOOL_DOWNSCALE or an earlier downscale line"
                 )
-            factory.deferred.addCallback(client.setDownscale, downscale)
+            factory.downscale = downscale
         elif cmd == "pointer":
             factory.deferred.addCallback(report.pointer)
         elif cmd == "type":
@@ -616,7 +616,6 @@ def listen(
 
 def build_proxy(options: argparse.Namespace, parser: argparse.ArgumentParser) -> VNCLoggingServerFactory:
     factory = VNCLoggingServerFactory(options.host, int(options.port))
-    factory.password_required = options.password_required
     factory.server_address = options.server
     factory.address_family = options.address_family
     address = listen(options, parser, cast(protocol.ServerFactory, factory)).getHost()
@@ -833,12 +832,11 @@ def vnclog() -> None:
         metavar="CMD",
         help="launch a viewer: CMD, split as a shell would, with vnclog's HOST::PORT appended",
     )
-    # ideally we wouldn't need this, VNCLoggingClient should sniff and set this properly
     parser.add_argument(
         "--password-required",
         action="store_true",
         default=False,
-        help="a VNC password is required to connect to the server",
+        help="accepted and ignored: vnclog reads from the session whether a password is used",
     )
     parser.add_argument(
         "--one-shot",

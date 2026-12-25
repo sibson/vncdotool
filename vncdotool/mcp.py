@@ -250,7 +250,7 @@ class Session:
         if path == root or not path.is_relative_to(root):
             raise UsageError(f"save takes a path inside --workdir {self.config.workdir}, not {name!r}")
         if path.suffix.lower() != ".png":
-            raise UsageError(f"save writes a PNG, the only format that carries the scale factor expect reads; "
+            raise UsageError(f"save writes a PNG, the only lossless format that carries the scale factor expect reads; "
                              f"name it .png, not {name!r}")
         return path
 
