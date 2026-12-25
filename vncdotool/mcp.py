@@ -22,13 +22,12 @@ from .client import (
     SCROLL_BUTTONS,
     ConnectionLostError,
     RegionError,
-    ScaleDown,
     VNCDoToolFactory,
     apply_dialect,
 )
 from .command import (
-    AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, ExitStatus, add_secret_option, connect_failure_message, declared_secrets,
-    parse_scale_down,
+    EXIT_STATUS_FOR_ERROR, ExitStatus, add_secret_option, connect_failure_message, declared_secrets,
+    parse_downscale,
 )
 from .cursor import CursorMode
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
@@ -93,13 +92,16 @@ class UsageError(ValueError):
     pass
 
 
+DEFAULT_DOWNSCALE = "1920x1080"
+
+
 @dataclass
 class Config:
     server: str = "127.0.0.1"
     password: str | None = None
     username: str | None = None
     timeout: float = 60.0
-    scale_down: ScaleDown = AUTO_SCALE_BOX
+    downscale: tuple[int, int] | None = parse_downscale(DEFAULT_DOWNSCALE)
     tls_ca_cert: str | None = None
     tls_insecure_skip_verify: bool = False
     dialect: str = "standard"
@@ -113,7 +115,7 @@ class Shot:
     png: bytes
     width: int
     height: int
-    scale_factor: int
+    scale_factor: float
     stable: bool | None = None
     saved: str | None = None
 
@@ -192,7 +194,7 @@ class Session:
             "tls_allow_unverified": config.tls_insecure_skip_verify,
             "force_caps": config.force_caps,
             "server_timeout": config.timeout or None,
-            "scale_down": config.scale_down,
+            "downscale": config.downscale,
         })
         apply_dialect(factory, config.dialect)
         return factory
@@ -265,7 +267,7 @@ class Session:
             client.captureScreen(out)
         self.unconfirmed = False
         width, height = client.captured_size
-        shot = Shot(out.getvalue(), width, height, client.scale_factor)
+        shot = Shot(out.getvalue(), width, height, float(client.scale_factor))
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(shot.png)
@@ -301,8 +303,8 @@ class Session:
         return {"stable": quiet}
 
     def on_screen(self, client: Any, *points: tuple[int, int]) -> None:
-        width = client.protocol.width // client.scale_factor
-        height = client.protocol.height // client.scale_factor
+        width = int(client.protocol.width / client.scale_factor)
+        height = int(client.protocol.height / client.scale_factor)
         for x, y in points:
             if not (0 <= x < width and 0 <= y < height):
                 raise UsageError(f"({x}, {y}) is not on the {width}x{height} screen")
@@ -371,7 +373,7 @@ class Session:
         client = self.client()
         client.resizeScreen(width, height)
         protocol = client.protocol
-        return {"width": protocol.width, "height": protocol.height, "scale_factor": client.scale_factor}
+        return {"width": protocol.width, "height": protocol.height, "scale_factor": float(client.scale_factor)}
 
 
 def build_server(session: Session) -> Any:
@@ -516,11 +518,10 @@ def parse_args(argv: list[str] | None = None) -> Config:
     parser.add_argument("-u", "--username", default=os.environ.get("VNCDOTOOL_USERNAME"))
     parser.add_argument("-t", "--timeout", type=float, default=os.environ.get("VNCDOTOOL_TIMEOUT", "60"),
                         help="give up on any one wait on the server after SECONDS; 0 waits forever [%(default)s]")
-    parser.add_argument("--scale-down", type=parse_scale_down, default=os.environ.get("VNCDOTOOL_SCALE_DOWN", "auto"),
-                        metavar="auto|WxH|N",
-                        help="shrink screenshots by a whole scale factor N, the smallest that fits W x H "
-                        "(auto is 1920x1080) or the one given, and read coordinates in that space; "
-                        "1 is native [%(default)s]")
+    parser.add_argument("--downscale", type=parse_downscale,
+                        default=os.environ.get("VNCDOTOOL_DOWNSCALE", DEFAULT_DOWNSCALE), metavar="WxH|off",
+                        help="downscale screenshots to fit within W x H, never enlarging them, and read "
+                        "coordinates in that space; off is native [%(default)s]")
     parser.add_argument("--tls-ca-cert", metavar="FILE")
     parser.add_argument("--tls-insecure-skip-verify", action="store_true")
     parser.add_argument("--dialect", choices=sorted(DIALECTS), default="standard",
@@ -542,7 +543,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         password=options.password,
         username=options.username,
         timeout=options.timeout,
-        scale_down=options.scale_down,
+        downscale=options.downscale,
         tls_ca_cert=options.tls_ca_cert,
         tls_insecure_skip_verify=options.tls_insecure_skip_verify,
         dialect=options.dialect,

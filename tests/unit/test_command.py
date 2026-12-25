@@ -38,7 +38,7 @@ class TestBuildCommandList(unittest.TestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.factory = mock.Mock(protocol=command.VNCDoToolClient, scale_down=None)
+        self.factory = mock.Mock(protocol=command.VNCDoToolClient, downscale=None)
         self.client = command.VNCDoToolClient
         self.deferred = self.factory.deferred
 
@@ -217,32 +217,34 @@ class TestBuildCommandList(unittest.TestCase):
         self.assertNotIn(self.client.mouseMove, called)
 
     def test_a_scale_line_sets_the_mode_from_there_on(self) -> None:
-        self.call_build_commands_list('scale-down 2')
-        self.assertCalled(command.VNCDoToolClient.setScaleDown, 2)
+        self.call_build_commands_list('downscale 1280x800')
+        self.assertCalled(command.VNCDoToolClient.setDownscale, (1280, 800))
 
     def test_a_scale_line_without_the_flag_scales_only_what_follows(self) -> None:
         factory = command.VNCDoCLIFactory()
         factory.deferred = mock.Mock()
-        command.build_command_list(factory, 'move 1 2 scale-down 2 move 3 4'.split())
+        command.build_command_list(factory, 'move 1 2 downscale 100x100 move 3 4'.split())
         client = factory.buildProtocol(None)
+        client.width, client.height = 200, 200
         client.pointerEvent = mock.Mock()
         for queued in factory.deferred.addCallback.call_args_list:
             queued.args[0](client, *queued.args[1:])
         self.assertEqual([c.args[:2] for c in client.pointerEvent.call_args_list], [(1, 2), (7, 9)])
 
     def test_a_scale_line_agreeing_with_the_flag_is_accepted(self) -> None:
-        self.factory.scale_down = (1920, 1080)
-        self.call_build_commands_list('scale-down auto')
-        self.assertCalled(command.VNCDoToolClient.setScaleDown, (1920, 1080))
+        self.factory.downscale = (1920, 1080)
+        self.call_build_commands_list('downscale 1920x1080')
+        self.assertCalled(command.VNCDoToolClient.setDownscale, (1920, 1080))
 
     def test_a_scale_line_contradicting_the_flag_is_a_parse_error(self) -> None:
-        self.factory.scale_down = 2
-        with self.assertRaisesRegex(command.CommandParseError, 'scale-down 3'):
-            self.call_build_commands_list('scale-down 3')
+        self.factory.downscale = (1920, 1080)
+        for text in ('1280x800', 'off'):
+            with self.subTest(text), self.assertRaisesRegex(command.CommandParseError, f'downscale {text}'):
+                self.call_build_commands_list(f'downscale {text}')
 
-    def test_a_fractional_scale_line_is_a_parse_error(self) -> None:
-        with self.assertRaisesRegex(command.CommandParseError, 'whole scale factor'):
-            self.call_build_commands_list('scale-down 0.5')
+    def test_a_scale_line_without_a_size_is_a_parse_error(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, 'downscale takes a size'):
+            self.call_build_commands_list('downscale 2')
 
     def test_type(self) -> None:
         self.call_build_commands_list('type foobar')
@@ -814,7 +816,7 @@ class TestBuildTool(unittest.TestCase):
             address_family=socket.AF_INET,
             timeout=0,
             report=command.Report(),
-            scale_down=None, workdir=None,
+            downscale=None, workdir=None,
         )
 
     def test_failure_to_connect_names_the_server(self, reactor, connect) -> None:
@@ -871,13 +873,13 @@ class TestBuildTool(unittest.TestCase):
         assert raised.exception.code == command.ExitStatus.USAGE
 
     def test_a_script_scale_line_must_agree_with_the_session_scale(self, reactor, connect) -> None:
-        self.options.scale_down = command.AUTO_SCALE_BOX
-        command.build_tool(self.options, ['scale-down', 'auto'])
-        self.options.scale_down = command.parse_scale_down('2')
+        self.options.downscale = (1920, 1080)
+        command.build_tool(self.options, ['downscale', '1920x1080'])
+        self.options.downscale = (1280, 800)
         with contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as raised:
-            command.build_tool(self.options, ['scale-down', 'auto'])
+            command.build_tool(self.options, ['downscale', '1920x1080'])
         assert raised.exception.code == command.ExitStatus.USAGE
-        assert 'VNCDOTOOL_SCALE_DOWN' in stderr.getvalue()
+        assert 'VNCDOTOOL_DOWNSCALE' in stderr.getvalue()
 
     def test_unknown_key_exits_usage_before_connecting(self, reactor, connect) -> None:
         with self.assertRaises(SystemExit) as raised:
@@ -941,9 +943,9 @@ class TestVncdoArgvParameter(unittest.TestCase):
 
     def test_a_leading_mcp_hands_the_rest_to_the_mcp_server(self, reactor, connect) -> None:
         with mock.patch('vncdotool.mcp.main') as serve:
-            command.vncdo(['mcp', '-s', 'vncserver', '--scale-down', '1'])
+            command.vncdo(['mcp', '-s', 'vncserver', '--downscale', 'off'])
 
-        serve.assert_called_once_with(['-s', 'vncserver', '--scale-down', '1'])
+        serve.assert_called_once_with(['-s', 'vncserver', '--downscale', 'off'])
         connect.assert_not_called()
 
 
@@ -1260,25 +1262,25 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
             options, args = self.parse(['key', 'a'])
         assert options.timeout == 2.5
 
-    def test_the_scale_down_default_comes_from_the_environment(self) -> None:
-        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': 'auto'}):
+    def test_the_downscale_default_comes_from_the_environment(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_DOWNSCALE': '1280x800'}):
             options, args = self.parse(['key', 'a'])
-        assert options.scale_down == command.AUTO_SCALE_BOX
+        assert options.downscale == (1280, 800)
 
-    def test_the_scale_down_flag_beats_the_environment(self) -> None:
-        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': 'auto'}):
-            options, args = self.parse(['--scale-down', '1', 'key', 'a'])
-        assert options.scale_down == 1
+    def test_the_downscale_flag_beats_the_environment(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_DOWNSCALE': '1280x800'}):
+            options, args = self.parse(['--downscale', 'off', 'key', 'a'])
+        assert options.downscale is None
 
-    def test_scale_down_is_off_without_flag_or_environment(self) -> None:
+    def test_downscale_is_off_without_flag_or_environment(self) -> None:
         with mock.patch.dict(os.environ):
-            os.environ.pop('VNCDOTOOL_SCALE_DOWN', None)
+            os.environ.pop('VNCDOTOOL_DOWNSCALE', None)
             options, args = self.parse(['key', 'a'])
-        assert options.scale_down is None
+        assert options.downscale is None
 
-    def test_a_bad_scale_down_in_the_environment_is_a_usage_error(self) -> None:
-        with mock.patch.dict(os.environ, {'VNCDOTOOL_SCALE_DOWN': '1.5'}):
-            assert 'scale-down' in self.usage_error(['key', 'a'])
+    def test_a_bad_downscale_in_the_environment_is_a_usage_error(self) -> None:
+        with mock.patch.dict(os.environ, {'VNCDOTOOL_DOWNSCALE': '1.5'}):
+            assert 'downscale' in self.usage_error(['key', 'a'])
 
     def test_a_zero_timeout_is_accepted(self) -> None:
         options, args = self.parse(['-t', '0', 'key', 'a'])
@@ -1359,15 +1361,13 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_an_unknown_pixel_format_is_a_usage_error(self) -> None:
         assert 'rgb999' in self.usage_error(['--pixel-format', 'rgb999', 'key', 'a'])
 
-    def test_scale_takes_a_box_a_scale_factor_or_auto(self) -> None:
-        self.assertEqual(command.parse_scale_down('1920x1080'), (1920, 1080))
-        self.assertEqual(command.parse_scale_down('1280X800'), (1280, 800))
-        self.assertEqual(command.parse_scale_down('3'), 3)
-        self.assertEqual(command.parse_scale_down('auto'), (1920, 1080))
+    def test_downscale_takes_a_size_or_off(self) -> None:
+        self.assertEqual(command.parse_downscale('1280X800'), (1280, 800))
+        self.assertIsNone(command.parse_downscale('off'))
 
-    def test_a_malformed_or_fractional_scale_is_a_usage_error(self) -> None:
-        for bad in ('0', '1/2', '0x100', 'axb', '1920x', '0.5', '-2'):
-            assert '--scale-down' in self.usage_error(['--scale-down', bad, 'key', 'a']), bad
+    def test_a_malformed_downscale_is_a_usage_error(self) -> None:
+        for bad in ('0', '2', '1/2', '0x100', 'axb', '1920x', '0.5', '-2'):
+            assert '--downscale' in self.usage_error(['--downscale', bad, 'key', 'a']), bad
 
     def test_help_lists_the_command_vocabulary(self) -> None:
         help_text = self.output_of(['--help'])
@@ -1596,9 +1596,9 @@ class TestResolveCursorMode(unittest.TestCase):
         assert '--cursor none contradicts --localcursor' in error
 
 
-def scaled_cli_client(scale_down: int | tuple[int, int]) -> command.VNCDoToolClient:
+def scaled_cli_client(downscale: tuple[int, int] | None) -> command.VNCDoToolClient:
     factory = command.VNCDoCLIFactory()
-    factory.scale_down = scale_down
+    factory.downscale = downscale
     return factory.buildProtocol(None)
 
 
@@ -1607,18 +1607,18 @@ class TestJSONReport(unittest.TestCase):
     def rendered(self, report, status=command.ExitStatus.SUCCESS) -> dict:
         return json.loads(report.render(status))
 
-    def connected_client(self, scale_down=None):
-        client = scaled_cli_client(scale_down)
+    def connected_client(self, downscale=None):
+        client = scaled_cli_client(downscale)
         client.updateDesktopSize(1280, 800)
         client.name, client.x, client.y = b'desk', 640, 400
         return client
 
     def test_a_scaled_run_reports_the_scale_and_a_scaled_pointer(self) -> None:
         report = command.JSONReport()
-        report.connected(self.connected_client(scale_down=(640, 640)))
+        report.connected(self.connected_client(downscale=(512, 512)))
         rendered = self.rendered(report)
-        self.assertEqual(rendered['desktop'], {'name': 'desk', 'width': 1280, 'height': 800, 'scale_factor': 2})
-        self.assertEqual(rendered['pointer'], {'x': 320, 'y': 200})
+        self.assertEqual(rendered['desktop'], {'name': 'desk', 'width': 1280, 'height': 800, 'scale_factor': 2.5})
+        self.assertEqual(rendered['pointer'], {'x': 256, 'y': 160})
 
     def test_a_run_that_never_connected_has_no_desktop(self) -> None:
         self.assertEqual(self.rendered(command.JSONReport(), command.ExitStatus.CONNECTION_FAILED), {
@@ -1661,7 +1661,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
     def options(self, report) -> mock.Mock:
         return mock.Mock(
             verbose=False, delay=None, warp=1.0, host='127.0.0.1',
-            port=5900, address_family=socket.AF_INET, timeout=0, report=report, scale_down=None, workdir=None,
+            port=5900, address_family=socket.AF_INET, timeout=0, report=report, downscale=None, workdir=None,
         )
 
     def test_a_script_is_read_from_the_workdir(self, reactor, connect) -> None:
@@ -1788,7 +1788,7 @@ class TestPerWaitTimeout(unittest.TestCase):
 
     def run_for(self, seconds, timeout, args):
         options = mock.Mock(
-            verbose=False, delay=None, warp=1.0, timeout=timeout, scale_down=None, workdir=None,
+            verbose=False, delay=None, warp=1.0, timeout=timeout, downscale=None, workdir=None,
             report=command.Report(),
         )
         factory = command.build_tool(options, args)
@@ -1841,7 +1841,7 @@ class TestScreenSharingInputWait(unittest.TestCase):
             port=5900,
             address_family=socket.AF_INET,
             timeout=60,
-            scale_down=None,
+            downscale=None,
             workdir=None,
             report=command.Report(),
         )
@@ -1894,7 +1894,7 @@ class TestHandshakeTimeout(unittest.TestCase):
             port=5900,
             address_family=socket.AF_INET,
             timeout=60,
-            scale_down=None,
+            downscale=None,
             report=command.Report(),
         )
 

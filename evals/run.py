@@ -435,7 +435,7 @@ def run_one(out, name, model, surface, index):
                 rc = "timeout"
     seconds = round(time.time() - start)
 
-    vncdo("--scale-down", "auto", "capture", str(run_dir / "final.png"))
+    vncdo("--downscale", "1920x1080", "capture", str(run_dir / "final.png"))
     state = fetch_state()
     calls, outcome = tool_calls(run_dir / "transcript.jsonl")
     write_calls(calls, run_dir / "calls.txt")

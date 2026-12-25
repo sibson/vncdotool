@@ -44,7 +44,7 @@ with the same environment variables, and mean what
 | [`-p`, `--password`](vncdo.md#-p-password) | `VNCDOTOOL_PASSWORD` | never prompted for; see [Errors](#errors) |
 | [`-u`, `--username`](vncdo.md#-u-username) | `VNCDOTOOL_USERNAME` | never prompted for |
 | [`-t`, `--timeout`](vncdo.md#-t-timeout) | `VNCDOTOOL_TIMEOUT` | bounds each wait a tool makes |
-| [`--scale-down`](vncdo.md#-scale-down) | `VNCDOTOOL_SCALE_DOWN` | `auto` by default, where `vncdo`'s is off |
+| [`--downscale`](vncdo.md#-downscale) | `VNCDOTOOL_DOWNSCALE` | `1920x1080` by default, where `vncdo`'s is off |
 | [`--tls-ca-cert`](vncdo.md#-tls-ca-cert) | | |
 | [`--tls-insecure-skip-verify`](vncdo.md#-tls-insecure-skip-verify) | | |
 | [`--dialect`](vncdo.md#-dialect) | | a KasmVNC server needs it before it answers any pointer tool |
@@ -110,11 +110,11 @@ timeout passes it returns its result with `"stable": false`, since the
 action was already sent; do not repeat it. `stable` fails with `TIMEOUT`
 instead.
 
-Screenshots are shrunk as `vncdo --scale-down auto` shrinks captures, unless
-`--scale-down` at launch or `VNCDOTOOL_SCALE_DOWN` says otherwise. Regions
+Screenshots are shrunk as `vncdo --downscale 1920x1080` shrinks captures, unless
+`--downscale` at launch or `VNCDOTOOL_DOWNSCALE` says otherwise. Regions
 are in the screenshot's pixels too.
 
---8<-- "docs/snippets/scale-down.md"
+--8<-- "docs/snippets/downscale.md"
 
 In Claude Code these tools load at the start of the session, which adds about
 1,900 tokens to its context. Claude Code normally hides an MCP server's tools
@@ -148,7 +148,7 @@ a secret's value, nor the names of the other secrets.
 ## Leaving a Script Behind
 
 Every tool that acts adds `vdo` to its result: the step as a `.vdo` line
-under the same `--scale-down` value. `click(x=640, y=400, stable=0.5)` returns
+under the same `--downscale` value. `click(x=640, y=400, stable=0.5)` returns
 `"vdo": "click 1 640 400 stable 0.5"`. The line has no `stable` when the
 call did not wait for a quiet screen, or the screen never settled. `move`,
 `stable` and `resize` return theirs too; a plain `screenshot` has none.
@@ -171,8 +171,8 @@ claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver -
 ```
 
 An agent that should leave a replayable test appends each `vdo` once the
-step has worked to `DIR/test.vdo`, under a `scale-down` line giving the
-server's `--scale-down` value (`scale-down auto` by default), and
+step has worked to `DIR/test.vdo`, under a `downscale` line giving the
+server's `--downscale` value (`downscale 1920x1080` by default), and
 `vncdo -C DIR test.vdo` replays it with no model in the loop. A line
 without a `stable` does not wait; add one if a later step needs its effect,
 even when the live run did not: `vncdo` leaves only its

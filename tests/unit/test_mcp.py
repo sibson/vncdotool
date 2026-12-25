@@ -25,7 +25,7 @@ from vncdotool.client import (
     RegionError,
     VNCDoToolClient,
 )
-from vncdotool.command import AUTO_SCALE_BOX, ExitStatus
+from vncdotool.command import ExitStatus
 from vncdotool.keys import UnknownKeyError
 from vncdotool.mcp import (
     ACTION_GAP,
@@ -251,7 +251,7 @@ class NamesItsErrorKind:
 
 REFUSED_ARGV: dict[str, list[str]] = {
     "negative_timeout": ["--timeout", "-1"],
-    "fractional_scale_factor": ["--scale-down", "1.5"],
+    "downscale_without_a_size": ["--downscale", "2"],
     "unknown_dialect": ["--dialect", "rdp"],
     "unknown_secret_source": ["--secret", "LOGIN=vault:x"],
     "secret_without_a_source": ["--secret", "LOGIN"],
@@ -381,11 +381,11 @@ class TestParseArgs(unittest.TestCase):
     def test_defaults(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_PASSWORD": "pw"}, clear=True):
             config = parse_args([])
-        self.assertEqual((config.server, config.password, config.scale_down), ("127.0.0.1", "pw", AUTO_SCALE_BOX))
+        self.assertEqual((config.server, config.password, config.downscale), ("127.0.0.1", "pw", (1920, 1080)))
 
-    def test_scale_down_takes_a_box_or_a_factor(self) -> None:
-        self.assertEqual(parse_args(["--scale-down", "800x600"]).scale_down, (800, 600))
-        self.assertEqual(parse_args(["--scale-down", "1"]).scale_down, 1)
+    def test_downscale_takes_a_size_or_off(self) -> None:
+        self.assertEqual(parse_args(["--downscale", "800x600"]).downscale, (800, 600))
+        self.assertIsNone(parse_args(["--downscale", "off"]).downscale)
 
     def test_a_dialect_is_spoken_by_the_session_client(self) -> None:
         config = parse_args(["--dialect", "kasmvnc"])
@@ -393,8 +393,8 @@ class TestParseArgs(unittest.TestCase):
         self.assertTrue(issubclass(protocol, KasmVNCDialect))
         self.assertIs(Session(Config()).factory_class().protocol.pointerEvent, VNCDoToolClient.pointerEvent)
 
-    def test_scale_down_reaches_the_factory(self) -> None:
-        self.assertEqual(Session(parse_args(["--scale-down", "800x600"])).factory_class().scale_down, (800, 600))
+    def test_downscale_reaches_the_factory(self) -> None:
+        self.assertEqual(Session(parse_args(["--downscale", "800x600"])).factory_class().downscale, (800, 600))
 
     def test_force_caps_reaches_the_factory(self) -> None:
         config = parse_args(["--force-caps"])
@@ -407,10 +407,10 @@ class TestParseArgs(unittest.TestCase):
         self.assertEqual(secrets.sources, {"DB": "cmd:true"})
         self.assertEqual(secrets.value("CI_LOGIN"), "hunter2")
 
-    def test_the_scale_down_comes_from_the_environment_and_the_flag_beats_it(self) -> None:
-        with mock.patch.dict("os.environ", {"VNCDOTOOL_SCALE_DOWN": "1"}, clear=True):
-            self.assertEqual(parse_args([]).scale_down, 1)
-            self.assertEqual(parse_args(["--scale-down", "auto"]).scale_down, AUTO_SCALE_BOX)
+    def test_the_downscale_comes_from_the_environment_and_the_flag_beats_it(self) -> None:
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_DOWNSCALE": "off"}, clear=True):
+            self.assertIsNone(parse_args([]).downscale)
+            self.assertEqual(parse_args(["--downscale", "800x600"]).downscale, (800, 600))
 
     def test_the_timeout_comes_from_the_environment_and_is_checked_there_too(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "7"}, clear=True):

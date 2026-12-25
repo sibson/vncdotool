@@ -13,7 +13,6 @@ from mcp import Client, StdioServerParameters
 from PIL import Image
 
 from tests import TestCaseMixin
-from vncdotool.client import VNCDoToolClient
 
 from .imagediff import assert_images_match
 from .utils import (
@@ -30,7 +29,7 @@ from .utils import (
 )
 
 VNCDO_MCP = str(Path(VNCDO).with_name(Path(VNCDO).name.replace("vncdo", "vncdo-mcp")))
-SCALE_BOX = "128x128"
+DOWNSCALE = "160x160"
 SCENES = ("c", "d")
 
 
@@ -39,7 +38,7 @@ class DrivesTheServer(TestCaseMixin):
     scene: str
 
     def mcp_argv(self) -> list[str]:
-        argv = vncdo_argv(self.server, options=("--scale-down", SCALE_BOX))
+        argv = vncdo_argv(self.server, options=("--downscale", DOWNSCALE))
         return [VNCDO_MCP, *argv[1:]]
 
     async def drive(self, argv: list[str]) -> tuple[dict[str, Any], Image.Image]:
@@ -56,9 +55,9 @@ class DrivesTheServer(TestCaseMixin):
         self.assertEqual(reset.returncode, 0, reset.stderr)
         budget = 2 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
         summary, image = asyncio.run(asyncio.wait_for(self.drive(self.mcp_argv()), budget))
-        self.assertEqual(summary["scale_factor"], 2, f"{self.server.name}: {summary}")
+        self.assertEqual(summary["scale_factor"], 1.6, f"{self.server.name}: {summary}")
         with Image.open(SCENES_DIR / f"{self.scene}.png") as oracle:
-            expected = VNCDoToolClient._shrink(oracle.convert("RGB"), 2)
+            expected = oracle.convert("RGB").resize((160, 120), Image.Resampling.BOX)
         assert_images_match(self, image, expected, f"{self.server.name}-mcp-{self.scene}")
 
     async def record(self, argv: list[str], cwd: str) -> list[str]:
@@ -83,7 +82,7 @@ class DrivesTheServer(TestCaseMixin):
             Path(project, "outputs").mkdir()
             argv = [*self.mcp_argv(), "-C", "outputs"]
             lines = asyncio.run(asyncio.wait_for(self.record(argv, project), budget))
-            Path(project, "outputs", "test.vdo").write_text("\n".join([f"scale-down {SCALE_BOX}", *lines, ""]))
+            Path(project, "outputs", "test.vdo").write_text("\n".join([f"downscale {DOWNSCALE}", *lines, ""]))
             reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
             self.assertEqual(reset.returncode, 0, reset.stderr)
             replayed = run_vncdo(self.server, "test.vdo", options=("-C", "outputs"), cwd=project)

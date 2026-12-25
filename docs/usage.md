@@ -179,13 +179,13 @@ Variables](vncdo.md#environment-variables) lists the others.
 ## Script for a Model
 
 A computer-use model sees a screenshot within its pixel budget and answers
-in that screenshot's coordinates. [`--scale-down auto`](vncdo.md#-scale-down)
-shrinks the session to fit 1920x1080, and every coordinate is then in the
+in that screenshot's coordinates. [`--downscale 1920x1080`](vncdo.md#-downscale)
+shrinks the session to fit that size, and every coordinate is then in the
 shrunk image's pixels. `vncdo` works at full size unless told otherwise,
 so set it in the environment, for every call:
 
 ```
-> export VNCDOTOOL_SCALE_DOWN=auto
+> export VNCDOTOOL_DOWNSCALE=1920x1080
 > mkdir outputs
 > vncdo -C outputs click 1 640 400
 > vncdo -C outputs type "Grace Hopper"
@@ -197,7 +197,7 @@ so set it in the environment, for every call:
 `expect` for each screen worth checking, and it replays with no model:
 
 ```
-scale-down auto
+downscale 1920x1080
 click 1 640 400
 stable 0.5
 type "Grace Hopper"
@@ -208,7 +208,7 @@ expect dialog.png
 > vncdo -C outputs test.vdo
 ```
 
-The [`scale-down`](commands.md#scale-down-autowxhn) line puts the replay in
+The [`downscale`](commands.md#downscale-wxhoff) line puts the replay in
 the same mode. The `move` before `capture` keeps the pointer out of the
 reference on servers that paint it in until the first pointer event, as
 [`--cursor`](vncdo.md#-cursor) explains. A script whose first command is an

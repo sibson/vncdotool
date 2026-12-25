@@ -20,7 +20,7 @@ past, and only the part of it a user has to act on.
 | `README.md` (also `docs/index.md`) | pitch, quick start, server support | what vncdotool is for, one `vncdo` and one `vncdo-mcp` example, the server support tiers, where to get help. It is the docs site's front page, so server support lives here. |
 | `install.md` | getting it installed | pip, the `[mcp]` extra, `uvx`, platform notes |
 | `usage.md` | task guide | worked examples by task: send keys, click, capture, wait for a screen, run and record scripts, script for a model. Links to the reference for every rule it relies on. |
-| `vncdo.md` | `vncdo` program reference | every option, the environment variables, server addresses, the exit-status table, `--json`, `--scale-down`, `--cursor`, encodings, TLS, `--dialect`, the no-terminal password rule |
+| `vncdo.md` | `vncdo` program reference | every option, the environment variables, server addresses, the exit-status table, `--json`, `--downscale`, `--cursor`, encodings, TLS, `--dialect`, the no-terminal password rule |
 | `commands.md` | command language reference | each command as written after `vncdo` or in a `.vdo` script, its arguments, and how it fails; how scripts are read |
 | `vnclog.md` | `vnclog` program reference | recording proxy options, `--capture-raw`, `--one-shot`, `--file-per-client` |
 | `vncdo-replay.md` | `vncdo-replay` program reference | server and client modes and their options |
@@ -65,8 +65,8 @@ left to the changelog.
   status, output formats.
 - `commands.md` covers what runs once connected. A `.vdo` script contains
   only commands, so `commands.md` is complete for a script author. The one
-  exception is `scale-down`, a command that sets a session mode: its entry
-  links to `--scale-down` in `vncdo.md`.
+  exception is `downscale`, a command that sets a session mode: its entry
+  links to `--downscale` in `vncdo.md`.
 - `usage.md` holds examples and the reasons a reader needs to choose between
   options ("use `stable` when you have no reference image"). It does not hold
   rules: a fuzz bound's meaning, a timeout's scope or an exit code goes in the
@@ -102,7 +102,7 @@ documented:
   connection;
 - pass the password in `VNCDOTOOL_PASSWORD`, not `-p`;
 - branch on the exit status's group;
-- use the same `--scale-down` on every call, or set it in the environment;
+- use the same `--downscale` on every call, or set it in the environment;
 - write the `.vdo` script as you go, and `move` before capturing a reference
   image.
 
@@ -119,7 +119,7 @@ checked against the version it replaces.
 
 `docs/snippets/` holds facts that two pages both need on the page itself:
 the server address forms (in `vncdo.md` and `library.md`) and the
-`--scale-down` rule (in `vncdo.md` and `mcp.md`). The exit-status table is
+`--downscale` rule (in `vncdo.md` and `mcp.md`). The exit-status table is
 not one: `mcp.md` links to it, since an MCP error result carries the name
 and never the code. A fragment included by only one page is folded back into that
 page. `mkdocs.yml` excludes `snippets/` from the build, so fragments do not

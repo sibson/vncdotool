@@ -143,13 +143,15 @@ position holds the slot too, so a caller that does not chain can lose it.
 
 `specs/expect-matching.md` and `specs/screen-stability.md` own the waits.
 
-**Scaling.** `--scale-down` changes the coordinates and images a caller
-sees. Every client scales: `scale_factor` is computed from `scale_down` and
-the current desktop size, and is 1 for a native session. A command that
-takes a position or region converts it to the server's pixels once, on entry;
-everything below it, `x` and `y` included, is in the server's pixels.
-`expectRegion` converts by its reference's factor, not the session's.
-`pointer` and a saved capture convert back.
+**Scaling.** `--downscale` changes the coordinates and images a caller
+sees. Every client scales: `scale_factor` is an exact `Fraction` computed from
+`downscale` and the current desktop size, and is 1 for a native session. A
+position is converted to the server's pixels once, on entry; everything
+below it, `x` and `y` included, is in the server's pixels, and `pointer`
+converts back. A region to capture or compare stays in the caller's pixels
+until `_renderDownscaled` crops and shrinks it, because its edges can fall
+inside a server pixel. `expectRegion` works at its reference's factor, not
+the session's.
 
 **Dialects.** `--dialect` changes the wire traffic for a server that departs
 from the protocol. One may be wanted on top of a client subclass the caller

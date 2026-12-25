@@ -40,6 +40,13 @@ is sent at (0, 0), the top-left corner, so give it a position.
 Double-click: press and release BUTTON twice with nothing between, at X,Y if
 given, as for `click`.
 
+## downscale WxH|off
+
+From this line on, work as `--downscale` does (see
+[`--downscale`](vncdo.md#-downscale)). A script written in that mode starts
+with it, so it replays with no flag. A size that differs from
+`--downscale`'s is a usage error.
+
 ## drag X Y
 
 Move the pointer from its [current position](#click-button-x-y) to X,Y in ten steps, whatever the distance, pausing 0.02 seconds after each, so a server sees a drag rather than a jump
@@ -195,13 +202,6 @@ region fails as for `rcapture`, exit 30.
 
 Waiting on a region is the way past a server that never goes quiet: exclude
 the clock or the animation, and the rest of the screen can settle.
-
-## scale-down auto|WxH|N
-
-From this line on, work as `--scale-down` does (see
-[`--scale-down`](vncdo.md#-scale-down)). A script written in that mode starts with it, so
-it replays with no flag. One that contradicts `--scale-down` is a usage
-error.
 
 ## scroll DIRECTION [N] \[X Y\]
 

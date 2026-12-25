@@ -176,7 +176,7 @@ class TestJSON(TestCase):
             whole, part = Path(tmp) / "whole.png", Path(tmp) / "part.png"
             result = run_vncdo(
                 TIGERVNC, "capture", str(whole), "rcapture", str(part), "8", "8", "32", "16",
-                options=("--json", "--scale-down", "128x128"),
+                options=("--json", "--downscale", "160x160"),
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             with Image.open(whole) as image:
@@ -184,9 +184,9 @@ class TestJSON(TestCase):
             with Image.open(part) as image:
                 part_size = image.size
         report = json.loads(result.stdout)
-        self.assertEqual(report["desktop"]["scale_factor"], 2)
+        self.assertEqual(report["desktop"]["scale_factor"], 1.6)
         self.assertEqual((report["desktop"]["width"], report["desktop"]["height"]), (256, 192))
-        self.assertEqual(whole_size, (128, 96))
+        self.assertEqual(whole_size, (160, 120))
         self.assertEqual(part_size, (32, 16))
         self.assertEqual(
             [(c["width"], c["height"]) for c in report["captures"]], [whole_size, part_size]
@@ -194,9 +194,9 @@ class TestJSON(TestCase):
 
     def test_a_scaled_script_replays_with_no_flag(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            capture = run_vncdo(TIGERVNC, "capture", "ref.png", options=("--scale-down", "2", "-C", tmp))
+            capture = run_vncdo(TIGERVNC, "capture", "ref.png", options=("--downscale", "160x160", "-C", tmp))
             self.assertEqual(capture.returncode, 0, capture.stderr)
-            Path(tmp, "test.vdo").write_text("scale-down 2\nexpect ref.png 10\n")
+            Path(tmp, "test.vdo").write_text("downscale 160x160\nexpect ref.png 10\n")
             replay = run_vncdo(TIGERVNC, "test.vdo", options=("-C", tmp))
             self.assertEqual(replay.returncode, 0, replay.stderr)
 
