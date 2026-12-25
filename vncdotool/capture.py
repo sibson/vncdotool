@@ -29,6 +29,7 @@ class Tap:
     def __init__(self, scrubber: HandshakeScrubber, name: str) -> None:
         self.name = name
         self.pending = bytearray()
+        self.recorded = bytearray()
         self._scrubber = scrubber
 
     def __repr__(self) -> str:
@@ -49,16 +50,18 @@ class _Want(NamedTuple):
 class HandshakeScrubber:
     """Tracks an RFB handshake across both directions of a proxied stream."""
 
-    def __init__(self, preserve_auth: bool = False) -> None:
+    def __init__(self, preserve_auth: bool = False, session_only: bool = False) -> None:
         self.s2c = Tap(self, "s2c")
         self.c2s = Tap(self, "c2s")
         self.preserve_auth = preserve_auth
+        self.session_only = session_only
         self.protocol_version: str | None = None
         self.negotiated_version: tuple[int, int] | None = None
         self.security_types: list[int] = []
         self.security_type: int | None = None
         self.unstrippable_auth: str | None = None
         self.abort_reason: str | None = None
+        self.shared: int | None = None
         self.width: int | None = None
         self.height: int | None = None
 
@@ -101,55 +104,43 @@ class HandshakeScrubber:
             return None
         return (self._want.tap.name, self._want.nbytes)
 
-    def _waiting_on(self, tap: Tap) -> _Want | None:
-        if self._gen is None or self._want is None or self._want.tap is not tap:
-            return None
-        return self._want
-
     def _feed(self, tap: Tap, data: bytes) -> bytes:
-        if not data:
-            return b""
+        tap.pending += data
 
-        buf = tap.pending
-
-        if self._waiting_on(tap) is None:
-            # Not watching this direction, so nothing pending here is a
-            # secret: flush it with the new data, unmodified.
-            buf += data
-            flushed = bytes(buf)
-            del buf[:]
-            return flushed
-
-        buf += data
-        out = bytearray()
-
-        while (want := self._waiting_on(tap)) is not None:
-            if len(buf) < want.nbytes:
-                break
-            chunk = bytes(buf[:want.nbytes])
-            del buf[:want.nbytes]
+        while (want := self._want) is not None and len(want.tap.pending) >= want.nbytes:
+            chunk = bytes(want.tap.pending[:want.nbytes])
+            del want.tap.pending[:want.nbytes]
             # Fail closed inside the auth exchange: a step that forgets to
             # call _record must drop the chunk, not leak it.
             fail_closed_default = b"" if self._in_auth and not self.preserve_auth else chunk
+            muted = self.session_only and self.shared is None
             self._recording = None
             self._advance(chunk)
+            if muted:
+                continue
             if self.preserve_auth:
-                out += chunk
+                want.tap.recorded += chunk
             else:
-                out += fail_closed_default if self._recording is None else self._recording
+                want.tap.recorded += fail_closed_default if self._recording is None else self._recording
 
-        # No longer watched, so flush rather than hold these back forever.
-        if buf and self._waiting_on(tap) is None:
-            out += buf
-            del buf[:]
+        for idle in (self.s2c, self.c2s):
+            if self._want is None or (self.shared is not None and self._want.tap is not idle):
+                if not self.session_only or self.shared is not None:
+                    idle.recorded += idle.pending
+                del idle.pending[:]
 
-        return bytes(out)
+        out = bytes(tap.recorded)
+        del tap.recorded[:]
+        return out
 
     def _flush(self, tap: Tap) -> bytes:
         """Bytes left buffered on `tap`; dropped while a partial handshake is still being rewritten."""
-        mid_rewrite = self._gen is not None and not self.preserve_auth
-        out = b"" if mid_rewrite and tap.pending else bytes(tap.pending)
+        mid_rewrite = self._want is not None and (self._in_auth or self._want.tap is tap)
+        if self.preserve_auth or not mid_rewrite:
+            tap.recorded += tap.pending
+        out = bytes(tap.recorded)
         del tap.pending[:]
+        del tap.recorded[:]
         return out
 
     def _run(self) -> Generator[_Want, bytes, None]:
@@ -241,7 +232,7 @@ class HandshakeScrubber:
                 return  # auth failed/too-many-tries; reason string not tracked
             self._record(pack("!I", 0) if negotiated >= (3, 8) else b"")
 
-        yield _Want(self.c2s, 1)  # ClientInit: shared flag
+        (self.shared,) = yield _Want(self.c2s, 1)
 
         # ServerInit: width(2) height(2) pixel-format(16) name-len(4).
         server_init = yield _Want(self.s2c, 24)

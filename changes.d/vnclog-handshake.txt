@@ -1,0 +1,8 @@
+[WARNING] `vnclog` follows the login from both sides of the session. A macOS login
+(security type 30) no longer puts bytes of the encrypted credentials in the script as
+keys, and an RFB 3.3 viewer can use a password without `--password-required`, which is
+now accepted and ignored. A login with a security type `vnclog` cannot follow records
+nothing and logs a warning, where it used to read the login as input. Python code that
+uses `loggingproxy.RFBServer` without `VNCLoggingClientProxy` must pass it the server's
+bytes with `serverDataReceived`; `VNCLoggingServerFactory.password_required` is gone,
+and setting it does nothing (@sibson)

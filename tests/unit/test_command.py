@@ -1400,6 +1400,9 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
         assert options.listen == 5910
         assert options.host == '1.2.3.4'
 
+    def test_password_required_is_still_accepted(self) -> None:
+        assert self.parse(['--password-required', '-s', '1.2.3.4', '-']).host == '1.2.3.4'
+
     def test_missing_output_is_a_usage_error(self) -> None:
         assert 'incorrect number of arguments' in self.usage_error([])
 
@@ -1462,7 +1465,7 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
 class TestVnclogListenAddress(unittest.TestCase):
     def test_build_proxy_listens_on_the_bind_address(self) -> None:
         options = argparse.Namespace(
-            host='127.0.0.1', port=5900, password_required=False, server='127.0.0.1',
+            host='127.0.0.1', port=5900, server='127.0.0.1',
             address_family=socket.AF_INET, listen=5902, bind='127.0.0.1',
         )
         with mock.patch('vncdotool.command.reactor') as reactor:
