@@ -1,6 +1,29 @@
 from __future__ import annotations
 
+from functools import lru_cache
+from itertools import product
+
 from .errors import DecodeError
+
+
+@lru_cache(maxsize=64)
+def index_tables(
+    palette: tuple[bytes, ...], bits: int
+) -> tuple[tuple[bytes, ...], tuple[bytes, ...] | None]:
+    """Each of the 256 bytes a packed-index row can hold, as its pixels.
+
+    The second table flags the same pixels, one byte apiece, where the index
+    behind one is undefined. It is None when the palette fills the index
+    space, where no byte can hold a bad index.
+    """
+    spare = (1 << bits) - len(palette)
+    per_byte = 8 // bits
+    pixels = palette + (bytes(len(palette[0])),) * spare
+    expanded = tuple(map(b"".join, product(pixels, repeat=per_byte)))
+    if not spare:
+        return expanded, None
+    flags = (b"\0",) * len(palette) + (b"\1",) * spare
+    return expanded, tuple(map(b"".join, product(flags, repeat=per_byte)))
 
 
 class RectBuffer:

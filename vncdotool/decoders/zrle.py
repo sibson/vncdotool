@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import zlib
-from functools import lru_cache
 from struct import unpack
-from typing import ClassVar, Generator, Optional, Tuple
+from typing import ClassVar, Generator, Tuple
 
 from ..const import Encoding
 from ..pixelformat import PixelFormat, cpixel_bytes, cpixel_offset
 from .base import PixelDecoder
-from .buffer import RectBuffer
+from .buffer import RectBuffer, index_tables
 from .errors import DecodeError
 
 TILE = 64
@@ -23,33 +22,6 @@ def _expand_cpixels(raw: bytes, count: int, cbytes: int, bypp: int, coffset: int
     for i in range(cbytes):
         out[coffset + i::bypp] = raw[i::cbytes]
     return bytes(out)
-
-
-@lru_cache(maxsize=64)
-def _index_tables(
-    palette: Tuple[bytes, ...], bits: int
-) -> Tuple[Tuple[bytes, ...], Optional[Tuple[bytes, ...]]]:
-    """Each of the 256 bytes a packed-index row can hold, as its pixels.
-
-    The second table flags the same pixels, one byte apiece, where the index
-    behind one is undefined. It is None when the palette fills the index
-    space, where no byte can hold a bad index.
-    """
-    per_byte = 8 // bits
-    mask = (1 << bits) - 1
-    size = len(palette)
-    blank = bytes(len(palette[0]))
-
-    expanded = []
-    undefined = []
-    for byte in range(256):
-        indices = [(byte >> (8 - bits - slot * bits)) & mask for slot in range(per_byte)]
-        expanded.append(b"".join(palette[i] if i < size else blank for i in indices))
-        undefined.append(bytes(1 if i >= size else 0 for i in indices))
-
-    if size == 1 << bits:
-        return tuple(expanded), None
-    return tuple(expanded), tuple(undefined)
 
 
 class ZRLEDecoder(PixelDecoder):
@@ -188,7 +160,7 @@ class ZRLEDecoder(PixelDecoder):
                     target.fill(tx, ty, tw, th, palette[0])
                 else:
                     bits = 1 if palette_size == 2 else (2 if palette_size <= 4 else 4)
-                    expanded, undefined = _index_tables(palette, bits)
+                    expanded, undefined = index_tables(palette, bits)
                     per_byte = 8 // bits
                     # RFC 6143 7.7.6: "padding bits are used to align each
                     # row to an exact number of bytes" -- so a row is its own

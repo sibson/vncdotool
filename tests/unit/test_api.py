@@ -1,3 +1,4 @@
+import threading
 import unittest
 from unittest import mock
 
@@ -12,10 +13,12 @@ class _Protocol:
 
     def __init__(self) -> None:
         self.pending: list[Deferred] = []
+        self.started = threading.Event()
 
     def slow(self) -> Deferred:
         d: Deferred = Deferred()
         self.pending.append(d)
+        self.started.set()
         return d
 
     def fast(self) -> str:
@@ -53,6 +56,21 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
         protocol.pending[0].callback(protocol)
 
         self.assertEqual(client.fast(), "fast")
+
+    def test_a_call_from_another_thread_waits_for_the_running_one(self) -> None:
+        protocol = _Protocol()
+        factory = _Factory(protocol)
+        patient = api.ThreadedVNCClientProxy(factory, timeout=5)  # type: ignore[arg-type]
+        thread = threading.Thread(target=patient.slow)
+        thread.start()
+        self.assertTrue(protocol.started.wait(5))
+
+        with self.assertRaises(TimeoutError):
+            self.proxy(factory).fast()
+
+        protocol.pending[0].callback(protocol)
+        thread.join(5)
+        self.assertEqual(patient.fast(), "fast")
 
     def test_a_call_returning_something_else_leaves_the_next_call_on_the_client(self) -> None:
         protocol = _Protocol()
