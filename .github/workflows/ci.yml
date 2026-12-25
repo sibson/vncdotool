@@ -300,10 +300,6 @@ jobs:
           done
           echo "published=true" >> "$GITHUB_OUTPUT"
 
-      - name: Build the fleet
-        if: steps.registry.outputs.published != 'true'
-        run: docker compose -f tests/servers/docker-compose.yml build
-
       - name: Log in to GHCR
         if: steps.registry.outputs.published != 'true'
         uses: docker/login-action@v4
@@ -312,14 +308,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish the fleet images
+      - name: Build and publish the fleet images
         if: steps.registry.outputs.published != 'true'
+        working-directory: tests/servers
         run: |
-          docker compose -f tests/servers/docker-compose.yml push
+          docker buildx bake --allow=fs.read=.. \
+            --set '*.output=type=image,push=true,compression=zstd,force-compression=true' \
+            $(docker compose config --services)
           {
             echo "Published \`$FLEET_TAG\`:"
             echo
-            docker compose -f tests/servers/docker-compose.yml config --images | sort -u | sed 's/^/- /'
+            docker compose config --images | sort -u | sed 's/^/- /'
           } >> "$GITHUB_STEP_SUMMARY"
 
   coverage:
