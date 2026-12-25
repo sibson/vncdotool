@@ -168,6 +168,24 @@ written. The packages have to be public for the anonymous pull to work; a privat
 costs a build every run. A tag also maps to one set of apt packages
 forever, so Debian updates only arrive when that tree changes.
 
+Unpacking the base layer, which every image shares, is most of the pull.
+Three things keep the fetch short:
+
+- `publish-fleet` compresses layers with zstd. `docker compose push` only
+  writes gzip, so it builds and pushes with `docker buildx bake`. Bake
+  resolves the build contexts against the current directory rather than the
+  compose file, so it runs in `tests/servers`.
+- The `base` stage deletes LLVM, Z3 and Mesa's drivers in the `RUN` that
+  installs them. `x11-utils` and the X servers depend on them through
+  `libgl1`, but no server in the fleet renders with OpenGL. With
+  zstd, that takes the whole fleet from 213 MB compressed to 146 MB.
+- The health checks set `--start-interval`, which needs Docker Engine 25 or
+  newer. At the default, the first check runs after 5 s, and `up --wait`
+  waits for it.
+
+First pull on a fresh runner, median of three, from a registry on the runner:
+19 s before, 12 s with zstd, 6 s with zstd and the smaller base.
+
 Rejected: `type=gha` layer caching. Measured on this fleet, every
 configuration came out slower than the plain `docker compose --build`
 it replaced (68–106 s against ~50 s). Two costs sink it. `docker buildx`

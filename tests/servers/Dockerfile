@@ -10,7 +10,6 @@
 FROM debian:bookworm-slim AS base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        x11-apps \
         x11-utils \
         xauth \
         procps \
@@ -18,7 +17,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 \
         python3-xlib \
         python3-pil \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+        /usr/lib/*-linux-gnu/libLLVM-*.so* \
+        /usr/lib/*-linux-gnu/libz3.so* \
+        /usr/lib/*-linux-gnu/dri
 
 # The build context root, tests/, has no __init__.py of its own to COPY.
 RUN mkdir -p /tests && printf '"""Test suite package for vncdotool."""\n' > /tests/__init__.py
@@ -41,7 +43,7 @@ EXPOSE 5900
 # refuses every later session. Speaking more of the protocol first does not
 # help -- measured against TigerVNC 1.12.0, a bare connect, a version
 # exchange and a version-plus-security-types exchange trip it identically.
-HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --retries=30 \
+HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --start-interval=500ms --retries=30 \
     CMD ss -H -ltn 'sport = :5900' | grep -q .
 
 
@@ -62,7 +64,7 @@ RUN chmod +x /entrypoint.sh
 
 # `pgrep -f` searches the health check's own `sh -c` command line. An
 # unbracketed pattern matches that, and passes with the player dead.
-HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --retries=30 \
+HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --start-interval=500ms --retries=30 \
     CMD ss -H -ltn 'sport = :5900' | grep -q . && pgrep -f "[s]cene_player" >/dev/null
 
 ENTRYPOINT ["/entrypoint.sh"]
@@ -82,7 +84,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY servers/x11vnc-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
-HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --retries=30 \
+HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --start-interval=500ms --retries=30 \
     CMD ss -H -ltn 'sport = :5900' | grep -q . \
         && pgrep -f "[x]ev -root" >/dev/null \
         && pgrep -f "[s]cene_player" >/dev/null
@@ -181,7 +183,7 @@ RUN chmod +x /entrypoint.sh /usr/local/bin/selenoid-stub-webdriver.py
 
 # 5900 here is only the Xvnc behind the bridge, so the base healthcheck would
 # pass before Selenoid is listening on 4444.
-HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --retries=30 \
+HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --start-interval=500ms --retries=30 \
     CMD ss -H -ltn 'sport = :4444' | grep -q . \
         && ss -H -ltn 'sport = :5900' | grep -q . \
         && pgrep -f "[s]cene_player" >/dev/null
@@ -209,7 +211,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY servers/kasmvnc-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
-HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --retries=30 \
+HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --start-interval=500ms --retries=30 \
     CMD ss -H -ltn 'sport = :5900' | grep -q . && pgrep -f "[s]cene_player" >/dev/null
 
 ENTRYPOINT ["/entrypoint.sh"]
@@ -255,7 +257,7 @@ COPY --from=evals webapp/app.py /webapp/app.py
 COPY --from=evals desktop/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
-HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --retries=30 \
+HEALTHCHECK --interval=2s --timeout=2s --start-period=5s --start-interval=500ms --retries=30 \
     CMD ss -H -ltn 'sport = :5900' | grep -q . && ss -H -ltn 'sport = :8000' | grep -q . && pgrep -f "[f]irefox-esr" >/dev/null
 
 ENTRYPOINT ["/entrypoint.sh"]
