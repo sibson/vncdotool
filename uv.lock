@@ -1675,16 +1675,16 @@ wheels = [
 
 [[package]]
 name = "mypy-zope"
-version = "1.0.18"
+version = "1.0.19"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "mypy" },
     { name = "zope-interface" },
     { name = "zope-schema" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/32/5d/da27b8b65a0bdf3921292badc92c4266ba1be05dbdbe5f58cda7cd4aa21e/mypy_zope-1.0.18.tar.gz", hash = "sha256:7aa6399c1da98d1aaad2d0c5551c33adfbe0cb059b3e3db957891270822ed06a", size = 35786, upload-time = "2026-12-09T20:40:04.935Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b3/a6/261e8d5205e77477dde5bb78db779942b13cae7e31fc64af4a0157733c3f/mypy_zope-1.0.19.tar.gz", hash = "sha256:77e11501a75e81013fa9f12e3a2e4a81413dcd064a40dd8efb959612edf367aa", size = 36109, upload-time = "2026-12-10T09:14:08.671Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/63/ee/ec80e9a03ec7c2d524a01e881d8cd7deb2d8aa305cda458e3a42baf2bebd/mypy_zope-1.0.18-py3-none-any.whl", hash = "sha256:1a10ef5c17f1ff852430a98a240c81ef509c8d96c751c17ef94032b18b8f74a8", size = 32994, upload-time = "2026-12-09T20:40:03.624Z" },
+    { url = "https://files.pythonhosted.org/packages/50/ea/dad5e17e41c565e647d12beaa83f75e38859dce602b3c0f35ceaf82630fc/mypy_zope-1.0.19-py3-none-any.whl", hash = "sha256:f3a40f768a4ae0e98972cf4b703b8fc89646131146d817d35b189b41edaa3fc8", size = 32994, upload-time = "2026-12-10T09:14:06.03Z" },
 ]
 
 [[package]]
