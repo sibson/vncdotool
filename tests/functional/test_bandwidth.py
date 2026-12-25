@@ -9,11 +9,10 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
-from unittest import TestCase
 
 from tests.goldens import scenes
 
-from .utils import HOST, TIGERVNC, awaiting, capture_through_vnclog, port_open, run_vncdo
+from .utils import TIGERVNC, FleetTestCase, awaiting, capture_through_vnclog, run_vncdo
 
 PROXY_PORT = 5998
 
@@ -21,10 +20,8 @@ FLAT = "s"
 DENSE = "d"
 
 
-class TestBandwidth(TestCase):
-    def setUp(self) -> None:
-        if not port_open(HOST, TIGERVNC.port):
-            self.fail(f"{TIGERVNC.name} is not listening on {TIGERVNC.port}; {TIGERVNC.how_to_start}")
+class TestBandwidth(FleetTestCase):
+    server = TIGERVNC
 
     def _show(self, scene: str) -> None:
         # The scene the sizes are compared over has to be on screen before

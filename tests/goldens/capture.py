@@ -7,11 +7,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import select
 import shutil
 import subprocess
 import tempfile
-import time
 import zipfile
 from pathlib import Path
 
@@ -21,8 +19,7 @@ from tests.functional.utils import (
     HOST,
     SCENE_SERVERS,
     VNCDO,
-    VNCLOG,
-    VNCServer,
+    start_vnclog,
     vnclog_can_reach,
 )
 from tests.goldens import distill, scenes
@@ -32,7 +29,6 @@ from vncdotool.command import LOSSY_BLUR
 FIXTURE_ROOT = Path(__file__).resolve().parent.parent / "unit" / "fixtures" / "goldens"
 SCENE_VDO = Path(__file__).resolve().parent / "scene.vdo"
 PROXY_PORT = 5999
-PROXY_STARTUP_DEADLINE = 10.0
 CAPTURE_DEADLINE = 60.0
 SCENE_DEADLINE = 30.0
 
@@ -42,27 +38,6 @@ JPEG_FUZZ_MARGIN = 4
 PROXYABLE = {
     server.name: server for server in SCENE_SERVERS if vnclog_can_reach(server)
 }
-
-
-def _start_vnclog(archive: Path, server: VNCServer) -> subprocess.Popen:
-    proxy = subprocess.Popen(
-        [VNCLOG, "-s", f"{HOST}::{server.port}", "--listen", str(PROXY_PORT),
-         "--capture-raw", str(archive)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
-    )
-    deadline = time.monotonic() + PROXY_STARTUP_DEADLINE
-    ready = False
-    while time.monotonic() < deadline and not ready:
-        if proxy.poll() is not None:
-            break
-        rlist, _, _ = select.select([proxy.stderr], [], [], 0.2)
-        if rlist and "accepting connections" in proxy.stderr.readline():
-            ready = True
-    if not ready:
-        proxy.kill()
-        proxy.wait(timeout=PROXY_STARTUP_DEADLINE)
-        raise SystemExit(f"vnclog never listened on {PROXY_PORT}")
-    return proxy
 
 
 def _measured_fuzz(steps: list[distill.Step]) -> int:
@@ -111,7 +86,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "capture.zip"
-        proxy = _start_vnclog(archive, server)
+        proxy = start_vnclog(server, PROXY_PORT, "--capture-raw", str(archive))
 
         # scene.vdo waits on `expect scenes/<key>.png`, named relative to
         # itself, so the driver runs from the directory holding both.

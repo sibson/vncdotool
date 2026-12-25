@@ -58,8 +58,8 @@ def capture(server: VNCServer, directory: Path) -> Capture:
 
     path = directory / f"{server.name}.png"
     try:
-        with probe_context(server) as env:
-            capture_screenshot(server, path, env=env)
+        with probe_context(server):
+            capture_screenshot(server, path)
     except Exception as exc:  # noqa: BLE001 - diagnostics must not fail the build
         return Capture(server, None, f"failed, {exc}")
 

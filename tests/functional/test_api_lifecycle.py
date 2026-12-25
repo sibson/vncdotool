@@ -29,7 +29,14 @@ from twisted.python import threadable
 
 from vncdotool import api
 
-from .utils import HOST, LIBVNCSERVER_EXAMPLE as LIBVNC, SUBPROCESS_TIMEOUT_HEADROOM, connect, port_open
+from .utils import (
+    HOST,
+    LIBVNCSERVER_EXAMPLE as LIBVNC,
+    SUBPROCESS_TIMEOUT_HEADROOM,
+    connect,
+    port_open,
+    unreachable_message,
+)
 
 # Same headroom the subprocess grid adds: the bare 5s server budget was
 # observed to flake under load.
@@ -49,10 +56,7 @@ REACTOR_CALL_TIMEOUT = 2.0
 
 def setUpModule() -> None:
     if not port_open(HOST, LIBVNC.port):
-        raise RuntimeError(
-            f"libvncserver-example not reachable on {HOST}:{LIBVNC.port} -- "
-            "start the servers first with `make servers-up`"
-        )
+        raise RuntimeError(unreachable_message(LIBVNC))
     with connect(LIBVNC, timeout=HAPPY_TIMEOUT) as client:
         client.refreshScreen()
 
