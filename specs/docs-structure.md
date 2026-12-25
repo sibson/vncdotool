@@ -18,13 +18,13 @@ past, and only the part of it a user has to act on.
 | Page | Job | Holds |
 |---|---|---|
 | `README.md` (also `docs/index.md`) | pitch, quick start, server support | what vncdotool is for, one `vncdo` and one `vncdo-mcp` example, the server support tiers, where to get help. It is the docs site's front page, so server support lives here. |
-| `install.md` | getting it installed | pip, the `[mcp]` extra, `uvx`, platform notes |
+| `install.md` | getting it installed | pip, platform notes |
 | `usage.md` | task guide | worked examples by task: send keys, click, capture, wait for a screen, run and record scripts, script for a model. Links to the reference for every rule it relies on. |
 | `vncdo.md` | `vncdo` program reference | every option, the environment variables, server addresses, the exit-status table, `--json`, `--scale-down`, `--cursor`, encodings, TLS, `--dialect`, the no-terminal password rule |
 | `commands.md` | command language reference | each command as written after `vncdo` or in a `.vdo` script, its arguments, and how it fails; how scripts are read |
 | `vnclog.md` | `vnclog` program reference | recording proxy options, `--capture-raw`, `--one-shot`, `--file-per-client` |
 | `vncdo-replay.md` | `vncdo-replay` program reference | server and client modes and their options |
-| `mcp.md` | `vncdo-mcp` guide and reference | configuration, tools, errors, leaving a script behind; links to `vncdo.md` for the options and rules it shares |
+| `mcp.md` | `vncdo-mcp` guide and reference | the `[mcp]` extra and `uvx`, configuration, tools, errors, leaving a script behind; links to `vncdo.md` for the options and rules it shares |
 | `capture.md` | task guide: a capture for a bug report | the steps, what the archive holds and strips; links to `vnclog.md` and `vncdo-replay.md` for flags |
 | `library.md` | task guide for Python callers | `api.connect`, the one-thread rule, waits and timeouts from Python |
 | `api.md` | generated API reference | mkdocstrings output, nothing hand-written |
@@ -48,9 +48,10 @@ ends "see Upgrading"; the heading holds what to do, with an example where the
 fix is not a one-word rename. The fragment carries no URL: a changelog line
 is read in a terminal and a release note as often as on the site, and the
 page's headings follow the changelog's wording closely enough to find by
-eye. A removed option stays registered with its help
+eye. A removed `vncdo` option stays registered with its help
 suppressed and exits 2 with that heading's URL, so a script using it learns
-where to look rather than getting argparse's generic error.
+where to look rather than getting argparse's generic error. `vnclog
+--forever` does not, and gets the generic one.
 Headings are plain text, so their anchors stay stable when the section
 around them is renamed at release.
 

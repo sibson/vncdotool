@@ -1,8 +1,7 @@
 # Screen Stability Design
 
-Status: built. Sibling of the `expect` matching design; this is the "Not in
-scope" item from it: blocking until the screen stops changing, with no
-reference image.
+Blocking until the screen stops changing, with no reference image. Sibling of
+[expect-matching.md](expect-matching.md), which waits for one.
 
 ## Problem
 
@@ -196,9 +195,10 @@ motivating case is an agent that believes it. Fail loudly; the recovery is
     VNCDoToolClient.stableRegion(seconds, x, y, w, h, fuzz=None, blur=None, timeout=None) -> Deferred
 
 They fail with `TimeoutError` at `seconds + timeout`; `None`, the default,
-waits forever. A caller through `api.connect()` can also rely on the proxy's
-`timeout`, which cancels the watch, but that bound covers the whole call
-rather than the time past `seconds`.
+takes `VNCDoToolFactory.server_timeout`, which waits forever unless set. A
+caller through `api.connect()` can also rely on the proxy's `timeout`, which
+cancels the watch, but that bound covers the whole call rather than the time
+past `seconds`.
 
 Beside `expectScreen`/`expectRegion`, with the same `_blur` but a `_stableFuzz`
 that defaults to 0. `stableRegion` calls `_requireOnScreen`,
@@ -251,8 +251,6 @@ wait at all reads the right scene every time — `capture` already blocks for a
 whole-screen update. Proving the settling behaviour end to end needs a fixture
 that animates and then stops, which the scene player is not. The two scene
 tests in the suite are therefore smoke over a live server, and say so.
-
-`CHANGELOG.md` gets an entry under `(UNRELEASED)`.
 
 ## Open questions
 

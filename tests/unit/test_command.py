@@ -114,12 +114,7 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_click(self) -> None:
         self.call_build_commands_list('click 1')
-        self.assertCalled(self.client.mousePress, 1, timeout=None)
-
-    def test_pointer_commands_wait_no_longer_than_the_timeout(self) -> None:
-        self.call_build_commands_list('click 1 scroll down drag 5 6', timeout=7)
-        bounded = {c.args[0] for c in self.deferred.addCallback.call_args_list if c.kwargs == {'timeout': 7}}
-        self.assertEqual(bounded, {self.client.mousePress, self.client.mouseScroll, self.client.mouseDrag})
+        self.assertCalled(self.client.mousePress, 1)
 
     def test_click_missing(self) -> None:
         pass
@@ -293,25 +288,25 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_expect(self) -> None:
         self.call_build_commands_list('expect foo.png 10')
-        self.assertCalled(self.client.expectScreen, 'foo.png', 10, timeout=None)
+        self.assertCalled(self.client.expectScreen, 'foo.png', 10)
 
     def test_expect_without_a_fuzz(self) -> None:
         self.call_build_commands_list('expect foo.png')
-        self.assertCalled(self.client.expectScreen, 'foo.png', None, timeout=None)
+        self.assertCalled(self.client.expectScreen, 'foo.png', None)
 
     def test_expect_without_a_fuzz_before_another_command(self) -> None:
         self.call_build_commands_list('expect foo.png key enter')
         call = self.factory.deferred.addCallback
-        call.assert_any_call(self.client.expectScreen, 'foo.png', None, timeout=None)
+        call.assert_any_call(self.client.expectScreen, 'foo.png', None)
         call.assert_any_call(self.client.keyPress, 'enter')
 
     def test_rexpect(self) -> None:
         self.call_build_commands_list('rexpect foo.png 10 20 30')
-        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, 30, timeout=None)
+        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, 30)
 
     def test_rexpect_without_a_fuzz(self) -> None:
         self.call_build_commands_list('rexpect foo.png 10 20')
-        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, None, timeout=None)
+        self.assertCalled(self.client.expectRegion, 'foo.png', 10, 20, None)
 
     def test_expect_rejects_a_fractional_fuzz(self) -> None:
         with self.assertRaises(command.CommandParseError):
@@ -325,37 +320,25 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_stable(self) -> None:
         self.call_build_commands_list('stable 1.5 10')
-        self.assertCalled(self.client.stableScreen, 1.5, 10, timeout=None)
+        self.assertCalled(self.client.stableScreen, 1.5, 10)
 
     def test_stable_without_a_fuzz(self) -> None:
         self.call_build_commands_list('stable 1.5')
-        self.assertCalled(self.client.stableScreen, 1.5, None, timeout=None)
+        self.assertCalled(self.client.stableScreen, 1.5, None)
 
     def test_stable_without_a_fuzz_before_another_command(self) -> None:
         self.call_build_commands_list('stable 1.5 key enter')
         call = self.factory.deferred.addCallback
-        call.assert_any_call(self.client.stableScreen, 1.5, None, timeout=None)
+        call.assert_any_call(self.client.stableScreen, 1.5, None)
         call.assert_any_call(self.client.keyPress, 'enter')
 
     def test_rstable(self) -> None:
         self.call_build_commands_list('rstable 1.5 100 200 400 250 10')
-        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, 10, timeout=None)
+        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, 10)
 
     def test_rstable_without_a_fuzz(self) -> None:
         self.call_build_commands_list('rstable 1.5 100 200 400 250')
-        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, None, timeout=None)
-
-    def test_stable_hands_its_timeout_to_the_watch(self) -> None:
-        self.call_build_commands_list('stable 1.5', timeout=60)
-        self.assertCalled(self.client.stableScreen, 1.5, None, timeout=60)
-
-    def test_rstable_hands_its_timeout_to_the_watch(self) -> None:
-        self.call_build_commands_list('rstable 1.5 100 200 400 250', timeout=60)
-        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, None, timeout=60)
-
-    def test_a_zero_timeout_leaves_the_watch_unbounded(self) -> None:
-        self.call_build_commands_list('stable 1.5', timeout=0)
-        self.assertCalled(self.client.stableScreen, 1.5, None, timeout=None)
+        self.assertCalled(self.client.stableRegion, 1.5, 100, 200, 400, 250, None)
 
     def test_stable_rejects_a_fuzz_off_the_scale(self) -> None:
         with self.assertRaises(command.CommandParseError):
@@ -380,7 +363,7 @@ class TestBuildCommandList(unittest.TestCase):
         for key in 'username':
             call.assert_any_call(self.client.keyPress, key)
 
-        call.assert_any_call(self.client.expectScreen, 'password.png', 0, timeout=None)
+        call.assert_any_call(self.client.expectScreen, 'password.png', 0)
 
     def test_pause(self) -> None:
         self.call_build_commands_list('pause 0.3')
@@ -396,25 +379,25 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_mousedown(self) -> None:
         self.call_build_commands_list('mousedown 1')
-        self.assertCalled(self.client.mouseDown, 1, timeout=None)
+        self.assertCalled(self.client.mouseDown, 1)
 
         self.call_build_commands_list('mdown 2')
-        self.assertCalled(self.client.mouseDown, 2, timeout=None)
+        self.assertCalled(self.client.mouseDown, 2)
 
     def test_mouseup(self) -> None:
         self.call_build_commands_list('mouseup 1')
-        self.assertCalled(self.client.mouseUp, 1, timeout=None)
+        self.assertCalled(self.client.mouseUp, 1)
 
         self.call_build_commands_list('mup 2')
-        self.assertCalled(self.client.mouseUp, 2, timeout=None)
+        self.assertCalled(self.client.mouseUp, 2)
 
     def test_drag(self) -> None:
         self.call_build_commands_list('drag 100 200')
-        self.assertCalled(self.client.mouseDrag, 100, 200, timeout=None)
+        self.assertCalled(self.client.mouseDrag, 100, 200)
 
     def test_resize(self) -> None:
         self.call_build_commands_list('resize 800 600')
-        self.assertCalled(self.client.resizeScreen, 800, 600, timeout=None)
+        self.assertCalled(self.client.resizeScreen, 800, 600)
 
     def test_drag_rejects_a_prefix_of_itself(self) -> None:
         with self.assertRaises(command.CommandParseError):
@@ -1357,8 +1340,7 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_flags_default_off(self) -> None:
         options, args = self.parse(['key', 'a'])
         assert not options.force_caps
-        assert not options.localcursor
-        assert not options.nocursor
+        assert options.cursor is None
         assert not options.disable_desktop_resizing
 
     def test_no_command_is_a_usage_error(self) -> None:
@@ -1562,52 +1544,45 @@ class TestVncdoReplayArgumentParsing(CLIParsingTestCase):
         assert 'takes no commands' in self.usage_error(['--server', 'capture.zip', 'key', 'a'])
 
 
-class TestResolveCursorMode(unittest.TestCase):
-    """--cursor and the two flags it replaced, which stay accepted."""
+class TestVncdoCursorOptions(CLIParsingTestCase):
 
-    def resolve(self, cursor=None, localcursor=False, nocursor=False):
-        options = argparse.Namespace(
-            cursor=cursor, localcursor=localcursor, nocursor=nocursor
-        )
-        return command.resolve_cursor_mode(argparse.ArgumentParser(), options)
+    def setUp(self) -> None:
+        super().setUp()
+        self.connect = self.patch('vncdotool.command.factory_connect')
 
-    def usage_error(self, **kwargs) -> str:
-        stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
-            with self.assertRaises(SystemExit):
-                self.resolve(**kwargs)
-        return stderr.getvalue()
+    def cursor(self, *options):
+        with self.assertRaises(SystemExit):
+            command.vncdo([*options, 'key', 'a'])
+        return self.connect.call_args.args[0].cursor
+
+    def assertExclusive(self, *options) -> None:
+        assert 'not allowed with' in self.assertUsageError(lambda: command.vncdo([*options, 'key', 'a']))
 
     def test_the_default_omits_the_pointer(self) -> None:
-        assert self.resolve() is CursorMode.OMIT
+        assert self.cursor() is CursorMode.OMIT
 
     def test_each_mode_survives(self) -> None:
         for mode in CursorMode:
-            assert self.resolve(cursor=mode) is mode
+            assert self.cursor('--cursor', str(mode)) is mode
 
     def test_localcursor_still_means_local(self) -> None:
-        assert self.resolve(localcursor=True) is CursorMode.LOCAL
+        assert self.cursor('--localcursor') is CursorMode.LOCAL
 
     def test_nocursor_still_means_none(self) -> None:
-        assert self.resolve(nocursor=True) is CursorMode.OMIT
+        assert self.cursor('--nocursor') is CursorMode.OMIT
 
-    def test_an_alias_agreeing_with_cursor_is_accepted(self) -> None:
-        assert self.resolve(cursor=CursorMode.LOCAL, localcursor=True) is CursorMode.LOCAL
+    def test_the_same_option_may_be_repeated(self) -> None:
+        assert self.cursor('--nocursor', '--nocursor') is CursorMode.OMIT
+        assert self.cursor('--cursor', 'local', '--cursor', 'server') is CursorMode.SERVER
+
+    def test_an_alias_agreeing_with_cursor_is_a_usage_error(self) -> None:
+        self.assertExclusive('--cursor', 'local', '--localcursor')
 
     def test_the_two_aliases_cannot_both_be_given(self) -> None:
-        assert 'contradict' in self.usage_error(localcursor=True, nocursor=True)
+        self.assertExclusive('--localcursor', '--nocursor')
 
-    def test_an_alias_contradicting_cursor_is_a_usage_error(self) -> None:
-        error = self.usage_error(cursor=CursorMode.SERVER, localcursor=True)
-        assert '--cursor server contradicts --localcursor' in error
-
-    def test_an_alias_contradicting_explicit_cursor_none_is_a_usage_error(self) -> None:
-        """--cursor none looks like the default (OMIT) but was still typed --
-        an alias disagreeing with it must error like any other contradiction,
-        not be mistaken for --cursor never having been given at all.
-        """
-        error = self.usage_error(cursor=CursorMode.OMIT, localcursor=True)
-        assert '--cursor none contradicts --localcursor' in error
+    def test_an_explicit_cursor_none_is_not_mistaken_for_the_default(self) -> None:
+        self.assertExclusive('--cursor', 'none', '--localcursor')
 
 
 def scaled_cli_client(scale_down: int | tuple[int, int]) -> command.VNCDoToolClient:
@@ -1790,71 +1765,45 @@ class ClockReactor(Clock):
         pass
 
 
+@mock.patch('vncdotool.command.factory_connect')
 class TestPerWaitTimeout(unittest.TestCase):
 
     def setUp(self) -> None:
         self.reactor = ClockReactor()
-        patcher = mock.patch('vncdotool.command.reactor', self.reactor)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.stderr = io.StringIO()
-        redirect = contextlib.redirect_stderr(self.stderr)
-        redirect.__enter__()
-        self.addCleanup(redirect.__exit__, None, None, None)
-        self.factory = command.VNCDoCLIFactory()
-        self.client = mock.Mock()
-        self.waits: list[Deferred] = []
-        self.timeouts: dict[str, object] = {}
+        for target in ('vncdotool.command.reactor', 'vncdotool.client.reactor'):
+            self.enterContext(mock.patch(target, self.reactor))
+        self.stderr = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
 
-    def pending(self, name):
-        def wait(*args, **kwargs) -> Deferred:
-            self.timeouts[name] = kwargs.get('timeout', 'unbounded')
-            d: Deferred = Deferred()
-            self.waits.append(d)
-            return d
-        return wait
+    def run_for(self, seconds, timeout, args):
+        options = mock.Mock(
+            verbose=False, delay=None, warp=1.0, timeout=timeout, scale_down=None, workdir=None,
+            report=command.Report(),
+        )
+        factory = command.build_tool(options, args)
+        client = factory.buildProtocol(None)
+        client.transport = mock.Mock()
+        client.width, client.height = 800, 600
+        client.vncConnectionMade()
+        self.reactor.advance(seconds)
+        return factory
 
-    def build(self, args, timeout=60) -> None:
-        waits = ('expectScreen', 'expectRegion', 'stableScreen', 'stableRegion',
-                 'resizeScreen', 'captureScreen', 'captureRegion', 'pause')
-        self.factory = command.VNCDoCLIFactory()
-        with contextlib.ExitStack() as stack:
-            for name in waits:
-                stack.enter_context(mock.patch.object(command.VNCDoToolClient, name, self.pending(name)))
-            command.build_command_list(self.factory, args, timeout=timeout)
-        self.factory.deferred.addErrback(self.factory.error)
-        self.factory.deferred.callback(self.client)
+    def test_a_wait_that_times_out_exits_timeout_naming_the_step(self, connect) -> None:
+        factory = self.run_for(60, 60, ['capture', 'login.png'])
 
-    def test_every_wait_on_the_server_is_handed_the_timeout(self) -> None:
-        for args, name in (
-            (['expect', 'a.png'], 'expectScreen'),
-            (['rexpect', 'a.png', '1', '2'], 'expectRegion'),
-            (['stable', '1'], 'stableScreen'),
-            (['rstable', '1', '1', '2', '3', '4'], 'stableRegion'),
-            (['resize', '800', '600'], 'resizeScreen'),
-            (['capture', 'a.png'], 'captureScreen'),
-            (['rcapture', 'a.png', '1', '2', '3', '4'], 'captureRegion'),
-        ):
-            self.build(args)
-            assert self.timeouts[name] == 60, name
+        assert factory.exit_status == command.ExitStatus.TIMEOUT
+        assert 'capture login.png: no screen update within 60s' in self.stderr.getvalue()
 
-    def test_a_wait_that_times_out_exits_timeout_naming_the_step(self) -> None:
-        self.build(['expect', 'login.png'])
+    def test_a_pause_is_not_bounded(self, connect) -> None:
+        factory = self.run_for(119, 60, ['pause', '120'])
+        assert factory.exit_status is None
 
-        self.waits[0].errback(TimeoutError('expect login.png: no match within 60s'))
+        self.reactor.advance(1)
+        assert factory.exit_status == command.ExitStatus.SUCCESS
 
-        assert self.factory.exit_status == command.ExitStatus.TIMEOUT
-        assert 'expect login.png: no match within 60s' in self.stderr.getvalue()
+    def test_a_zero_timeout_bounds_nothing(self, connect) -> None:
+        factory = self.run_for(100000, 0, ['capture', 'login.png'])
 
-    def test_a_pause_is_not_bounded(self) -> None:
-        self.build(['pause', '120'])
-
-        assert self.timeouts['pause'] == 'unbounded'
-
-    def test_a_zero_timeout_bounds_nothing(self) -> None:
-        self.build(['expect', 'login.png'], timeout=0)
-
-        assert self.timeouts['expectScreen'] is None
+        assert factory.exit_status is None
 
 
 @mock.patch('vncdotool.command.factory_connect')

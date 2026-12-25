@@ -115,8 +115,9 @@ holds nothing between connections. What crosses into the client:
 `sendPassword` is published and may run after the handler that read the
 challenge has returned; nothing reachable from the client can see a
 handler's locals. `vncRequestPassword`, `sendPassword`,
-`requestCredentials` and `vncAuthFailed` are documented override points in
-`docs/library.md`, so their signatures and timing are part of the contract.
+`requestCredentials` and `vncAuthFailed` are public methods subclasses
+override (`docs/upgrading.md` covers `requestCredentials`), so their signatures
+and timing are part of the contract.
 
 ## VeNCrypt
 

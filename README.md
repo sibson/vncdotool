@@ -15,7 +15,7 @@ hypervisor consoles, hardware devices.
 - Screenshots hold what the server drew, without the mouse pointer.
 - An MCP server, `vncdo-mcp`, gives an agent one session that stays open.
 - A session can be saved as a `.vdo` script and replayed in CI.
-- Every change is tested against the servers under
+- Tested in CI against the servers listed as supported under
   [Server Support](#server-support);
   please report any problems you have.
 

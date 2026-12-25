@@ -413,13 +413,11 @@ def build_command_list(
     args: list[str],
     delay: float | None = None,
     warp: float = 1.0,
-    timeout: float | None = None,
     report: Report = Report(),
     secrets: Secrets | None = None,
 ) -> None:
     client = factory.protocol
     secrets = secrets or Secrets()
-    bound = timeout or None
 
     if delay:
         delay = float(delay) / 1000.0
@@ -452,12 +450,12 @@ def build_command_list(
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
             for action in BUTTON_ACTIONS[cmd]:
-                factory.deferred.addCallback(action, button, timeout=bound)
+                factory.deferred.addCallback(action, button)
         elif cmd == "scroll":
             direction, amount, position = _parse_scroll(args)
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
-            factory.deferred.addCallback(client.mouseScroll, direction, amount, timeout=bound)
+            factory.deferred.addCallback(client.mouseScroll, direction, amount)
         elif cmd == "scale-down":
             scale_down = _parse_scale_down_command(args.pop(0) if args else "", client)
             if not issubclass(client, VNCDoToolScaledClient):
@@ -490,15 +488,11 @@ def build_command_list(
                 raise CommandParseError(
                     f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
                 )
-            factory.deferred.addCallback(
-                client.captureScreen, filename, timeout=bound
-            )
+            factory.deferred.addCallback(client.captureScreen, filename)
             factory.deferred.addCallback(report.captured, filename)
         elif cmd == "expect":
             filename = args.pop(0)
-            factory.deferred.addCallback(
-                client.expectScreen, filename, _trailing_fuzz(args), timeout=bound
-            )
+            factory.deferred.addCallback(client.expectScreen, filename, _trailing_fuzz(args))
         elif cmd == "rcapture":
             filename = args.pop(0)
             x = int(args.pop(0))
@@ -510,38 +504,32 @@ def build_command_list(
                 raise CommandParseError(
                     f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
                 )
-            factory.deferred.addCallback(client.captureRegion, filename, x, y, w, h, timeout=bound)
+            factory.deferred.addCallback(client.captureRegion, filename, x, y, w, h)
             factory.deferred.addCallback(report.captured, filename)
         elif cmd == "rexpect":
             filename = args.pop(0)
             x = int(args.pop(0))
             y = int(args.pop(0))
-            factory.deferred.addCallback(
-                client.expectRegion, filename, x, y, _trailing_fuzz(args), timeout=bound
-            )
+            factory.deferred.addCallback(client.expectRegion, filename, x, y, _trailing_fuzz(args))
         elif cmd == "stable":
             seconds = float(args.pop(0))
-            factory.deferred.addCallback(
-                client.stableScreen, seconds, _trailing_fuzz(args, cmd), timeout=bound
-            )
+            factory.deferred.addCallback(client.stableScreen, seconds, _trailing_fuzz(args, cmd))
         elif cmd == "rstable":
             seconds = float(args.pop(0))
             x = int(args.pop(0))
             y = int(args.pop(0))
             w = int(args.pop(0))
             h = int(args.pop(0))
-            factory.deferred.addCallback(
-                client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd), timeout=bound
-            )
+            factory.deferred.addCallback(client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd))
         elif cmd in ("pause", "sleep"):
             duration = float(args.pop(0)) / warp
             factory.deferred.addCallback(client.pause, duration)
         elif cmd == "resize":
             width, height = int(args.pop(0)), int(args.pop(0))
-            factory.deferred.addCallback(client.resizeScreen, width, height, timeout=bound)
+            factory.deferred.addCallback(client.resizeScreen, width, height)
         elif cmd == "drag":
             x, y = int(args.pop(0)), int(args.pop(0))
-            factory.deferred.addCallback(client.mouseDrag, x, y, timeout=bound)
+            factory.deferred.addCallback(client.mouseDrag, x, y)
         elif os.path.isfile(cmd):
             with open(cmd) as script:
                 lex = shlex.shlex(script, posix=True)
@@ -567,44 +555,11 @@ def build_command_list(
             factory.deferred.addCallback(client.pause, delay)
 
 
-def resolve_cursor_mode(
-    parser: argparse.ArgumentParser, options: argparse.Namespace
-) -> CursorMode:
-    """--cursor, or whichever of the two flags it replaced was given.
-
-    Both spellings stay accepted: they are in scripts, and turning a working
-    script into a usage error is a worse trade than carrying two aliases.
-
-    `--cursor` defaults to `None`, not `CursorMode.OMIT`, precisely so this
-    can tell "not given" from "given as `none`" -- otherwise
-    `--cursor none --localcursor` would read as no `--cursor` at all and
-    silently return `LOCAL` instead of erroring like every other
-    contradicting pair does.
-    """
-    asked = [
-        (flag, mode)
-        for flag, mode in (
-            ("--localcursor", CursorMode.LOCAL),
-            ("--nocursor", CursorMode.OMIT),
-        )
-        if getattr(options, flag.lstrip("-"))
-    ]
-    if len(asked) > 1:
-        parser.error("--localcursor and --nocursor contradict each other")
-    if not asked:
-        return options.cursor if options.cursor is not None else CursorMode.OMIT
-
-    flag, mode = asked[0]
-    if options.cursor is not None and options.cursor is not mode:
-        parser.error(f"--cursor {options.cursor} contradicts {flag}")
-    return mode
-
-
 def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory = VNCDoCLIFactory()
     factory.tls_ca_certs = options.tls_ca_cert
     factory.tls_allow_unverified = options.tls_insecure_skip_verify
-    factory.handshake_timeout = options.timeout or None
+    factory.server_timeout = options.timeout or None
 
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
@@ -631,7 +586,6 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             args,
             options.delay,
             options.warp,
-            options.timeout,
             factory.report,
             getattr(options, "secrets", None),
         )
@@ -984,26 +938,27 @@ def vncdo(argv: list[str] | None = None) -> None:
         action="store_true",
         help="for non-compliant servers, send shift-LETTER, ensures capitalization works",
     )
-    parser.add_argument(
+    cursor = parser.add_mutually_exclusive_group()
+    cursor.add_argument(
         "--cursor",
         type=CursorMode,
         choices=list(CursorMode),
-        # None, not CursorMode.OMIT: resolve_cursor_mode() needs to tell
-        # "not given" from "given as none" so --cursor none contradicting an
-        # alias is caught the same way --cursor local contradicting one is.
-        default=None,
         help="what a capture does about the mouse pointer: omit it (none, the "
         "default), let the server paint it (server), or draw the shape the "
         "server sends (local)",
     )
-    parser.add_argument(
+    cursor.add_argument(
         "--localcursor",
-        action="store_true",
+        action="store_const",
+        const=CursorMode.LOCAL,
+        dest="cursor",
         help=argparse.SUPPRESS,  # superseded by --cursor local
     )
-    parser.add_argument(
+    cursor.add_argument(
         "--nocursor",
-        action="store_true",
+        action="store_const",
+        const=CursorMode.OMIT,
+        dest="cursor",
         help=argparse.SUPPRESS,  # superseded by --cursor none
     )
     parser.add_argument(
@@ -1156,7 +1111,8 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     apply_dialect(factory, options.dialect)
 
-    factory.cursor = resolve_cursor_mode(parser, options)
+    if options.cursor is not None:
+        factory.cursor = options.cursor
 
     if options.disable_desktop_resizing:
         factory.pseudodesktop = False

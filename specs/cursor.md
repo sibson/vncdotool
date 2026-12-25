@@ -7,8 +7,10 @@ whatever position the last `move` left it. `none` and `local` offer `-239`
 and `-232`; `server` offers neither.
 
 `--localcursor` and `--nocursor` stay as aliases because they are in users'
-scripts, and turning a working script into a usage error is a worse trade
-than carrying two aliases.
+scripts, and turning a script that passes one into a usage error is a worse
+trade than carrying two aliases. The three are one argparse mutually exclusive
+group, so any two different ones are a usage error, agreeing or not: argparse
+has no notion of agreement, and nobody needs to pass both.
 
 ## Two pseudo-encodings, two halves of one job
 
@@ -295,7 +297,7 @@ be kept as aliases either way.
 
 ## What `vnclog` does
 
-`VNCLoggingServerFactory` keeps its own `cursor`, which stays `NONE`, so the
+`VNCLoggingServerFactory` keeps its own `cursor`, which stays `OMIT`, so the
 observer discards a cursor rectangle instead of compositing one. It forwards
 the downstream client's SetEncodings verbatim and only observes, so it cannot
 be used to obtain a server-side render either.

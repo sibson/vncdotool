@@ -415,7 +415,7 @@ exactly one encoding and reading back the encoding it actually used:
 | CoRRE | no [1] | yes [1] | yes | no [3] | no [3] | no [3] | ? | ? |
 | Hextile | yes | yes | yes | no [3] | yes [3] | yes [3] | ? | ? |
 | ZRLE | yes | yes | yes | yes [3] | yes [3] | yes [3] | ? | ? |
-| Tight | yes | yes [2] | yes [2] | yes [3] | yes [3] | yes [3] | ? | ? |
+| Tight | yes | yes [2] | yes [2] | yes [3] | yes [3] | yes [3] | yes [4] | ? |
 | TRLE | no | no | no | ? | ? | ? | ? | ? |
 
 A "no" means the server answered a request for that encoding with Raw.
@@ -441,10 +441,11 @@ holds each server to. wayvnc's three are neatvnc's whole set. The TRLE column
 is unmeasured for them because `vncdo --encodings` cannot name an encoding the
 client has no decoder for.
 
-**The two Tier 2 columns are unmeasured**, and they are the servers users run.
-That matters most for Tight (#264): UltraVNC is the likeliest server in the
-fleet to speak it, and nothing here knows whether it does. Both already
-authenticate in CI (`os-servers.yml`), so the measurement is what is missing,
+[4] Not from the probe: a CI capture held a Tight rectangle from UltraVNC
+([cursor.md](cursor.md), UltraVNC requires PointerPos).
+
+**The rest of the two Tier 2 columns is unmeasured**, and they are the servers
+users run. Both already authenticate in CI (`os-servers.yml`), so the measurement is what is missing,
 not access.
 
 Read these asymmetrically. A "yes" is proof: the server really emitted that
@@ -524,7 +525,7 @@ path:
 | | best | median |
 |---|---|---|
 | generator pump, no fast path | 634 | 680 |
-| generator pump + `buffered = False` | 561 | 606 |
+| generator pump, whole-rectangle fast path | 561 | 606 |
 
 Collapsing per-base pump methods into the one `decode` entry point cost Raw a
 separate path: it runs as a generator like every other decoder, one yield
@@ -570,7 +571,9 @@ identical screen content, which should drop substantially, and that encoding's
 own render time, which must not regress between runs. The bandwidth number is
 the reason users want these encodings; the render-time number tracks
 vncdotool's implementation of one, which is the only part of its cost
-vncdotool controls.
+vncdotool controls. At 256x192 Tight sends 820 bytes to Raw's 196,899 on flat
+regions and 69,174 to 196,803 on dense noise, and at worst 0.68x, on the
+gradient. Rejected: an absolute budget, N ms per 1920x1080 update.
 
 **Where ZRLE's cost was.** ZRLE decoded at 33,000 us against
 `tigervnc-zrle-bgrx8888` while Tight, at bandwidth identical to a tenth of a
