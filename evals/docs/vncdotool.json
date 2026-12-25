@@ -44,6 +44,6 @@
     {"id": "vq7", "covered": false, "q": "How does `expect` decide that the screen matches a reference image, and what do `--fuzz` and `--blur` change about that decision?"},
     {"id": "vq8", "covered": false, "q": "How does `vncdo key` combine modifiers in an argument like `ctrl-alt-del`, and in what order are the key-down and key-up events sent?"},
     {"id": "vq9", "covered": false, "q": "How does `typefile` treat carriage returns, newlines and tabs in the file it types?"},
-    {"id": "vq10", "covered": false, "q": "With `--scale-down 2`, how are the coordinates a user gives to `move` or `click` mapped to the server's pixels, and what size are captures saved at?"}
+    {"id": "vq10", "covered": false, "q": "With `--downscale 1280x800`, how are the coordinates a user gives to `move` or `click` mapped to the server's pixels, and what size are captures saved at?"}
   ]
 }

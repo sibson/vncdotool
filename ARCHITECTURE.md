@@ -142,21 +142,29 @@ position holds the slot too, so a caller that does not chain can lose it.
 
 `specs/expect-matching.md` and `specs/screen-stability.md` own the waits.
 
-**Variants.** `--scale-down` changes the coordinates and images a caller
-sees, and `--dialect` changes the wire traffic for a server that departs
-from the protocol. Either may be wanted on top of a client subclass the
-caller supplied, so neither can be a fixed subclass of `VNCDoToolClient`.
-Both are mixins: `_mixInto` replaces `factory.protocol` with a subclass of
-`(mixin, factory.protocol)`.
+**Scaling.** `--downscale` changes the coordinates and images a caller
+sees. Every client scales: `scale_factor` is an exact `Fraction` computed from
+`downscale` and the current desktop size, and is 1 for a native session. A
+position is converted to the server's pixels once, on entry; everything
+below it, `x` and `y` included, is in the server's pixels, and `pointer`
+converts back. A region to capture or compare stays in the caller's pixels
+until `_renderDownscaled` crops and shrinks it, because its edges can fall
+inside a server pixel. `expectRegion` works at its reference's factor, not
+the session's.
 
-What a mixin can override depends on when the front end looks the method up:
+**Dialects.** `--dialect` changes the wire traffic for a server that departs
+from the protocol. One may be wanted on top of a client subclass the caller
+supplied, so it is a mixin rather than a fixed subclass: `apply_dialect`
+replaces `factory.protocol` with a subclass of `(dialect, factory.protocol)`.
+
+What a dialect can override depends on when the front end looks the method up:
 
 - `vncdo` takes command methods from `factory.protocol` as
-  `build_command_list` runs. Scaling is mixed in before that and dialects
-  after, so a dialect may override hooks only.
+  `build_command_list` runs, before the dialect is mixed in, so a dialect
+  may override hooks only.
 - Commands in `KEY_ACTIONS`, `BUTTON_ACTIONS` and `type` bind
   `VNCDoToolClient` methods directly and see no override at all.
-- `api` and MCP look methods up at call time, so every mixin reaches them.
+- `api` and MCP look methods up at call time, so a dialect reaches them.
 
 ## Settings
 

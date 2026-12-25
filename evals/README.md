@@ -92,8 +92,8 @@ version of each) Anthropic's own computer-use tool,
 `computer_toolset_20260801`, in a plain Messages API loop,
 `evals/computer.py`, as Anthropic's computer-use demo does: each action runs
 as `xdotool` inside the desktop container, and each screenshot is `scrot`
-there, halved to 1280x720 as `--scale-down auto` halves the vncdo agents'
-screenshots, with coordinates doubled back. It needs Anthropic API
+there, halved to 1280x720, with coordinates doubled back. The vncdo agents'
+screenshots are 1920x1080, the `vncdo-mcp` default size. It needs Anthropic API
 credentials (`ant auth login`, or `ANTHROPIC_API_KEY`), and its cost is
 computed from the response's token usage at list prices. It has no shell,
 so it cannot run `script`: leave that task out of any average set beside it.

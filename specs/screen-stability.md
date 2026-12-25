@@ -128,7 +128,7 @@ answer, never an early one: usually one blink, but `stable 1` took 13 s in a
 simulation where something else changed every 1.03 s.
 
 RFB reports neither font size nor display scaling, so the size limit is a fixed
-number of the server's pixels, whatever `--scale-down` is. A larger cursor
+number of the server's pixels, whatever `--downscale` is. A larger cursor
 restarts the window every time.
 
 On macOS 15, an idle TextEdit window changed 87 times in 12 s, always the same

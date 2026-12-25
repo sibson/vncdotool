@@ -21,14 +21,12 @@ from .client import (
     SCROLL_BUTTONS,
     ConnectionLostError,
     RegionError,
-    ScaleDown,
     VNCDoToolFactory,
     apply_dialect,
-    apply_scale_down,
 )
 from .command import (
-    AUTO_SCALE_BOX, EXIT_STATUS_FOR_ERROR, ExitStatus, add_server_options, add_session_options,
-    check_timeout, connect_failure_message, declared_secrets,
+    EXIT_STATUS_FOR_ERROR, ExitStatus, add_server_options, add_session_options,
+    check_timeout, connect_failure_message, declared_secrets, parse_downscale,
 )
 from .cursor import CursorMode
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
@@ -93,13 +91,16 @@ class UsageError(ValueError):
     pass
 
 
+DEFAULT_DOWNSCALE = "1920x1080"
+
+
 @dataclass
 class Config:
     server: str = "127.0.0.1"
     password: str | None = None
     username: str | None = None
     timeout: float = 60.0
-    scale_down: ScaleDown = AUTO_SCALE_BOX
+    downscale: tuple[int, int] | None = parse_downscale(DEFAULT_DOWNSCALE)
     tls_ca_cert: str | None = None
     tls_insecure_skip_verify: bool = False
     dialect: str = "standard"
@@ -113,7 +114,7 @@ class Shot:
     png: bytes
     width: int
     height: int
-    scale_factor: int
+    scale_factor: float
     stable: bool | None = None
     saved: str | None = None
 
@@ -192,9 +193,9 @@ class Session:
             "tls_allow_unverified": config.tls_insecure_skip_verify,
             "force_caps": config.force_caps,
             "server_timeout": config.timeout or None,
+            "downscale": config.downscale,
         })
         apply_dialect(factory, config.dialect)
-        apply_scale_down(factory, config.scale_down)
         return factory
 
     def client(self) -> Any:
@@ -265,7 +266,7 @@ class Session:
             client.captureScreen(out)
         self.unconfirmed = False
         width, height = client.captured_size
-        shot = Shot(out.getvalue(), width, height, client.scale_factor)
+        shot = Shot(out.getvalue(), width, height, float(client.scale_factor))
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(shot.png)
@@ -301,8 +302,9 @@ class Session:
         return {"stable": quiet}
 
     def on_screen(self, client: Any, *points: tuple[int, int]) -> None:
-        width = client.protocol.width // client.scale_factor
-        height = client.protocol.height // client.scale_factor
+        scale_factor = client.scale_factor
+        width = int(client.protocol.width / scale_factor)
+        height = int(client.protocol.height / scale_factor)
         for x, y in points:
             if not (0 <= x < width and 0 <= y < height):
                 raise UsageError(f"({x}, {y}) is not on the {width}x{height} screen")
@@ -371,7 +373,7 @@ class Session:
         client = self.client()
         client.resizeScreen(width, height)
         protocol = client.protocol
-        return {"width": protocol.width, "height": protocol.height, "scale_factor": client.scale_factor}
+        return {"width": protocol.width, "height": protocol.height, "scale_factor": float(client.scale_factor)}
 
 
 def build_server(session: Session) -> Any:
@@ -510,7 +512,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         description="MCP server over stdio that sees and drives one VNC server",
     )
     add_server_options(parser)
-    add_session_options(parser, scale_down="auto")
+    add_session_options(parser, downscale=DEFAULT_DOWNSCALE)
     parser.add_argument("-C", "--workdir", metavar="DIR",
                         help="let screenshot save reference images, at paths inside DIR, the directory a replay "
                              "runs from with vncdo -C DIR; without it nothing is written")
@@ -524,7 +526,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         password=options.password,
         username=options.username,
         timeout=options.timeout,
-        scale_down=options.scale_down,
+        downscale=options.downscale,
         tls_ca_cert=options.tls_ca_cert,
         tls_insecure_skip_verify=options.tls_insecure_skip_verify,
         dialect=options.dialect,

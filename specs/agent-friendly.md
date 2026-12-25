@@ -12,8 +12,8 @@ server -- reach for vncdotool first, and keep using it once it has.
 | 2 | Non-interactive safety | accepted |
 | 3 | Pointer and input ergonomics | accepted, without `--auth` |
 | 4 | MCP server | accepted: `vncdotool[mcp]` extra and registry publishing approved; no screenshot unless asked, `stable` 0.5 s before one, no batch call in v1 |
-| 5 | Scaled screenshots with coordinate mapping | revised: `--scale-down auto\|WxH\|N`, whole scale factors only, replacing `--max-size`; a session is native or scaled throughout |
-| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `scale-down` line; `-C`/`--workdir` for paths |
+| 5 | Scaled screenshots with coordinate mapping | revised: `--downscale WxH\|off`; a session is native or scaled throughout |
+| 6 | Agent-written scripts | revised: no recording; the agent writes the `.vdo` as it goes, with a `downscale` line; `-C`/`--workdir` for paths |
 | 7 | `--json` | accepted; shape in 7, `capture -` rejected |
 | 8 | Skill and plugin | rejected: `llms.txt` carries the same contract |
 
@@ -259,11 +259,11 @@ dead.
   proxy queues each call behind the last and an unbounded watch on a busy
   screen would block every later one.
 - No recording, per item 6: no `checkpoint` or `export_script` tool. An
-  agent's coordinates are `vncdo`'s under the same `--scale-down`, so it
+  agent's coordinates are `vncdo`'s under the same `--downscale`, so it
   writes the script's lines itself.
 - The functional scenario (`tests/functional/test_mcp.py`) drives
-  `vncdo-mcp` over stdio against every scene server at scale factor 2 and
-  compares each screenshot with the scene's oracle shrunk by 2. It opens
+  `vncdo-mcp` over stdio against every scene server at scale factor 1.6 and
+  compares each screenshot with the scene's oracle shrunk to match. It opens
   no second connection while the session is up: the fleet's KasmVNC
   refuses one, exiting 20, and drops the first. A second scenario moves
   the pointer on KasmVNC under `--dialect kasmvnc` and takes a
@@ -314,31 +314,32 @@ agent does this itself.
   oversized images itself, except past a 30,000-patch limit, which it
   rejects. Coordinates come back in the screenshot's space and must be
   mapped back if it was scaled.
-- `--scale-down auto` is a 1920x1080 box, and the MCP server defaults to
-  it, since an MCP server cannot tell which model is calling it.
+- The MCP server defaults to `--downscale 1920x1080`, since an MCP server
+  cannot tell which model is calling it.
   Most desktops then go unscaled, as OpenAI prefers; it is the ceiling
   Anthropic's page recommends; and it is inside every Claude 5.x model's
   limit (2691 visual tokens of 4784). It is over the pre-4.7 Claude limit,
-  so a user on an older Claude sets `--scale-down 1280x800`. Rejected:
+  so a user on an older Claude sets `--downscale 1280x800`. Rejected:
   1440x900 (OpenAI's best-observed downscale, 1716 tokens), which saves
   about a third of the tokens per screenshot but discards detail on the
   common 1920x1080 desktop with no evidence it clicks better; and
   1280x800, safe for every documented model, at more cost in detail.
-- `--scale-down` (CLI, off by default) puts a session in one of two modes,
+- `--downscale` (CLI, off by default) puts a session in one of two modes,
   **native** or **scaled**, for its whole length; `docs/vncdo.md`
-  (`--scale-down`) gives its values and what they scale. There is
+  (`--downscale`) gives its values and what they scale. There is
   no per-command choice: two capture commands, one for the model and one
   for references, were rejected, since every caller would have to know
-  which to use when. Rejected spellings: `--scale 1/N`, awkward to type
-  and read; and `--scale 2`, which reads as enlarging.
-- Whole scale factors because the mapping is then exact: a scaled pixel is an
-  N x N block of native pixels, a scaled point maps to native
-  `x * N + N // 2`, the block's centre, and the pointer maps back to the
-  same scaled point. An odd factor (3440x1440 fitted exactly into a box)
-  rounds, so a point can map past the screen edge and the pointer drifts
-  by one; the first build (`--max-size`, an exact fit) needed a clamp for
-  it. The cost is a smaller image: 3440x1440 in 1280x800 becomes scale factor 3,
-  1147x480, where an exact fit gives 1280x536.
+  which to use when. It takes a size and not a factor because a model's
+  budget is a size. Rejected spellings: names such as `--max-screen`, which
+  read as the `resize` command's server-side change, and `auto`, a second
+  name for 1920x1080.
+- The scale factor is whatever makes the screen fit, not a whole number:
+  2560x1440 in 1920x1080 keeps 1920x1080, where the next whole factor gives
+  1280x720. The mapping stays exact by going through pixel centres on an
+  exact fraction F: a scaled point maps to native `floor((x + 1/2) * F)` and
+  a native one back to `floor((X + 1/2) / F)`, so every scaled point lands on
+  the screen and maps back to itself. The cost is that a pixel at a
+  fractional edge blends into both neighbours, which softens small text.
 - In scaled mode everything is in the scaled space, coordinates and
   pointer included, so an agent never converts. Captures are
   box-filtered, aspect kept. `--json`'s `desktop` keeps the native size
@@ -347,11 +348,10 @@ agent does this itself.
   reference's scale factor whatever mode the session is in, so a
   reference taken under one scale factor is never silently compared at
   another.
-- As built: a screen that N does not divide loses its last partial row
-  and column of blocks (under N pixels) from a full capture, so every
-  scaled pixel is a whole block and every scaled point lands on the
-  screen. A `scale-down` line with no `--scale-down` mixes the scaled client in at
-  that line, so the commands before it stay native.
+- As built: when the shape does not divide evenly, a full capture leaves out
+  the last row or column that would not fill a scaled pixel. A `downscale`
+  line with no `--downscale` takes effect when the script reaches it, so the
+  commands before it stay native.
 - The scale factor is recomputed on a desktop resize. Client-side only: RFB has
   no portable server-side scaling (UltraVNC's SetScale is one server's).
 
@@ -373,19 +373,19 @@ script needs no pruning.
   which steps mattered. Recording also needed its own `checkpoint`
   command to save native references from a scaled session, which a
   session that is scaled throughout does not need.
-- A script written in scaled mode starts with a `scale-down` line repeating
-  the agent's `--scale-down` value (`scale-down auto`, `scale-down 2`), so the file is
+- A script written in scaled mode starts with a `downscale` line repeating
+  the agent's `--downscale` value (`downscale 1920x1080`), so the file is
   self-describing and `vncdo test.vdo` replays it with no flag. A
-  `--scale-down` on the command line that disagrees with the script's line is
+  `--downscale` size on the command line that disagrees with the script's line is
   refused rather than applied twice. A different desktop size breaks
   coordinates whichever mode the script was written in; the scale factor stamp
   on each reference makes that fail loudly, naming both scale factors.
-- A reference image is a `capture`: in scaled mode `vncdo --scale-down auto
-  capture ok.png` then `expect ok.png` in the script. One that should
+- A reference image is a `capture`: in scaled mode `vncdo --downscale
+  1920x1080 capture ok.png` then `expect ok.png` in the script. One that should
   stay native is `vncdo capture native.png`, unstamped, which `expect`
   compares natively even in a scaled script. No separate checkpoint
   command.
-- Scaled coordinates convert to native exactly (`x * N + N // 2`), so a
+- Scaled coordinates convert to native exactly, on a given desktop size, so a
   scaled script can always be rewritten as a native one; its stamped
   references stay scaled.
 - `-C DIR` (`--workdir`) runs `vncdo` from an existing DIR, so a script
@@ -430,7 +430,7 @@ job, and a second stdout payload would have to be fenced off from `--json`.
 A `SKILL.md` teaching the CLI's contract, packaged as a Claude Code plugin
 with the MCP config from 4. Rejected: the contract -- a position on every
 pointer action, `VNCDOTOOL_PASSWORD`, the exit-status groups, `--json`,
-`--scale-down`, writing the `.vdo` as it goes -- is documented once, in
+`--downscale`, writing the `.vdo` as it goes -- is documented once, in
 `docs/vncdo.md` and `docs/usage.md`, and `docs/llms.txt` gives an agent
 each rule as an instruction with a link to it (`specs/docs-structure.md`).
 A skill is read where its links may not be followed, so it would have to

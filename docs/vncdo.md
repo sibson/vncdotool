@@ -125,7 +125,7 @@ command line wins over the environment.
 | `VNCDOTOOL_PASSWORD`   | [`-p`/`--password`](#-p-password)  |
 | `VNCDOTOOL_DELAY`      | [`--delay`](#-delay)          |
 | `VNCDOTOOL_TIMEOUT`    | [`-t`/`--timeout`](#-t-timeout)   |
-| `VNCDOTOOL_SCALE_DOWN` | [`--scale-down`](#-scale-down)     |
+| `VNCDOTOOL_DOWNSCALE`  | [`--downscale`](#-downscale)      |
 | `VNCDOTOOL_SECRET_<NAME>` | [`--secret`](#-secret)         |
 
 `SSL_CERT_FILE` names a PEM file of trust roots for `wss://` addresses; see
@@ -298,45 +298,48 @@ and 0 without; `0` turns it off, and a negative radius exits 2.
 > vncdo --blur 3 expect somescreen.png
 ```
 
-### `--scale-down`
+### `--downscale`
 
 A computer-use model is given screenshots within a pixel budget and answers
-in that screenshot's coordinates. `--scale-down auto|WxH|N` runs the whole
+in that screenshot's coordinates. `--downscale WxH|off` runs the whole
 session on a shrunk copy of the screen.
 
---8<-- "docs/snippets/scale-down.md"
+--8<-- "docs/snippets/downscale.md"
 
-Every `capture` and `rcapture` is shrunk by N; the coordinates are those
+Every `capture` and `rcapture` is shrunk; the coordinates are those
 `move`, `click`, `dclick`, `mousedown`, `mouseup`, `drag`, `scroll`,
 `rcapture`, `rstable` and `rexpect` take, and `pointer` and `--json` report
 the pointer back as the same point:
 
 ```
-> vncdo --scale-down auto capture s.png
-> vncdo --scale-down auto click 1 640 400
+> vncdo --downscale 1920x1080 capture s.png
+> vncdo --downscale 1920x1080 click 1 640 400
 ```
 
-Every invocation of a session has to agree on N, or a click lands at a
-point the model never saw. `VNCDOTOOL_SCALE_DOWN` makes it the default, so
+Every invocation of a session has to use the same size, or a click lands at a
+point the model never saw. `VNCDOTOOL_DOWNSCALE` makes it the default, so
 one left-out flag cannot switch a call back to native pixels:
 
 ```
-> export VNCDOTOOL_SCALE_DOWN=auto
+> export VNCDOTOOL_DOWNSCALE=1920x1080
 > vncdo capture s.png
 > vncdo click 1 640 400
 ```
 
-A scaled-down capture records N in the PNG. `expect` and `rexpect` compare at
-their reference's N: an unstamped (native) reference compares natively, a
-stamped one shrinks the screen to match. A native session accepts a
-reference at any N. A scaled session accepts an unstamped one or one at its
-own N, and refuses any other, naming both.
+A shrunk PNG capture records its scale factor, the server's pixels to each of
+its own. `expect` and `rexpect` compare at their reference's scale factor: an
+unstamped (native) reference compares natively, a stamped one shrinks the
+screen to match. A native session accepts a reference at any scale factor. A
+scaled session accepts an unstamped one or one at its own scale factor, and
+refuses any other, naming both. The scale factor comes from the desktop's size,
+so a scaled session refuses a stamped reference taken on a desktop of another
+size.
 
-A [`scale-down`](commands.md#scale-down-autowxhn) line in a script does the
+A [`downscale`](commands.md#downscale-wxhoff) line in a script does the
 same from that line on, so a script written in scaled mode replays with no
-flag; a `--scale-down` or `VNCDOTOOL_SCALE_DOWN` that contradicts it is
-refused, exit 2. Any value but `auto`, a box such as `1280x800`, or a whole
-number of 1 or more also exits 2.
+flag. It is refused, exit 2, when `--downscale` or `VNCDOTOOL_DOWNSCALE` gives a
+size it does not match; under `--downscale off` the script's line applies. Any
+value but `off` or a size such as `1280x800` also exits 2.
 
 ## Input
 
@@ -416,7 +419,7 @@ stderr:
 ```
 > vncdo --json move 640 400 capture s.png
 {"exit_status": 0,
- "desktop": {"name": "x11", "width": 1280, "height": 800, "scale_factor": 1},
+ "desktop": {"name": "x11", "width": 1280, "height": 800, "scale_factor": 1.0},
  "pointer": {"x": 640, "y": 400},
  "captures": [{"path": "s.png", "width": 1280, "height": 800}],
  "error": null}
