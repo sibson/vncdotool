@@ -327,10 +327,6 @@ class VNCDoToolClient(rfb.RFBClient):
         max_width, max_height = self.downscale
         return max(Fraction(1), Fraction(self.width, max_width), Fraction(self.height, max_height))
 
-    def setDownscale(self: TClient, downscale: tuple[int, int] | None) -> TClient:
-        self.downscale = downscale
-        return self
-
     def toNative(self, x: int, y: int) -> tuple[int, int]:
         scale_factor = self.scale_factor
         return (2 * x + 1) * scale_factor // 2, (2 * y + 1) * scale_factor // 2
@@ -596,7 +592,9 @@ class VNCDoToolClient(rfb.RFBClient):
         comment = image.info.get("comment", "")
         if isinstance(comment, bytes):
             comment = comment.decode("ascii", "replace")
-        stamp = comment.removeprefix(SCALE_FACTOR_STAMP) if comment.startswith(SCALE_FACTOR_STAMP) else "1"
+        if not comment.startswith(SCALE_FACTOR_STAMP):
+            return Fraction(1)
+        stamp = comment.removeprefix(SCALE_FACTOR_STAMP)
         try:
             stamped_scale = Fraction(stamp)
         except (ValueError, ZeroDivisionError):

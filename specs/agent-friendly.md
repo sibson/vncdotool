@@ -350,8 +350,8 @@ agent does this itself.
   another.
 - As built: when the shape does not divide evenly, a full capture leaves out
   the last row or column that would not fill a scaled pixel. A `downscale`
-  line with no `--downscale` takes effect when the script reaches it, so the
-  commands before it stay native.
+  line applies to the whole script, commands before it included, so a session
+  has one setting from connecting to closing.
 - The scale factor is recomputed on a desktop resize. Client-side only: RFB has
   no portable server-side scaling (UltraVNC's SetScale is one server's).
 

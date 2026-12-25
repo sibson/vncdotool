@@ -298,7 +298,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  pointer\t\tprint where this client last put or saw the pointer, as X Y\n"
             "  drag X Y\t\tmove the mouse to X,Y in steps, so a held button drags\n"
             "  resize W H\t\task the server for a W x H desktop\n"
-            "  downscale WxH|off\tfrom here on, work as --downscale does\n"
+            "  downscale WxH|off\trun the whole script as --downscale does\n"
             "  rcapture FILE X Y W H\tcapture a region of the screen\n"
             "  rexpect FILE X Y [FUZZ]\texpect that matches a region of the screen\n"
             "  rstable SECONDS X Y W H [FUZZ]\tstable for a region of the screen\n"
@@ -461,9 +461,9 @@ def build_command_list(
                 raise CommandParseError(f"downscale {exc}") from exc
             if factory.downscale not in (None, downscale):
                 raise CommandParseError(
-                    f"the script says downscale {text}, but --downscale or VNCDOTOOL_DOWNSCALE says otherwise"
+                    f"downscale {text} contradicts --downscale, VNCDOTOOL_DOWNSCALE or an earlier downscale line"
                 )
-            factory.deferred.addCallback(client.setDownscale, downscale)
+            factory.downscale = downscale
         elif cmd == "pointer":
             factory.deferred.addCallback(report.pointer)
         elif cmd == "type":

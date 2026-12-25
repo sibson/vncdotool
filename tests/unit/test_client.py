@@ -842,13 +842,6 @@ class TestScale(TestCase):
         client.updateDesktopSize(1280, 720)
         self.assertEqual(client.scale_factor, 1)
 
-    def test_set_downscale_changes_mode_mid_session(self) -> None:
-        client = self.client(2560, 1440)
-        client.setDownscale((1280, 720))
-        self.assertEqual(client.scale_factor, 2)
-        client.setDownscale(None)
-        self.assertEqual(client.scale_factor, 1)
-
     def test_a_point_maps_to_the_centre_of_what_it_covers(self) -> None:
         client = self.client(3000, 1500, (1000, 1000))
         self.assertEqual(client.toNative(10, 20), (31, 61))
@@ -1002,7 +995,7 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
                     client.screen = Image.frombytes("RGB", (40, 20), random.Random(0).randbytes(40 * 20 * 3))
                     out = io.BytesIO()
                     client._captureSave(None, out, region, format="PNG")
-                    client.setDownscale(session)
+                    client.downscale = session
                     x, y = region[:2] if region else (0, 0)
                     self.assertMatched(client.expectRegion(out, x, y, 0), client)  # type: ignore[arg-type]
 
@@ -1012,7 +1005,7 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
                 client = self.client((15, 15))
                 out = io.BytesIO()
                 client._captureSave(None, out, format=format)
-                client.setDownscale(None)
+                client.downscale = None
                 self.assertMatched(client.expectScreen(out, 30), client)  # type: ignore[arg-type]
 
     def test_a_native_lossy_capture_is_unstamped(self) -> None:

@@ -339,7 +339,7 @@ so a scaled session refuses a stamped reference taken on a desktop of another
 size.
 
 A [`downscale`](commands.md#downscale-wxhoff) line in a script does the
-same from that line on, so a script written in scaled mode replays with no
+same for the whole script, so a script written in scaled mode replays with no
 flag. It is refused, exit 2, when `--downscale` or `VNCDOTOOL_DOWNSCALE` gives a
 size it does not match; under `--downscale off` the script's line applies. Any
 value but `off` or a size such as `1280x800` also exits 2.
