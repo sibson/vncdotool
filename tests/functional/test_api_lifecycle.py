@@ -74,6 +74,8 @@ class TestApiLifecycle(unittest.TestCase):
     timeout and helper thread, not by being run last.
     """
 
+    server = LIBVNC
+
     def test_context_manager_connect(self) -> None:
         """The documented ``with api.connect(...) as client:`` pattern works."""
         with connect(LIBVNC, timeout=HAPPY_TIMEOUT) as client:

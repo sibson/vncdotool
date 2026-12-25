@@ -72,9 +72,11 @@ bench-record:
 bench-report:
 	uv run python -m tests.goldens.report $(ARGS)
 
+FUNCTIONAL_JOBS?=4
+
 .PHONY: functional-test
 functional-test:
-	uv run python -m unittest discover -s tests/functional -t .
+	FUNCTIONAL_JOBS=$(FUNCTIONAL_JOBS) uv run python -m unittest discover -s tests/functional -t . $(ARGS)
 
 .PHONY: typecheck
 typecheck:
@@ -111,7 +113,7 @@ coverage-unit:
 	uv run coverage run --parallel-mode -m unittest discover tests/unit
 
 coverage-func:
-	uv run coverage run --parallel-mode -m unittest discover -s tests/functional -t .
+	FUNCTIONAL_JOBS=$(FUNCTIONAL_JOBS) uv run coverage run --parallel-mode -m unittest discover -s tests/functional -t .
 
 coverage-report:
 	uv run coverage combine

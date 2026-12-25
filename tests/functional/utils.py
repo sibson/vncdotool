@@ -508,6 +508,11 @@ def port_open(host: str, port: int, timeout: float = PORT_PROBE_TIMEOUT) -> bool
 SCENES_DIR = Path(__file__).resolve().parents[1] / "goldens" / "scenes"
 
 
+def reset_to_scene_zero(test: TestCase, server: VNCServer) -> None:
+    reset = run_vncdo(server, "key", "0", *awaiting("0"))
+    test.assertEqual(reset.returncode, 0, f"{server.name}: {reset.stderr}")
+
+
 def awaiting(key: str) -> Tuple[str, ...]:
     """`vncdo` arguments that block until the scene `key` selects is on screen.
 

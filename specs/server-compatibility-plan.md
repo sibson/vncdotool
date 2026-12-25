@@ -160,10 +160,8 @@ Decoder goldens come from the Tier 1 fleet instead; see
 The `servers` job in `ci.yml` pulls the fleet from GHCR, tagged by
 `tests/servers/fleet-tag.sh`, instead of rebuilding it. A miss, as on a PR
 that edits the fleet, falls back to building.
-The suite runs as three matrix shards (`FUNCTIONAL_SHARD=i/3`), each
-with its own fleet, so on a miss each shard builds. A `main` push whose
-tag is missing from the registry rebuilds and publishes it in
-`publish-fleet`, which waits on every shard. Publishing stays in this
+A `main` push whose tag is missing from the registry rebuilds and publishes it
+in `publish-fleet`, which waits on the suite. Publishing stays in this
 workflow because a separate one would race it: on a push with a new tag
 both start together, and CI pulls a tag its publisher has not yet
 written. The packages have to be public for the anonymous pull to work; a private package fails the pull and silently

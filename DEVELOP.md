@@ -15,6 +15,10 @@ make servers-up
 make functional-test
 ```
 
+That tests four servers at a time; `FUNCTIONAL_JOBS=1 make functional-test`
+tests one at a time. `FUNCTIONAL_SERVER=x11vnc make functional-test` runs one
+server's tests.
+
 The console scripts are named by full path, taken from the directory of
 the interpreter running the tests, so the CLI exercised is always the one
 installed alongside it -- no `PATH` setup, and no way for another

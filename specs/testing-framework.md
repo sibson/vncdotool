@@ -106,6 +106,19 @@ fleet is fetched or rebuilt.
 - It exercises the command-line tool's surface (arg parsing, exit codes,
   `--cursor`, and more) as a side effect.
 
+**Parallelism is per server.** With `FUNCTIONAL_JOBS=4`, which
+`make functional-test` and CI both set, the suite `load_tests` returns runs in
+four threads. Tests of one server share its screen, pointer and size, so one
+thread runs them all in turn; tests of different servers share nothing but the
+proxy ports in `tests/servers/PORTS.md`. A test joins a server's thread
+through its class's `server` attribute, and `FUNCTIONAL_SERVER=x11vnc` limits
+any run to one of them. A class without the attribute is an error; one that
+drives no fleet server sets it to `None`. The threads share a process, so a
+test must not change its working directory or environment.
+
+A loaded machine makes slow repaints common, so a test waits for the scene it
+asked for with `awaiting()` rather than pausing for a fixed time.
+
 **Input verification (event sinks, not pixels)**: "did the server process
 `type foo`" is asserted against an event log, never a screenshot.
 

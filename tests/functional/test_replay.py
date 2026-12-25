@@ -47,6 +47,8 @@ def _free_port() -> int:
 
 
 class TestReplayEndToEnd(TestCase):
+    server = None
+
     def setUp(self) -> None:
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.archive = self.tmp / "capture.zip"
