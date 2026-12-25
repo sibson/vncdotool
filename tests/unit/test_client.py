@@ -886,13 +886,13 @@ class TestScale(TestCase):
         client = self.client(3440, 1440, (1280, 800))
         out = io.BytesIO()
         client._captureSave(None, out, format="PNG")
-        self.assertEqual(Image.open(out).info["vncdotool-scale-factor"], "43/16")
+        self.assertEqual(Image.open(out).info["comment"], "vncdotool-scale-factor=43/16")
 
     def test_a_native_capture_is_unstamped(self) -> None:
         client = self.client(200, 100)
         out = io.BytesIO()
         client._captureSave(None, out, format="PNG")
-        self.assertNotIn("vncdotool-scale-factor", Image.open(out).info)
+        self.assertNotIn("comment", Image.open(out).info)
 
     def test_a_region_capture_is_scaled_too(self) -> None:
         client = self.client(2000, 1000, (1000, 1000))
@@ -950,7 +950,7 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         info = None
         if scale_factor is not None:
             info = PngImagePlugin.PngInfo()
-            info.add_text("vncdotool-scale-factor", str(scale_factor))
+            info.add_text("comment", f"vncdotool-scale-factor={scale_factor}")
         image.save(out, format="PNG", pnginfo=info)
         out.seek(0)
         return out
@@ -1046,7 +1046,7 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         reference = Image.new("RGB", (5, 5), (255, 0, 0))
         out = io.BytesIO()
         info = PngImagePlugin.PngInfo()
-        info.add_text("vncdotool-scale-factor", "2")
+        info.add_text("comment", "vncdotool-scale-factor=2")
         reference.save(out, format="PNG", pnginfo=info)
         out.seek(0)
         self.assertMatched(client.expectRegion(out, 10, 0, 0), client)  # type: ignore[arg-type]

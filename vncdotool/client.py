@@ -36,8 +36,7 @@ from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
 TFile = Union[str, Path, IO[bytes]]
-SCALE_FACTOR_STAMP = "vncdotool-scale-factor"
-SCALE_FACTOR_COMMENT = f"{SCALE_FACTOR_STAMP}=".encode()
+SCALE_FACTOR_STAMP = "vncdotool-scale-factor="
 
 log = logging.getLogger(__name__)
 
@@ -565,13 +564,12 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("captureSave %s", fp)
         scale_factor = self.scale_factor
         image = self._renderDownscaled(region, scale_factor)
-        stamp = comment = None
+        comment = pnginfo = None
         if scale_factor > 1:
-            text = str(scale_factor)
-            stamp = PngImagePlugin.PngInfo()
-            stamp.add_text(SCALE_FACTOR_STAMP, text)
-            comment = SCALE_FACTOR_COMMENT + text.encode()
-        image.save(fp, format=format, pnginfo=stamp, comment=comment)
+            comment = f"{SCALE_FACTOR_STAMP}{scale_factor}"
+            pnginfo = PngImagePlugin.PngInfo()
+            pnginfo.add_text("comment", comment)
+        image.save(fp, format=format, pnginfo=pnginfo, comment=comment)
         self.captured_size = image.size
 
         return self
@@ -595,11 +593,10 @@ class VNCDoToolClient(rfb.RFBClient):
         return image.resize((w, h), Image.Resampling.BOX, box=edges)
 
     def _referenceScaleFactor(self, image: Image.Image) -> Fraction:
-        comment = image.info.get("comment")
-        if isinstance(comment, bytes) and comment.startswith(SCALE_FACTOR_COMMENT):
-            stamp = comment.removeprefix(SCALE_FACTOR_COMMENT).decode("ascii", "replace")
-        else:
-            stamp = image.info.get(SCALE_FACTOR_STAMP, "1")
+        comment = image.info.get("comment", "")
+        if isinstance(comment, bytes):
+            comment = comment.decode("ascii", "replace")
+        stamp = comment.removeprefix(SCALE_FACTOR_STAMP) if comment.startswith(SCALE_FACTOR_STAMP) else "1"
         try:
             scale_factor = Fraction(stamp)
         except (ValueError, ZeroDivisionError):

@@ -327,7 +327,7 @@ one left-out flag cannot switch a call back to native pixels:
 ```
 
 A shrunk PNG, JPEG or GIF capture records its scale factor, the server's pixels
-to each of its own; BMP has nowhere to put one, so a shrunk BMP can't be a
+to each of its own; no other format does, so a shrunk BMP can't be a
 reference. Use PNG for references: JPEG and GIF lose color, and a JPEG of any
 size matches only with some [`--blur`](#-blur) and [`--fuzz`](#-fuzz).
 `expect` and `rexpect` compare at their reference's scale factor: an
