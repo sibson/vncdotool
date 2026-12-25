@@ -533,6 +533,47 @@ class TestServer(unittest.TestCase):
         self.assertEqual(error["kind"], "USAGE")
         self.assertEqual(error["command"], "scroll(x=1, y=1, direction='sideways', amount=3)")
 
+    def test_an_argument_of_the_wrong_type_is_a_usage_error_without_the_typed_text(self) -> None:
+        fake = FakeClient()
+        _, clicked, typed, misnamed = call_tools(
+            session_for(fake),
+            ("click", {"x": "left", "y": 1}),
+            ("type", {"text": ["hunter2"]}),
+            ("type", {"txt": "hunter2"}),
+        )
+        self.assertTrue(clicked.is_error)
+        error = json.loads(clicked.content[0].text)
+        self.assertEqual((error["kind"], error["command"]), ("USAGE", "click(x='left', y=1)"))
+        self.assertRegex(error["message"], "^x: .*integer")
+        self.assertEqual(json.loads(typed.content[0].text)["kind"], "USAGE")
+        self.assertNotIn("hunter2", typed.content[0].text)
+        self.assertEqual(json.loads(misnamed.content[0].text)["kind"], "USAGE")
+        self.assertNotIn("hunter2", misnamed.content[0].text)
+        self.assertEqual(fake.calls, [])
+
+    def test_an_unknown_argument_is_a_usage_error_and_sends_nothing(self) -> None:
+        fake = FakeClient()
+        _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1, "settle": 2}))
+        self.assertTrue(clicked.is_error)
+        self.assertEqual(json.loads(clicked.content[0].text), {
+            "kind": "USAGE",
+            "message": "click has no argument settle; it takes x, y, button, count, screenshot, stable",
+            "command": "click(x=1, y=1, settle=2)",
+        })
+        self.assertEqual(fake.calls, [])
+
+    def test_an_unknown_argument_keeps_typed_text_and_secrets_out_of_the_error(self) -> None:
+        fake = FakeClient()
+        _, typed, secret = call_tools(
+            session_for(fake),
+            ("type", {"text": "hunter2", "settle": 2}),
+            ("type_secret", {"name": "LOGIN", "value": "hunter2"}),
+        )
+        for result in (typed, secret):
+            self.assertEqual(json.loads(result.content[0].text)["kind"], "USAGE")
+            self.assertNotIn("hunter2", result.content[0].text)
+        self.assertEqual(fake.calls, [])
+
     def test_a_failed_connection_is_retried_on_the_next_call(self) -> None:
         fake = FakeClient()
         attempts: list[Exception | FakeClient] = [ConnectionRefusedError(), fake]
