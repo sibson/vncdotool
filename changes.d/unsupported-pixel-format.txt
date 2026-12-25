@@ -1,0 +1,2 @@
+A `factory.pixel_format` the client cannot decode fails with `ProtocolError`
+alone, without an `AlreadyCalledError` traceback after it (@sibson)
