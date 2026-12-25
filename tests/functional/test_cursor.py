@@ -14,7 +14,7 @@ hide the pointer (RFC 6143 7.6.1); wayvnc, qemu and qemu-tls answer nothing
 at all. On any of those `--localcursor` has no shape to draw.
 """
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 from PIL import Image, ImageChops
 
@@ -25,8 +25,6 @@ from .utils import (
     CURSOR_NEAR,
     CURSOR_SETTLE,
     CURSOR_TESTED_SERVERS,
-    QEMU_TLS,
-    QEMU_TLS_CA,
     CursorShapeOffered,
     FleetTestCase,
     VNCServer,
@@ -44,16 +42,6 @@ class CaptureHelper(TestCaseMixin):
 
     server: VNCServer
 
-    def env(self) -> Optional[Dict[str, str]]:
-        if self.server is not QEMU_TLS:
-            return None
-        # SSL_CERT_FILE is how OpenSSL, and so Twisted's platform trust, is
-        # pointed at a private CA. There is no vncdotool option that skips
-        # verification.
-        if not QEMU_TLS_CA.exists():
-            self.fail(f"{self.server.name} has not written {QEMU_TLS_CA}")
-        return {"SSL_CERT_FILE": str(QEMU_TLS_CA)}
-
     def at_each(
         self, positions: Dict[str, Tuple[int, int]], *flags: str
     ) -> Dict[str, Image.Image]:
@@ -68,7 +56,7 @@ class CaptureHelper(TestCaseMixin):
         for tag, (x, y) in positions.items():
             pngs[tag] = screenshot_dir() / f"{self.server.name}-cursor-{tag}.png"
             args += ["move", str(x), str(y), "pause", str(CURSOR_SETTLE), "capture", str(pngs[tag])]
-        result = run_vncdo(self.server, *args, env=self.env())
+        result = run_vncdo(self.server, *args)
         self.assertEqual(
             result.returncode, 0,
             f"{self.server.name}: `vncdo {' '.join(args)}` exited "

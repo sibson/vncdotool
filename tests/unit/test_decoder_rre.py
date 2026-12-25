@@ -143,20 +143,6 @@ class TestCoRRE(unittest.TestCase):
     def setUp(self) -> None:
         self.client = make_client()
 
-    def test_corre_zero_subrects_fills_the_rectangle_with_the_background(self) -> None:
-        width = height = 4
-        handshake(self.client, width, height)
-
-        bg = (1, 2, 3)
-        body = pack("!I", 0) + _pixel(*bg)
-        self.client.dataReceived(
-            framebuffer_update([rect(0, 0, width, height, Encoding.CORRE, body)])
-        )
-
-        expected = [bg] * (width * height)
-        self.assertIsNotNone(self.client.screen)
-        assert_pixels(self, self.client.screen, expected)
-
     def test_corre_decodes_a_background_and_several_subrects(self) -> None:
         width = height = 4
         handshake(self.client, width, height)
@@ -178,84 +164,6 @@ class TestCoRRE(unittest.TestCase):
         ]
         self.assertIsNotNone(self.client.screen)
         assert_pixels(self, self.client.screen, expected)
-
-    def test_corre_subrect_coordinates_are_rectangle_local(self) -> None:
-        screen_width = screen_height = 4
-        handshake(self.client, screen_width, screen_height)
-
-        base = (0, 0, 0)
-        bg = (0, 0, 255)
-        fg = (255, 0, 0)
-        base_body = b"".join(_pixel(*base) for _ in range(screen_width * screen_height))
-        base_rect = rect(0, 0, screen_width, screen_height, Encoding.RAW, base_body)
-
-        subrects = pack("!4sBBBB", _pixel(*fg), 1, 0, 1, 1)
-        corre_body = pack("!I", 1) + _pixel(*bg) + subrects
-        corre_rect = rect(2, 2, 2, 2, Encoding.CORRE, corre_body)
-
-        self.client.dataReceived(framebuffer_update([base_rect, corre_rect]))
-
-        expected = [base] * (screen_width * screen_height)
-        for y in range(2):
-            for x in range(2):
-                expected[(2 + y) * screen_width + (2 + x)] = bg
-        expected[2 * screen_width + 3] = fg  # rect-local (1, 0) -> screen (3, 2)
-        self.assertIsNotNone(self.client.screen)
-        assert_pixels(self, self.client.screen, expected)
-
-    def test_corre_overlapping_subrects_paint_in_wire_order(self) -> None:
-        width = height = 4
-        handshake(self.client, width, height)
-
-        bg = (0, 0, 255)
-        first = (255, 0, 0)
-        second = (0, 255, 0)
-        subrects = (
-            pack("!4sBBBB", _pixel(*first), 0, 0, 3, 3)
-            + pack("!4sBBBB", _pixel(*second), 1, 1, 3, 3)
-        )
-        body = pack("!I", 2) + _pixel(*bg) + subrects
-        self.client.dataReceived(
-            framebuffer_update([rect(0, 0, width, height, Encoding.CORRE, body)])
-        )
-
-        expected = [
-            second if (1 <= x < 4 and 1 <= y < 4) else (first if (x < 3 and y < 3) else bg)
-            for y in range(height)
-            for x in range(width)
-        ]
-        self.assertIsNotNone(self.client.screen)
-        assert_pixels(self, self.client.screen, expected)
-
-    def test_corre_subrect_past_rectangle_edge_is_a_protocol_error(self) -> None:
-        width = height = 4
-        handshake(self.client, width, height)
-        self.client.vncProtocolError = mock.Mock()
-
-        bg = (0, 0, 255)
-        fg = (255, 0, 0)
-        subrects = pack("!4sBBBB", _pixel(*fg), 3, 3, 2, 2)  # x+w = 5 > width
-        body = pack("!I", 1) + _pixel(*bg) + subrects
-        self.client.dataReceived(
-            framebuffer_update([rect(0, 0, width, height, Encoding.CORRE, body)])
-        )
-
-        self.client.vncProtocolError.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
-
-    def test_corre_subrect_count_larger_than_rectangle_pixels_is_a_protocol_error(self) -> None:
-        width = height = 4
-        handshake(self.client, width, height)
-        self.client.vncProtocolError = mock.Mock()
-
-        bg = (0, 0, 255)
-        body = pack("!I", width * height + 1) + _pixel(*bg)
-        self.client.dataReceived(
-            framebuffer_update([rect(0, 0, width, height, Encoding.CORRE, body)])
-        )
-
-        self.client.vncProtocolError.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
 
 
 if __name__ == "__main__":

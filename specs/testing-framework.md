@@ -32,7 +32,8 @@ unit suite is where bugs stay fixed.
   `test_issue_NNN.py` remains the triage staging area.
 - **Decoder golden tests**: per-encoding FBU byte sequences (raw, RRE,
   hextile, ZRLE, Tight, and so on) fed to the client, decoded framebuffer
-  asserted pixel-exactly. Fixture bytes are captured once (via the capture
+  compared with the scene the server was shown, within the tolerance the
+  fixture records. Fixture bytes are captured once (via the capture
   tool, against any server that speaks the encoding) and committed. They
   are deterministic by construction, where comparing a live server's
   screen with a golden PNG is not, and they cover each encoding rather
@@ -57,13 +58,12 @@ Rejected: a scenario registry with capability-gated matching and generated
 `capabilities` property with no caller is an unused abstraction. Revisit if a
 second plain method needs the same gate.
 
-The Docker fleet runs this grid against two servers
-(`test_server_compat_docker.py`). TigerVNC is the fast path: `vncdo` broken
+The Docker fleet runs this grid against `SUPPORTED_SERVERS`
+(`test_server_compat_docker.py`). It is the fast path: `vncdo` broken
 outright fails in seconds rather than part-way through suites that take
-minutes. libvncserver-example is there because it has no X server, so it
-cannot run the scene player and the encoding and pixel-format grids cannot
-reach it — the grid is the only thing that sends it input. Every other fleet
-server is covered in more detail by those grids and stays out of this one.
+minutes. For libvncserver-example it is also the only grid: it has no X server,
+so it cannot run the scene player and the encoding and pixel-format grids
+cannot reach it.
 
 QEMU has no X server either. It reaches the encoding grid on screens `type`
 asks OVMF's UEFI shell to draw, which is worth the trouble because QEMU's
@@ -76,8 +76,8 @@ with our own Raw. The pixel-format grid and the decoder goldens still do not
 reach QEMU.
 
 Tier 2 keeps a subclass per server for the same reason as
-libvncserver-example: for an OS-hosted server the smoke grid is the only
-coverage there is.
+libvncserver-example: beside the cursor tests, the smoke grid is the only
+coverage an OS-hosted server has.
 
 **Fleet identity**: the fleet is machine-global, fixed ports
 (`tests/servers/PORTS.md`) and one compose project, while checkouts are many, and the Dockerfile bakes
@@ -113,9 +113,9 @@ fleet is fetched or rebuilt.
   compose service printing every received event; tests assert keysyms,
   press/release pairs, and order from `docker compose logs`. Verifies what
   the client put on the wire, server-independent.
-- *X-side sink* (server processing): X-based fleet containers (x11vnc/Xvfb,
-  Xvnc) run `xev`/`xinput test` inside, logging to stdout or a file; tests
-  read it via `docker compose logs` / `docker exec`. Verifies the server
+- *X-side sink* (server processing): the x11vnc container runs
+  `xev -root` inside, logging to stdout; tests read it via
+  `docker compose logs`. Verifies the server
   translated the VNC event into a real X event, the full path. Per-server
   input quirks surface as event-log diffs.
 
@@ -253,7 +253,8 @@ generated compatibility page; revisit only if someone asks for it.
   geometry, and the payload adds under a megabyte against the ~250MB a guest
   with Xorg costs. QEMU would then be an ordinary scene server, reaching
   both grids and the goldens through the existing pipeline rather than a
-  second fixture shape.
+  second fixture shape. The goldens also need `vnclog_can_reach` to stop
+  excluding servers behind a WebSocket, which `vnclog -s` can now dial.
 - **macOS Screen Sharing input is not asserted to land**: its key and
   pointer tests check only that the session survives the event (#593).
 - **Keysym-echo test surface**: the scene player
@@ -265,3 +266,6 @@ generated compatibility page; revisit only if someone asks for it.
   echoing every keystroke at a fixed position (for example, a full-screen
   `xterm`), which is image work with real flakiness risk (font rendering,
   timing) and its own spike.
+- **Tighter timeouts and hostile servers**: the client bounds its own waits, so
+  per-test subprocess timeouts can tighten, and the in-process API suite can
+  grow misbehaving-server cases using the replay tool locally.

@@ -326,12 +326,13 @@ agent does this itself.
   1280x800, safe for every documented model, at more cost in detail.
 - `--downscale` (CLI, off by default) puts a session in one of two modes,
   **native** or **scaled**, for its whole length; `docs/vncdo.md`
-  (Screenshots for a Model) gives its values and what they scale. There is
+  (`--downscale`) gives its values and what they scale. There is
   no per-command choice: two capture commands, one for the model and one
   for references, were rejected, since every caller would have to know
   which to use when. It takes a size and not a factor because a model's
   budget is a size. Rejected spellings: names such as `--max-screen`, which
-  read as the `resize` command's server-side change.
+  read as the `resize` command's server-side change, and `auto`, a second
+  name for 1920x1080.
 - The scale factor is whatever makes the screen fit, not a whole number:
   2560x1440 in 1920x1080 keeps 1920x1080, where the next whole factor gives
   1280x720. The mapping stays exact by going through pixel centres on an
@@ -348,9 +349,9 @@ agent does this itself.
   reference taken under one scale factor is never silently compared at
   another.
 - As built: when the shape does not divide evenly, a full capture leaves out
-  the last partial row or column that does not fill a scaled pixel. A `downscale` line with no `--downscale`
-  takes effect when the script reaches it, so the commands before it stay
-  native.
+  the last row or column that would not fill a scaled pixel. A `downscale`
+  line with no `--downscale` takes effect when the script reaches it, so the
+  commands before it stay native.
 - The scale factor is recomputed on a desktop resize. Client-side only: RFB has
   no portable server-side scaling (UltraVNC's SetScale is one server's).
 
@@ -401,7 +402,7 @@ script needs no pruning.
 ### 7. `--json` for the CLI
 
 One JSON object on stdout when the run ends, success or failure; its
-fields are in `docs/vncdo.md` (Machine-Readable Output). Its `error` is the
+fields are in `docs/vncdo.md` (`--json`). Its `error` is the
 shape the MCP server's errors take (item 4), so an agent parses one format
 whichever front end it uses. The exit status is unchanged; a separate
 `status` string was dropped as a restatement of it.

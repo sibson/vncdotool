@@ -84,9 +84,6 @@ class TestBuildCommandList(unittest.TestCase):
         self.call_build_commands_list('keydown a')
         self.assertCalled(self.client.keyDown, 'a')
 
-    def test_key_missing(self) -> None:
-        pass
-
     def test_x_key_names_are_accepted(self) -> None:
         self.call_build_commands_list('key Return keydown Control_L keyup ctrl+s')
         self.assertEqual(self.added(), [
@@ -107,15 +104,9 @@ class TestBuildCommandList(unittest.TestCase):
         self.call_build_commands_list('mousemove 100 200')
         self.assertCalled(self.client.mouseMove, 100, 200)
 
-    def test_move_missing(self) -> None:
-        pass
-
     def test_click(self) -> None:
         self.call_build_commands_list('click 1')
         self.assertCalled(self.client.mousePress, 1)
-
-    def test_click_missing(self) -> None:
-        pass
 
     def added(self) -> list[tuple]:
         return [
@@ -257,9 +248,6 @@ class TestBuildCommandList(unittest.TestCase):
         keys = [args[1] for args in self.added()]
         self.assertEqual(keys, ['a', 'tab', 'b', 'enter', 'minus'])
 
-    def test_type_missing(self) -> None:
-        pass
-
     def test_typesecret_types_the_declared_value(self) -> None:
         secrets = Secrets(values={'LOGIN': 'hunter2'})
         command.build_command_list(self.factory, ['typesecret', 'LOGIN', 'key', 'enter'], delay=20, secrets=secrets)
@@ -287,9 +275,6 @@ class TestBuildCommandList(unittest.TestCase):
         with self.assertRaises(command.CommandParseError):
             self.call_build_commands_list('capture foo.mpeg')
         self.assertEqual(self.added(), [])
-
-    def test_capture_missing_filename(self) -> None:
-        pass
 
     def test_expect(self) -> None:
         self.call_build_commands_list('expect foo.png 10')
@@ -348,12 +333,6 @@ class TestBuildCommandList(unittest.TestCase):
     def test_stable_rejects_a_fuzz_off_the_scale(self) -> None:
         with self.assertRaises(command.CommandParseError):
             self.call_build_commands_list('stable 1.5 256')
-
-    def test_expect_not_png(self) -> None:
-        pass
-
-    def test_expect_missing(self) -> None:
-        pass
 
     def test_chain_key_commands(self) -> None:
         self.call_build_commands_list('type foobar key enter')
@@ -1345,8 +1324,7 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_flags_default_off(self) -> None:
         options, args = self.parse(['key', 'a'])
         assert not options.force_caps
-        assert not options.localcursor
-        assert not options.nocursor
+        assert options.cursor is None
         assert not options.disable_desktop_resizing
 
     def test_no_command_is_a_usage_error(self) -> None:
@@ -1548,52 +1526,45 @@ class TestVncdoReplayArgumentParsing(CLIParsingTestCase):
         assert 'takes no commands' in self.usage_error(['--server', 'capture.zip', 'key', 'a'])
 
 
-class TestResolveCursorMode(unittest.TestCase):
-    """--cursor and the two flags it replaced, which stay accepted."""
+class TestVncdoCursorOptions(CLIParsingTestCase):
 
-    def resolve(self, cursor=None, localcursor=False, nocursor=False):
-        options = argparse.Namespace(
-            cursor=cursor, localcursor=localcursor, nocursor=nocursor
-        )
-        return command.resolve_cursor_mode(argparse.ArgumentParser(), options)
+    def setUp(self) -> None:
+        super().setUp()
+        self.connect = self.patch('vncdotool.command.factory_connect')
 
-    def usage_error(self, **kwargs) -> str:
-        stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
-            with self.assertRaises(SystemExit):
-                self.resolve(**kwargs)
-        return stderr.getvalue()
+    def cursor(self, *options):
+        with self.assertRaises(SystemExit):
+            command.vncdo([*options, 'key', 'a'])
+        return self.connect.call_args.args[0].cursor
+
+    def assertExclusive(self, *options) -> None:
+        assert 'not allowed with' in self.assertUsageError(lambda: command.vncdo([*options, 'key', 'a']))
 
     def test_the_default_omits_the_pointer(self) -> None:
-        assert self.resolve() is CursorMode.OMIT
+        assert self.cursor() is CursorMode.OMIT
 
     def test_each_mode_survives(self) -> None:
         for mode in CursorMode:
-            assert self.resolve(cursor=mode) is mode
+            assert self.cursor('--cursor', str(mode)) is mode
 
     def test_localcursor_still_means_local(self) -> None:
-        assert self.resolve(localcursor=True) is CursorMode.LOCAL
+        assert self.cursor('--localcursor') is CursorMode.LOCAL
 
     def test_nocursor_still_means_none(self) -> None:
-        assert self.resolve(nocursor=True) is CursorMode.OMIT
+        assert self.cursor('--nocursor') is CursorMode.OMIT
 
-    def test_an_alias_agreeing_with_cursor_is_accepted(self) -> None:
-        assert self.resolve(cursor=CursorMode.LOCAL, localcursor=True) is CursorMode.LOCAL
+    def test_the_same_option_may_be_repeated(self) -> None:
+        assert self.cursor('--nocursor', '--nocursor') is CursorMode.OMIT
+        assert self.cursor('--cursor', 'local', '--cursor', 'server') is CursorMode.SERVER
+
+    def test_an_alias_agreeing_with_cursor_is_a_usage_error(self) -> None:
+        self.assertExclusive('--cursor', 'local', '--localcursor')
 
     def test_the_two_aliases_cannot_both_be_given(self) -> None:
-        assert 'contradict' in self.usage_error(localcursor=True, nocursor=True)
+        self.assertExclusive('--localcursor', '--nocursor')
 
-    def test_an_alias_contradicting_cursor_is_a_usage_error(self) -> None:
-        error = self.usage_error(cursor=CursorMode.SERVER, localcursor=True)
-        assert '--cursor server contradicts --localcursor' in error
-
-    def test_an_alias_contradicting_explicit_cursor_none_is_a_usage_error(self) -> None:
-        """--cursor none looks like the default (OMIT) but was still typed --
-        an alias disagreeing with it must error like any other contradiction,
-        not be mistaken for --cursor never having been given at all.
-        """
-        error = self.usage_error(cursor=CursorMode.OMIT, localcursor=True)
-        assert '--cursor none contradicts --localcursor' in error
+    def test_an_explicit_cursor_none_is_not_mistaken_for_the_default(self) -> None:
+        self.assertExclusive('--cursor', 'none', '--localcursor')
 
 
 def scaled_cli_client(downscale: tuple[int, int] | None) -> command.VNCDoToolClient:

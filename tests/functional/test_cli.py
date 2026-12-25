@@ -9,7 +9,7 @@ import json
 import random
 import tempfile
 from pathlib import Path
-from unittest import TestCase, TestSuite
+from unittest import TestSuite
 
 from PIL import Image
 
@@ -18,15 +18,14 @@ from vncdotool.command import ExitStatus
 
 from .utils import (
     PNG_MAGIC,
-    HOST,
     LIBVNCSERVER_EXAMPLE,
     SCENES_DIR,
     TIGERVNC,
     TIGERVNC_AUTH,
+    FleetTestCase,
     VNCServer,
     X11VNC,
     awaiting,
-    port_open,
     run_vncdo,
     screenshot_dir,
 )
@@ -36,13 +35,8 @@ from .utils import (
 _SERVER = TIGERVNC_AUTH
 
 
-class TestCLI(TestCase):
-    def setUp(self) -> None:
-        if not port_open(HOST, _SERVER.port):
-            self.fail(
-                f"tigervnc-auth not reachable on {HOST}:{_SERVER.port} -- "
-                "start the servers first with `make servers-up`"
-            )
+class TestCLI(FleetTestCase):
+    server = _SERVER
 
     def test_bad_password_exits_nonzero(self) -> None:
         """A rejected VNC-password auth attempt exits non-zero, not hangs."""
@@ -76,10 +70,8 @@ class TestCLI(TestCase):
         self.assertEqual(data[:8], PNG_MAGIC, "--nocursor capture is not a valid PNG")
 
 
-class TestExpect(TestCase):
-    def setUp(self) -> None:
-        if not port_open(HOST, TIGERVNC.port):
-            self.fail(f"{TIGERVNC.name} is not listening on {TIGERVNC.port}; {TIGERVNC.how_to_start}")
+class TestExpect(FleetTestCase):
+    server = TIGERVNC
 
     def test_exact_match_exits_success(self) -> None:
         result = run_vncdo(TIGERVNC, "key", "0", *awaiting("0"), "expect", str(SCENES_DIR / "0.png"), "0")
@@ -101,10 +93,6 @@ class TestExpect(TestCase):
 class PositionlessClick(TestCaseMixin):
     server: VNCServer
     lands_at: str
-
-    def setUp(self) -> None:
-        if not port_open(HOST, self.server.port):
-            self.fail(f"{self.server.name} is not listening on {self.server.port}; {self.server.how_to_start}")
 
     def pointer_after(self, *commands: str) -> str:
         result = run_vncdo(self.server, *commands, "pointer")
@@ -129,12 +117,14 @@ def load_tests(loader, tests, pattern):
     suite.addTests(tests)
     for server, lands_at in POSITIONLESS_CLICKS:
         name = f"TestPositionlessClick_{server.name.replace('-', '_')}"
-        case = type(name, (PositionlessClick, TestCase), {"server": server, "lands_at": lands_at})
+        case = type(name, (PositionlessClick, FleetTestCase), {"server": server, "lands_at": lands_at})
         suite.addTests(loader.loadTestsFromTestCase(case))
     return suite
 
 
-class TestJSON(TestCase):
+class TestJSON(FleetTestCase):
+    server = TIGERVNC
+
     def test_json_reports_a_failed_expect(self) -> None:
         noise = Image.frombytes("RGB", (8, 8), random.Random(371).randbytes(8 * 8 * 3))
         with tempfile.TemporaryDirectory() as tmp:
@@ -145,10 +135,6 @@ class TestJSON(TestCase):
         self.assertEqual(report["exit_status"], ExitStatus.TIMEOUT)
         self.assertEqual(report["error"]["kind"], "TIMEOUT")
         self.assertEqual(report["error"]["command"], f"expect {target} 0")
-
-    def setUp(self) -> None:
-        if not port_open(HOST, TIGERVNC.port):
-            self.fail(f"{TIGERVNC.name} is not listening on {TIGERVNC.port}; {TIGERVNC.how_to_start}")
 
     def test_a_successful_run_reports_desktop_pointer_and_captures(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

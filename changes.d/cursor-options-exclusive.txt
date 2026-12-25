@@ -1,0 +1,3 @@
+[BREAKING] `vncdo` exits 2 when `--cursor` is given with `--localcursor` or
+`--nocursor`, even if the two agree, and
+`vncdotool.command.resolve_cursor_mode` is gone; see Upgrading (@sibson)

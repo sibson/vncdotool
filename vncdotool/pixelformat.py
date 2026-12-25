@@ -16,8 +16,7 @@ from dataclasses import astuple, dataclass
 from struct import Struct
 from typing import ClassVar, cast
 
-_32BPP_MODES = {"RGBX", "BGRX", "XRGB", "XBGR"}
-_24BPP_MODES = {"RGB", "BGR"}
+_BYTE_ALIGNED_MODES = {"RGBX", "BGRX", "XRGB", "XBGR", "RGB", "BGR"}
 
 
 @dataclass(frozen=True)
@@ -36,23 +35,6 @@ class PixelFormat:
     blueshift: int = 16  # u8
 
     STRUCT: ClassVar = Struct("!BB??HHHBBBxxx")
-    VALIDATE: ClassVar = False
-
-    def __post_init__(self) -> None:
-        if not self.VALIDATE:
-            return
-        assert self.bpp in {8, 16, 24, 32}, f"bpp={self.bpp}"
-        assert 1 <= self.depth <= self.bpp, f"depth={self.depth} <= bpp={self.bpp}"
-        if self.truecolor:
-            for max, shift in zip(
-                (self.redmax, self.greenmax, self.bluemax),
-                (self.redshift, self.greenshift, self.blueshift),
-            ):
-                assert 1 <= max <= 0xFFFF, f"1 <= max={max} <= 0xffff"
-                assert max & (max + 1) == 0, f"max={max} not a 2**n-1"
-                assert (
-                    0 <= shift <= self.bpp - max.bit_length()
-                ), f"shift={shift} not in bpp={self.bpp}"
 
     @property
     def bypp(self) -> int:  # bytes-per-pixel
@@ -103,22 +85,13 @@ def raw_mode(pixel_format: PixelFormat) -> str:
 
     widths = _channel_widths(pixel_format)
 
-    if pixel_format.bpp == 32:
+    if pixel_format.bpp in (24, 32):
         if widths != (8, 8, 8):
-            raise UnsupportedPixelFormat(f"32bpp channel widths {widths} unsupported")
-        positions = _byte_positions(pixel_format, 4)
-        mode = "".join(positions.get(i, "X") for i in range(4))
-        if mode not in _32BPP_MODES:
-            raise UnsupportedPixelFormat(f"32bpp layout {mode!r} has no Pillow mode")
-        return mode
-
-    if pixel_format.bpp == 24:
-        if widths != (8, 8, 8):
-            raise UnsupportedPixelFormat(f"24bpp channel widths {widths} unsupported")
-        positions = _byte_positions(pixel_format, 3)
-        mode = "".join(positions.get(i, "X") for i in range(3))
-        if mode not in _24BPP_MODES:
-            raise UnsupportedPixelFormat(f"24bpp layout {mode!r} has no Pillow mode")
+            raise UnsupportedPixelFormat(f"{pixel_format.bpp}bpp channel widths {widths} unsupported")
+        positions = _byte_positions(pixel_format, pixel_format.bypp)
+        mode = "".join(positions.get(i, "X") for i in range(pixel_format.bypp))
+        if mode not in _BYTE_ALIGNED_MODES:
+            raise UnsupportedPixelFormat(f"{pixel_format.bpp}bpp layout {mode!r} has no Pillow mode")
         return mode
 
     if pixel_format.bpp == 16:

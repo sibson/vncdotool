@@ -536,6 +536,10 @@ def server_is_up(server: VNCServer) -> bool:
     return False
 
 
+def unreachable_message(server: VNCServer) -> str:
+    return f"{server.name} not reachable on {HOST}:{server.port} -- {server.how_to_start}"
+
+
 class FleetTestCase(TestCase):
     """Base for a grid that runs one body against several fleet servers."""
 
@@ -548,10 +552,10 @@ class FleetTestCase(TestCase):
 
     def setUp(self) -> None:
         if not server_is_up(self.server):
-            self.fail(
-                f"{self.server.name} is not listening on {self.server.port}; "
-                f"{self.server.how_to_start}"
-            )
+            unreachable = unreachable_message(self.server)
+            if absent_server_skips(self.server):
+                self.skipTest(unreachable)
+            self.fail(unreachable)
         if self.server.session is not None:
             session = self.server.session()
             session.__enter__()
@@ -578,25 +582,18 @@ def connect(server: VNCServer, timeout: Optional[float] = None) -> api.ThreadedV
 
 
 @contextlib.contextmanager
-def probe_context(server: VNCServer) -> Iterator[Optional[Dict[str, str]]]:
+def probe_context(server: VNCServer) -> Iterator[None]:
     """What a bare `vncdo capture` of this server needs around it."""
-    fetch_fleet_cert(server)
-    env = {"SSL_CERT_FILE": str(server.tls_ca)} if server.tls_ca else None
     if server.session is None:
-        yield env
+        yield
     else:
         with server.session():
-            yield env
+            yield
 
 
-def capture_screenshot(
-    server: VNCServer,
-    path: Path,
-    timeout: Optional[float] = None,
-    env: Optional[Mapping[str, str]] = None,
-) -> Path:
+def capture_screenshot(server: VNCServer, path: Path, timeout: Optional[float] = None) -> Path:
     """Capture through the CLI, which is what carries a server's extra_args."""
-    result = run_vncdo(server, "capture", str(path), timeout=timeout, env=env)
+    result = run_vncdo(server, "capture", str(path), timeout=timeout)
     if result.returncode != 0:
         raise AssertionError(
             f"{server.name}: vncdo capture exited {result.returncode}, "
@@ -650,9 +647,9 @@ def wait_until_ready(
             continue
         try:
             normalize_size(server)
-            with probe_context(server) as env, tempfile.TemporaryDirectory() as tmp:
+            with probe_context(server), tempfile.TemporaryDirectory() as tmp:
                 probe = Path(tmp) / f"{server.name}-ready.png"
-                capture_screenshot(server, probe, timeout=attempt_timeout, env=env)
+                capture_screenshot(server, probe, timeout=attempt_timeout)
                 with Image.open(probe) as image:
                     colours = distinct_colours(image)
                     size = image.size
@@ -714,7 +711,11 @@ def run_vncdo(
     fetch_fleet_cert(server)
     argv = vncdo_argv(server, *args, options=options)
     budget = (server.timeout if timeout is None else timeout) + SUBPROCESS_TIMEOUT_HEADROOM
-    child_env = None if env is None else {**os.environ, **env}
+    child_env = {**os.environ, **(env or {})}
+    if server.tls_ca is not None:
+        if not server.tls_ca.exists():
+            raise AssertionError(f"{server.name} has not written {server.tls_ca}")
+        child_env["SSL_CERT_FILE"] = str(server.tls_ca)
     try:
         # stdin closed so an unexpected getpass() prompt fails instead of blocking.
         return subprocess.run(
@@ -732,32 +733,35 @@ class Capture(NamedTuple):
     meta: Dict[str, Any]
 
 
+def start_vnclog(server: VNCServer, port: int, *recorder_args: str) -> subprocess.Popen:
+    assert_cli_installed()
+    proxy = subprocess.Popen(
+        [VNCLOG, "-s", server.address or f"{HOST}::{server.port}", "--listen", str(port), *recorder_args],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
+    )
+    said = ""
+    deadline = time.monotonic() + VNCLOG_STARTUP_DEADLINE
+    while time.monotonic() < deadline and proxy.poll() is None:
+        rlist, _, _ = select.select([proxy.stderr], [], [], 0.2)
+        if rlist:
+            line = proxy.stderr.readline()
+            if "accepting connections" in line:
+                return proxy
+            said += line
+    proxy.kill()
+    with proxy.stdout, proxy.stderr:
+        proxy.wait(timeout=VNCLOG_STARTUP_DEADLINE)
+        raise AssertionError(f"vnclog never listened on {port}; stderr:\n{said}{proxy.stderr.read()}")
+
+
 def capture_through_vnclog(
     testcase: TestCase, server: VNCServer, port: int, *args: str
 ) -> Capture:
     """Run `vncdo *args` against `server` through a vnclog proxy on `port`."""
-    assert_cli_installed()
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "capture.zip"
-        proxy = subprocess.Popen(
-            [VNCLOG, "-s", f"{HOST}::{server.port}", "--listen", str(port),
-             "--capture-raw", str(archive)],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
-        )
+        proxy = start_vnclog(server, port, "--capture-raw", str(archive))
         with proxy.stdout, proxy.stderr:
-            deadline = time.monotonic() + VNCLOG_STARTUP_DEADLINE
-            ready = False
-            while time.monotonic() < deadline and not ready:
-                if proxy.poll() is not None:
-                    break
-                rlist, _, _ = select.select([proxy.stderr], [], [], 0.2)
-                if rlist and "accepting connections" in proxy.stderr.readline():
-                    ready = True
-            if not ready:
-                proxy.kill()
-                proxy.wait(timeout=VNCLOG_STARTUP_DEADLINE)
-                testcase.fail(f"vnclog never listened on {port}")
-
             result = run_vncdo(server._replace(port=port), *args)
             proxy.wait(timeout=VNCLOG_CAPTURE_DEADLINE)
 
@@ -768,7 +772,7 @@ def capture_through_vnclog(
             return Capture(zipped.read("s2c.bin"), json.loads(zipped.read("meta.json")))
 
 
-def _terminate(process: subprocess.Popen, timeout: float = 5.0) -> None:
+def terminate(process: subprocess.Popen, timeout: float = 5.0) -> None:
     if process.poll() is not None:
         return
     process.terminate()
@@ -795,7 +799,7 @@ def start_replay_server(
     )
     # Not kill(): Twisted's SIGTERM handler stops the reactor, so the
     # process exits through atexit and flushes what it still owes.
-    testcase.addCleanup(_terminate, server)
+    testcase.addCleanup(terminate, server)
     testcase.addCleanup(server.stdout.close)
     testcase.addCleanup(server.stderr.close)
 
@@ -818,20 +822,6 @@ class _VNCServerTestMixin(TestCaseMixin):
     """
 
     server: VNCServer
-
-    def setUp(self) -> None:
-        if not server_is_up(self.server):
-            unreachable = (
-                f"{self.server.name} not reachable on {HOST}:{self.server.port} -- "
-                f"{self.server.how_to_start}"
-            )
-            if absent_server_skips(self.server):
-                self.skipTest(unreachable)
-            self.fail(unreachable)
-        if self.server is SELENOID:
-            session = selenoid_session()
-            session.__enter__()
-            self.addCleanup(session.__exit__, None, None, None)
 
     def run_vncdo_ok(self, *args: str, options: Sequence[str] = ()) -> subprocess.CompletedProcess:
         result = run_vncdo(self.server, *args, options=options)
@@ -1052,9 +1042,7 @@ class CursorPositionIndependent(TestCaseMixin):
         assert_pointer_position_is_invisible(self, self.server.name, shots)
 
 
-def register_server_tests(
-    servers: List[VNCServer], namespace: Dict[str, object], base: type = TestCase
-) -> None:
+def register_server_tests(servers: List[VNCServer], namespace: Dict[str, object]) -> None:
     """Add one TestCase subclass per server to a test module's namespace.
 
     Gives `unittest discover` a separate pass/fail/skip per server instead of
@@ -1062,7 +1050,7 @@ def register_server_tests(
     """
     for server in servers:
         name = "TestServer_" + server.name.replace("-", "_")
-        bases: Tuple[type, ...] = (_VNCServerTestMixin, base)
+        bases: Tuple[type, ...] = (_VNCServerTestMixin, FleetTestCase)
         if server.has_pointer:
             bases = (CursorShapeOffered,) + bases
         if server not in CURSOR_TESTED_SERVERS and not server.cursor_position_unverifiable:

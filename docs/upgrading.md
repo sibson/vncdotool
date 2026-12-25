@@ -28,6 +28,17 @@ From Python the `incremental` argument of `refreshScreen`, `captureScreen`
 and `captureRegion` stays, since one connection there spans many calls; see
 [Incremental Refreshes](library.md#incremental-refreshes).
 
+### vncdo takes one of --cursor, --localcursor and --nocursor
+
+`vncdo --cursor local --localcursor` and `vncdo --cursor none --nocursor`
+used to run, since the two options agree. Any two of the three now exit 2, as
+contradicting ones already did. Keep `--cursor` and drop the other. With
+`--json` such a pair now leaves stdout empty, as any
+[error in the options themselves](vncdo.md#-json) does.
+
+From Python, `vncdotool.command.resolve_cursor_mode` is gone, with nothing in
+its place: `vncdo` itself was its only use.
+
 ### stable ignores a blinking text cursor
 
 `stable`, `rstable`, `stableScreen` and `stableRegion` return once only a text

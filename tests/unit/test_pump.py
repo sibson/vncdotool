@@ -47,13 +47,6 @@ def make_pump_client() -> rfb.RFBClient:
     return client
 
 
-def raw_update(x: int, y: int, width: int, height: int, pixels: bytes) -> bytes:
-    """A FramebufferUpdate holding one Raw rectangle. RFC 6143 7.6.1, 7.7.1."""
-    header = pack("!BxH", 0, 1)  # msg-type, padding, number-of-rectangles
-    rect_header = pack("!HHHHi", x, y, width, height, Encoding.RAW)
-    return header + rect_header + pixels
-
-
 class FakeWholeRect(decoders.WholeRectDecoder):
     """Fills the rectangle with one TPIXEL colour, in two reads so the pump
     has to resume the generator.

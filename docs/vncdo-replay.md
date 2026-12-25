@@ -23,8 +23,8 @@ the client that sends what the original client sent. The two run as two
 processes, the server first; [Capturing a Session](capture.md) shows them
 together.
 
-Put options before CAPTURE.zip. An option written after it is still read as
-an option, but then any command after CAPTURE.zip exits 2.
+Put options before CAPTURE.zip. One written between CAPTURE.zip and the
+commands makes the commands unrecognized arguments, which exits 2.
 
 A CAPTURE.zip that is missing or is not a capture archive exits 2, saying
 what is wrong with it.

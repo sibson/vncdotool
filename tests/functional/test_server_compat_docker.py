@@ -6,8 +6,8 @@ default, override with ``VNCDOTOOL_SCREENSHOT_DIR``) so that a failing or
 suspicious capture can be looked at directly after the run.
 """
 
-from .utils import SUPPORTED_SERVERS, FleetTestCase, register_server_tests
+from .utils import SUPPORTED_SERVERS, register_server_tests
 
 # Every scenario shells out to the vncdo CLI (see utils.run_vncdo), so
 # no reactor ever starts in this process and no api.shutdown() is needed.
-register_server_tests(SUPPORTED_SERVERS, globals(), base=FleetTestCase)
+register_server_tests(SUPPORTED_SERVERS, globals())

@@ -18,7 +18,6 @@ from twisted.internet.interfaces import IReactorThreads
 
 from . import api
 from .client import (
-    DIALECTS,
     SCROLL_BUTTONS,
     ConnectionLostError,
     RegionError,
@@ -26,8 +25,8 @@ from .client import (
     apply_dialect,
 )
 from .command import (
-    EXIT_STATUS_FOR_ERROR, ExitStatus, add_secret_option, connect_failure_message, declared_secrets,
-    parse_downscale,
+    EXIT_STATUS_FOR_ERROR, ExitStatus, add_server_options, add_session_options,
+    check_timeout, connect_failure_message, declared_secrets, parse_downscale,
 )
 from .cursor import CursorMode
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
@@ -512,31 +511,14 @@ def parse_args(argv: list[str] | None = None) -> Config:
         prog="vncdo-mcp",
         description="MCP server over stdio that sees and drives one VNC server",
     )
-    parser.add_argument("-s", "--server", default=os.environ.get("VNCDOTOOL_SERVER", "127.0.0.1"),
-                        help="VNC server, in any form vncdo -s takes [%(default)s]")
-    parser.add_argument("-p", "--password", default=os.environ.get("VNCDOTOOL_PASSWORD"),
-                        help="password; prefer VNCDOTOOL_PASSWORD, which stays out of ps")
-    parser.add_argument("-u", "--username", default=os.environ.get("VNCDOTOOL_USERNAME"))
-    parser.add_argument("-t", "--timeout", type=float, default=os.environ.get("VNCDOTOOL_TIMEOUT", "60"),
-                        help="give up on any one wait on the server after SECONDS; 0 waits forever [%(default)s]")
-    parser.add_argument("--downscale", type=parse_downscale,
-                        default=os.environ.get("VNCDOTOOL_DOWNSCALE", DEFAULT_DOWNSCALE), metavar="WxH|off",
-                        help="downscale screenshots to fit within W x H, never enlarging them, and read "
-                        "coordinates in that space; off is native [%(default)s]")
-    parser.add_argument("--tls-ca-cert", metavar="FILE")
-    parser.add_argument("--tls-insecure-skip-verify", action="store_true")
-    parser.add_argument("--dialect", choices=sorted(DIALECTS), default="standard",
-                        help="speak the RFB variant used by this server [%(default)s]")
-    parser.add_argument("--force-caps", action="store_true",
-                        help="for non-compliant servers, send shift-LETTER, ensures capitalization works")
+    add_server_options(parser)
+    add_session_options(parser, downscale=DEFAULT_DOWNSCALE)
     parser.add_argument("-C", "--workdir", metavar="DIR",
                         help="let screenshot save reference images, at paths inside DIR, the directory a replay "
                              "runs from with vncdo -C DIR; without it nothing is written")
-    add_secret_option(parser)
     options = parser.parse_args(argv)
     secrets = declared_secrets(parser, options.secret)
-    if options.timeout < 0:
-        parser.error(f"--timeout takes 0 or more seconds, not {options.timeout:g}")
+    check_timeout(parser, options)
     if options.workdir is not None and not os.path.isdir(options.workdir):
         parser.error(f"--workdir {options.workdir}: no such directory")
     return Config(

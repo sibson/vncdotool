@@ -15,6 +15,7 @@ import threading
 from types import TracebackType
 from typing import Any, TypeVar, overload
 
+from PIL import Image
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred, maybeDeferred
 from twisted.internet.interfaces import IReactorThreads
@@ -26,13 +27,8 @@ from .address import parse_server
 from .client import TClient, VNCDoToolClient, VNCDoToolFactory, factory_connect
 from .cursor import CursorMode
 
-try:
-    from PIL import Image
-except ImportError:
-    pass
-else:
-    Image.preinit()
-    Image.init()
+Image.preinit()
+Image.init()
 
 V = TypeVar("V")
 TProxy = TypeVar("TProxy", bound="ThreadedVNCClientProxy")
@@ -255,24 +251,3 @@ def connect(
     client.connect(host, port=port, family=family)
 
     return client
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.DEBUG)
-
-    server = sys.argv[1]
-    password = sys.argv[2]
-    client1 = connect(server, password)
-    client2 = connect(server, password)
-
-    client1.captureScreen("screenshot.png")
-
-    for key in "username":
-        client2.keyPress(key)
-
-    for key in "passw0rd":
-        client1.keyPress(key)
-
-    client1.disconnect()
-    client2.disconnect()
-    shutdown()

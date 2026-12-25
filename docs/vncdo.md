@@ -270,8 +270,8 @@ captures it. Send a `move`, to any position, before the first `capture`,
 `expect` or `stable` to keep it out.
 
 `--localcursor` and `--nocursor` are still accepted, as aliases for
-`--cursor local` and `--cursor none`; given with a `--cursor` that says
-otherwise, or together, they exit 2.
+`--cursor local` and `--cursor none`. Pass one of the three options: two
+different ones exit 2, even when they agree.
 
 ### `--fuzz`
 
@@ -375,7 +375,7 @@ comes from. It may be given more than once. SOURCE is one of:
 
 | Source | Value |
 |---|---|
-| `env:VAR` | the environment variable `VNCDOTOOL_SECRET_VAR`; `VAR` is letters, digits and `_` |
+| `env:VAR` | the environment variable `VNCDOTOOL_SECRET_VAR`; `VAR` follows the rule for NAME below |
 | `file:PATH` | the file's contents, with one trailing newline removed |
 | `keychain:SERVICE/ACCOUNT` | the OS credential store: macOS Keychain, Windows Credential Locker, Secret Service on Linux. Needs `pip install 'vncdotool[keyring]'` |
 | `cmd:COMMAND` | what COMMAND prints, with one trailing newline removed. It runs without a shell and with no input, for `op read op://...`, `pass show ...` or `vault kv get ...` |
@@ -383,7 +383,7 @@ comes from. It may be given more than once. SOURCE is one of:
 A secret's environment variable is always `VNCDOTOOL_SECRET_` and a name.
 `VNCDOTOOL_SECRET_LOGIN` declares the secret `LOGIN` with its value, with no
 flag. A `--secret` of the same name wins over it. A NAME is letters, digits
-and `_`.
+and `_`, and does not start with a digit.
 
 > vncdo --secret LOGIN=keychain:lab-vnc/admin login.vdo
 >

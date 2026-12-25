@@ -70,5 +70,4 @@ as a wait rather than as a timeout inside a test.
 ## What it proves
 
 The Windows runner has a real rendered desktop, so captures come back with
-genuine, non-black content: `test_server_compat_native.py` asserts screen content
-here, unlike on macOS (see `../screen-sharing`).
+genuine, non-black content, which `test_server_compat_native.py` asserts.

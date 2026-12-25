@@ -557,39 +557,6 @@ def build_command_list(
             factory.deferred.addCallback(client.pause, delay)
 
 
-def resolve_cursor_mode(
-    parser: argparse.ArgumentParser, options: argparse.Namespace
-) -> CursorMode:
-    """--cursor, or whichever of the two flags it replaced was given.
-
-    Both spellings stay accepted: they are in scripts, and turning a working
-    script into a usage error is a worse trade than carrying two aliases.
-
-    `--cursor` defaults to `None`, not `CursorMode.OMIT`, precisely so this
-    can tell "not given" from "given as `none`" -- otherwise
-    `--cursor none --localcursor` would read as no `--cursor` at all and
-    silently return `LOCAL` instead of erroring like every other
-    contradicting pair does.
-    """
-    asked = [
-        (flag, mode)
-        for flag, mode in (
-            ("--localcursor", CursorMode.LOCAL),
-            ("--nocursor", CursorMode.OMIT),
-        )
-        if getattr(options, flag.lstrip("-"))
-    ]
-    if len(asked) > 1:
-        parser.error("--localcursor and --nocursor contradict each other")
-    if not asked:
-        return options.cursor if options.cursor is not None else CursorMode.OMIT
-
-    flag, mode = asked[0]
-    if options.cursor is not None and options.cursor is not mode:
-        parser.error(f"--cursor {options.cursor} contradicts {flag}")
-    return mode
-
-
 def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory = VNCDoCLIFactory()
     factory.tls_ca_certs = options.tls_ca_cert
@@ -659,12 +626,12 @@ def build_proxy(options: argparse.Namespace, parser: argparse.ArgumentParser) ->
     return factory
 
 
-def add_standard_options(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
+def add_server_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "-p",
         "--password",
         default=os.environ.get("VNCDOTOOL_PASSWORD"),
-        help="use password to access server",
+        help="use password to access server; prefer VNCDOTOOL_PASSWORD, which stays out of ps",
     )
     parser.add_argument(
         "-u",
@@ -679,6 +646,10 @@ def add_standard_options(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
         help="connect to VNC server at ADDRESS[:DISPLAY|::PORT], a Unix socket "
         "path, or a ws://HOST:PORT/PATH or wss:// URL [%(default)s]",
     )
+
+
+def add_standard_options(parser: argparse.ArgumentParser) -> None:
+    add_server_options(parser)
     parser.add_argument(
         "--logfile",
         metavar="FILE",
@@ -694,7 +665,6 @@ def add_standard_options(parser: argparse.ArgumentParser) -> argparse.ArgumentPa
     # REMAINDER stops option parsing at the first positional, which is what
     # optparse's disable_interspersed_args did.
     parser.add_argument("args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
-    return parser
 
 
 def trailing_args(options: argparse.Namespace) -> list[str]:
@@ -735,7 +705,55 @@ def parse_downscale(text: str) -> tuple[int, int] | None:
     raise argparse.ArgumentTypeError(f"takes a size WIDTHxHEIGHT such as 1280x800, or off, not {text!r}")
 
 
-def add_secret_option(parser: argparse.ArgumentParser) -> None:
+def check_timeout(parser: argparse.ArgumentParser, options: argparse.Namespace) -> None:
+    if options.timeout < 0:
+        parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
+
+
+def add_session_options(parser: argparse.ArgumentParser, downscale: str | None = None) -> None:
+    parser.add_argument(
+        "-t",
+        "--timeout",
+        type=float,
+        metavar="SECONDS",
+        default=os.environ.get("VNCDOTOOL_TIMEOUT", 60),
+        help="give up on connecting, or on any one wait on the server, after "
+        "SECONDS; 0 waits forever [%(default)ss]",
+    )
+    parser.add_argument(
+        "--dialect",
+        choices=sorted(DIALECTS),
+        default="standard",
+        help="speak the RFB variant used by this server [%(default)s]",
+    )
+    parser.add_argument(
+        "--force-caps",
+        action="store_true",
+        help="for non-compliant servers, send shift-LETTER, ensures capitalization works",
+    )
+    parser.add_argument(
+        "--tls-ca-cert",
+        metavar="FILE",
+        help="verify a VeNCrypt X509 server certificate against the PEM trust "
+        "roots in FILE instead of the system trust store",
+    )
+    parser.add_argument(
+        "--tls-insecure-skip-verify",
+        action="store_true",
+        help="INSECURE: accept a VeNCrypt server whose identity cannot be "
+        "established -- an unverifiable certificate, or an anonymous TLS "
+        "subtype that carries none. Traffic is encrypted but a "
+        "man-in-the-middle cannot be detected",
+    )
+    parser.add_argument(
+        "--downscale",
+        type=parse_downscale,
+        default=os.environ.get("VNCDOTOOL_DOWNSCALE", downscale),
+        metavar="WxH|off",
+        help="downscale the screen to fit within W x H, keeping its shape and never enlarging it; "
+        "captures, every coordinate and the pointer are then in the downscaled image's pixels, "
+        f"and the server's desktop is unchanged [VNCDOTOOL_DOWNSCALE, else {downscale or 'off'}]",
+    )
     parser.add_argument(
         "--secret",
         action="append",
@@ -936,6 +954,7 @@ def vncdo(argv: list[str] | None = None) -> None:
     parser = VNCDoToolArgumentParser(usage=usage, description=description)
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     add_standard_options(parser)
+    add_session_options(parser)
 
     parser.add_argument(
         "--delay",
@@ -944,52 +963,33 @@ def vncdo(argv: list[str] | None = None) -> None:
         type=int,
         help="delay MILLISECONDS between actions [%(default)sms]",
     )
-    parser.add_argument(
-        "--dialect",
-        choices=sorted(DIALECTS),
-        default="standard",
-        help="speak the RFB variant used by this server [%(default)s]",
-    )
-    parser.add_argument(
-        "--force-caps",
-        action="store_true",
-        help="for non-compliant servers, send shift-LETTER, ensures capitalization works",
-    )
-    parser.add_argument(
+    cursor = parser.add_mutually_exclusive_group()
+    cursor.add_argument(
         "--cursor",
         type=CursorMode,
         choices=list(CursorMode),
-        # None, not CursorMode.OMIT: resolve_cursor_mode() needs to tell
-        # "not given" from "given as none" so --cursor none contradicting an
-        # alias is caught the same way --cursor local contradicting one is.
-        default=None,
         help="what a capture does about the mouse pointer: omit it (none, the "
         "default), let the server paint it (server), or draw the shape the "
         "server sends (local)",
     )
-    parser.add_argument(
+    cursor.add_argument(
         "--localcursor",
-        action="store_true",
+        action="store_const",
+        const=CursorMode.LOCAL,
+        dest="cursor",
         help=argparse.SUPPRESS,  # superseded by --cursor local
     )
-    parser.add_argument(
+    cursor.add_argument(
         "--nocursor",
-        action="store_true",
+        action="store_const",
+        const=CursorMode.OMIT,
+        dest="cursor",
         help=argparse.SUPPRESS,  # superseded by --cursor none
     )
     parser.add_argument(
         "--disable-desktop-resizing",
         action="store_true",
         help="disable desktop resizing, this was default behaviour < 0.11",
-    )
-    parser.add_argument(
-        "-t",
-        "--timeout",
-        type=float,
-        metavar="SECONDS",
-        default=os.environ.get("VNCDOTOOL_TIMEOUT", 60),
-        help="give up on connecting, or on any expect, stable, capture or resize, "
-        "that waits longer than SECONDS; 0 waits forever [%(default)ss]",
     )
     parser.add_argument(
         "--quirk-apple-input-wait",
@@ -1049,35 +1049,11 @@ def vncdo(argv: list[str] | None = None) -> None:
         "[%d with --jpeg-quality, 0 without]" % LOSSY_BLUR,
     )
     parser.add_argument(
-        "--tls-ca-cert",
-        metavar="FILE",
-        help="verify a VeNCrypt X509 server certificate against the PEM trust "
-        "roots in FILE instead of the system trust store",
-    )
-    parser.add_argument(
-        "--tls-insecure-skip-verify",
-        action="store_true",
-        default=False,
-        help="INSECURE: accept a VeNCrypt server whose identity cannot be "
-        "established -- an unverifiable certificate, or an anonymous TLS "
-        "subtype that carries none. Traffic is encrypted but a "
-        "man-in-the-middle cannot be detected",
-    )
-    parser.add_argument(
         "-i",
         "--incremental-refreshes",
         action="store_true",
         default=False,
         help=argparse.SUPPRESS,
-    )
-    parser.add_argument(
-        "--downscale",
-        type=parse_downscale,
-        default=os.environ.get("VNCDOTOOL_DOWNSCALE"),
-        metavar="WxH|off",
-        help="downscale the screen to fit within W x H, keeping its shape and never enlarging it; "
-        "captures, every coordinate and the pointer are then in the downscaled image's pixels, "
-        "and the server's desktop is unchanged [VNCDOTOOL_DOWNSCALE, else off]",
     )
     parser.add_argument(
         "-C",
@@ -1093,7 +1069,6 @@ def vncdo(argv: list[str] | None = None) -> None:
         help="when the run ends, print one JSON object on stdout: exit_status, "
         "desktop, pointer, captures and error",
     )
-    add_secret_option(parser)
 
     options = parser.parse_args(args=argv)
     options.report = parser.report = JSONReport() if options.json else Report()
@@ -1110,8 +1085,7 @@ def vncdo(argv: list[str] | None = None) -> None:
     setup_logging(options)
     options.address_family, options.host, options.port = parse_server(options.server)
 
-    if options.timeout < 0:
-        parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
+    check_timeout(parser, options)
     if options.quirk_apple_input_wait < 0:
         parser.error(f"--quirk-apple-input-wait takes 0 or more seconds, not {options.quirk_apple_input_wait:g}")
     if not options.warp > 0:
@@ -1126,7 +1100,8 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     apply_dialect(factory, options.dialect)
 
-    factory.cursor = resolve_cursor_mode(parser, options)
+    if options.cursor is not None:
+        factory.cursor = options.cursor
 
     if options.disable_desktop_resizing:
         factory.pseudodesktop = False
