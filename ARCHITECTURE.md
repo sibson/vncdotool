@@ -15,10 +15,9 @@ flowchart TD
     CMD -. "vncdo mcp" .-> MCP
     CMD --> SEC[secret.py]
     CMD --> LOG[loggingproxy.py]
-    CMD --> REP[replay.py]
     LOG --> CL
-    LOG --> CAP[capture.py]
-    REP --> CAP
+    LOG --> REP[replay.py]
+    REP --> CAP[capture.py]
     CL --> RFB[rfb.py]
     CL --> IM[imagematch.py]
     CL --> ADDR[address.py]
@@ -48,7 +47,7 @@ flowchart TD
 | `secret.py` | Where a declared secret's value comes from: environment, file, keychain or command. |
 | `capture.py` | Capture archives. No Twisted. |
 | `loggingproxy.py` | The `vnclog` man-in-the-middle proxy. |
-| `replay.py` | Serves a capture archive to a live client. |
+| `replay.py` | Serves a capture archive to a live client; measures client messages, for `vnclog` too. |
 | `command.py` | The console entry points, the command language, reporting and exit statuses. |
 | `mcp.py` | The `vncdo-mcp` stdio server. |
 
@@ -259,7 +258,6 @@ change to one silently misses the other:
 
 - the command list in `VNCDoToolArgumentParser.format_help` and the
   branches of `build_command_list`;
-- `loggingproxy.TYPE_LEN` and `replay.client_message_length`;
 - each MCP `*_script` function and its `Session` method;
 - a `DECODERS` entry, its `const.Encoding` member and `ENCODING_NAMES`;
 - a `VNCDoToolFactory` attribute and `VNCLoggingServerFactory`'s copy.

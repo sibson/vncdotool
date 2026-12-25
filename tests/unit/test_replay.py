@@ -144,6 +144,13 @@ class TestSawUpdateRequest(TestCase):
         self.assertTrue(replay.saw_update_request(buffer))
         self.assertEqual(bytes(buffer), b"")
 
+    def test_a_fence_and_a_resize_are_stepped_over(self) -> None:
+        fence = pack("!BxxxIB", MsgC2S.CLIENT_FENCE, 1, 3) + b"abc"
+        resize = pack("!BxHHBx16x", MsgC2S.SET_DESKTOP_SIZE, 800, 600, 1)
+
+        self.assertFalse(replay.saw_update_request(bytearray(fence + resize)))
+        self.assertTrue(replay.saw_update_request(bytearray(fence + resize + UPDATE_REQUEST)))
+
 
 class TestReplayProtocol(TestCase):
     def test_greeting_goes_out_before_the_client_has_said_anything(self) -> None:

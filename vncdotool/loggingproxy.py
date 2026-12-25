@@ -26,6 +26,7 @@ from .const import AuthTypes, Encoding, MsgC2S, QemuClientMessage
 from .client import VNCDoToolClient
 from .cursor import CursorMode
 from .keys import KEYMAP, keysym_char
+from .replay import NEED_MORE, UNKNOWN_MESSAGE, client_message_length
 from .rfb import PixelFormat
 
 log = logging.getLogger(__name__)
@@ -34,17 +35,6 @@ log = logging.getLogger(__name__)
 class ProtocolError(Exception):
     """VNC Protocol error"""
 
-
-TYPE_LEN = {
-    MsgC2S.SET_PIXEL_FORMAT: 20,
-    MsgC2S.SET_ENCODING: 4,
-    MsgC2S.FRAMEBUFFER_UPDATE_REQUEST: 10,
-    MsgC2S.KEY_EVENT: 8,
-    MsgC2S.POINTER_EVENT: 6,
-    MsgC2S.CLIENT_CUT_TEXT: 8,
-    MsgC2S.QEMU_CLIENT_MESSAGE: 2,
-    MsgC2S.CLIENT_FENCE: 9,
-}
 
 REVERSE_MAP = {v: n for (n, v) in KEYMAP.items()}
 
@@ -110,12 +100,18 @@ class RFBServer(Protocol):
         self._handler = self._handle_protocol, 1
 
     def _handle_protocol(self) -> None:
-        (ptype,) = unpack_from("!B", self.buffer)
-        nbytes = TYPE_LEN.get(ptype, 0)
+        ptype = self.buffer[0]
+        nbytes = client_message_length(self.buffer)
+        if nbytes == UNKNOWN_MESSAGE:
+            log.debug("Unhandled message %s", MsgC2S.lookup(ptype))
+            raise ProtocolError(ptype)
+        if nbytes == NEED_MORE:
+            nbytes = len(self.buffer) + 1
         if len(self.buffer) < nbytes:
             self._handler = self._handle_protocol, nbytes
             return
 
+        self._handler = self._handle_protocol, 1
         block = bytes(self.buffer[1:nbytes])
         del self.buffer[:nbytes]
         if ptype == MsgC2S.SET_PIXEL_FORMAT:
@@ -123,11 +119,9 @@ class RFBServer(Protocol):
             pixel_fomat = PixelFormat.from_bytes(args)
             self.handle_setPixelFormat(pixel_fomat)
         elif ptype == MsgC2S.SET_ENCODING:
-            (nencodings,) = unpack("!xH", block)
-            nbytes = 4 * nencodings
+            payload = block[3:]
             # Signed: every pseudo-encoding is negative (:rfc:`6143` 7.5.2).
-            encodings = unpack_from("!" + "i" * nencodings, self.buffer)
-            del self.buffer[:nbytes]
+            encodings = unpack(f"!{len(payload) // 4}i", payload)
             for encoding in encodings:
                 log.debug(f"Client announces {Encoding.lookup(encoding)}")
             self.handle_setEncodings(encodings)
@@ -141,37 +135,13 @@ class RFBServer(Protocol):
             buttonmask, x, y = unpack("!BHH", block)
             self.handle_pointerEvent(x, y, buttonmask)
         elif ptype == MsgC2S.CLIENT_CUT_TEXT:
-            (length,) = unpack("!xxxI", block)
-            self._cutTextLength = length
-            self._handler = self._handle_clientCutText, length
+            self.handle_clientCutText(block[7:])
         elif ptype == MsgC2S.CLIENT_FENCE:
-            flags, length = unpack("!xxxIB", block)
-            payload = bytes(self.buffer[:length])
-            del self.buffer[:length]
-            self.handle_clientFence(flags, payload)
-        elif ptype == MsgC2S.QEMU_CLIENT_MESSAGE:
-            (subtype,) = unpack("!B", block)
-            if subtype == QemuClientMessage.EXTENDED_KEY_EVENT:
-                self._handler = self._handle_qemuExtendedKeyEvent, 10
-            else:
-                log.debug("Unhandled subtype %s", QemuClientMessage.lookup(subtype))
-                raise ProtocolError(subtype)
-        else:
-            log.debug("Unhandled response %s", MsgC2S.lookup(ptype))
-            raise ProtocolError(ptype)
-
-    def _handle_qemuExtendedKeyEvent(self) -> None:
-        down_flag, keysym, keycode = unpack_from("!HII", self.buffer)
-        del self.buffer[:12]
-        self.handle_keyEventExtended(keysym, down_flag, keycode)
-        self._handler = self._handle_protocol, 1
-
-    def _handle_clientCutText(self) -> None:
-        length = self._cutTextLength
-        text = bytes(self.buffer[:length])
-        del self.buffer[:length]
-        self.handle_clientCutText(text)
-        self._handler = self._handle_protocol, 1
+            (flags,) = unpack_from("!xxxI", block)
+            self.handle_clientFence(flags, block[8:])
+        elif ptype == MsgC2S.QEMU_CLIENT_MESSAGE and block[0] == QemuClientMessage.EXTENDED_KEY_EVENT:
+            down_flag, keysym, keycode = unpack("!xHII", block)
+            self.handle_keyEventExtended(keysym, down_flag, keycode)
 
     def handle_setPixelFormat(self, pixel_format: PixelFormat) -> None:
         pass

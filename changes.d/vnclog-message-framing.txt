@@ -1,0 +1,5 @@
+Fix `vnclog` leaving input out of its recording: everything after a client
+resized the desktop, as `vncdo resize` does, turned on continuous updates or
+sent an extended clipboard message, and a key that followed an encoding list
+split across two reads, a QEMU extended key event or a QEMU audio message
+(@sibson)
