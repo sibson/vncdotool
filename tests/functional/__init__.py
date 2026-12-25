@@ -34,8 +34,7 @@ def by_server(suite: TestSuite) -> Dict[str, List[TestCase]]:
 
 
 def server_name(test: TestCase) -> str:
-    failed_to_load = type(test).__module__ == "unittest.loader"
-    if failed_to_load:
+    if type(test).__module__ == "unittest.loader":
         return NO_SERVER
     if not hasattr(test, "server"):
         raise TypeError(f"{test.id()}: set `server` on the class, to None if it drives no fleet server")

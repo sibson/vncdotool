@@ -23,7 +23,7 @@ from .utils import (
     VNCDO,
     FleetTestCase,
     VNCServer,
-    awaiting,
+    reset_to_scene_zero,
     run_vncdo,
     vncdo_argv,
 )
@@ -61,12 +61,8 @@ class DrivesTheServer(TestCaseMixin):
             image = Image.open(io.BytesIO(base64.b64decode(shot.content[0].data))).convert("RGB")
             return json.loads(shot.content[1].text), image
 
-    def reset_scene(self) -> None:
-        reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
-        self.assertEqual(reset.returncode, 0, f"{self.server.name}: {reset.stderr}")
-
     def test_a_screenshot_through_mcp_is_the_scene_scaled_down(self) -> None:
-        self.reset_scene()
+        reset_to_scene_zero(self, self.server)
         budget = 3 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
         summary, image = asyncio.run(asyncio.wait_for(self.drive(self.mcp_argv()), budget))
         self.assertEqual(summary["scale_factor"], 1.6, f"{self.server.name}: {summary}")
@@ -85,13 +81,13 @@ class DrivesTheServer(TestCaseMixin):
 
     def test_the_vdo_lines_and_saved_reference_replay_through_vncdo(self) -> None:
         with tempfile.TemporaryDirectory() as project:
-            self.reset_scene()
+            reset_to_scene_zero(self, self.server)
             budget = 4 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
             Path(project, "outputs").mkdir()
             argv = [*self.mcp_argv(), "-C", "outputs"]
             lines = asyncio.run(asyncio.wait_for(self.record(argv, project), budget))
             Path(project, "outputs", "test.vdo").write_text("\n".join([f"downscale {DOWNSCALE}", *lines, ""]))
-            self.reset_scene()
+            reset_to_scene_zero(self, self.server)
             replayed = run_vncdo(self.server, "test.vdo", options=("-C", "outputs"), cwd=project)
             self.assertEqual(replayed.returncode, 0, f"{self.server.name}: {lines}: {replayed.stderr}")
 

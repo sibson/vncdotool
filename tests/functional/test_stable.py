@@ -18,7 +18,7 @@ from PIL import Image
 
 from tests.goldens import scenes
 
-from .utils import TIGERVNC, FleetTestCase, awaiting, run_vncdo
+from .utils import TIGERVNC, FleetTestCase, awaiting, reset_to_scene_zero, run_vncdo
 
 
 class TestStable(FleetTestCase):
@@ -26,7 +26,7 @@ class TestStable(FleetTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.run_ok("key", "0", *awaiting("0"))
+        reset_to_scene_zero(self, self.server)
 
     def run_ok(self, *args: str, timeout: float | None = None):
         result = run_vncdo(self.server, *args, timeout=timeout)

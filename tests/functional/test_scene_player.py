@@ -15,6 +15,7 @@ from .utils import (
     FleetTestCase,
     VNCServer,
     awaiting,
+    reset_to_scene_zero,
     run_vncdo,
 )
 
@@ -48,7 +49,7 @@ class TestScenePlayer(ShowsScenes, FleetTestCase):
                 self.assertEqual(scenes.read_patch(self._show(key, "key", key)), key)
 
     def test_a_shifted_key_selects_the_same_scene(self) -> None:
-        self._show("0", "key", "0")
+        reset_to_scene_zero(self, self.server)
         self.assertEqual(scenes.read_patch(self._show("s", "key", "S")), "s")
 
 
@@ -57,7 +58,7 @@ CLICKED_SCENE = "s"
 
 class ClickSelectsAScene(ShowsScenes):
     def test_a_click_selects_the_scene_under_it(self) -> None:
-        self._show("0", "key", "0")
+        reset_to_scene_zero(self, self.server)
         x, y = click_targets.click_target(CLICKED_SCENE)
         screen = self._show(CLICKED_SCENE, "move", str(x), str(y), "click", "1")
         self.assertEqual(scenes.read_patch(screen), CLICKED_SCENE)
