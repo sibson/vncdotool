@@ -565,7 +565,7 @@ class VNCDoToolClient(rfb.RFBClient):
         scale_factor = self.scale_factor
         image = self._renderDownscaled(region, scale_factor)
         comment = pnginfo = None
-        if scale_factor > 1:
+        if scale_factor != 1:
             comment = f"{SCALE_FACTOR_STAMP}{scale_factor}"
             pnginfo = PngImagePlugin.PngInfo()
             pnginfo.add_text("comment", comment)
@@ -598,16 +598,16 @@ class VNCDoToolClient(rfb.RFBClient):
             comment = comment.decode("ascii", "replace")
         stamp = comment.removeprefix(SCALE_FACTOR_STAMP) if comment.startswith(SCALE_FACTOR_STAMP) else "1"
         try:
-            scale_factor = Fraction(stamp)
+            stamped_scale = Fraction(stamp)
         except (ValueError, ZeroDivisionError):
-            scale_factor = Fraction(0)
-        if scale_factor < 1:
+            stamped_scale = Fraction(0)
+        if stamped_scale < 1:
             raise ScaleError(f"reference carries an unreadable scale stamp {stamp!r}")
-        if self.scale_factor > 1 and scale_factor not in (1, self.scale_factor):
+        if self.scale_factor != 1 and stamped_scale not in (1, self.scale_factor):
             raise ScaleError(
-                f"reference was captured at scale factor {scale_factor}, but this session is at {self.scale_factor}"
+                f"reference was captured at scale factor {stamped_scale}, but this session is at {self.scale_factor}"
             )
-        return scale_factor
+        return stamped_scale
 
     def expectScreen(
         self, filename: str, fuzz: int | None = None, blur: int | None = None, timeout: float | None = None
