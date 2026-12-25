@@ -164,7 +164,9 @@ What a dialect can override depends on when the front end looks the method up:
   may override hooks only.
 - Commands in `KEY_ACTIONS`, `BUTTON_ACTIONS` and `type` bind
   `VNCDoToolClient` methods directly and see no override at all.
-- `api` and MCP look methods up at call time, so a dialect reaches them.
+- `api` looks methods up at call time, so a dialect reaches them.
+- MCP mixes the dialect in before it runs `build_command_list`, and takes
+  every other method through the `api` proxy.
 
 ## Settings
 
@@ -185,7 +187,7 @@ so callbacks run in order, each waiting for the last.
 flowchart LR
     V["vncdo:<br/>build_command_list"] --> D[factory.deferred]
     A["api: each proxy call"] --> D
-    M["vncdo-mcp: tool → proxy call"] --> A
+    M["vncdo-mcp: tool → its vdo line,<br/>build_command_list"] --> A
     C[vncConnectionMade] -- fires --> D
     D --> C1[command] --> C2[command] --> Z["disconnect, done<br/>(vncdo)"]
 ```
@@ -269,5 +271,4 @@ change to one silently misses the other:
 
 - the command list in `VNCDoToolArgumentParser.format_help` and the
   branches of `build_command_list`;
-- each MCP `*_script` function and its `Session` method;
 - a `DECODERS` entry, its `const.Encoding` member and `ENCODING_NAMES`.

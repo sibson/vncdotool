@@ -395,7 +395,7 @@ KEY_ACTIONS: dict[str, Callable[..., object]] = {
 }
 
 
-def _type_text(factory: VNCDoCLIFactory, text: str, delay: float | None) -> None:
+def _type_text(factory: VNCDoToolFactory, text: str, delay: float | None) -> None:
     for char in text:
         if char == "\r":
             continue
@@ -406,7 +406,7 @@ def _type_text(factory: VNCDoCLIFactory, text: str, delay: float | None) -> None
 
 
 def build_command_list(
-    factory: VNCDoCLIFactory,
+    factory: VNCDoToolFactory,
     args: list[str],
     delay: float | None = None,
     warp: float = 1.0,
