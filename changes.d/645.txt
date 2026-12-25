@@ -1,0 +1,1 @@
+Print the name and message of an unexpected error on stderr when `--logfile` is given, so `vncdo` and `vnclog` no longer exit 1 with the traceback only in the log file (@jay23606, #645)
