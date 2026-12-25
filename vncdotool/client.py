@@ -749,7 +749,6 @@ class VNCDoToolClient(rfb.RFBClient):
     def _expectCompare(
         self, data: object, region: tuple[int, int, int, int], fuzz: int, blur: int, scale_factor: Fraction = Fraction(1)
     ) -> Deferred | VNCDoToolClient:
-        self._requireOnScreen(self._nativeBox(region, scale_factor))
         incremental = False
         if self.screen:
             incremental = True

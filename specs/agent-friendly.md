@@ -331,8 +331,7 @@ agent does this itself.
   for references, were rejected, since every caller would have to know
   which to use when. It takes a size and not a factor because a model's
   budget is a size. Rejected spellings: names such as `--max-screen`, which
-  read as the `resize` command's server-side change, and `auto`, a second
-  name for 1920x1080.
+  read as the `resize` command's server-side change.
 - The scale factor is whatever makes the screen fit, not a whole number:
   2560x1440 in 1920x1080 keeps 1920x1080, where the next whole factor gives
   1280x720. The mapping stays exact by going through pixel centres on an
@@ -349,8 +348,7 @@ agent does this itself.
   reference taken under one scale factor is never silently compared at
   another.
 - As built: when the shape does not divide evenly, a full capture leaves out
-  the last partial row or column, under F native pixels, so every scaled
-  pixel covers a whole F by F area. A `downscale` line with no `--downscale`
+  the last partial row or column that does not fill a scaled pixel. A `downscale` line with no `--downscale`
   takes effect when the script reaches it, so the commands before it stay
   native.
 - The scale factor is recomputed on a desktop resize. Client-side only: RFB has

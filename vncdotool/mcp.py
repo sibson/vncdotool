@@ -303,8 +303,9 @@ class Session:
         return {"stable": quiet}
 
     def on_screen(self, client: Any, *points: tuple[int, int]) -> None:
-        width = int(client.protocol.width / client.scale_factor)
-        height = int(client.protocol.height / client.scale_factor)
+        scale_factor = client.scale_factor
+        width = int(client.protocol.width / scale_factor)
+        height = int(client.protocol.height / scale_factor)
         for x, y in points:
             if not (0 <= x < width and 0 <= y < height):
                 raise UsageError(f"({x}, {y}) is not on the {width}x{height} screen")
