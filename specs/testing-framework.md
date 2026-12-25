@@ -106,14 +106,15 @@ fleet is fetched or rebuilt.
 - It exercises the command-line tool's surface (arg parsing, exit codes,
   `--cursor`, and more) as a side effect.
 
-**Parallelism is per server.** `python -m tests.functional`, which
-`make functional-test` and CI both run, starts one `unittest` process per
-server, four at a time. Tests of one server share its screen, pointer and
-size, so they never overlap; tests of different servers share nothing but the
-proxy ports in `tests/servers/PORTS.md`. A test joins a server's process
+**Parallelism is per server.** With `FUNCTIONAL_JOBS=4`, which
+`make functional-test` and CI both set, the suite `load_tests` returns runs in
+four threads. Tests of one server share its screen, pointer and size, so one
+thread runs them all in turn; tests of different servers share nothing but the
+proxy ports in `tests/servers/PORTS.md`. A test joins a server's thread
 through its class's `server` attribute, and `FUNCTIONAL_SERVER=x11vnc` limits
 any run to one of them. A new class that drives a server has to set `server`,
-or it runs alongside that server's tests.
+or it runs alongside that server's tests. The threads share a process, so a
+test must not change its working directory or environment.
 
 A loaded machine makes slow repaints common, so a test waits for the scene it
 asked for with `awaiting()` rather than pausing for a fixed time.

@@ -69,6 +69,7 @@ dev = [
     "flake8",
     "mypy",
     "mypy-zope",  # understands zope.interface, which Twisted is built on
+    "testtools>=2.9.2",
     "vncdotool[docs,keyring,mcp]",
 ]
 

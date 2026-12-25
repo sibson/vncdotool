@@ -144,6 +144,7 @@ jobs:
       image-diffs-url: ${{ steps.image-diffs.outputs.artifact-url }}
     env:
       VNCDOTOOL_SCREENSHOT_DIR: screenshots
+      FUNCTIONAL_JOBS: 4
       FLEET_IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/vncdotool-test
     steps:
       - name: Check out source
@@ -179,7 +180,7 @@ jobs:
         run: docker compose -f tests/servers/docker-compose.yml ps
 
       - name: Run functional tests
-        run: uv run coverage run --parallel-mode -m tests.functional -v
+        run: uv run coverage run --parallel-mode -m unittest discover -v -s tests/functional -t .
 
       # Nothing but a failed image comparison creates this directory, so its
       # existence -- not `failure()`, which any other broken test also

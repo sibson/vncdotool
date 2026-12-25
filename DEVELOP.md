@@ -15,8 +15,8 @@ make servers-up
 make functional-test
 ```
 
-That tests four servers at a time; `make functional-test ARGS="-j 1"` tests
-one at a time. `FUNCTIONAL_SERVER=x11vnc make functional-test` runs one
+That tests four servers at a time; `FUNCTIONAL_JOBS=1 make functional-test`
+tests one at a time. `FUNCTIONAL_SERVER=x11vnc make functional-test` runs one
 server's tests.
 
 The console scripts are named by full path, taken from the directory of

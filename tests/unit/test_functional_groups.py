@@ -3,7 +3,7 @@ import unittest
 from typing import Iterable, List, Union
 from unittest import mock
 
-from tests.functional import NO_SERVER, SERVER_ENV, by_server, select_server
+from tests.functional import NO_SERVER, SERVER_ENV, by_server, select_server, split_by_server
 from tests.functional.utils import TIGERVNC, X11VNC
 
 
@@ -42,6 +42,14 @@ class TestByServer(unittest.TestCase):
                 "x11vnc": ["OnX11VNC"],
                 NO_SERVER: ["OnNoServer"],
             },
+        )
+
+
+class TestSplitByServer(unittest.TestCase):
+    def test_a_server_stays_in_one_group_and_no_test_is_lost(self) -> None:
+        self.assertEqual(
+            [_names(group) for group in split_by_server(_suite(), 2)],
+            [["OnTigerVNC", "OnTigerVNCAtAnotherPort"], ["OnX11VNC", "OnNoServer"]],
         )
 
 
