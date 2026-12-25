@@ -135,19 +135,16 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   servers:
-    name: Functional tests (shard ${{ matrix.shard }}/3)
+    name: Test server functional tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
+    outputs:
+      image-diffs-url: ${{ steps.image-diffs.outputs.artifact-url }}
     env:
       VNCDOTOOL_SCREENSHOT_DIR: screenshots
       FLEET_IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/vncdotool-test
-      FUNCTIONAL_SHARD: ${{ matrix.shard }}/3
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -182,7 +179,7 @@ jobs:
         run: docker compose -f tests/servers/docker-compose.yml ps
 
       - name: Run functional tests
-        run: uv run coverage run --parallel-mode -m unittest discover -v -s tests/functional -t .
+        run: uv run coverage run --parallel-mode -m tests.functional -v
 
       # Nothing but a failed image comparison creates this directory, so its
       # existence -- not `failure()`, which any other broken test also
@@ -194,16 +191,17 @@ jobs:
 
       - name: Upload the failed image comparisons
         if: always() && steps.diffs.outputs.found == 'true'
+        id: image-diffs
         uses: actions/upload-artifact@v7
         with:
-          name: image-diffs-${{ matrix.shard }}
+          name: image-diffs
           path: screenshots/failures/
 
       - name: Upload coverage data
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-fleet-${{ matrix.shard }}
+          name: coverage-fleet
           path: .coverage.*
           include-hidden-files: true
           if-no-files-found: ignore
@@ -222,7 +220,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: screenshots-${{ matrix.shard }}
+          name: screenshots
           path: |
             screenshots/
             !screenshots/failures/
@@ -232,18 +230,6 @@ jobs:
         if: always()
         run: docker compose -f tests/servers/docker-compose.yml down --timeout 2
 
-  servers-gate:
-    name: Test server functional tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: servers
-    if: always()
-    steps:
-      - name: Require every shard to pass
-        env:
-          SHARDS: ${{ needs.servers.result }}
-        run: test "$SHARDS" = success
-
   image-diffs:
     name: Report image comparison failures
     runs-on: ubuntu-latest
@@ -252,38 +238,24 @@ jobs:
     # Forks get a read-only token, so the comment would fail rather than
     # be refused.
     if: >
-      always() && github.event_name == 'pull_request' &&
+      always() && needs.servers.outputs.image-diffs-url != '' &&
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       pull-requests: write
     steps:
       - name: Download the failed image comparisons
         uses: actions/download-artifact@v8
-        continue-on-error: true
-        with:
-          pattern: image-diffs-*
-          path: screenshots/failures
-          merge-multiple: true
-
-      - name: Look for image comparison failures
-        id: diffs
-        run: test -d screenshots/failures && echo "found=true" >> "$GITHUB_OUTPUT" || true
-
-      - name: Upload the failed image comparisons
-        if: steps.diffs.outputs.found == 'true'
-        id: image-diffs
-        uses: actions/upload-artifact@v7
         with:
           name: image-diffs
-          path: screenshots/failures/
+          path: screenshots/failures
 
       - name: Comment on the pull request
-        if: steps.diffs.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          ARTIFACT_URL: ${{ steps.image-diffs.outputs.artifact-url }}
+          ARTIFACT_URL: ${{ needs.servers.outputs.image-diffs-url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           {
@@ -303,8 +275,8 @@ jobs:
           } > image-diffs.md
           gh pr comment "$PR" --body-file image-diffs.md --edit-last --create-if-none
 
-  # Without `if: always()`: a fleet reaches the registry only after every
-  # shard of the suite it exists to serve has passed.
+  # Without `if: always()`: a fleet reaches the registry only after the
+  # suite it exists to serve has passed.
   publish-fleet:
     name: Publish the fleet images
     runs-on: ubuntu-latest
@@ -386,9 +358,8 @@ jobs:
         uses: actions/download-artifact@v8
         continue-on-error: true
         with:
-          pattern: coverage-fleet-*
+          name: coverage-fleet
           path: data/fleet
-          merge-multiple: true
 
       - name: Report
         run: |

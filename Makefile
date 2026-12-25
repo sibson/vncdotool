@@ -74,7 +74,7 @@ bench-report:
 
 .PHONY: functional-test
 functional-test:
-	uv run python -m unittest discover -s tests/functional -t .
+	uv run python -m tests.functional $(ARGS)
 
 .PHONY: typecheck
 typecheck:
@@ -111,7 +111,7 @@ coverage-unit:
 	uv run coverage run --parallel-mode -m unittest discover tests/unit
 
 coverage-func:
-	uv run coverage run --parallel-mode -m unittest discover -s tests/functional -t .
+	uv run coverage run --parallel-mode -m tests.functional
 
 coverage-report:
 	uv run coverage combine
