@@ -567,9 +567,10 @@ class VNCDoToolClient(rfb.RFBClient):
         image = self._renderDownscaled(region, scale_factor)
         stamp = comment = None
         if scale_factor > 1:
+            text = str(scale_factor)
             stamp = PngImagePlugin.PngInfo()
-            stamp.add_text(SCALE_FACTOR_STAMP, str(scale_factor))
-            comment = SCALE_FACTOR_COMMENT + str(scale_factor).encode()
+            stamp.add_text(SCALE_FACTOR_STAMP, text)
+            comment = SCALE_FACTOR_COMMENT + text.encode()
         image.save(fp, format=format, pnginfo=stamp, comment=comment)
         self.captured_size = image.size
 
@@ -594,10 +595,11 @@ class VNCDoToolClient(rfb.RFBClient):
         return image.resize((w, h), Image.Resampling.BOX, box=edges)
 
     def _referenceScaleFactor(self, image: Image.Image) -> Fraction:
-        stamp = image.info.get(SCALE_FACTOR_STAMP, "1")
-        comment = image.info.get("comment", b"")
-        if comment.startswith(SCALE_FACTOR_COMMENT):
-            stamp = comment[len(SCALE_FACTOR_COMMENT):].decode("ascii", "replace")
+        comment = image.info.get("comment")
+        if isinstance(comment, bytes) and comment.startswith(SCALE_FACTOR_COMMENT):
+            stamp = comment.removeprefix(SCALE_FACTOR_COMMENT).decode("ascii", "replace")
+        else:
+            stamp = image.info.get(SCALE_FACTOR_STAMP, "1")
         try:
             scale_factor = Fraction(stamp)
         except (ValueError, ZeroDivisionError):

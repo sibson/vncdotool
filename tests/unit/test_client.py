@@ -1028,6 +1028,14 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         client.screen.save(out, format="JPEG", quality=95, comment="made with something else")
         self.assertMatched(client.expectScreen(out, 30), client)  # type: ignore[arg-type]
 
+    def test_a_png_text_named_comment_is_not_a_stamp(self) -> None:
+        info = PngImagePlugin.PngInfo()
+        info.add_text("comment", "made with something else")
+        out = io.BytesIO()
+        client = self.client()
+        client.screen.save(out, format="PNG", pnginfo=info)
+        self.assertMatched(client.expectScreen(out, 30), client)  # type: ignore[arg-type]
+
     def test_an_unreadable_stamp_is_refused(self) -> None:
         for stamp in ("1/0", "0", "two"):
             with self.subTest(stamp), self.assertRaisesRegex(ScaleError, "unreadable"):
