@@ -434,30 +434,22 @@ class TestVNCDoToolClient(TestCase):
         deferred.addCallback(results.append)
         return results[0]
 
-    @mock.patch('vncdotool.client.Deferred')
-    def test_captureScreen(self, Deferred):
+    def test_captureScreen_writes_the_screen_it_asked_for(self) -> None:
         client = self.client
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
-        client.vncConnectionMade()
-        fname = 'foo.png'
+        self._connect()
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "shot.png")
+            fired: list = []
+            client.captureScreen(path).addCallback(fired.append)
+            client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
 
-        d = client.captureScreen(fname)
-        d.addCallback.assert_called_once_with(client._captureSave, fname, None, format=None)
-        assert client.framebufferUpdateRequest.called
+            client.dataReceived(self.MSG_FBU_DESKTOP_SIZE_ONLY)
+            client.dataReceived(self.MSG_FBU_WHOLE_SCREEN)
 
-    @mock.patch("vncdotool.client.Deferred")
-    def test_captureScreen_with_format(self, Deferred):
-        client = self.client
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
-        client.vncConnectionMade()
-        buffer = io.BytesIO()
-        d = client.captureScreen(buffer, format="png")
-        d.addCallback.assert_called_once_with(client._captureSave, buffer, None, format="png")
-        assert client.framebufferUpdateRequest.called
+            self.assertEqual(fired, [client])
+            with Image.open(path) as saved:
+                self.assertEqual((saved.format, saved.size), ("PNG", (4, 2)))
+                self.assertEqual(saved.getcolors(), [(8, (255, 0, 0))])
 
     def test_captureSave(self) -> None:
         client = self.client
@@ -651,21 +643,6 @@ class TestVNCDoToolClient(TestCase):
         client._captureSave(None, fp, (90, 90, 100, 100), format="png")
         assert Image.open(fp).size == (10, 10)
 
-    @mock.patch('PIL.Image.frombytes')
-    def test_updateRectangeFullScreen(self, frombytes):
-        client = self.client
-        client.image = mock.Mock()
-        client.width, client.height = 100, 200
-        data = mock.Mock()
-        frombytes.return_value = Image.new("RGB", (100, 200), (10, 20, 30))
-
-        client.updateRectangle(0, 0, 100, 200, data, client.pixel_format)
-
-        Image.frombytes.assert_called_once_with('RGB', (100, 200), data, 'raw', 'RGBX')
-
-        assert client.screen.size == (100, 200)
-        assert client.screen.getpixel((0, 0)) == (10, 20, 30)
-
     def test_updateRectangle_first_rect_not_at_origin(self) -> None:
         client = self.client
         client._packet = bytearray(self.MSG_HANDSHAKE)
@@ -680,21 +657,6 @@ class TestVNCDoToolClient(TestCase):
         assert client.screen.size == (300, 200)
         assert client.screen.getpixel((50, 30)) == color
         assert client.screen.getpixel((0, 0)) == (0, 0, 0)
-
-    @mock.patch('PIL.Image.frombytes')
-    def test_updateRectangeRegion(self, frombytes):
-        client = self.client
-        client.image = mock.Mock()
-        client.screen = mock.Mock()
-        client.screen.size = (100, 100)
-        data = mock.Mock()
-
-        client.updateRectangle(20, 10, 50, 40, data, client.pixel_format)
-
-        Image.frombytes.assert_called_once_with('RGB', (50, 40), data, 'raw', 'RGBX')
-
-        paste = client.screen.paste
-        paste.assert_called_once_with(Image.frombytes.return_value, (20, 10))
 
     def test_commitUpdate(self) -> None:
         rects = mock.Mock()
@@ -724,14 +686,6 @@ class TestVNCDoToolClient(TestCase):
         b"\xff\xff\xff\x11"  # PSEUDO_CURSOR (-239)
         b"\x00\x00\xff\x00"  # one RGBX pixel
         b"\x80"  # one mask row
-    )
-    MSG_FBU_ONE_PIXEL = (
-        b"\x00"  # FRAMEBUFFER_UPDATE
-        b"\x00"  # padding
-        b"\x00\x01"  # number-of-rectangles
-        b"\x00\x00\x00\x00\x00\x01\x00\x01"  # x=0 y=0 w=1 h=1
-        b"\x00\x00\x00\x00"  # Encoding.RAW
-        b"\xff\x00\x00\x00"  # one RGBX pixel
     )
     # The whole 4x2 framebuffer the DesktopSize rectangle above announces.
     MSG_FBU_WHOLE_SCREEN = (
