@@ -616,7 +616,6 @@ def listen(
 
 def build_proxy(options: argparse.Namespace, parser: argparse.ArgumentParser) -> VNCLoggingServerFactory:
     factory = VNCLoggingServerFactory(options.host, int(options.port))
-    factory.password_required = options.password_required
     factory.server_address = options.server
     factory.address_family = options.address_family
     address = listen(options, parser, cast(protocol.ServerFactory, factory)).getHost()
@@ -833,12 +832,11 @@ def vnclog() -> None:
         metavar="CMD",
         help="launch a viewer: CMD, split as a shell would, with vnclog's HOST::PORT appended",
     )
-    # ideally we wouldn't need this, VNCLoggingClient should sniff and set this properly
     parser.add_argument(
         "--password-required",
         action="store_true",
         default=False,
-        help="a VNC password is required to connect to the server",
+        help="accepted and ignored: vnclog reads from the session whether a password is used",
     )
     parser.add_argument(
         "--one-shot",

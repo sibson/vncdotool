@@ -1,0 +1,4 @@
+[WARNING] `vnclog --capture-raw` strips the credentials when the server or the viewer sends
+part of the login before the other side has asked for it. It used to lose its place, and could
+write the VNC authentication response or the macOS credentials to the archive, or end the
+session. Check an archive from such a server before sharing it (@sibson)
