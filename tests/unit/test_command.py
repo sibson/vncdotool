@@ -207,11 +207,11 @@ class TestBuildCommandList(unittest.TestCase):
             self.assertIn(overridden, called)
         self.assertNotIn(self.client.mouseMove, called)
 
-    def test_a_scale_line_sets_the_mode_from_there_on(self) -> None:
+    def test_a_scale_line_sets_the_mode_of_the_session(self) -> None:
         self.call_build_commands_list('downscale 1280x800')
-        self.assertCalled(command.VNCDoToolClient.setDownscale, (1280, 800))
+        self.assertEqual(self.factory.downscale, (1280, 800))
 
-    def test_a_scale_line_without_the_flag_scales_only_what_follows(self) -> None:
+    def test_a_scale_line_scales_the_commands_before_it_too(self) -> None:
         factory = command.VNCDoCLIFactory()
         factory.deferred = mock.Mock()
         command.build_command_list(factory, 'move 1 2 downscale 100x100 move 3 4'.split())
@@ -220,18 +220,22 @@ class TestBuildCommandList(unittest.TestCase):
         client.pointerEvent = mock.Mock()
         for queued in factory.deferred.addCallback.call_args_list:
             queued.args[0](client, *queued.args[1:])
-        self.assertEqual([c.args[:2] for c in client.pointerEvent.call_args_list], [(1, 2), (7, 9)])
+        self.assertEqual([c.args[:2] for c in client.pointerEvent.call_args_list], [(3, 5), (7, 9)])
 
     def test_a_scale_line_agreeing_with_the_flag_is_accepted(self) -> None:
         self.factory.downscale = (1920, 1080)
         self.call_build_commands_list('downscale 1920x1080')
-        self.assertCalled(command.VNCDoToolClient.setDownscale, (1920, 1080))
+        self.assertEqual(self.factory.downscale, (1920, 1080))
 
     def test_a_scale_line_contradicting_the_flag_is_a_parse_error(self) -> None:
         self.factory.downscale = (1920, 1080)
         for text in ('1280x800', 'off'):
             with self.subTest(text), self.assertRaisesRegex(command.CommandParseError, f'downscale {text}'):
                 self.call_build_commands_list(f'downscale {text}')
+
+    def test_two_scale_lines_that_disagree_are_a_parse_error(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, 'downscale 1280x800 contradicts'):
+            self.call_build_commands_list('downscale 1920x1080 move 1 2 downscale 1280x800')
 
     def test_a_scale_line_without_a_size_is_a_parse_error(self) -> None:
         with self.assertRaisesRegex(command.CommandParseError, 'downscale takes a size'):

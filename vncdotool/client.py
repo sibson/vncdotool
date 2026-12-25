@@ -36,7 +36,7 @@ from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
 TFile = Union[str, Path, IO[bytes]]
-SCALE_FACTOR_STAMP = "vncdotool-scale-factor"
+SCALE_FACTOR_STAMP = "vncdotool-scale-factor="
 
 log = logging.getLogger(__name__)
 
@@ -327,10 +327,6 @@ class VNCDoToolClient(rfb.RFBClient):
         max_width, max_height = self.downscale
         return max(Fraction(1), Fraction(self.width, max_width), Fraction(self.height, max_height))
 
-    def setDownscale(self: TClient, downscale: tuple[int, int] | None) -> TClient:
-        self.downscale = downscale
-        return self
-
     def toNative(self, x: int, y: int) -> tuple[int, int]:
         scale_factor = self.scale_factor
         return (2 * x + 1) * scale_factor // 2, (2 * y + 1) * scale_factor // 2
@@ -564,11 +560,12 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("captureSave %s", fp)
         scale_factor = self.scale_factor
         image = self._renderDownscaled(region, scale_factor)
-        stamp = None
-        if scale_factor > 1:
-            stamp = PngImagePlugin.PngInfo()
-            stamp.add_text(SCALE_FACTOR_STAMP, str(scale_factor))
-        image.save(fp, format=format, pnginfo=stamp)
+        comment = pnginfo = None
+        if scale_factor != 1:
+            comment = f"{SCALE_FACTOR_STAMP}{scale_factor}"
+            pnginfo = PngImagePlugin.PngInfo()
+            pnginfo.add_text("comment", comment)
+        image.save(fp, format=format, pnginfo=pnginfo, comment=comment)
         self.captured_size = image.size
 
         return self
@@ -592,18 +589,24 @@ class VNCDoToolClient(rfb.RFBClient):
         return image.resize((w, h), Image.Resampling.BOX, box=edges)
 
     def _referenceScaleFactor(self, image: Image.Image) -> Fraction:
-        stamp = image.info.get(SCALE_FACTOR_STAMP, "1")
+        comment = image.info.get("comment", "")
+        if isinstance(comment, bytes):
+            comment = comment.decode("ascii", "replace")
+        if not comment.startswith(SCALE_FACTOR_STAMP):
+            return Fraction(1)
+        stamp = comment.removeprefix(SCALE_FACTOR_STAMP)
         try:
-            scale_factor = Fraction(stamp)
+            stamped_scale = Fraction(stamp)
         except (ValueError, ZeroDivisionError):
-            scale_factor = Fraction(0)
-        if scale_factor < 1:
+            stamped_scale = Fraction(0)
+        if stamped_scale < 1:
             raise ScaleError(f"reference carries an unreadable scale stamp {stamp!r}")
-        if self.scale_factor > 1 and scale_factor not in (1, self.scale_factor):
+        session_scale = self.scale_factor
+        if session_scale != 1 and stamped_scale not in (1, session_scale):
             raise ScaleError(
-                f"reference was captured at scale factor {scale_factor}, but this session is at {self.scale_factor}"
+                f"reference was captured at scale factor {stamped_scale}, but this session is at {session_scale}"
             )
-        return scale_factor
+        return stamped_scale
 
     def expectScreen(
         self, filename: str, fuzz: int | None = None, blur: int | None = None, timeout: float | None = None

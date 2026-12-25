@@ -326,8 +326,11 @@ one left-out flag cannot switch a call back to native pixels:
 > vncdo click 1 640 400
 ```
 
-A shrunk PNG capture records its scale factor, the server's pixels to each of
-its own. `expect` and `rexpect` compare at their reference's scale factor: an
+A shrunk PNG, JPEG or GIF capture records its scale factor, the server's pixels
+to each of its own; no other format does, so a shrunk BMP can't be a
+reference. Use PNG for references: JPEG and GIF lose color, and a JPEG of any
+size matches only with some [`--blur`](#-blur) and [`--fuzz`](#-fuzz).
+`expect` and `rexpect` compare at their reference's scale factor: an
 unstamped (native) reference compares natively, a stamped one shrinks the
 screen to match. A native session accepts a reference at any scale factor. A
 scaled session accepts an unstamped one or one at its own scale factor, and
@@ -336,7 +339,7 @@ so a scaled session refuses a stamped reference taken on a desktop of another
 size.
 
 A [`downscale`](commands.md#downscale-wxhoff) line in a script does the
-same from that line on, so a script written in scaled mode replays with no
+same for the whole script, so a script written in scaled mode replays with no
 flag. It is refused, exit 2, when `--downscale` or `VNCDOTOOL_DOWNSCALE` gives a
 size it does not match; under `--downscale off` the script's line applies. Any
 value but `off` or a size such as `1280x800` also exits 2.

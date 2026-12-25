@@ -842,13 +842,6 @@ class TestScale(TestCase):
         client.updateDesktopSize(1280, 720)
         self.assertEqual(client.scale_factor, 1)
 
-    def test_set_downscale_changes_mode_mid_session(self) -> None:
-        client = self.client(2560, 1440)
-        client.setDownscale((1280, 720))
-        self.assertEqual(client.scale_factor, 2)
-        client.setDownscale(None)
-        self.assertEqual(client.scale_factor, 1)
-
     def test_a_point_maps_to_the_centre_of_what_it_covers(self) -> None:
         client = self.client(3000, 1500, (1000, 1000))
         self.assertEqual(client.toNative(10, 20), (31, 61))
@@ -886,13 +879,7 @@ class TestScale(TestCase):
         client = self.client(3440, 1440, (1280, 800))
         out = io.BytesIO()
         client._captureSave(None, out, format="PNG")
-        self.assertEqual(Image.open(out).info["vncdotool-scale-factor"], "43/16")
-
-    def test_a_native_capture_is_unstamped(self) -> None:
-        client = self.client(200, 100)
-        out = io.BytesIO()
-        client._captureSave(None, out, format="PNG")
-        self.assertNotIn("vncdotool-scale-factor", Image.open(out).info)
+        self.assertEqual(Image.open(out).info["comment"], "vncdotool-scale-factor=43/16")
 
     def test_a_region_capture_is_scaled_too(self) -> None:
         client = self.client(2000, 1000, (1000, 1000))
@@ -950,7 +937,7 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         info = None
         if scale_factor is not None:
             info = PngImagePlugin.PngInfo()
-            info.add_text("vncdotool-scale-factor", str(scale_factor))
+            info.add_text("comment", f"vncdotool-scale-factor={scale_factor}")
         image.save(out, format="PNG", pnginfo=info)
         out.seek(0)
         return out
@@ -1002,9 +989,39 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
                     client.screen = Image.frombytes("RGB", (40, 20), random.Random(0).randbytes(40 * 20 * 3))
                     out = io.BytesIO()
                     client._captureSave(None, out, region, format="PNG")
-                    client.setDownscale(session)
+                    client.downscale = session
                     x, y = region[:2] if region else (0, 0)
                     self.assertMatched(client.expectRegion(out, x, y, 0), client)  # type: ignore[arg-type]
+
+    def test_a_lossy_capture_is_compared_at_the_scale_factor_it_was_taken_at(self) -> None:
+        for format in ("JPEG", "GIF"):
+            with self.subTest(format):
+                client = self.client((15, 15))
+                out = io.BytesIO()
+                client._captureSave(None, out, format=format)
+                client.downscale = None
+                self.assertMatched(client.expectScreen(out, 30), client)  # type: ignore[arg-type]
+
+    def test_a_native_capture_is_unstamped_in_every_format(self) -> None:
+        for format in ("PNG", "JPEG", "GIF"):
+            with self.subTest(format):
+                out = io.BytesIO()
+                self.client()._captureSave(None, out, format=format)
+                self.assertNotIn("comment", Image.open(out).info)
+
+    def test_another_programs_comment_is_not_a_stamp(self) -> None:
+        out = io.BytesIO()
+        client = self.client()
+        client.screen.save(out, format="JPEG", quality=95, comment="made with something else")
+        self.assertMatched(client.expectScreen(out, 30), client)  # type: ignore[arg-type]
+
+    def test_a_png_text_named_comment_is_not_a_stamp(self) -> None:
+        info = PngImagePlugin.PngInfo()
+        info.add_text("comment", "made with something else")
+        out = io.BytesIO()
+        client = self.client()
+        client.screen.save(out, format="PNG", pnginfo=info)
+        self.assertMatched(client.expectScreen(out, 30), client)  # type: ignore[arg-type]
 
     def test_an_unreadable_stamp_is_refused(self) -> None:
         for stamp in ("1/0", "0", "two"):
@@ -1016,7 +1033,7 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         reference = Image.new("RGB", (5, 5), (255, 0, 0))
         out = io.BytesIO()
         info = PngImagePlugin.PngInfo()
-        info.add_text("vncdotool-scale-factor", "2")
+        info.add_text("comment", "vncdotool-scale-factor=2")
         reference.save(out, format="PNG", pnginfo=info)
         out.seek(0)
         self.assertMatched(client.expectRegion(out, 10, 0, 0), client)  # type: ignore[arg-type]
