@@ -12,9 +12,8 @@ import unittest
 from struct import pack
 from unittest import mock
 
-from vncdotool import rfb
-from vncdotool.client import VNCDoToolClient
-from vncdotool.cursor import CursorMode
+from vncdotool import pixelformat, rfb
+from vncdotool.client import VNCDoToolClient, VNCDoToolFactory
 from vncdotool.const import AuthTypes, Encoding, MsgS2C
 
 # The default PixelFormat() maps to image_mode="RGBX", so every fixture
@@ -29,20 +28,17 @@ def _pixel(r: int, g: int, b: int) -> bytes:
     return bytes((r, g, b, 0))
 
 
-def make_client() -> VNCDoToolClient:
-    client = VNCDoToolClient()
+def make_client(
+    protocol: type[VNCDoToolClient] = VNCDoToolClient,
+    pixel_format: str | None = None,
+    jpeg_quality: int | None = None,
+) -> VNCDoToolClient:
+    factory = VNCDoToolFactory()
+    factory.protocol = protocol
+    factory.pixel_format = pixelformat.PIXEL_FORMATS[pixel_format] if pixel_format else None
+    factory.jpeg_quality = jpeg_quality
+    client = factory.buildProtocol(None)
     client.transport = mock.Mock()
-    client.factory = mock.Mock()
-    client.factory.shared = 0
-    client.factory.password = None
-    client.factory.server_timeout = None
-    # A bare Mock's attributes are all truthy, so the pseudo-encoding flags
-    # need pinning to real booleans.
-    client.factory.cursor = CursorMode.OMIT
-    client.factory.pseudodesktop = False
-    client.factory.last_rect = False
-    client.factory.qemu_extended_key = False
-    client.setEncodings = mock.Mock()
     return client
 
 

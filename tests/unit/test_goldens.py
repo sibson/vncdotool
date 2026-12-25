@@ -9,13 +9,12 @@ import json
 import unittest
 from pathlib import Path
 from typing import List, Optional, Tuple
-from unittest import mock
 
 from PIL import Image
 
+from tests.unit.utils import make_client
 from vncdotool import imagematch, pixelformat
 from vncdotool.client import VNCDoToolClient
-from vncdotool.cursor import CursorMode
 
 FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures" / "goldens"
 SCENES_DIR = Path(__file__).resolve().parents[1] / "goldens" / "scenes"
@@ -62,20 +61,13 @@ class Fixture:
         return sorted(self.path.glob("step-*.bin.gz"))
 
     def client(self) -> VNCDoToolClient:
-        client = VNCDoToolClient()
-        client.transport = mock.Mock()
-        client.factory = mock.Mock()
-        client.factory.shared = 0
-        client.factory.password = None
-        client.factory.cursor = CursorMode.OMIT
-        client.factory.pseudodesktop = False
-        client.factory.last_rect = False
-        client.factory.qemu_extended_key = False
-        client.requested_pixel_format = pixelformat.PIXEL_FORMATS[self.conditions["pixel_format"]]
         # The replay runs the handshake, so it offers what it is configured to
         # offer. A lossy fixture was captured by a client asking for JPEG, and
         # the decoder refuses a JPEG rectangle nobody asked for.
-        client.requested_jpeg_quality = self.conditions.get("jpeg_quality")
+        client = make_client(
+            pixel_format=self.conditions["pixel_format"],
+            jpeg_quality=self.conditions.get("jpeg_quality"),
+        )
         client.dataReceived(gzip.decompress((self.path / "init.bin.gz").read_bytes()))
         return client
 
