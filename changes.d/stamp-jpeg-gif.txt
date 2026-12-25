@@ -1,0 +1,1 @@
+A JPEG or GIF taken with `--downscale` records its scale factor, as a PNG does, so `expect` compares it at that scale; a JPEG still needs some `--blur` and `--fuzz` to match (@sibson)

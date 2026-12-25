@@ -1006,6 +1006,28 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
                     x, y = region[:2] if region else (0, 0)
                     self.assertMatched(client.expectRegion(out, x, y, 0), client)  # type: ignore[arg-type]
 
+    def test_a_lossy_capture_is_compared_at_the_scale_factor_it_was_taken_at(self) -> None:
+        for format in ("JPEG", "GIF"):
+            with self.subTest(format):
+                client = self.client((15, 15))
+                out = io.BytesIO()
+                client._captureSave(None, out, format=format)
+                client.setDownscale(None)
+                self.assertMatched(client.expectScreen(out, 30), client)  # type: ignore[arg-type]
+
+    def test_a_native_lossy_capture_is_unstamped(self) -> None:
+        for format in ("JPEG", "GIF"):
+            with self.subTest(format):
+                out = io.BytesIO()
+                self.client()._captureSave(None, out, format=format)
+                self.assertNotIn("comment", Image.open(out).info)
+
+    def test_another_programs_comment_is_not_a_stamp(self) -> None:
+        out = io.BytesIO()
+        client = self.client()
+        client.screen.save(out, format="JPEG", quality=95, comment="made with something else")
+        self.assertMatched(client.expectScreen(out, 30), client)  # type: ignore[arg-type]
+
     def test_an_unreadable_stamp_is_refused(self) -> None:
         for stamp in ("1/0", "0", "two"):
             with self.subTest(stamp), self.assertRaisesRegex(ScaleError, "unreadable"):

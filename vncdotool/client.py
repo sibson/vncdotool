@@ -37,6 +37,7 @@ from .security import SecurityError
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
 TFile = Union[str, Path, IO[bytes]]
 SCALE_FACTOR_STAMP = "vncdotool-scale-factor"
+SCALE_FACTOR_COMMENT = f"{SCALE_FACTOR_STAMP}=".encode()
 
 log = logging.getLogger(__name__)
 
@@ -564,11 +565,12 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("captureSave %s", fp)
         scale_factor = self.scale_factor
         image = self._renderDownscaled(region, scale_factor)
-        stamp = None
+        stamp = comment = None
         if scale_factor > 1:
             stamp = PngImagePlugin.PngInfo()
             stamp.add_text(SCALE_FACTOR_STAMP, str(scale_factor))
-        image.save(fp, format=format, pnginfo=stamp)
+            comment = SCALE_FACTOR_COMMENT + str(scale_factor).encode()
+        image.save(fp, format=format, pnginfo=stamp, comment=comment)
         self.captured_size = image.size
 
         return self
@@ -593,6 +595,9 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def _referenceScaleFactor(self, image: Image.Image) -> Fraction:
         stamp = image.info.get(SCALE_FACTOR_STAMP, "1")
+        comment = image.info.get("comment", b"")
+        if comment.startswith(SCALE_FACTOR_COMMENT):
+            stamp = comment[len(SCALE_FACTOR_COMMENT):].decode("ascii", "replace")
         try:
             scale_factor = Fraction(stamp)
         except (ValueError, ZeroDivisionError):
