@@ -183,9 +183,6 @@ Three things keep the fetch short:
   newer. At the default, the first check runs after 5 s, and `up --wait`
   waits for it.
 
-First pull on a fresh runner, median of three, from a registry on the runner:
-19 s before, 12 s with zstd, 6 s with zstd and the smaller base.
-
 Rejected: `type=gha` layer caching. Measured on this fleet, every
 configuration came out slower than the plain `docker compose --build`
 it replaced (68–106 s against ~50 s). Two costs sink it. `docker buildx`
