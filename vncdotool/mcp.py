@@ -123,7 +123,7 @@ def error_kind(exc: BaseException) -> ExitStatus:
 
 def describe_call(tool: str, arguments: dict[str, Any]) -> str:
     shown = {
-        name: f"<{len(str(value))} characters>" if tool == "type" and name == "text" else value
+        name: f"<{len(str(value))} characters>" if tool == "type" and name not in ("screenshot", "stable") else value
         for name, value in arguments.items()
     }
     return f"{tool}({', '.join(f'{name}={value!r}' for name, value in shown.items())})"

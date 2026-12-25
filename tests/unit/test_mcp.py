@@ -535,8 +535,11 @@ class TestServer(unittest.TestCase):
 
     def test_an_argument_of_the_wrong_type_is_a_usage_error_without_the_typed_text(self) -> None:
         fake = FakeClient()
-        _, clicked, typed = call_tools(
-            session_for(fake), ("click", {"x": "left", "y": 1}), ("type", {"text": ["hunter2"]})
+        _, clicked, typed, misnamed = call_tools(
+            session_for(fake),
+            ("click", {"x": "left", "y": 1}),
+            ("type", {"text": ["hunter2"]}),
+            ("type", {"txt": "hunter2"}),
         )
         self.assertTrue(clicked.is_error)
         error = json.loads(clicked.content[0].text)
@@ -544,6 +547,8 @@ class TestServer(unittest.TestCase):
         self.assertRegex(error["message"], "^x: .*integer")
         self.assertEqual(json.loads(typed.content[0].text)["kind"], "USAGE")
         self.assertNotIn("hunter2", typed.content[0].text)
+        self.assertEqual(json.loads(misnamed.content[0].text)["kind"], "USAGE")
+        self.assertNotIn("hunter2", misnamed.content[0].text)
         self.assertEqual(fake.calls, [])
 
     def test_a_failed_connection_is_retried_on_the_next_call(self) -> None:
