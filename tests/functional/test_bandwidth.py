@@ -14,7 +14,7 @@ from tests.goldens import scenes
 
 from .utils import TIGERVNC, FleetTestCase, awaiting, capture_through_vnclog, run_vncdo
 
-PROXY_PORT = 5998
+PROXY_PORT = 5991
 
 FLAT = "s"
 DENSE = "d"

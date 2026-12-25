@@ -31,6 +31,7 @@ from .utils import (
 VNCDO_MCP = str(Path(VNCDO).with_name(Path(VNCDO).name.replace("vncdo", "vncdo-mcp")))
 DOWNSCALE = "160x160"
 SCENES = ("c", "d")
+REPAINT_POLL = 0.1
 
 
 class DrivesTheServer(TestCaseMixin):
@@ -41,19 +42,32 @@ class DrivesTheServer(TestCaseMixin):
         argv = vncdo_argv(self.server, options=("--downscale", DOWNSCALE))
         return [VNCDO_MCP, *argv[1:]]
 
+    async def call(self, client: Client, tool: str, arguments: dict[str, Any]) -> Any:
+        called = await client.call_tool(tool, arguments)
+        self.assertFalse(called.is_error, f"{self.server.name}: {tool}: {called.content}")
+        return called
+
+    async def press_scene_key(self, client: Client) -> Any:
+        before = await self.call(client, "screenshot", {})
+        pressed = await self.call(client, "key", {"combo": self.scene})
+        while (await self.call(client, "screenshot", {})).content[0].data == before.content[0].data:
+            await asyncio.sleep(REPAINT_POLL)
+        return pressed
+
     async def drive(self, argv: list[str]) -> tuple[dict[str, Any], Image.Image]:
         async with Client(StdioServerParameters(command=argv[0], args=argv[1:])) as client:
-            pressed = await client.call_tool("key", {"combo": self.scene, "screenshot": False})
-            self.assertFalse(pressed.is_error, f"{self.server.name}: key {self.scene}: {pressed.content}")
-            shot = await client.call_tool("stable", {"seconds": 1.0})
-            self.assertFalse(shot.is_error, f"{self.server.name}: stable after {self.scene}: {shot.content}")
-            image = Image.open(io.BytesIO(base64.b64decode(shot.content[0].data))).convert("RGB")  # type: ignore[union-attr]
-            return json.loads(shot.content[1].text), image  # type: ignore[union-attr]
+            await self.press_scene_key(client)
+            shot = await self.call(client, "stable", {"seconds": 1.0})
+            image = Image.open(io.BytesIO(base64.b64decode(shot.content[0].data))).convert("RGB")
+            return json.loads(shot.content[1].text), image
+
+    def reset_scene(self) -> None:
+        reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
+        self.assertEqual(reset.returncode, 0, f"{self.server.name}: {reset.stderr}")
 
     def test_a_screenshot_through_mcp_is_the_scene_scaled_down(self) -> None:
-        reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
-        self.assertEqual(reset.returncode, 0, reset.stderr)
-        budget = 2 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
+        self.reset_scene()
+        budget = 3 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
         summary, image = asyncio.run(asyncio.wait_for(self.drive(self.mcp_argv()), budget))
         self.assertEqual(summary["scale_factor"], 1.6, f"{self.server.name}: {summary}")
         with Image.open(SCENES_DIR / f"{self.scene}.png") as oracle:
@@ -61,30 +75,23 @@ class DrivesTheServer(TestCaseMixin):
         assert_images_match(self, image, expected, f"{self.server.name}-mcp-{self.scene}")
 
     async def record(self, argv: list[str], cwd: str) -> list[str]:
-        steps = (
-            ("key", {"combo": self.scene}),
-            ("stable", {"seconds": 1.0}),
-            ("screenshot", {"save": f"{self.scene}.png"}),
-        )
-        lines = []
         async with Client(StdioServerParameters(command=argv[0], args=argv[1:], cwd=cwd)) as client:
-            for tool, arguments in steps:
-                called = await client.call_tool(tool, arguments)
-                self.assertFalse(called.is_error, f"{self.server.name}: {tool}: {called.content}")
-                lines.append(json.loads(called.content[-1].text)["vdo"])  # type: ignore[union-attr]
-        return lines
+            steps = [
+                await self.press_scene_key(client),
+                await self.call(client, "stable", {"seconds": 1.0}),
+                await self.call(client, "screenshot", {"save": f"{self.scene}.png"}),
+            ]
+        return [json.loads(step.content[-1].text)["vdo"] for step in steps]
 
     def test_the_vdo_lines_and_saved_reference_replay_through_vncdo(self) -> None:
         with tempfile.TemporaryDirectory() as project:
-            reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
-            self.assertEqual(reset.returncode, 0, reset.stderr)
-            budget = 3 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
+            self.reset_scene()
+            budget = 4 * self.server.timeout + SUBPROCESS_TIMEOUT_HEADROOM
             Path(project, "outputs").mkdir()
             argv = [*self.mcp_argv(), "-C", "outputs"]
             lines = asyncio.run(asyncio.wait_for(self.record(argv, project), budget))
             Path(project, "outputs", "test.vdo").write_text("\n".join([f"downscale {DOWNSCALE}", *lines, ""]))
-            reset = run_vncdo(self.server, "key", "0", *awaiting("0"))
-            self.assertEqual(reset.returncode, 0, reset.stderr)
+            self.reset_scene()
             replayed = run_vncdo(self.server, "test.vdo", options=("-C", "outputs"), cwd=project)
             self.assertEqual(replayed.returncode, 0, f"{self.server.name}: {lines}: {replayed.stderr}")
 

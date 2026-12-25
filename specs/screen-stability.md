@@ -245,12 +245,12 @@ Functional, against the fleet (`tests/functional/test_stable.py`): the window
 is really waited out, including one longer than `--timeout`.
 
 What that suite cannot show is `stable` closing a race, because the fleet has
-no race to close. `test_scene_player.py` captures behind a `pause 0.3` for a
-repaint that is asynchronous to the key event, but a capture taken with no
-wait at all reads the right scene every time — `capture` already blocks for a
-whole-screen update. Proving the settling behaviour end to end needs a fixture
-that animates and then stops, which the scene player is not. The two scene
-tests in the suite are therefore smoke over a live server, and say so.
+no such race to offer. The scene player repaints asynchronously to the key
+event, but in one step: a window that starts before the repaint can end before
+it too, and one that starts after it has nothing to wait out. Proving the
+settling behaviour end to end needs a fixture that animates and then stops,
+which the scene player is not. The two scene tests in the suite are therefore
+smoke over a live server, and say so.
 
 ## Open questions
 
