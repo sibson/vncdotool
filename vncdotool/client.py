@@ -601,9 +601,10 @@ class VNCDoToolClient(rfb.RFBClient):
             stamped_scale = Fraction(0)
         if stamped_scale < 1:
             raise ScaleError(f"reference carries an unreadable scale stamp {stamp!r}")
-        if self.scale_factor != 1 and stamped_scale not in (1, self.scale_factor):
+        session_scale = self.scale_factor
+        if session_scale != 1 and stamped_scale not in (1, session_scale):
             raise ScaleError(
-                f"reference was captured at scale factor {stamped_scale}, but this session is at {self.scale_factor}"
+                f"reference was captured at scale factor {stamped_scale}, but this session is at {session_scale}"
             )
         return stamped_scale
 

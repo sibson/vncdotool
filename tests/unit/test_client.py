@@ -881,12 +881,6 @@ class TestScale(TestCase):
         client._captureSave(None, out, format="PNG")
         self.assertEqual(Image.open(out).info["comment"], "vncdotool-scale-factor=43/16")
 
-    def test_a_native_capture_is_unstamped(self) -> None:
-        client = self.client(200, 100)
-        out = io.BytesIO()
-        client._captureSave(None, out, format="PNG")
-        self.assertNotIn("comment", Image.open(out).info)
-
     def test_a_region_capture_is_scaled_too(self) -> None:
         client = self.client(2000, 1000, (1000, 1000))
         out = io.BytesIO()
@@ -1008,8 +1002,8 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
                 client.downscale = None
                 self.assertMatched(client.expectScreen(out, 30), client)  # type: ignore[arg-type]
 
-    def test_a_native_lossy_capture_is_unstamped(self) -> None:
-        for format in ("JPEG", "GIF"):
+    def test_a_native_capture_is_unstamped_in_every_format(self) -> None:
+        for format in ("PNG", "JPEG", "GIF"):
             with self.subTest(format):
                 out = io.BytesIO()
                 self.client()._captureSave(None, out, format=format)
