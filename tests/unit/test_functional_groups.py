@@ -21,6 +21,8 @@ def _suite() -> unittest.TestSuite:
         server = X11VNC
 
     class OnNoServer(unittest.TestCase):
+        server = None
+
         def runTest(self) -> None:
             pass
 
@@ -43,6 +45,18 @@ class TestByServer(unittest.TestCase):
                 NO_SERVER: ["OnNoServer"],
             },
         )
+
+    def test_rejects_a_class_that_does_not_say_which_server_it_drives(self) -> None:
+        class Undeclared(unittest.TestCase):
+            def runTest(self) -> None:
+                pass
+
+        with self.assertRaisesRegex(TypeError, "Undeclared.*set `server`"):
+            by_server(unittest.TestSuite([Undeclared()]))
+
+    def test_keeps_a_module_that_failed_to_import(self) -> None:
+        broken = unittest.TestLoader().loadTestsFromName("tests.functional.nosuch")
+        self.assertEqual(list(by_server(broken)), [NO_SERVER])
 
 
 class TestSplitByServer(unittest.TestCase):

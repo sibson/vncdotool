@@ -182,21 +182,17 @@ jobs:
       - name: Run functional tests
         run: uv run coverage run --parallel-mode -m unittest discover -v -s tests/functional -t .
 
-      # Nothing but a failed image comparison creates this directory, so its
-      # existence -- not `failure()`, which any other broken test also
-      # satisfies -- is what decides whether there is an image to show.
-      - name: Look for image comparison failures
-        if: always()
-        id: diffs
-        run: test -d screenshots/failures && echo "found=true" >> "$GITHUB_OUTPUT" || true
-
+      # Nothing but a failed image comparison creates this directory, so
+      # whether it was uploaded -- not `failure()`, which any other broken test
+      # also satisfies -- is what decides whether there is an image to show.
       - name: Upload the failed image comparisons
-        if: always() && steps.diffs.outputs.found == 'true'
+        if: always()
         id: image-diffs
         uses: actions/upload-artifact@v7
         with:
           name: image-diffs
           path: screenshots/failures/
+          if-no-files-found: ignore
 
       - name: Upload coverage data
         if: always()

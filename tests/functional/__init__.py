@@ -1,10 +1,10 @@
 """Functional test helpers and fixtures."""
 import os
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional
+from typing import Dict, List, Optional
 from unittest import TestCase, TestLoader, TestSuite
 
-from testtools import ConcurrentTestSuite
+from testtools import ConcurrentTestSuite, iterate_tests
 
 SERVER_ENV = "FUNCTIONAL_SERVER"
 JOBS_ENV = "FUNCTIONAL_JOBS"
@@ -28,10 +28,18 @@ def load_tests(loader: TestLoader, standard_tests: TestSuite, pattern: Optional[
 
 def by_server(suite: TestSuite) -> Dict[str, List[TestCase]]:
     groups: Dict[str, List[TestCase]] = {}
-    for test in _flatten(suite):
-        server = getattr(test, "server", None)
-        groups.setdefault(server.name if server else NO_SERVER, []).append(test)
+    for test in iterate_tests(suite):
+        groups.setdefault(server_name(test), []).append(test)
     return groups
+
+
+def server_name(test: TestCase) -> str:
+    failed_to_load = type(test).__module__ == "unittest.loader"
+    if failed_to_load:
+        return NO_SERVER
+    if not hasattr(test, "server"):
+        raise TypeError(f"{test.id()}: set `server` on the class, to None if it drives no fleet server")
+    return test.server.name if test.server else NO_SERVER
 
 
 class ServerGroup(TestSuite):
@@ -53,11 +61,3 @@ def select_server(suite: TestSuite) -> TestSuite:
     if wanted not in groups:
         raise ValueError(f"{SERVER_ENV}={wanted!r}: expected one of {', '.join(sorted(groups))}")
     return TestSuite(groups[wanted])
-
-
-def _flatten(suite: TestSuite) -> Iterator[TestCase]:
-    for test in suite:
-        if isinstance(test, TestSuite):
-            yield from _flatten(test)
-        else:
-            yield test

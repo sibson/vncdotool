@@ -112,8 +112,8 @@ four threads. Tests of one server share its screen, pointer and size, so one
 thread runs them all in turn; tests of different servers share nothing but the
 proxy ports in `tests/servers/PORTS.md`. A test joins a server's thread
 through its class's `server` attribute, and `FUNCTIONAL_SERVER=x11vnc` limits
-any run to one of them. A new class that drives a server has to set `server`,
-or it runs alongside that server's tests. The threads share a process, so a
+any run to one of them. A class without the attribute is an error; one that
+drives no fleet server sets it to `None`. The threads share a process, so a
 test must not change its working directory or environment.
 
 A loaded machine makes slow repaints common, so a test waits for the scene it
