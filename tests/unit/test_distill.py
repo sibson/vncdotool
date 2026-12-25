@@ -15,6 +15,7 @@ from tests.goldens import distill, scenes
 from vncdotool import pixelformat, rfb
 from vncdotool.const import AuthTypes, Encoding, MsgS2C
 from vncdotool.decoders.tight import JPEG
+from tests.unit.utils import framebuffer_update, rect
 
 PIXEL_FORMAT = rfb.PixelFormat()
 # Large enough for a whole glyph patch, which stamp_patch refuses to clip.
@@ -61,10 +62,9 @@ def unknown_encoding_update() -> bytes:
 
 
 def desktop_size_update() -> bytes:
-    header = pack("!BxH", MsgS2C.FRAMEBUFFER_UPDATE, 2)
-    cursor = pack("!HHHHi", 0, 0, 0, 0, Encoding.PSEUDO_CURSOR)
-    rectangle = pack("!HHHHi", 0, 0, SIZE[0], SIZE[1], Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE)
-    return header + cursor + rectangle + pack("!BxxxIHHHHI", 1, 0, 0, 0, SIZE[0], SIZE[1], 0)
+    cursor = rect(0, 0, 0, 0, Encoding.PSEUDO_CURSOR)
+    size = pack("!BxxxIHHHHI", 1, 0, 0, 0, SIZE[0], SIZE[1], 0)
+    return framebuffer_update([cursor, rect(0, 0, SIZE[0], SIZE[1], Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE, size)])
 
 
 def screen(key: str) -> Image.Image:
