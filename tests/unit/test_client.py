@@ -17,6 +17,7 @@ from twisted.internet.error import ConnectionDone
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
+from tests.unit.utils import handshake
 from vncdotool import decoders, keys, pixelformat, rfb
 from vncdotool.client import (
     APPLE_INPUT_WAIT_SECONDS,
@@ -1217,6 +1218,16 @@ class TestImageMode(TestCase):
         setPixelFormat.assert_not_called()
         self.client.factory.clientConnectionFailed.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
+
+    def test_a_handshake_asking_for_a_format_it_cannot_read_fails_with_ProtocolError(self):
+        factory = self.client.factory = VNCDoToolFactory()
+        self.client.requested_pixel_format = COLOUR_MAPPED
+        failures = []
+        factory.deferred.addErrback(failures.append)
+
+        handshake(self.client, 8, 8)
+
+        self.assertIsInstance(failures[0].value, ProtocolError)
 
 
 class TestKasmVNCDialect(TestCase):
