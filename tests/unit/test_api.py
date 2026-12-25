@@ -5,7 +5,7 @@ from unittest import mock
 from twisted.internet.defer import Deferred, fail, succeed
 
 from vncdotool import api
-from vncdotool.client import VNCDoToolClient, VNCDoToolFactory
+from vncdotool.client import ConnectionLostError, VNCDoToolClient, VNCDoToolFactory
 
 
 class _Protocol:
@@ -153,6 +153,20 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
             client.disconnect()
 
         self.assertTrue(wait.call_args.args[0].is_set())
+
+    def test_a_call_after_disconnect_raises_ConnectionLostError(self) -> None:
+        protocol = VNCDoToolClient()
+        factory = protocol.factory = VNCDoToolFactory()
+        protocol.transport = mock.Mock()
+        protocol.transport.loseConnection.side_effect = protocol.connectionLost
+        client = api.ThreadedVNCClientProxy(factory, timeout=5)
+        with mock.patch.object(api, "factory_connect"):
+            client.connect("vnchost")
+        factory.clientConnectionMade(protocol)
+        client.disconnect()
+
+        with self.assertRaises(ConnectionLostError):
+            client.keyPress("a")
 
     def test_an_attribute_is_read_from_the_connected_client(self) -> None:
         protocol = _Protocol()
