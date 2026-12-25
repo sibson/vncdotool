@@ -251,7 +251,7 @@ are for.
 | server quirk | `client.DIALECTS`, hooks only (see Variants) | |
 | `vncdo` command | a `VNCDoToolClient` method and `build_command_list` | `docs/commands.md` |
 | MCP tool | a `Session` method and `build_server` | `specs/agent-friendly.md` |
-| connection option | `add_session_options`, which `vncdo` and `vncdo-mcp` share, or `add_server_options`, which `vnclog` takes too; then Settings, above | |
+| connection option | Settings, above | |
 | exit status | `EXIT_STATUS_FOR_ERROR` | `docs/vncdo.md` |
 
 These facts are written in two places that no test ties together, so a
@@ -259,6 +259,7 @@ change to one silently misses the other:
 
 - the command list in `VNCDoToolArgumentParser.format_help` and the
   branches of `build_command_list`;
+- the options `vncdo()` and `mcp.parse_args` both declare;
 - `loggingproxy.TYPE_LEN` and `replay.client_message_length`;
 - each MCP `*_script` function and its `Session` method;
 - a `DECODERS` entry, its `const.Encoding` member and `ENCODING_NAMES`;

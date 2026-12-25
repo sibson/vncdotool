@@ -1,3 +1,0 @@
-`vncdo-mcp --help` describes `--username`, `--tls-ca-cert` and
-`--tls-insecure-skip-verify`, which it listed without a word, and words the
-options it shares with `vncdo` and `vnclog` the same way (@sibson)
