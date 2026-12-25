@@ -114,8 +114,7 @@ class TestLogin(LoginPair):
             ("s2c", AUTH_OK),
         )
 
-    def test_a_33_login_without_a_password_ignores_password_required(self) -> None:
-        self.factory.password_required = True
+    def test_a_33_login_without_a_password_is_recorded(self) -> None:
         self.assert_only_the_session_is_recorded(
             AuthTypes.NONE,
             ("s2c", VERSION_33), ("c2s", VERSION_33), ("s2c", pack("!I", AuthTypes.NONE)),

@@ -41,6 +41,11 @@ class Tap:
     def flush(self) -> bytes:
         return self._scrubber._flush(self)
 
+    def _drain(self) -> bytes:
+        out = bytes(self.recorded)
+        del self.recorded[:]
+        return out
+
 
 class _Want(NamedTuple):
     tap: Tap
@@ -123,25 +128,22 @@ class HandshakeScrubber:
             else:
                 want.tap.recorded += fail_closed_default if self._recording is None else self._recording
 
+        keep = not self.session_only or self.shared is not None
         for idle in (self.s2c, self.c2s):
             if self._want is None or (self.shared is not None and self._want.tap is not idle):
-                if not self.session_only or self.shared is not None:
+                if keep:
                     idle.recorded += idle.pending
                 del idle.pending[:]
 
-        out = bytes(tap.recorded)
-        del tap.recorded[:]
-        return out
+        return tap._drain()
 
     def _flush(self, tap: Tap) -> bytes:
         """Bytes left buffered on `tap`; dropped while a partial handshake is still being rewritten."""
         mid_rewrite = self._want is not None and (self._in_auth or self._want.tap is tap)
         if self.preserve_auth or not mid_rewrite:
             tap.recorded += tap.pending
-        out = bytes(tap.recorded)
         del tap.pending[:]
-        del tap.recorded[:]
-        return out
+        return tap._drain()
 
     def _run(self) -> Generator[_Want, bytes, None]:
         server_head = yield _Want(self.s2c, 12)
