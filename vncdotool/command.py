@@ -916,8 +916,6 @@ def vnclog() -> None:
     else:
         factory.output = open(output, "w")
 
-    factory.password = options.password
-
     if viewer:
         host = "localhost" if options.bind in ("", "0.0.0.0", "::") else options.bind
         try:

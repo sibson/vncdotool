@@ -705,20 +705,6 @@ class TestProxyCaptureWiring(TestCase):
             {int(Encoding.ZRLE): 2, int(Encoding.HEXTILE): 1},
         )
 
-    def test_shadow_client_vncConnectionMade_survives_a_real_factory(self) -> None:
-        """VNCDoToolClient.vncConnectionMade reads factory.fence; the shadow
-        client's factory is VNCLoggingServerFactory, which must carry every
-        flag VNCDoToolFactory does or this raises AttributeError -- silently,
-        since startLogging's caller only logs it as a parse failure.
-        """
-        from vncdotool.loggingproxy import VNCLoggingClient
-
-        vnclog = VNCLoggingClient()
-        vnclog.transport = mock.Mock()
-        vnclog.factory = VNCLoggingServerFactory("localhost", 5900)
-
-        vnclog.vncConnectionMade()
-
     def test_forwarding_failures_are_not_swallowed(self) -> None:
         """Only the observers are wrapped.
 

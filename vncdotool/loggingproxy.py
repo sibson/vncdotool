@@ -23,8 +23,7 @@ from . import __version__ as VNCDOTOOL_VERSION
 from . import websocket
 from .capture import CaptureWriter, HandshakeScrubber
 from .const import AuthTypes, Encoding, MsgC2S, QemuClientMessage
-from .client import VNCDoToolClient
-from .cursor import CursorMode
+from .client import VNCDoToolClient, VNCDoToolFactory
 from .keys import KEYMAP, keysym_char
 from .replay import NEED_MORE, UNKNOWN_MESSAGE, client_message_length
 from .rfb import PixelFormat
@@ -202,7 +201,7 @@ class VNCLoggingClient(VNCDoToolClient):
         # NullTransport.loseConnection() is a no-op, so the parser has to be
         # stopped here instead.
         self._aborted = True
-        super().vncProtocolError(reason)
+        log.error("vnclog stopped decoding this session: %s", reason)
 
     def _handleRectangle(self, block: bytes) -> None:
         # Tallied off the decoded stream: SetEncodings only says what the
@@ -228,7 +227,7 @@ class VNCLoggingClientProxy(portforward.ProxyClient):
     def startLogging(self, peer: VNCLoggingServerProxy) -> None:
         self.vnclog = VNCLoggingClient()
         self.vnclog.transport = NullTransport()
-        self.vnclog.factory = self.peer.factory
+        self.vnclog.factory = VNCDoToolFactory()
         self.vnclog.capture = peer.capture
         # XXX double call to connectionMade?
         self.vnclog.connectionMade()
@@ -478,19 +477,10 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
 
 class VNCLoggingServerFactory(portforward.ProxyFactory):
     protocol = VNCLoggingServerProxy
-    shared = True
 
     address_family: websocket.AddressFamily = socket.AF_INET
 
-    cursor = CursorMode.OMIT
-    pseudodesktop = True
-    qemu_extended_key = True
-    last_rect = True
-    fence = False
-    force_caps = False
-
     password_required = False
-    password: str | None = None
     listen_port: int = 0
 
     output: IO[str] | str = sys.stdout
@@ -532,12 +522,6 @@ class VNCLoggingServerFactory(portforward.ProxyFactory):
 
     def getRecordedSession(self) -> bytes:
         return self._capture_vdo.getvalue().encode() if self._capture_vdo else b""
-
-    def clientConnectionMade(self, client: VNCLoggingServerProxy) -> None:
-        pass
-
-    def clientConnectionFailed(self, client: VNCLoggingClient, reason: object) -> None:
-        log.error("vnclog stopped decoding this session: %s", reason)
 
     def clientConnectionLost(self, client: VNCLoggingServerProxy) -> None:
         if self._out:
