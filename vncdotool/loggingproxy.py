@@ -119,8 +119,9 @@ class RFBServer(Protocol):
             pixel_fomat = PixelFormat.from_bytes(args)
             self.handle_setPixelFormat(pixel_fomat)
         elif ptype == MsgC2S.SET_ENCODING:
+            payload = block[3:]
             # Signed: every pseudo-encoding is negative (:rfc:`6143` 7.5.2).
-            encodings = unpack(f"!{nbytes // 4 - 1}i", block[3:])
+            encodings = unpack(f"!{len(payload) // 4}i", payload)
             for encoding in encodings:
                 log.debug(f"Client announces {Encoding.lookup(encoding)}")
             self.handle_setEncodings(encodings)

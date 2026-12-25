@@ -47,7 +47,7 @@ flowchart TD
 | `secret.py` | Where a declared secret's value comes from: environment, file, keychain or command. |
 | `capture.py` | Capture archives. No Twisted. |
 | `loggingproxy.py` | The `vnclog` man-in-the-middle proxy. |
-| `replay.py` | Serves a capture archive to a live client. |
+| `replay.py` | Serves a capture archive to a live client; measures client messages, for `vnclog` too. |
 | `command.py` | The console entry points, the command language, reporting and exit statuses. |
 | `mcp.py` | The `vncdo-mcp` stdio server. |
 
