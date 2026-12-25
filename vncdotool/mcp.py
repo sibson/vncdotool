@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import inspect
 import io
 import json
 import os
@@ -34,7 +35,9 @@ from .secret import SecretError, Secrets
 
 try:
     from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import CallToolResult, ImageContent, TextContent
+    from pydantic import ValidationError
     HAVE_MCP = True
 except ImportError:
     HAVE_MCP = False
@@ -130,9 +133,16 @@ def error_kind(exc: BaseException) -> ExitStatus:
     return ExitStatus.COMMAND_FAILED
 
 
+SHOWN_ARGUMENTS = {
+    "type": {"screenshot", "stable"},
+    "type_secret": {"name", "screenshot", "stable"},
+}
+
+
 def describe_call(tool: str, arguments: dict[str, Any]) -> str:
+    safe = SHOWN_ARGUMENTS.get(tool, arguments)
     shown = {
-        name: f"<{len(value)} characters>" if tool == "type" and name == "text" else value
+        name: value if name in safe else f"<{len(str(value))} characters>"
         for name, value in arguments.items()
     }
     return f"{tool}({', '.join(f'{name}={value!r}' for name, value in shown.items())})"
@@ -378,7 +388,30 @@ class Session:
 
 def build_server(session: Session) -> Any:
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vncdo-mcp")
-    server = MCPServer("vncdotool", instructions=INSTRUCTIONS)
+    parameters: dict[str, list[str]] = {}
+
+    def failure(kind: ExitStatus, message: str, tool: str, arguments: dict[str, Any]) -> CallToolResult:
+        error = {"kind": kind.name, "message": message, "command": describe_call(tool, arguments)}
+        return CallToolResult(content=[TextContent(type="text", text=json.dumps(error))], is_error=True)
+
+    class Server(MCPServer):
+        async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+            takes = parameters.get(name, list(arguments))
+            unknown = [argument for argument in arguments if argument not in takes]
+            if unknown:
+                message = f"{name} has no argument {', '.join(unknown)}; it takes {', '.join(takes)}"
+                return failure(ExitStatus.USAGE, message, name, arguments)
+            try:
+                return await super().call_tool(name, arguments, context)
+            except ToolError as exc:
+                if not isinstance(exc.__cause__, ValidationError):
+                    raise
+                message = "; ".join(
+                    f"{'.'.join(map(str, error['loc']))}: {error['msg']}" for error in exc.__cause__.errors()
+                )
+                return failure(ExitStatus.USAGE, message, name, arguments)
+
+    server = Server("vncdotool", instructions=INSTRUCTIONS)
 
     def result(value: Any, script: list[list[Any]], stable: float) -> CallToolResult:
         content: list[Any] = []
@@ -417,11 +450,8 @@ def build_server(session: Session) -> Any:
         try:
             value = await asyncio.get_running_loop().run_in_executor(worker, run)
         except Exception as exc:
-            kind = error_kind(exc)
-            message = connect_failure_message(session.config.server, exc)
-            error = {"kind": kind.name, "message": message or type(exc).__name__,
-                     "command": describe_call(tool, arguments)}
-            return CallToolResult(content=[TextContent(type="text", text=json.dumps(error))], is_error=True)
+            message = connect_failure_message(session.config.server, exc) or type(exc).__name__
+            return failure(error_kind(exc), message, tool, arguments)
         return result(value, script or [], stable)
 
     async def act(
@@ -438,6 +468,7 @@ def build_server(session: Session) -> Any:
 
     def tool(fn: Callable[..., Any]) -> Callable[..., Any]:
         name = fn.__name__.rstrip("_")
+        parameters[name] = list(inspect.signature(fn).parameters)
         return server.tool(name=name, description=DESCRIPTIONS[name], meta=ALWAYS_LOAD, structured_output=False)(fn)
 
     @tool
