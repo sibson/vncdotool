@@ -60,6 +60,13 @@ def unknown_encoding_update() -> bytes:
     return header + pack("!HHHHi", 0, 0, SIZE[0], SIZE[1], 0x4242)
 
 
+def desktop_size_update() -> bytes:
+    header = pack("!BxH", MsgS2C.FRAMEBUFFER_UPDATE, 2)
+    cursor = pack("!HHHHi", 0, 0, 0, 0, Encoding.PSEUDO_CURSOR)
+    rectangle = pack("!HHHHi", 0, 0, SIZE[0], SIZE[1], Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE)
+    return header + cursor + rectangle + pack("!BxxxIHHHHI", 1, 0, 0, 0, SIZE[0], SIZE[1], 0)
+
+
 def screen(key: str) -> Image.Image:
     image = Image.new("RGB", SIZE, (10, 20, 30))
     scenes.stamp_patch(image, key)
@@ -100,6 +107,13 @@ class TestSplit(unittest.TestCase):
     def test_an_unstamped_frame_has_no_key(self) -> None:
         _, steps = distill.split(handshake_bytes() + raw_update(Image.new("RGB", SIZE, (1, 2, 3))), "rgbx8888")
         self.assertIsNone(steps[0].key)
+
+    def test_updates_before_the_first_painted_one_join_its_step(self) -> None:
+        sizes = desktop_size_update() + desktop_size_update()
+        first, second = raw_update(screen("0")), raw_update(screen("s"))
+        _, steps = distill.split(handshake_bytes() + sizes + first + second, "rgbx8888")
+        self.assertEqual([step.key for step in steps], ["0", "s"])
+        self.assertEqual([step.data for step in steps], [sizes + first, second])
 
     def test_the_requested_format_reads_the_bytes_the_server_sent(self) -> None:
         stream = handshake_bytes(pixelformat.PIXEL_FORMATS["bgrx8888"]) + raw_update(screen("s"))

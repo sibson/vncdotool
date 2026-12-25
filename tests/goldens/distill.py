@@ -43,6 +43,7 @@ class _Recorder(client.VNCDoToolClient):
         self.update_ends: List[int] = []
         self.init_end: Optional[int] = None
         self.consumed = 0
+        self.painted = False
         self.abort_reason: Optional[str] = None
 
     def vncConnectionMade(self) -> None:
@@ -57,13 +58,17 @@ class _Recorder(client.VNCDoToolClient):
         super().commitUpdate(rectangles)
         self.update_ends.append(self.consumed)
 
+    def _paintRect(self, x: int, y: int, width: int, height: int) -> None:
+        super()._paintRect(x, y, width, height)
+        self.painted = True
+
     def split(self, s2c: bytes) -> Tuple[bytes, List[Step]]:
         screens: List[Optional[Image.Image]] = []
         for offset in range(len(s2c)):
             self.consumed = offset + 1
             self.dataReceived(s2c[offset:offset + 1])
             if len(self.update_ends) > len(screens):
-                screens.append(self.screen.copy() if self.screen else None)
+                screens.append(self.screen.copy() if self.screen and self.painted else None)
 
         if self.abort_reason is not None:
             raise ValueError(
