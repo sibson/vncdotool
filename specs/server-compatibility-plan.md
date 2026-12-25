@@ -31,7 +31,6 @@ Support) lists which servers are supported and on what evidence;
   to ask a reporter to run.
 - **`server:<name>` issue labels, and an issue template** asking for the server's
   product and version and a `vnclog --capture-raw` archive.
-- **`PixelFormat.VALIDATE`** is off, and no test turns it on.
 
 Not a fleet target: a websockify or noVNC bridge. It fronts one of these servers
 with a transport vncdotool already exercises against servers that speak it

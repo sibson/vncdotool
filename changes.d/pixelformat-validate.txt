@@ -1,0 +1,2 @@
+Remove `PixelFormat.VALIDATE`, an undocumented switch, off by default, that
+checked a pixel format's fields with assertions (@sibson)
