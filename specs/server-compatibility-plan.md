@@ -15,16 +15,23 @@ Support) lists which servers are supported and on what evidence;
 - **UltraVNC MS-Logon II (113, 116)**: documented, and implemented in other open
   clients.
 - **Proxmox** (#138): VeNCrypt and WebSocket are both implemented, but nobody
-  has run either against a real Proxmox host.
-- **ContinuousUpdates**, for synchronization and faster captures (#66, #273).
+  has run either against a real Proxmox host. A `ws://` or `wss://` address
+  records no hostname for VeNCrypt, so an X509 subtype over one is refused
+  without `--tls-insecure-skip-verify`.
+- **ContinuousUpdates**, and *initiating* Fence, for synchronization and faster
+  captures (#66, #201, #273). The client answers a server's fence but does not
+  offer the encoding until a command has a use for it.
 - **Extended Clipboard**, for text outside Latin-1. vncdotool does not offer it,
   and a server that sends its negative length anyway is refused as an oversized
   payload.
-- **Symbol characters against QEMU/KVM** (#269).
+- **Symbol characters and keyboard layouts against QEMU/KVM** (#269, #65).
 - **Captures from servers that ignore `SetPixelFormat`** (#275).
 - **A diagnostic command** that connects, prints the server's version, the
   security types it offers and the encodings it uses, then exits: the first thing
   to ask a reporter to run.
+- **`server:<name>` issue labels, and an issue template** asking for the server's
+  product and version and a `vnclog --capture-raw` archive.
+- **`PixelFormat.VALIDATE`** is off, and no test turns it on.
 
 Not a fleet target: a websockify or noVNC bridge. It fronts one of these servers
 with a transport vncdotool already exercises against servers that speak it
@@ -101,9 +108,9 @@ For all three jobs, each is only spun up when something relevant changes:
 
 - The workflow triggers on `pull_request`/`push` **path-filtered to code
   that can affect server compatibility** (`vncdotool/**`, the workflow
-  itself, server setup scripts) plus `workflow_dispatch` for on-demand
-  runs. No scheduled runs: doc- and test-only changes never start an OS
-  VM, and a quiet repository consumes nothing.
+  itself, server setup scripts, the functional suite) plus
+  `workflow_dispatch` for on-demand runs. No scheduled runs: doc- and
+  unit-test-only changes never start an OS VM, and a quiet repository consumes nothing.
 - Accepted trade-off: drift in the runner images or the packaged server
   (Chocolatey, apt) surfaces on the next change-triggered run rather than
   the night it happens, and blocks the PR that triggered it like any other
@@ -143,7 +150,9 @@ Decoder goldens come from the Tier 1 fleet instead; see
 - **Nothing bumps them.** Dependabot covers only the Python dependencies,
   and no scheduled job runs the fleet against newer servers, so a version
   moves when someone edits the Dockerfile. A bump regenerates any decoder
-  golden sourced from that server in the same pull request.
+  golden sourced from that server in the same pull request. Still open: a
+  weekly Tier 1 run against the newest versions that files an issue on failure
+  rather than breaking pull requests, and pinning the base images by digest.
 - **A pin can vanish upstream**, a Chocolatey package or a base image alike.
   Unit tests distilled from a server outlive access to it.
 
@@ -179,7 +188,9 @@ Captures reach the web only as a zipped artifact. Publishing the
 screenshot gallery to GitHub Pages would give the job summary a stable URL to
 link; it needs Pages enabled on the repository and a decision on whether runs
 overwrite one gallery. Inlining the PNGs as `data:` URIs does not work: the
-markdown sanitizer strips them.
+markdown sanitizer strips them. Without Pages, captures pushed to an orphan
+branch would render in a pull request comment through
+`raw.githubusercontent.com` links.
 
 ## What the OS-hosted servers do
 
@@ -204,7 +215,7 @@ macOS Screen Sharing differs from the others once connected:
   are replaced by those unless Command is down: Meta with `x` arrives as a
   bare `x`, while U+2248 (`≈`) arrives as Option-x with no modifier sent.
   Named keys such as the arrows keep Option and Shift. So
-  `VNCDoToolClient._decodeKey` sends a Mac the character that Option and the
+  `keys.MacKeyboard` sends a Mac the character that Option and the
   key type on a US layout, the layout `--force-caps` also assumes. The dead
   keys `e`, `i`, `n` and `u` have no such character of their own: their
   accents arrive as the same key with Option and Shift. `§` arrives as the

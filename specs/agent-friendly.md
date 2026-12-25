@@ -326,7 +326,7 @@ agent does this itself.
   1280x800, safe for every documented model, at more cost in detail.
 - `--scale-down` (CLI, off by default) puts a session in one of two modes,
   **native** or **scaled**, for its whole length; `docs/vncdo.md`
-  (Screenshots for a Model) gives its values and what they scale. There is
+  (`--scale-down`) gives its values and what they scale. There is
   no per-command choice: two capture commands, one for the model and one
   for references, were rejected, since every caller would have to know
   which to use when. Rejected spellings: `--scale 1/N`, awkward to type
@@ -402,7 +402,7 @@ script needs no pruning.
 ### 7. `--json` for the CLI
 
 One JSON object on stdout when the run ends, success or failure; its
-fields are in `docs/vncdo.md` (Machine-Readable Output). Its `error` is the
+fields are in `docs/vncdo.md` (`--json`). Its `error` is the
 shape the MCP server's errors take (item 4), so an agent parses one format
 whichever front end it uses. The exit status is unchanged; a separate
 `status` string was dropped as a restatement of it.

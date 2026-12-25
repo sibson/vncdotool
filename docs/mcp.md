@@ -161,8 +161,9 @@ with `type_secret`: its line is `typesecret LOGIN`, which replays under
 `DIR`: `"vdo": "expect dialog.png"`, or `rexpect dialog.png X Y` for a
 region. A script of those lines saved as `DIR/test.vdo` replays with
 `vncdo -C DIR test.vdo`. The file is the screenshot exactly, scaled down and stamped
-with its scale factor, without the pointer, which is what `expect`
-compares. Saving needs `-C DIR` (`--workdir`) at launch; without it `save` is a
+with its scale factor, which is what `expect` compares. Some servers paint
+the pointer into it until the session's first pointer action, so `move`
+first; [`--cursor`](vncdo.md#-cursor) says which. Saving needs `-C DIR` (`--workdir`) at launch; without it `save` is a
 `USAGE` error, and so is any name that is not a `.png` inside `DIR`. The
 launch command is where a user grants the server somewhere to write.
 

@@ -111,15 +111,17 @@ TPIXEL_FORMAT: PixelFormat                               # 24 bpp, bytes R, G, B
 PIXEL_FORMATS: dict[str, PixelFormat]                    # the requestable names
 ```
 
-`raw_mode` ignores `depth`: it does not affect where the channels sit.
-`cpixel_bytes` must obey it, since the encoder used the same declaration.
+`raw_mode` and `cpixel_bytes` ignore `depth`: it does not affect where the
+channels sit, and servers misreport it
+([cpixel-depth-quirk.md](cpixel-depth-quirk.md)). `tpixel_bytes` obeys it.
 
 `UnsupportedPixelFormat` rather than a guess, though under the policy below a
 caller only reaches it when a server ignores what was requested.
 
-**CPIXEL** (RFC 6143 §7.7.5) is three bytes when true color, 32 bpp, depth ≤ 24
-and every color bit sits in either the low or the high three bytes; which
-placement is a function of the shifts. rfbproto adds a tie-break the RFC omits:
+**CPIXEL** (RFC 6143 §7.7.5) is three bytes when true color, 32 bpp and every
+color bit sits in either the low or the high three bytes; which placement is a
+function of the shifts. The RFC adds depth ≤ 24, which vncdotool does not
+check. rfbproto adds a tie-break the RFC omits:
 at depth ≤ 16 both placements fit, and the low three bytes are sent.
 
 Placement is in value space and `cpixel_offset` is in byte space, so big-endian
@@ -154,7 +156,7 @@ nibble**, since Pillow has `RGB;4B` and no mirror of it; and **color-mapped**,
 which is `P` plus `putpalette` rather than a raw mode.
 
 None needs a converter, because none is reachable while a server honours
-`SetPixelFormat`: an unreadable native means requesting `bgrx8888`. A converter
+`SetPixelFormat`: an unreadable native means requesting `rgbx8888`. A converter
 is for a server that sends an exotic native *and* ignores the request, which no
 capture has shown. Measured for whenever one does: a 2^16-entry lookup table
 converts a 1080p frame in 23.7 ms, per-pixel Python in 160 ms.
