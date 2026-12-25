@@ -12,8 +12,9 @@ import queue
 import socket
 import sys
 import threading
+from functools import partial
 from types import TracebackType
-from typing import Any, TypeVar, overload
+from typing import Any, Callable, TypeVar, overload
 
 from PIL import Image
 from twisted.internet import reactor
@@ -102,28 +103,28 @@ class ThreadedVNCClientProxy:
         if not callable(method):
             return getattr(self.protocol, attr)
 
-        def callable_threaded_proxy(*args: Any, **kwargs: Any) -> Any:
-            results: queue.Queue[Any] = queue.Queue()
-            call: Deferred = Deferred()
-            call.addCallback(method, *args, **kwargs).addBoth(results.put)
+        return partial(self._call, attr, method)
 
-            def run(connected: VNCDoToolClient | Failure) -> Deferred:
-                call.callback(connected)
-                return call.addCallback(lambda _: connected)
+    def _call(self, name: str, method: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        results: queue.Queue[Any] = queue.Queue()
+        call: Deferred = Deferred()
+        call.addCallback(method, *args, **kwargs).addBoth(results.put)
 
-            IReactorThreads(reactor).callFromThread(self.factory.deferred.addBoth, run)
-            try:
-                result = results.get(timeout=self.timeout)
-            except queue.Empty:
-                IReactorThreads(reactor).callFromThread(call.cancel)
-                raise ProxyTimeoutError(f"{attr}: no response within {self.timeout:g}s; the call was cancelled")
+        def run(connected: VNCDoToolClient | Failure) -> Deferred:
+            call.callback(connected)
+            return call.addCallback(lambda _: connected)
 
-            if isinstance(result, Failure):
-                result.raiseException()
+        IReactorThreads(reactor).callFromThread(self.factory.deferred.addBoth, run)
+        try:
+            result = results.get(timeout=self.timeout)
+        except queue.Empty:
+            IReactorThreads(reactor).callFromThread(call.cancel)
+            raise ProxyTimeoutError(f"{name}: no response within {self.timeout:g}s; the call was cancelled")
 
-            return result
+        if isinstance(result, Failure):
+            result.raiseException()
 
-        return callable_threaded_proxy
+        return result
 
     def __dir__(self) -> list[str]:
         return dir(self.__class__) + dir(self.factory.protocol)
