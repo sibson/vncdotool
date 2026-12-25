@@ -17,7 +17,7 @@ class GoldenCapture(TestCaseMixin):
     encoding: str
 
     def test_captures_a_fixture_that_replays_to_its_scenes(self) -> None:
-        name = f"{self.server.name}-{self.encoding}-{PIXEL_FORMAT}"
+        name = capture.fixture_name(self.server, self.encoding, PIXEL_FORMAT)
         committed = Fixture(FIXTURE_ROOT / name)
         with tempfile.TemporaryDirectory() as tmp:
             capture.main([

@@ -20,7 +20,9 @@ from tests.functional.utils import (
     HOST,
     SCENE_SERVERS,
     VNCDO,
+    VNCServer,
     start_vnclog,
+    terminate,
     vnclog_can_reach,
 )
 from tests.goldens import distill, scenes
@@ -49,6 +51,10 @@ def _measured_fuzz(steps: list[distill.Step]) -> int:
         for step in steps
     )
     return math.ceil(worst) + JPEG_FUZZ_MARGIN
+
+
+def fixture_name(server: VNCServer, encoding: str, pixel_format: str) -> str:
+    return f"{server.name}-{encoding}-{pixel_format}"
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -89,7 +95,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     lossy = args.jpeg_quality is not None
     server = PROXYABLE[args.server]
-    name = args.name or f"{server.name}-{args.encoding}-{args.pixel_format}"
+    name = args.name or fixture_name(server, args.encoding, args.pixel_format)
 
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "capture.zip"
@@ -97,21 +103,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         # scene.vdo waits on `expect scenes/<key>.png`, named relative to
         # itself, so the driver runs from the directory holding both.
-        with proxy.stdout, proxy.stderr:
-            subprocess.run(
-                [VNCDO, "--timeout", str(SCENE_DEADLINE), "--encodings", args.encoding]
-                + (["--pixel-format", args.pixel_format] if args.pixel_format else [])
-                + (
-                    [
-                        "--jpeg-quality", str(args.jpeg_quality),
-                        "--fuzz", str(JPEG_FUZZ),
-                    ] if lossy else []
+        try:
+            with proxy.stdout, proxy.stderr:
+                subprocess.run(
+                    [VNCDO, "--timeout", str(SCENE_DEADLINE), "--encodings", args.encoding,
+                     "--pixel-format", args.pixel_format]
+                    + (
+                        [
+                            "--jpeg-quality", str(args.jpeg_quality),
+                            "--fuzz", str(JPEG_FUZZ),
+                        ] if lossy else []
+                    )
+                    + list(server.extra_args)
+                    + ["-s", f"{HOST}::{PROXY_PORT}", SCENE_VDO.name],
+                    check=True, timeout=CAPTURE_DEADLINE, cwd=SCENE_VDO.parent,
                 )
-                + list(server.extra_args)
-                + ["-s", f"{HOST}::{PROXY_PORT}", SCENE_VDO.name],
-                check=True, timeout=CAPTURE_DEADLINE, cwd=SCENE_VDO.parent,
-            )
-            proxy.wait(timeout=CAPTURE_DEADLINE)
+                proxy.wait(timeout=CAPTURE_DEADLINE)
+        finally:
+            terminate(proxy)
 
         with zipfile.ZipFile(archive) as zipped:
             s2c = zipped.read("s2c.bin")
