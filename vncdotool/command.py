@@ -32,7 +32,7 @@ from twisted.python.log import PythonLoggingObserver
 from . import decoders, pixelformat, websocket
 from .capture import check_capture_target
 from .cursor import CursorMode
-from .address import format_address, parse_server, split_credentials
+from .address import format_address, parse_server, split_vnc_url
 from .client import (
     DIALECTS,
     JPEG_QUALITY_ENCODINGS,
@@ -651,7 +651,7 @@ def add_server_options(parser: argparse.ArgumentParser) -> None:
 def resolve_credentials(parser: argparse.ArgumentParser, options: argparse.Namespace) -> None:
     """Move the credentials in a vnc:// --server into the options that carry them."""
     try:
-        options.server, username, password = split_credentials(options.server)
+        options.server, username, password = split_vnc_url(options.server)
     except ValueError as exc:
         parser.error(str(exc))
     if options.username is None:

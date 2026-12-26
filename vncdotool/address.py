@@ -18,7 +18,7 @@ def bad_address(server: str, reason: str) -> ValueError:
     return ValueError(f"{websocket.redact(server)} is not a server address: {reason}")
 
 
-def split_credentials(server: str) -> tuple[str, str | None, str | None]:
+def split_vnc_url(server: str) -> tuple[str, str | None, str | None]:
     """Split a vnc:// URL into a HOST::PORT address, a username and a password.
 
     Any other address is returned as it is, without credentials.
@@ -43,7 +43,7 @@ def split_credentials(server: str) -> tuple[str, str | None, str | None]:
 
 
 def parse_server(server: str) -> tuple[websocket.AddressFamily, str, int]:
-    server, _, _ = split_credentials(server)
+    server, _, _ = split_vnc_url(server)
     if websocket.is_websocket_url(server):
         try:
             url, port = websocket.parse_url(server)

@@ -3,7 +3,7 @@ import unittest
 from unittest import mock, skipUnless
 
 from vncdotool import websocket
-from vncdotool.address import format_address, parse_server, split_credentials
+from vncdotool.address import format_address, parse_server, split_vnc_url
 
 
 class TestParseServer(unittest.TestCase):
@@ -167,20 +167,20 @@ class TestParseServer(unittest.TestCase):
             assert "?<redacted>" in message, url
 
 
-class TestSplitCredentials(unittest.TestCase):
+class TestSplitVncUrl(unittest.TestCase):
 
     def test_password_alone(self) -> None:
-        assert split_credentials("vnc://:secret@127.0.0.1:5901") == ("127.0.0.1::5901", None, "secret")
+        assert split_vnc_url("vnc://:secret@127.0.0.1:5901") == ("127.0.0.1::5901", None, "secret")
 
     def test_username_and_password_are_percent_decoded(self) -> None:
-        assert split_credentials("vnc://a%40b:p%2Fw%3A@h") == ("h::5900", "a@b", "p/w:")
+        assert split_vnc_url("vnc://a%40b:p%2Fw%3A@h") == ("h::5900", "a@b", "p/w:")
 
     def test_empty_credentials_are_none_given(self) -> None:
-        assert split_credentials("vnc://:@h:1") == ("h::1", None, None)
+        assert split_vnc_url("vnc://:@h:1") == ("h::1", None, None)
 
     def test_other_addresses_are_unchanged(self) -> None:
         for server in ("", "h:1", "[::1]::5901", "ws://u:p@h/x?password=y"):
-            assert split_credentials(server) == (server, None, None)
+            assert split_vnc_url(server) == (server, None, None)
 
 
 class ErrorHidesLogin:
