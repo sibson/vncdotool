@@ -691,7 +691,8 @@ def vncdo_argv(server: VNCServer, *args: str, options: Sequence[str] = ()) -> Li
     assert_cli_installed()
     argv = [VNCDO, "-s", server.address or f"{HOST}::{server.port}"]
     if server.password is not None:
-        argv += ["-p", server.password]
+        # The macOS runner's own password is random and can start with a dash.
+        argv.append(f"--password={server.password}")
     if server.username is not None:
         argv += ["-u", server.username]
     argv.extend(options)

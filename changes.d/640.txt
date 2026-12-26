@@ -1,0 +1,1 @@
+A `-s` address whose port or display is not a number is a usage error, exit 2, naming the address, instead of a traceback. The message hides any login or query string in the address (@qixuancao, #640)

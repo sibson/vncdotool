@@ -50,6 +50,22 @@ class TestParseServer(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_server(":::")
 
+    def test_a_non_numeric_display_names_the_address(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server("127.0.0.1:x")
+        assert "127.0.0.1:x" in str(raised.exception)
+
+    def test_a_non_numeric_port_names_the_address(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server("127.0.0.1::y")
+        assert "127.0.0.1::y" in str(raised.exception)
+
+    def test_a_display_before_a_port_is_rejected(self) -> None:
+        for address in ("127.0.0.1:x:5901", "127.0.0.1:1:5901", "[::1]:x:5901"):
+            with self.assertRaises(ValueError) as raised:
+                parse_server(address)
+            assert address in str(raised.exception), address
+
     def test_just_port(self) -> None:
         family, host, port = parse_server('::1111')
         assert family == socket.AF_INET
@@ -77,6 +93,11 @@ class TestParseServer(unittest.TestCase):
     def test_ipv6_broken(self) -> None:
         with self.assertRaises(ValueError):
             parse_server("[::1")
+
+    def test_ipv6_trailing_garbage_is_rejected(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server("[::1]foo")
+        assert "[::1]foo" in str(raised.exception)
 
     @skipUnless(hasattr(socket, "AF_UNIX"), reason="AF_UNIX not supported by old Windows")
     @mock.patch("os.path.exists")
@@ -122,6 +143,29 @@ class TestParseServer(unittest.TestCase):
     def test_vnc_url_ipv6(self) -> None:
         assert parse_server("vnc://:pw@[::1]:5901") == (socket.AF_INET6, "::1", 5901)
 
+    def test_websocket_error_redacts_query_and_keeps_reason(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server("ws://localhost:x/vnc?password=selenoid")
+        message = str(raised.exception)
+        assert "ws://localhost:x/vnc?<redacted>" in message
+        assert "selenoid" not in message
+        assert "port is not a number" in message
+
+    def test_websocket_out_of_range_port_keeps_reason(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server("wss://h:99999/")
+        message = str(raised.exception)
+        assert "wss://h:99999/" in message
+        assert "port is not a number from 0 to 65535" in message
+
+    def test_malformed_websocket_urls_redact_query(self) -> None:
+        for url in ("ws://[::1/vnc?password=selenoid", "ws:///vnc?password=selenoid"):
+            with self.assertRaises(ValueError) as raised:
+                parse_server(url)
+            message = str(raised.exception)
+            assert "selenoid" not in message, url
+            assert "?<redacted>" in message, url
+
 
 class TestSplitCredentials(unittest.TestCase):
 
@@ -138,15 +182,51 @@ class TestSplitCredentials(unittest.TestCase):
         for server in ("", "h:1", "[::1]::5901", "ws://u:p@h/x?password=y"):
             assert split_credentials(server) == (server, None, None)
 
-    def test_a_refused_url_does_not_repeat_its_password(self) -> None:
-        for server in (
-            "vnc://:hunter2/x@h:1", "vnc://:hunter2?x@h", "vnc://:hunter2#x@h", "vnc://:hunter2[@h",
-            "vnc://:hunter2\u2100@h", "vnc://:hunter2@h:port", "vnc://:hunter2@", "vnc://h?VncPassword=hunter2",
-        ):
-            with self.assertRaises(ValueError) as raised:
-                split_credentials(server)
-            assert "hunter2" not in str(raised.exception), server
-            assert raised.exception.__suppress_context__ or raised.exception.__context__ is None
+
+class ErrorHidesLogin:
+
+    address: str
+
+    def test_error_hides_the_login(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server(self.address)
+        message = str(raised.exception)
+        assert "is not a server address" in message
+        for secret in ("alice", "hunter2", "zz"):
+            assert secret not in message, message
+
+
+ADDRESSES_WITH_A_LOGIN = {
+    "websocket_bad_port": "ws://alice:hunter2zz@host:bad",
+    "slash_in_password": "ws://alice:hunter2/zz@host/x",
+    "question_mark_in_password": "ws://alice:hunter2?zz@host/x",
+    "hash_in_password": "ws://alice:hunter2#zz@host/x",
+    "bracket_in_password": "ws://alice:hunter2[zz@host/x",
+    "nfkc_in_password": "ws://alice:hunter2\u2100zz@host/x",
+    "other_scheme": "http://alice:hunter2zz@host",
+    "vnc_bad_port": "vnc://alice:hunter2zz@host:bad",
+    "vnc_no_host": "vnc://alice:hunter2zz@",
+    "vnc_slash_in_password": "vnc://alice:hunter2/zz@host:1",
+    "vnc_question_mark_in_password": "vnc://alice:hunter2?zz@host",
+    "vnc_hash_in_password": "vnc://alice:hunter2#zz@host",
+    "vnc_bracket_in_password": "vnc://alice:hunter2[zz@host",
+    "vnc_nfkc_in_password": "vnc://alice:hunter2\u2100zz@host",
+    "vnc_password_parameter": "vnc://host?VncUsername=alice&VncPassword=hunter2zz",
+    "vnc_bad_ipv6": "vnc://alice:hunter2zz@[::x]:5901",
+    "vnc_escaped_colon_in_host": "vnc://alice:hunter2zz@a%3Ab",
+    "no_scheme": "alice:hunter2zz@host",
+    "no_scheme_slash_in_password": "alice:hunter2/zz@host",
+    "ipv6_brackets": "[alice:hunter2zz@host]",
+}
+
+
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: "str | None"
+) -> unittest.TestSuite:
+    for name, address in ADDRESSES_WITH_A_LOGIN.items():
+        case = type(f"TestErrorHidesLogin_{name}", (ErrorHidesLogin, unittest.TestCase), {"address": address})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    return tests
 
 
 class TestFormatAddress(unittest.TestCase):

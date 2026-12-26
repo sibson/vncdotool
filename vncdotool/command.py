@@ -653,7 +653,7 @@ def resolve_credentials(parser: argparse.ArgumentParser, options: argparse.Names
     try:
         options.server, username, password = split_credentials(options.server)
     except ValueError as exc:
-        parser.error(f"--server: {exc}")
+        parser.error(str(exc))
     if options.username is None:
         options.username = username or os.environ.get("VNCDOTOOL_USERNAME")
     if options.password is None:
@@ -879,7 +879,10 @@ def vnclog() -> None:
     setup_logging(options)
 
     resolve_credentials(parser, options)
-    options.address_family, options.host, options.port = parse_server(options.server)
+    try:
+        options.address_family, options.host, options.port = parse_server(options.server)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     output = ""
     # The error names only --one-shot; --capture-raw implies it.
@@ -1094,7 +1097,10 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     setup_logging(options)
     resolve_credentials(parser, options)
-    options.address_family, options.host, options.port = parse_server(options.server)
+    try:
+        options.address_family, options.host, options.port = parse_server(options.server)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     check_timeout(parser, options)
     if options.quirk_apple_input_wait < 0:
