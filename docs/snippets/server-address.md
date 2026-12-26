@@ -8,4 +8,6 @@ A server address is one of:
 - a `ws://` or `wss://` URL, as QEMU, Selenoid, noVNC and Proxmox publish
   one. Keep any path and query: they name the session. `wss://` always
   verifies the certificate; point `SSL_CERT_FILE` at a private CA to trust
-  one.
+  one. A login, `wss://USER:PASSWORD@HOST/PATH`, goes to the web server or
+  proxy as HTTP Basic authentication, not to the VNC server. Percent-encode
+  special characters in it, and prefer `wss://`: `ws://` sends it unencrypted.

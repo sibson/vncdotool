@@ -6,12 +6,13 @@ identified by the path and query string as often as by the port.
 
 from __future__ import annotations
 
+import base64
 import enum
 import re
 import socket
 from functools import lru_cache
 from typing import Any, Union
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote_to_bytes, urlsplit, urlunsplit
 
 from twisted.internet.defer import Deferred
 from twisted.internet.endpoints import HostnameEndpoint, wrapClientTLS
@@ -72,11 +73,24 @@ def parse_url(server: str) -> tuple[str, int]:
     except ValueError:
         raise ValueError("port is not a number from 0 to 65535") from None
 
-    netloc = f"{parts.hostname}:{port}"
+    login, at, _ = parts.netloc.rpartition("@")
+    netloc = f"{login}{at}{parts.hostname}:{port}"
     # websockify and noVNC serve the root as a session of its own, and an
     # empty path is not a legal request-URI.
     path = parts.path or "/"
     return urlunsplit((scheme, netloc, path, parts.query, "")), port
+
+
+def split_login(url: str) -> tuple[str, dict[str, str]]:
+    """Move the login out of `url` and into the HTTP header that carries it."""
+    parts = urlsplit(url)
+    login, _, authority = parts.netloc.rpartition("@")
+    url = urlunsplit(parts._replace(netloc=authority))
+    username, _, password = login.partition(":")
+    if not username and not password:
+        return url, {}
+    credentials = unquote_to_bytes(username) + b":" + unquote_to_bytes(password)
+    return url, {"Authorization": "Basic " + base64.b64encode(credentials).decode("ascii")}
 
 
 def http_origin(url: str) -> str:
@@ -145,7 +159,9 @@ def _wrapping_factory_class() -> type:
         protocol = ClosingProtocol
         log = handshake_log
 
-        def __init__(self, factory: ClientFactory[Any], url: str, **kwargs: Any) -> None:
+        def __init__(
+            self, factory: ClientFactory[Any], url: str, headers: dict[str, str], **kwargs: Any
+        ) -> None:
             super().__init__(factory, url, **kwargs)
             # Go's x/net/websocket, which Selenoid is built on, refuses a
             # handshake offering two subprotocols and one carrying no Origin
@@ -153,7 +169,7 @@ def _wrapping_factory_class() -> type:
             # reaches these servers and a bare client does not.
             self._subprotocols = [BINARY_SUBPROTOCOL]
             self.setSessionParameters(
-                url=url, origin=http_origin(url), protocols=self._subprotocols
+                url=url, origin=http_origin(url), protocols=self._subprotocols, headers=headers
             )
 
         def buildProtocol(self, addr: object) -> ClosingProtocol:
@@ -170,6 +186,7 @@ def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Def
     """Connect `factory` to `url`, tunnelling its byte stream over a WebSocket."""
     wrapping_factory = _wrapping_factory_class()
 
+    url, headers = split_login(url)
     parts = urlsplit(url)
     host = parts.hostname
     assert host is not None
@@ -185,6 +202,6 @@ def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Def
     # A VNC stream is already compressed by its encoding, and permessage-deflate
     # is one more thing for a server to disagree about.
     tunnelled: Deferred = endpoint.connect(
-        wrapping_factory(factory, url, reactor=reactor, enableCompression=False)
+        wrapping_factory(factory, url, headers, reactor=reactor, enableCompression=False)
     )
     return tunnelled.addCallback(lambda tunnel: tunnel._proto)
