@@ -1340,6 +1340,40 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_a_non_numeric_delay_is_a_usage_error(self) -> None:
         assert '--delay' in self.usage_error(['--delay', 'soon', 'key', 'a'])
 
+    def test_a_non_numeric_display_is_a_usage_error(self) -> None:
+        message = self.usage_error(['-s', '127.0.0.1:x', 'pause', '0'])
+        assert '127.0.0.1:x' in message
+
+    def test_a_non_numeric_port_is_a_usage_error(self) -> None:
+        message = self.usage_error(['-s', '127.0.0.1::y', 'pause', '0'])
+        assert '127.0.0.1::y' in message
+
+    def test_a_display_before_a_port_is_a_usage_error(self) -> None:
+        message = self.usage_error(['-s', '127.0.0.1:x:5901', 'pause', '0'])
+        assert '127.0.0.1:x:5901' in message
+
+    def test_a_bad_websocket_address_redacts_its_query(self) -> None:
+        message = self.usage_error(['-s', 'ws://localhost:x/vnc?password=selenoid', 'pause', '0'])
+        assert 'ws://localhost:x/vnc?<redacted>' in message
+        assert 'selenoid' not in message
+        assert 'port is not a number' in message
+
+    def test_a_bad_websocket_address_redacts_its_query_in_json(self) -> None:
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            stderr = self.usage_error(['--json', '-s', 'ws://localhost:x/vnc?password=selenoid', 'pause', '0'])
+        payload = json.loads(stdout.getvalue())
+        assert payload['exit_status'] == command.ExitStatus.USAGE
+        assert payload['error']['kind'] == 'USAGE'
+        assert 'selenoid' not in payload['error']['message']
+        assert 'ws://localhost:x/vnc?<redacted>' in payload['error']['message']
+        assert 'selenoid' not in stderr
+
+    def test_an_out_of_range_websocket_port_keeps_the_reason(self) -> None:
+        message = self.usage_error(['-s', 'wss://h:99999/', 'pause', '0'])
+        assert 'wss://h:99999/' in message
+        assert 'port is not a number from 0 to 65535' in message
+
     def test_an_unknown_pixel_format_is_a_usage_error(self) -> None:
         assert 'rgb999' in self.usage_error(['--pixel-format', 'rgb999', 'key', 'a'])
 
@@ -1458,6 +1492,10 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
 
     def test_an_unbalanced_viewer_quote_is_a_usage_error(self) -> None:
         assert '--viewer' in self.usage_error(['--viewer', "vncviewer 'Raw", '-'])
+
+    def test_a_non_numeric_server_display_is_a_usage_error(self) -> None:
+        message = self.usage_error(['-s', '127.0.0.1:x', 'out.vdo'])
+        assert '127.0.0.1:x' in message
 
     def test_bind_defaults_to_loopback(self) -> None:
         assert self.parse(['-']).bind == '127.0.0.1'
