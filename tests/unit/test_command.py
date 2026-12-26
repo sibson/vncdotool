@@ -1654,6 +1654,14 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
             self.assertEqual(os.path.realpath(os.getcwd()), os.path.realpath(tmp))
         self.assertIsNone(report.error)
 
+    def test_a_missing_file_to_type_is_a_usage_error(self, reactor, connect) -> None:
+        report = command.JSONReport()
+        with self.assertRaises(SystemExit) as raised, mock.patch('sys.stdout'), mock.patch('sys.stderr'):
+            command.build_tool(self.options(report), ['typefile', 'absent.txt'])
+        self.assertEqual(raised.exception.code, command.ExitStatus.USAGE)
+        self.assertEqual(report.error['message'], 'absent.txt: No such file or directory')  # type: ignore[index]
+        connect.assert_not_called()
+
     def test_a_missing_workdir_is_a_usage_error(self, reactor, connect) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             report = command.JSONReport()

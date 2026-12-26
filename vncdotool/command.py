@@ -594,6 +594,8 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
         usage_exit(factory.report, str(exc))
     except (IndexError, ValueError) as exc:
         usage_exit(factory.report, f"invalid command arguments: {exc}")
+    except OSError as exc:
+        usage_exit(factory.report, f"{exc.filename}: {exc.strerror}")
 
     factory_connect(factory, options.host, options.port, options.address_family)
 
