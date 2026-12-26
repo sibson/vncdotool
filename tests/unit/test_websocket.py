@@ -96,8 +96,7 @@ class TestConnect(unittest.TestCase):
         endpoint.return_value.connect.assert_called_once()
 
     def test_ipv6_host_is_dialled_without_brackets(self, endpoint, wrap_tls) -> None:
-        url, _ = websocket.parse_url("ws://[::1]:5942/vnc")
-        websocket.connect(mock.Mock(), mock.Mock(), url)
+        websocket.connect(mock.Mock(), mock.Mock(), "ws://[::1]:5942/vnc")
 
         endpoint.assert_called_once_with(mock.ANY, "::1", 5942)
 
