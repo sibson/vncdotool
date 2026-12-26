@@ -407,6 +407,11 @@ class TestParseArgs(unittest.TestCase):
         self.assertEqual(secrets.sources, {"DB": "cmd:true"})
         self.assertEqual(secrets.value("CI_LOGIN"), "hunter2")
 
+    def test_a_vnc_url_is_split_into_server_and_credentials(self) -> None:
+        with mock.patch.dict("os.environ", {"VNCDOTOOL_PASSWORD": "env"}, clear=True):
+            config = parse_args(["-s", "vnc://me:secret@h:5901"])
+        self.assertEqual((config.server, config.username, config.password), ("h::5901", "me", "secret"))
+
     def test_the_downscale_comes_from_the_environment_and_the_flag_beats_it(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_DOWNSCALE": "off"}, clear=True):
             self.assertIsNone(parse_args([]).downscale)

@@ -3,15 +3,47 @@ from __future__ import annotations
 import ipaddress
 import os
 import socket
+from urllib.parse import unquote, urlsplit
 
 from . import websocket
+
+
+VNC_URL_FORM = (
+    "use vnc://[USER][:PASSWORD]@HOST[:PORT], with no path or query "
+    "and any special character in USER or PASSWORD percent-encoded"
+)
 
 
 def bad_address(server: str, reason: str) -> ValueError:
     return ValueError(f"{websocket.redact(server)} is not a server address: {reason}")
 
 
+def split_vnc_url(server: str) -> tuple[str, str | None, str | None]:
+    """Split a vnc:// URL into a HOST::PORT address, a username and a password.
+
+    Any other address is returned as it is, without credentials.
+    """
+    if not server.lower().startswith("vnc://"):
+        return server, None, None
+
+    try:
+        parts = urlsplit(server)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        # urllib quotes the part it rejects, which can be the password.
+        raise bad_address(server, VNC_URL_FORM) from None
+    if not host or parts.path not in ("", "/") or parts.query or parts.fragment:
+        raise bad_address(server, VNC_URL_FORM)
+
+    host = unquote(host)
+    if ":" in host:
+        host = f"[{host}]"
+    address = f"{host}::{5900 if port is None else port}"
+    return address, unquote(parts.username or "") or None, unquote(parts.password or "") or None
+
+
 def parse_server(server: str) -> tuple[websocket.AddressFamily, str, int]:
+    server, _, _ = split_vnc_url(server)
     if websocket.is_websocket_url(server):
         try:
             url, port = websocket.parse_url(server)

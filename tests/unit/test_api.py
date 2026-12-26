@@ -1,3 +1,4 @@
+import socket
 import unittest
 from unittest import mock
 
@@ -33,6 +34,23 @@ class _Factory:
 
     def __init__(self, protocol: _Protocol) -> None:
         self.deferred: Deferred = succeed(protocol)
+
+
+class TestConnectAddress(unittest.TestCase):
+    def connect(self, *args, **kwargs) -> mock.Mock:
+        proxy = mock.Mock()
+        with mock.patch.object(api, "reactor", mock.Mock(running=True)):
+            api.connect(*args, proxy=proxy, **kwargs)
+        proxy.return_value.connect.assert_called_once_with("127.0.0.1", port=5901, family=socket.AF_INET)
+        return proxy.call_args.args[0]
+
+    def test_a_vnc_url_carries_its_credentials(self) -> None:
+        factory = self.connect("vnc://me:secret@127.0.0.1:5901")
+        self.assertEqual((factory.username, factory.password), ("me", "secret"))
+
+    def test_an_argument_beats_the_url(self) -> None:
+        factory = self.connect("vnc://me:secret@127.0.0.1:5901", password="other", username="you")
+        self.assertEqual((factory.username, factory.password), ("you", "other"))
 
 
 class TestThreadedVNCClientProxy(unittest.TestCase):
