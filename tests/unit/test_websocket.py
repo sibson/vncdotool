@@ -4,6 +4,7 @@ import unittest
 from unittest import mock
 
 from twisted.internet.defer import succeed
+from twisted.internet.testing import StringTransport
 
 from vncdotool import client, websocket
 
@@ -31,9 +32,17 @@ class TestParseUrl(unittest.TestCase):
         url, _ = websocket.parse_url("ws://h:1/p?q=1#frag")
         assert url == "ws://h:1/p?q=1"
 
+    def test_ipv6_host_keeps_its_brackets(self) -> None:
+        assert websocket.parse_url("ws://[::1]:5942/x") == ("ws://[::1]:5942/x", 5942)
+        assert websocket.parse_url("wss://[2001:DB8::1]") == ("wss://[2001:db8::1]:443/", 443)
+
     def test_login_survives(self) -> None:
         url, _ = websocket.parse_url("ws://Al:p%40W@Host/x")
         assert url == "ws://Al:p%40W@host:80/x"
+
+    def test_login_survives_beside_an_ipv6_host(self) -> None:
+        url, _ = websocket.parse_url("ws://al:pw@[::1]:5942/x")
+        assert url == "ws://al:pw@[::1]:5942/x"
 
     def test_hostless_url_rejected(self) -> None:
         with self.assertRaises(ValueError) as raised:
@@ -125,6 +134,11 @@ class TestConnect(unittest.TestCase):
         wrap_tls.assert_not_called()
         endpoint.return_value.connect.assert_called_once()
 
+    def test_ipv6_host_is_dialled_without_brackets(self, endpoint, wrap_tls) -> None:
+        websocket.connect(mock.Mock(), mock.Mock(), "ws://[::1]:5942/vnc")
+
+        endpoint.assert_called_once_with(mock.ANY, "::1", 5942)
+
     def test_wss_verifies_the_certificate_against_the_hostname(self, endpoint, wrap_tls) -> None:
         with mock.patch.object(websocket, "optionsForClientTLS") as options:
             websocket.connect(mock.Mock(), mock.Mock(), "wss://host:5943/vnc/s")
@@ -166,6 +180,13 @@ class TestHandshakeOffer(unittest.TestCase):
 
     def test_origin_is_sent(self) -> None:
         assert self.build("ws://h:5942/vnc/s?password=x").origin == "http://h:5942"
+
+    def test_ipv6_host_header_and_origin_are_bracketed(self) -> None:
+        transport = StringTransport()
+        self.build("ws://[::1]:5942/vnc").buildProtocol(None).makeConnection(transport)
+        request = transport.value().decode("ascii").split("\r\n")
+        assert "Host: [::1]:5942" in request
+        assert "Origin: http://[::1]:5942" in request
 
     def test_login_is_sent_only_as_a_header(self) -> None:
         built = self.build("ws://al:pw@h:5942/vnc/s")
