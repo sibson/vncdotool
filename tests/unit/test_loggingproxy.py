@@ -442,6 +442,16 @@ class TestOutboundConnectDispatch(TestCase):
         self.assertEqual(url, "ws://example.com/vnc")
         self.assertIs(client.server, self.server_proxy)
 
+    def test_the_capture_hides_the_login_and_query_of_its_server(self) -> None:
+        self.factory.server_address = "ws://al:pw@h:1/x?password=y"
+        self.factory.capture_path = "capture.zip"
+
+        with mock.patch.object(self.server_proxy, "_connectOutbound"):
+            self.server_proxy.connectionMade()
+
+        assert self.server_proxy.capture is not None
+        self.assertEqual(self.server_proxy.capture.meta("")["server"], "ws://<redacted>@h:1/x?<redacted>")
+
     def test_a_websocket_connect_failure_reaches_clientConnectionFailed(self) -> None:
         self.factory.address_family = websocket.WEBSOCKET
         self.factory.host = "ws://example.com/vnc"

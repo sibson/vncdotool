@@ -284,7 +284,7 @@ SELENOID = VNCServer(
 
 KASMVNC = VNCServer(
     "kasmvnc", 5947, size=(256, 192),
-    address="ws://127.0.0.1:5947/?password=vncdotool",
+    address="ws://vncdotool:p%40ss%2Fw@127.0.0.1:5947/?password=vncdotool",
     skip_pointer_tests=True,
 )
 
