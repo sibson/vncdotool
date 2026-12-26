@@ -35,9 +35,7 @@ def split_vnc_url(server: str) -> tuple[str, str | None, str | None]:
     if not host or parts.path not in ("", "/") or parts.query or parts.fragment:
         raise bad_address(server, VNC_URL_FORM)
 
-    host = unquote(host)
-    if ":" in host:
-        host = f"[{host}]"
+    host = websocket.bracket_ipv6(unquote(host))
     address = f"{host}::{5900 if port is None else port}"
     return address, unquote(parts.username or "") or None, unquote(parts.password or "") or None
 
@@ -108,6 +106,4 @@ def format_address(
         return websocket.redact(host)
     if family is not None and family == getattr(socket, "AF_UNIX", None):
         return host
-    if ":" in host:
-        host = f"[{host}]"
-    return f"{host}{sep}{port}"
+    return f"{websocket.bracket_ipv6(host)}{sep}{port}"

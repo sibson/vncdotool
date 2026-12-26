@@ -55,6 +55,11 @@ def is_websocket_url(server: str) -> bool:
     return bool(sep) and scheme.lower() in DEFAULT_PORTS
 
 
+def bracket_ipv6(host: str) -> str:
+    """Restore the [] a URL needs around an IPv6 host, which urlsplit strips."""
+    return f"[{host}]" if ":" in host else host
+
+
 def parse_url(server: str) -> tuple[str, int]:
     """Split a ws:// or wss:// address into a normalised URL and its TCP port."""
     # urllib quotes the piece it could not parse, which may be part of a password.
@@ -72,7 +77,7 @@ def parse_url(server: str) -> tuple[str, int]:
     except ValueError:
         raise ValueError("port is not a number from 0 to 65535") from None
 
-    netloc = f"{parts.hostname}:{port}"
+    netloc = f"{bracket_ipv6(parts.hostname)}:{port}"
     # websockify and noVNC serve the root as a session of its own, and an
     # empty path is not a legal request-URI.
     path = parts.path or "/"
@@ -155,6 +160,8 @@ def _wrapping_factory_class() -> type:
             self.setSessionParameters(
                 url=url, origin=http_origin(url), protocols=self._subprotocols
             )
+            # autobahn copies this into the Host header as it is.
+            self.host = bracket_ipv6(self.host)
 
         def buildProtocol(self, addr: object) -> ClosingProtocol:
             proto = ClosingProtocol()

@@ -1,0 +1,2 @@
+Fix `ws://` and `wss://` addresses with an IPv6 host, such as
+`ws://[::1]:5900/`, failing with a traceback (@sibson)
