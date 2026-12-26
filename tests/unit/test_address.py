@@ -3,7 +3,7 @@ import unittest
 from unittest import mock, skipUnless
 
 from vncdotool import websocket
-from vncdotool.address import format_address, parse_server
+from vncdotool.address import format_address, parse_server, split_vnc_url
 
 
 class TestParseServer(unittest.TestCase):
@@ -134,6 +134,15 @@ class TestParseServer(unittest.TestCase):
         assert host == "wss://example.com:443/"
         assert port == 443
 
+    def test_vnc_url_number_is_a_port(self) -> None:
+        assert parse_server("vnc://127.0.0.1:5901") == (socket.AF_INET, "127.0.0.1", 5901)
+
+    def test_vnc_url_default_port(self) -> None:
+        assert parse_server("VNC://example.com/") == (socket.AF_UNSPEC, "example.com", 5900)
+
+    def test_vnc_url_ipv6(self) -> None:
+        assert parse_server("vnc://:pw@[::1]:5901") == (socket.AF_INET6, "::1", 5901)
+
     def test_websocket_error_redacts_query_and_keeps_reason(self) -> None:
         with self.assertRaises(ValueError) as raised:
             parse_server("ws://localhost:x/vnc?password=selenoid")
@@ -158,6 +167,22 @@ class TestParseServer(unittest.TestCase):
             assert "?<redacted>" in message, url
 
 
+class TestSplitVncUrl(unittest.TestCase):
+
+    def test_password_alone(self) -> None:
+        assert split_vnc_url("vnc://:secret@127.0.0.1:5901") == ("127.0.0.1::5901", None, "secret")
+
+    def test_username_and_password_are_percent_decoded(self) -> None:
+        assert split_vnc_url("vnc://a%40b:p%2Fw%3A@h") == ("h::5900", "a@b", "p/w:")
+
+    def test_empty_credentials_are_none_given(self) -> None:
+        assert split_vnc_url("vnc://:@h:1") == ("h::1", None, None)
+
+    def test_other_addresses_are_unchanged(self) -> None:
+        for server in ("", "h:1", "[::1]::5901", "ws://u:p@h/x?password=y"):
+            assert split_vnc_url(server) == (server, None, None)
+
+
 class ErrorHidesLogin:
 
     address: str
@@ -178,7 +203,17 @@ ADDRESSES_WITH_A_LOGIN = {
     "hash_in_password": "ws://alice:hunter2#zz@host/x",
     "bracket_in_password": "ws://alice:hunter2[zz@host/x",
     "nfkc_in_password": "ws://alice:hunter2\u2100zz@host/x",
-    "other_scheme": "vnc://alice:hunter2zz@host",
+    "other_scheme": "http://alice:hunter2zz@host",
+    "vnc_bad_port": "vnc://alice:hunter2zz@host:bad",
+    "vnc_no_host": "vnc://alice:hunter2zz@",
+    "vnc_slash_in_password": "vnc://alice:hunter2/zz@host:1",
+    "vnc_question_mark_in_password": "vnc://alice:hunter2?zz@host",
+    "vnc_hash_in_password": "vnc://alice:hunter2#zz@host",
+    "vnc_bracket_in_password": "vnc://alice:hunter2[zz@host",
+    "vnc_nfkc_in_password": "vnc://alice:hunter2\u2100zz@host",
+    "vnc_password_parameter": "vnc://host?VncUsername=alice&VncPassword=hunter2zz",
+    "vnc_bad_ipv6": "vnc://alice:hunter2zz@[::x]:5901",
+    "vnc_escaped_colon_in_host": "vnc://alice:hunter2zz@a%3Ab",
     "no_scheme": "alice:hunter2zz@host",
     "no_scheme_slash_in_password": "alice:hunter2/zz@host",
     "ipv6_brackets": "[alice:hunter2zz@host]",

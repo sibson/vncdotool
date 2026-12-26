@@ -32,7 +32,7 @@ from twisted.python.log import PythonLoggingObserver
 from . import decoders, pixelformat, websocket
 from .capture import check_capture_target
 from .cursor import CursorMode
-from .address import format_address, parse_server
+from .address import format_address, parse_server, split_vnc_url
 from .client import (
     DIALECTS,
     JPEG_QUALITY_ENCODINGS,
@@ -631,13 +631,11 @@ def add_server_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "-p",
         "--password",
-        default=os.environ.get("VNCDOTOOL_PASSWORD"),
         help="use password to access server; prefer VNCDOTOOL_PASSWORD, which stays out of ps",
     )
     parser.add_argument(
         "-u",
         "--username",
-        default=os.environ.get("VNCDOTOOL_USERNAME"),
         help="use username to access server",
     )
     parser.add_argument(
@@ -645,8 +643,21 @@ def add_server_options(parser: argparse.ArgumentParser) -> None:
         "--server",
         default=os.environ.get("VNCDOTOOL_SERVER", "127.0.0.1"),
         help="connect to VNC server at ADDRESS[:DISPLAY|::PORT], a Unix socket "
-        "path, or a ws://HOST:PORT/PATH or wss:// URL [%(default)s]",
+        "path, or a vnc://HOST:PORT, ws://HOST:PORT/PATH or wss:// URL "
+        "[VNCDOTOOL_SERVER, else 127.0.0.1]",
     )
+
+
+def resolve_credentials(parser: argparse.ArgumentParser, options: argparse.Namespace) -> None:
+    """Move the credentials in a vnc:// --server into the options that carry them."""
+    try:
+        options.server, username, password = split_vnc_url(options.server)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if options.username is None:
+        options.username = username or os.environ.get("VNCDOTOOL_USERNAME")
+    if options.password is None:
+        options.password = password or os.environ.get("VNCDOTOOL_PASSWORD")
 
 
 def add_standard_options(parser: argparse.ArgumentParser) -> None:
@@ -867,6 +878,7 @@ def vnclog() -> None:
 
     setup_logging(options)
 
+    resolve_credentials(parser, options)
     try:
         options.address_family, options.host, options.port = parse_server(options.server)
     except ValueError as exc:
@@ -1084,6 +1096,7 @@ def vncdo(argv: list[str] | None = None) -> None:
         parser.error("no command provided")
 
     setup_logging(options)
+    resolve_credentials(parser, options)
     try:
         options.address_family, options.host, options.port = parse_server(options.server)
     except ValueError as exc:

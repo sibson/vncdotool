@@ -23,7 +23,7 @@ from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
 from . import websocket
-from .address import parse_server
+from .address import parse_server, split_vnc_url
 from .client import TClient, VNCDoToolClient, VNCDoToolFactory, factory_connect
 from .cursor import CursorMode
 
@@ -228,6 +228,12 @@ def connect(
         observer.start()
 
     factory = factory_class()
+
+    server, url_username, url_password = split_vnc_url(server)
+    if username is None:
+        username = url_username
+    if password is None:
+        password = url_password
 
     if username is not None:
         factory.username = username
