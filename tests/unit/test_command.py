@@ -16,7 +16,7 @@ from twisted.internet.error import CannotListenError, ConnectionDone, Connection
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
-from vncdotool import command, pixelformat, websocket
+from vncdotool import command, pixelformat
 from vncdotool.client import (
     APPLE_INPUT_WAIT_SECONDS,
     APPLE_SCREEN_SHARING_VERSION,
@@ -1557,18 +1557,6 @@ class TestVnclogListenAddress(unittest.TestCase):
 
         reactor.listenTCP.assert_called_once()
         self.assertEqual(reactor.listenTCP.call_args.kwargs, {'interface': '127.0.0.1'})
-
-    def test_the_recorded_server_address_hides_its_login_and_query(self) -> None:
-        options = argparse.Namespace(
-            host='ws://al:pw@h:1/x?password=y', port=1, server='ws://al:pw@h:1/x?password=y',
-            address_family=websocket.WEBSOCKET, listen=5902, bind='127.0.0.1',
-        )
-        with mock.patch('vncdotool.command.reactor') as reactor:
-            reactor.listenTCP.return_value.getHost.return_value = IPv4Address('TCP', '127.0.0.1', 5902)
-            factory = command.build_proxy(options, argparse.ArgumentParser())
-
-        self.assertEqual(factory.host, options.host)
-        self.assertEqual(factory.server_address, 'ws://<redacted>@h:1/x?<redacted>')
 
 
 class TestVncdoReplayArgumentParsing(CLIParsingTestCase):

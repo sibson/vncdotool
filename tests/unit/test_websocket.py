@@ -60,6 +60,10 @@ class TestSplitLogin(unittest.TestCase):
     def test_percent_escapes_are_decoded(self) -> None:
         self.assert_login("ws://al:p%40%2F%C3%A9@h:1/p?q=1", "al:p@/\u00e9")
 
+    def test_a_byte_that_is_not_utf8_is_sent_as_it_was_given(self) -> None:
+        _, headers = websocket.split_login("ws://al:p\udcff@h:1/")
+        assert base64.b64decode(headers["Authorization"].split()[1]) == b"al:p\xff"
+
     def test_only_the_first_colon_separates(self) -> None:
         self.assert_login("ws://al:p:w@h:1/p?q=1", "al:p:w")
 
@@ -134,16 +138,7 @@ class TestConnect(unittest.TestCase):
         websocket.connect(mock.Mock(), factory, "ws://host:5942/vnc/s?token=1")
 
         wrapping = self.wrapping_factory.return_value
-        assert wrapping.call_args.args == (factory, "ws://host:5942/vnc/s?token=1", {})
-
-    def test_login_reaches_the_websocket_factory_as_a_header(self, endpoint, wrap_tls) -> None:
-        factory = mock.Mock()
-        websocket.connect(mock.Mock(), factory, "ws://al:pw@host:5942/vnc")
-
-        wrapping = self.wrapping_factory.return_value
-        assert wrapping.call_args.args == (
-            factory, "ws://host:5942/vnc", {"Authorization": "Basic YWw6cHc="}
-        )
+        assert wrapping.call_args.args == (factory, "ws://host:5942/vnc/s?token=1")
 
 
 class TestHttpOrigin(unittest.TestCase):
@@ -161,9 +156,9 @@ class TestHandshakeOffer(unittest.TestCase):
     def setUp(self) -> None:
         self.factory_class = websocket._wrapping_factory_class()
 
-    def build(self, url: str, headers: "dict[str, str] | None" = None):
+    def build(self, url: str):
         return self.factory_class(
-            mock.Mock(), url, headers or {}, reactor=mock.Mock(), enableCompression=False
+            mock.Mock(), url, reactor=mock.Mock(), enableCompression=False
         )
 
     def test_only_binary_is_offered(self) -> None:
@@ -172,9 +167,11 @@ class TestHandshakeOffer(unittest.TestCase):
     def test_origin_is_sent(self) -> None:
         assert self.build("ws://h:5942/vnc/s?password=x").origin == "http://h:5942"
 
-    def test_headers_are_sent(self) -> None:
-        headers = {"Authorization": "Basic YWw6cHc="}
-        assert self.build("ws://h:5942/vnc/s", headers).headers == headers
+    def test_login_is_sent_only_as_a_header(self) -> None:
+        built = self.build("ws://al:pw@h:5942/vnc/s")
+        assert built.headers == {"Authorization": "Basic YWw6cHc="}
+        assert built.url == "ws://h:5942/vnc/s"
+        assert built.origin == "http://h:5942"
 
     def test_wss_origin_is_https(self) -> None:
         assert self.build("wss://h:5943/vnc/s").origin == "https://h:5943"
@@ -184,7 +181,7 @@ class TestTunnel(unittest.TestCase):
 
     def test_losing_the_connection_before_the_upgrade_drops_the_socket(self) -> None:
         tunnel = websocket._wrapping_factory_class()(
-            mock.Mock(), "ws://h:5942/vnc/s", {}, reactor=mock.Mock(), enableCompression=False
+            mock.Mock(), "ws://h:5942/vnc/s", reactor=mock.Mock(), enableCompression=False
         ).buildProtocol(None)
         tunnel.state = tunnel.STATE_CONNECTING
         tunnel.transport = mock.Mock()

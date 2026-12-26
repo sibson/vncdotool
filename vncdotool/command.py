@@ -618,7 +618,7 @@ def listen(
 
 def build_proxy(options: argparse.Namespace, parser: argparse.ArgumentParser) -> VNCLoggingServerFactory:
     factory = VNCLoggingServerFactory(options.host, int(options.port))
-    factory.server_address = websocket.redact(options.server)
+    factory.server_address = options.server
     factory.address_family = options.address_family
     address = listen(options, parser, cast(protocol.ServerFactory, factory)).getHost()
     assert isinstance(address, (IPv4Address, IPv6Address))

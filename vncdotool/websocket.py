@@ -84,12 +84,12 @@ def parse_url(server: str) -> tuple[str, int]:
 def split_login(url: str) -> tuple[str, dict[str, str]]:
     """Move the login out of `url` and into the HTTP header that carries it."""
     parts = urlsplit(url)
-    login, _, authority = parts.netloc.rpartition("@")
-    url = urlunsplit(parts._replace(netloc=authority))
-    username, _, password = login.partition(":")
+    url = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+    username, password = parts.username or "", parts.password or ""
     if not username and not password:
         return url, {}
-    credentials = unquote_to_bytes(username) + b":" + unquote_to_bytes(password)
+    # A non-UTF-8 byte in argv or the environment arrives as a lone surrogate.
+    credentials = unquote_to_bytes(f"{username}:{password}".encode("utf-8", "surrogateescape"))
     return url, {"Authorization": "Basic " + base64.b64encode(credentials).decode("ascii")}
 
 
@@ -159,9 +159,8 @@ def _wrapping_factory_class() -> type:
         protocol = ClosingProtocol
         log = handshake_log
 
-        def __init__(
-            self, factory: ClientFactory[Any], url: str, headers: dict[str, str], **kwargs: Any
-        ) -> None:
+        def __init__(self, factory: ClientFactory[Any], url: str, **kwargs: Any) -> None:
+            url, headers = split_login(url)
             super().__init__(factory, url, **kwargs)
             # Go's x/net/websocket, which Selenoid is built on, refuses a
             # handshake offering two subprotocols and one carrying no Origin
@@ -186,7 +185,6 @@ def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Def
     """Connect `factory` to `url`, tunnelling its byte stream over a WebSocket."""
     wrapping_factory = _wrapping_factory_class()
 
-    url, headers = split_login(url)
     parts = urlsplit(url)
     host = parts.hostname
     assert host is not None
@@ -202,6 +200,6 @@ def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Def
     # A VNC stream is already compressed by its encoding, and permessage-deflate
     # is one more thing for a server to disagree about.
     tunnelled: Deferred = endpoint.connect(
-        wrapping_factory(factory, url, headers, reactor=reactor, enableCompression=False)
+        wrapping_factory(factory, url, reactor=reactor, enableCompression=False)
     )
     return tunnelled.addCallback(lambda tunnel: tunnel._proto)
