@@ -1356,7 +1356,7 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
         message = self.usage_error(['-s', 'ws://localhost:x/vnc?password=selenoid', 'pause', '0'])
         assert 'ws://localhost:x/vnc?<redacted>' in message
         assert 'selenoid' not in message
-        assert 'Port could not be cast' in message
+        assert 'port is not a number' in message
 
     def test_a_bad_websocket_address_redacts_its_query_in_json(self) -> None:
         stdout = io.StringIO()
@@ -1372,7 +1372,7 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_an_out_of_range_websocket_port_keeps_the_reason(self) -> None:
         message = self.usage_error(['-s', 'wss://h:99999/', 'pause', '0'])
         assert 'wss://h:99999/' in message
-        assert 'Port out of range 0-65535' in message
+        assert 'port is not a number from 0 to 65535' in message
 
     def test_an_unknown_pixel_format_is_a_usage_error(self) -> None:
         assert 'rgb999' in self.usage_error(['--pixel-format', 'rgb999', 'key', 'a'])

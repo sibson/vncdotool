@@ -58,6 +58,12 @@ class TestRedact(unittest.TestCase):
     def test_malformed_url_query_is_replaced(self) -> None:
         assert websocket.redact("ws://[::1/vnc?password=x") == "ws://[::1/vnc?<redacted>"
 
+    def test_login_is_replaced(self) -> None:
+        assert websocket.redact("ws://alice:pw@h:x/vnc") == "ws://<redacted>@h:x/vnc"
+
+    def test_an_at_sign_after_the_host_hides_the_address(self) -> None:
+        assert websocket.redact("ws://alice:1/zz@h/x") == "ws://<redacted>"
+
     def test_url_without_query_is_unchanged(self) -> None:
         assert websocket.redact("ws://h:1/vnc/s") == "ws://h:1/vnc/s"
 

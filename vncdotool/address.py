@@ -7,28 +7,28 @@ import socket
 from . import websocket
 
 
+def bad_address(server: str, reason: str) -> ValueError:
+    return ValueError(f"{websocket.redact(server)} is not a server address: {reason}")
+
+
 def parse_server(server: str) -> tuple[websocket.AddressFamily, str, int]:
     if websocket.is_websocket_url(server):
         try:
             url, port = websocket.parse_url(server)
         except ValueError as exc:
-            redacted = websocket.redact(server)
-            reason = str(exc)
-            if reason and reason != server:
-                raise ValueError(f"{redacted} is not a server address: {reason}") from None
-            raise ValueError(f"{redacted} is not a server address") from None
+            raise bad_address(server, str(exc)) from None
         return websocket.WEBSOCKET, url, port
 
     if server.startswith("["):
         host, sep, rest = server[1:].partition("]")
         if not sep:
-            raise ValueError(f"{server} is not a server address")
+            raise bad_address(server, "no closing ]")
         try:
             ipaddress.IPv6Address(host)
-        except ipaddress.AddressValueError as exc:
-            raise ValueError(f"{server} is not a server address: {exc}") from None
+        except ipaddress.AddressValueError:
+            raise bad_address(server, "not an IPv6 address inside []") from None
         if rest and not rest.startswith(":"):
-            raise ValueError(f"{server} is not a server address")
+            raise bad_address(server, "only :display or ::port can follow ]")
         split = rest.split(":")
         address_family = socket.AF_INET6
     else:
@@ -50,20 +50,20 @@ def parse_server(server: str) -> tuple[websocket.AddressFamily, str, int]:
 
     if len(split) == 3:  # ::port
         if split[1]:
-            raise ValueError(f"{server} is not a server address")
+            raise bad_address(server, "use host:display or host::port")
         try:
             port = int(split[2])
         except ValueError:
-            raise ValueError(f"{server} is not a server address: port is not a number") from None
+            raise bad_address(server, "port is not a number") from None
     elif len(split) == 2:  # :display
         try:
             port = int(split[1]) + 5900
         except ValueError:
-            raise ValueError(f"{server} is not a server address: display is not a number") from None
+            raise bad_address(server, "display is not a number") from None
     elif len(split) == 1:  # default
         port = 5900
     else:
-        raise ValueError(f"{server} is not a server address")
+        raise bad_address(server, "use host:display or host::port")
 
     return address_family, host, port
 

@@ -140,14 +140,14 @@ class TestParseServer(unittest.TestCase):
         message = str(raised.exception)
         assert "ws://localhost:x/vnc?<redacted>" in message
         assert "selenoid" not in message
-        assert "Port could not be cast" in message
+        assert "port is not a number" in message
 
     def test_websocket_out_of_range_port_keeps_reason(self) -> None:
         with self.assertRaises(ValueError) as raised:
             parse_server("wss://h:99999/")
         message = str(raised.exception)
         assert "wss://h:99999/" in message
-        assert "Port out of range 0-65535" in message
+        assert "port is not a number from 0 to 65535" in message
 
     def test_malformed_websocket_urls_redact_query(self) -> None:
         for url in ("ws://[::1/vnc?password=selenoid", "ws:///vnc?password=selenoid"):
@@ -156,6 +156,42 @@ class TestParseServer(unittest.TestCase):
             message = str(raised.exception)
             assert "selenoid" not in message, url
             assert "?<redacted>" in message, url
+
+
+class ErrorHidesLogin:
+
+    address: str
+
+    def test_error_hides_the_login(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            parse_server(self.address)
+        message = str(raised.exception)
+        assert "is not a server address" in message
+        for secret in ("alice", "hunter2", "zz"):
+            assert secret not in message, message
+
+
+ADDRESSES_WITH_A_LOGIN = {
+    "websocket_bad_port": "ws://alice:hunter2zz@host:bad",
+    "slash_in_password": "ws://alice:hunter2/zz@host/x",
+    "question_mark_in_password": "ws://alice:hunter2?zz@host/x",
+    "hash_in_password": "ws://alice:hunter2#zz@host/x",
+    "bracket_in_password": "ws://alice:hunter2[zz@host/x",
+    "nfkc_in_password": "ws://alice:hunter2\u2100zz@host/x",
+    "other_scheme": "vnc://alice:hunter2zz@host",
+    "no_scheme": "alice:hunter2zz@host",
+    "no_scheme_slash_in_password": "alice:hunter2/zz@host",
+    "ipv6_brackets": "[alice:hunter2zz@host]",
+}
+
+
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: "str | None"
+) -> unittest.TestSuite:
+    for name, address in ADDRESSES_WITH_A_LOGIN.items():
+        case = type(f"TestErrorHidesLogin_{name}", (ErrorHidesLogin, unittest.TestCase), {"address": address})
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    return tests
 
 
 class TestFormatAddress(unittest.TestCase):

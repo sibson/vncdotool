@@ -7,6 +7,7 @@ identified by the path and query string as often as by the port.
 from __future__ import annotations
 
 import enum
+import re
 import socket
 from functools import lru_cache
 from typing import Any, Union
@@ -35,6 +36,11 @@ DEFAULT_PORTS = {"ws": 80, "wss": 443}
 
 REDACTED = "?<redacted>"
 
+# Matches any string, including the addresses urlsplit raises on.
+ADDRESS_PARTS = re.compile(
+    r"([a-z][a-z0-9+.-]*://)?([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?", re.IGNORECASE | re.DOTALL
+)
+
 # RFB is a byte stream, so the payload is always binary. Offering "base64"
 # alongside it, as autobahn does by default, is refused outright by servers
 # built on Go's x/net/websocket: its handshake rejects any client offering
@@ -51,14 +57,21 @@ def is_websocket_url(server: str) -> bool:
 
 def parse_url(server: str) -> tuple[str, int]:
     """Split a ws:// or wss:// address into a normalised URL and its TCP port."""
-    parts = urlsplit(server)
+    # urllib quotes the piece it could not parse, which may be part of a password.
+    try:
+        parts = urlsplit(server)
+    except ValueError:
+        raise ValueError("malformed URL") from None
     scheme = parts.scheme.lower()
     if scheme not in DEFAULT_PORTS:
-        raise ValueError(server)
+        raise ValueError("not a ws:// or wss:// URL")
     if not parts.hostname:
         raise ValueError("missing host")
+    try:
+        port = parts.port or DEFAULT_PORTS[scheme]
+    except ValueError:
+        raise ValueError("port is not a number from 0 to 65535") from None
 
-    port = parts.port or DEFAULT_PORTS[scheme]
     netloc = f"{parts.hostname}:{port}"
     # websockify and noVNC serve the root as a session of its own, and an
     # empty path is not a legal request-URI.
@@ -74,16 +87,18 @@ def http_origin(url: str) -> str:
 
 
 def redact(address: str) -> str:
-    """Hide anything a URL query string may carry, such as Selenoid's ?password=."""
-    if not is_websocket_url(address):
-        return address
-    try:
-        parts = urlsplit(address)
-    except ValueError:
-        head, _, query = address.partition("#")[0].partition("?")
-        return head + REDACTED if query else head
-    query = REDACTED if parts.query else ""
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", "")) + query
+    """Hide a login, and a query string such as Selenoid's ?password=.
+
+    An unescaped / ? or # in a password ends the host part early, so an @ after
+    the host part hides the whole address: nothing says where the login ends.
+    """
+    match = ADDRESS_PARTS.fullmatch(address)
+    assert match is not None
+    scheme, authority, path, query, fragment = match.groups(default="")
+    if "@" in path + query + fragment:
+        return scheme + "<redacted>"
+    login, at, host = authority.rpartition("@")
+    return scheme + ("<redacted>@" if at else "") + host + path + (REDACTED if query else "")
 
 
 @lru_cache(maxsize=None)
