@@ -1,0 +1,1 @@
+`vncdotool.api` works in a process created by `fork` (the default `multiprocessing` start method on Linux before Python 3.14) after the parent has connected: the child now starts its own reactor thread instead of hanging; `spawn` is no longer needed (@vinilpolepalli, #188)
