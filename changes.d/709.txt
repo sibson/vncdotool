@@ -1,0 +1,3 @@
+`vncdo`, `vncdo-mcp`, `vnclog` and `api.connect` accept a
+`vnc://[USER][:PASSWORD]@HOST[:PORT]` address, which connected to a host named
+"vnc" or failed with a traceback (@sibson, #709)

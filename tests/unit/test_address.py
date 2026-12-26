@@ -3,7 +3,7 @@ import unittest
 from unittest import mock, skipUnless
 
 from vncdotool import websocket
-from vncdotool.address import format_address, parse_server
+from vncdotool.address import format_address, parse_server, split_credentials
 
 
 class TestParseServer(unittest.TestCase):
@@ -112,6 +112,41 @@ class TestParseServer(unittest.TestCase):
         assert family == websocket.WEBSOCKET
         assert host == "wss://example.com:443/"
         assert port == 443
+
+    def test_vnc_url_number_is_a_port(self) -> None:
+        assert parse_server("vnc://127.0.0.1:5901") == (socket.AF_INET, "127.0.0.1", 5901)
+
+    def test_vnc_url_default_port(self) -> None:
+        assert parse_server("VNC://example.com/") == (socket.AF_UNSPEC, "example.com", 5900)
+
+    def test_vnc_url_ipv6(self) -> None:
+        assert parse_server("vnc://:pw@[::1]:5901") == (socket.AF_INET6, "::1", 5901)
+
+
+class TestSplitCredentials(unittest.TestCase):
+
+    def test_password_alone(self) -> None:
+        assert split_credentials("vnc://:secret@127.0.0.1:5901") == ("127.0.0.1::5901", None, "secret")
+
+    def test_username_and_password_are_percent_decoded(self) -> None:
+        assert split_credentials("vnc://a%40b:p%2Fw%3A@h") == ("h::5900", "a@b", "p/w:")
+
+    def test_empty_credentials_are_none_given(self) -> None:
+        assert split_credentials("vnc://:@h:1") == ("h::1", None, None)
+
+    def test_other_addresses_are_unchanged(self) -> None:
+        for server in ("", "h:1", "[::1]::5901", "ws://u:p@h/x?password=y"):
+            assert split_credentials(server) == (server, None, None)
+
+    def test_a_refused_url_does_not_repeat_its_password(self) -> None:
+        for server in (
+            "vnc://:hunter2/x@h:1", "vnc://:hunter2?x@h", "vnc://:hunter2#x@h", "vnc://:hunter2[@h",
+            "vnc://:hunter2\u2100@h", "vnc://:hunter2@h:port", "vnc://:hunter2@", "vnc://h?VncPassword=hunter2",
+        ):
+            with self.assertRaises(ValueError) as raised:
+                split_credentials(server)
+            assert "hunter2" not in str(raised.exception), server
+            assert raised.exception.__suppress_context__ or raised.exception.__context__ is None
 
 
 class TestFormatAddress(unittest.TestCase):

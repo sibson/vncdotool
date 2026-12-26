@@ -27,6 +27,7 @@ from .client import (
 from .command import (
     EXIT_STATUS_FOR_ERROR, ExitStatus, add_server_options, add_session_options,
     check_timeout, connect_failure_message, declared_secrets, parse_downscale,
+    resolve_credentials,
 )
 from .cursor import CursorMode
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
@@ -552,6 +553,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
     options = parser.parse_args(argv)
     secrets = declared_secrets(parser, options.secret)
     check_timeout(parser, options)
+    resolve_credentials(parser, options)
     if options.workdir is not None and not os.path.isdir(options.workdir):
         parser.error(f"--workdir {options.workdir}: no such directory")
     return Config(

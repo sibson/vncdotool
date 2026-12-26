@@ -40,6 +40,7 @@ with a query:
 > vncdo -s 10.11.12.13::5901 capture screen.png
 > vncdo -s '[::1]:3' capture screen.png
 > vncdo -s /run/user/1000/vnc.sock capture screen.png
+> vncdo -s vnc://localhost:5901 capture screen.png
 > vncdo -s 'ws://localhost:4444/vnc/c2ec57a?password=selenoid' capture screen.png
 > SSL_CERT_FILE=/etc/ssl/my-ca.pem vncdo -s wss://vnc.example.com/websockify capture screen.png
 ```
@@ -57,6 +58,10 @@ the shell's history. Set the variable instead:
 > export VNCDOTOOL_SERVER=10.11.12.13::5901 VNCDOTOOL_PASSWORD=sekrit
 > vncdo capture screen.png
 ```
+
+A password in a `vnc://` address is used when there is no `-p`, ahead of
+`VNCDOTOOL_PASSWORD`, and shows in `ps` just as `-p` does. A username there
+ranks the same way between `-u` and `VNCDOTOOL_USERNAME`.
 
 A password the server rejects exits 3. A password given to a server that
 asks for none is not sent. When the server asks for a password and none

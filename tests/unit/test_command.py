@@ -918,6 +918,43 @@ class TestVncdoArgvParameter(unittest.TestCase):
         options = build_tool.call_args.args[0]
         self.assertEqual(options.secrets.value('CI_LOGIN'), 'hunter2')
 
+    def options_for(self, argv, env) -> argparse.Namespace:
+        with mock.patch.dict('os.environ', env), \
+                mock.patch('vncdotool.command.build_tool') as build_tool, self.assertRaises(SystemExit):
+            command.vncdo(argv + ['key', 'a'])
+        return build_tool.call_args.args[0]
+
+    def test_a_vnc_url_leaves_no_password_in_the_server(self, reactor, connect) -> None:
+        options = self.options_for(['-s', 'vnc://:secret@127.0.0.1:5901'], {'VNCDOTOOL_PASSWORD': 'env'})
+
+        self.assertEqual((options.server, options.host, options.port), ('127.0.0.1::5901', '127.0.0.1', 5901))
+        self.assertEqual(options.password, 'secret')
+
+    def test_a_password_option_beats_the_vnc_url(self, reactor, connect) -> None:
+        options = self.options_for(['-p', 'flag'], {'VNCDOTOOL_SERVER': 'vnc://:secret@h'})
+
+        self.assertEqual(options.password, 'flag')
+
+    def test_a_vnc_url_without_a_password_uses_the_environment(self, reactor, connect) -> None:
+        options = self.options_for(['-s', 'vnc://me@h'], {'VNCDOTOOL_PASSWORD': 'env', 'VNCDOTOOL_USERNAME': 'env'})
+
+        self.assertEqual((options.username, options.password), ('me', 'env'))
+
+    def test_a_malformed_vnc_url_is_a_usage_error_without_the_password(self, reactor, connect) -> None:
+        with contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as raised:
+            command.vncdo(['-s', 'vnc://:hunter2/x@h', 'key', 'a'])
+
+        self.assertEqual(raised.exception.code, command.ExitStatus.USAGE)
+        self.assertNotIn('hunter2', stderr.getvalue())
+
+    def test_help_does_not_print_the_configured_server(self, reactor, connect) -> None:
+        with mock.patch.dict('os.environ', {'VNCDOTOOL_SERVER': 'vnc://:hunter2@h'}), \
+                contextlib.redirect_stdout(io.StringIO()) as stdout, self.assertRaises(SystemExit):
+            command.vncdo(['--help'])
+
+        self.assertIn('--server', stdout.getvalue())
+        self.assertNotIn('hunter2', stdout.getvalue())
+
     def test_no_argv_reports_missing_command(self, reactor, connect) -> None:
         with self.assertRaises(SystemExit) as raised:
             command.vncdo([])
@@ -1403,6 +1440,10 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
         options = self.parse(['--listen', '5910', '-s', '1.2.3.4', '-'])
         assert options.listen == 5910
         assert options.host == '1.2.3.4'
+
+    def test_the_recorded_server_address_has_no_password(self) -> None:
+        options = self.parse(['-s', 'vnc://:secret@1.2.3.4:5901', '-'])
+        assert (options.server, options.port) == ('1.2.3.4::5901', 5901)
 
     def test_password_required_is_still_accepted(self) -> None:
         assert self.parse(['--password-required', '-s', '1.2.3.4', '-']).host == '1.2.3.4'
