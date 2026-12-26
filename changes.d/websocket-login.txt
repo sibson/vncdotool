@@ -1,0 +1,4 @@
+A login in a `ws://USER:PASSWORD@HOST` or `wss://` address is sent to the web
+server or proxy as HTTP Basic authentication; it was silently dropped.
+`vnclog --capture-raw` no longer records that login, or the address's query
+string, in the archive (@sibson)
