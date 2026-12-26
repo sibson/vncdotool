@@ -315,7 +315,7 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
             self.took_session = True
         if self.factory.capture_path:
             self.capture = CaptureWriter(
-                server=self.factory.server_address,
+                server=websocket.redact(self.factory.server_address),
                 scrubber=HandshakeScrubber(preserve_auth=self.factory.capture_preserve_auth),
             )
 

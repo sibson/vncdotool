@@ -1,4 +1,5 @@
 """The ws:// and wss:// transport, without a reactor or a server."""
+import base64
 import unittest
 from unittest import mock
 
@@ -30,6 +31,10 @@ class TestParseUrl(unittest.TestCase):
         url, _ = websocket.parse_url("ws://h:1/p?q=1#frag")
         assert url == "ws://h:1/p?q=1"
 
+    def test_login_survives(self) -> None:
+        url, _ = websocket.parse_url("ws://Al:p%40W@Host/x")
+        assert url == "ws://Al:p%40W@host:80/x"
+
     def test_hostless_url_rejected(self) -> None:
         with self.assertRaises(ValueError) as raised:
             websocket.parse_url("ws:///vnc?password=secret")
@@ -38,6 +43,36 @@ class TestParseUrl(unittest.TestCase):
     def test_other_scheme_rejected(self) -> None:
         with self.assertRaises(ValueError):
             websocket.parse_url("http://h/vnc")
+
+
+class TestSplitLogin(unittest.TestCase):
+
+    def assert_login(self, url: str, credentials: str) -> None:
+        stripped, headers = websocket.split_login(url)
+        assert stripped == "ws://h:1/p?q=1"
+        scheme, _, encoded = headers["Authorization"].partition(" ")
+        assert scheme == "Basic"
+        assert base64.b64decode(encoded).decode("utf-8") == credentials
+
+    def test_username_and_password(self) -> None:
+        self.assert_login("ws://al:pw@h:1/p?q=1", "al:pw")
+
+    def test_percent_escapes_are_decoded(self) -> None:
+        self.assert_login("ws://al:p%40%2F%C3%A9@h:1/p?q=1", "al:p@/\u00e9")
+
+    def test_a_byte_that_is_not_utf8_is_sent_as_it_was_given(self) -> None:
+        _, headers = websocket.split_login("ws://al:p\udcff@h:1/")
+        assert base64.b64decode(headers["Authorization"].split()[1]) == b"al:p\xff"
+
+    def test_only_the_first_colon_separates(self) -> None:
+        self.assert_login("ws://al:p:w@h:1/p?q=1", "al:p:w")
+
+    def test_username_alone_has_an_empty_password(self) -> None:
+        self.assert_login("ws://al@h:1/p?q=1", "al:")
+
+    def test_no_login_sends_no_header(self) -> None:
+        for url in ("ws://h:1/p", "ws://@h:1/p", "ws://:@h:1/p"):
+            assert websocket.split_login(url) == ("ws://h:1/p", {}), url
 
 
 class TestIsWebsocketUrl(unittest.TestCase):
@@ -131,6 +166,12 @@ class TestHandshakeOffer(unittest.TestCase):
 
     def test_origin_is_sent(self) -> None:
         assert self.build("ws://h:5942/vnc/s?password=x").origin == "http://h:5942"
+
+    def test_login_is_sent_only_as_a_header(self) -> None:
+        built = self.build("ws://al:pw@h:5942/vnc/s")
+        assert built.headers == {"Authorization": "Basic YWw6cHc="}
+        assert built.url == "ws://h:5942/vnc/s"
+        assert built.origin == "http://h:5942"
 
     def test_wss_origin_is_https(self) -> None:
         assert self.build("wss://h:5943/vnc/s").origin == "https://h:5943"

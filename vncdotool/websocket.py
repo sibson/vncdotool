@@ -6,12 +6,13 @@ identified by the path and query string as often as by the port.
 
 from __future__ import annotations
 
+import base64
 import enum
 import re
 import socket
 from functools import lru_cache
 from typing import Any, Union
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote_to_bytes, urlsplit, urlunsplit
 
 from twisted.internet.defer import Deferred
 from twisted.internet.endpoints import HostnameEndpoint, wrapClientTLS
@@ -72,11 +73,24 @@ def parse_url(server: str) -> tuple[str, int]:
     except ValueError:
         raise ValueError("port is not a number from 0 to 65535") from None
 
-    netloc = f"{parts.hostname}:{port}"
+    login, at, _ = parts.netloc.rpartition("@")
+    netloc = f"{login}{at}{parts.hostname}:{port}"
     # websockify and noVNC serve the root as a session of its own, and an
     # empty path is not a legal request-URI.
     path = parts.path or "/"
     return urlunsplit((scheme, netloc, path, parts.query, "")), port
+
+
+def split_login(url: str) -> tuple[str, dict[str, str]]:
+    """Move the login out of `url` and into the HTTP header that carries it."""
+    parts = urlsplit(url)
+    url = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+    username, password = parts.username or "", parts.password or ""
+    if not username and not password:
+        return url, {}
+    # A non-UTF-8 byte in argv or the environment arrives as a lone surrogate.
+    credentials = unquote_to_bytes(f"{username}:{password}".encode("utf-8", "surrogateescape"))
+    return url, {"Authorization": "Basic " + base64.b64encode(credentials).decode("ascii")}
 
 
 def http_origin(url: str) -> str:
@@ -146,6 +160,7 @@ def _wrapping_factory_class() -> type:
         log = handshake_log
 
         def __init__(self, factory: ClientFactory[Any], url: str, **kwargs: Any) -> None:
+            url, headers = split_login(url)
             super().__init__(factory, url, **kwargs)
             # Go's x/net/websocket, which Selenoid is built on, refuses a
             # handshake offering two subprotocols and one carrying no Origin
@@ -153,7 +168,7 @@ def _wrapping_factory_class() -> type:
             # reaches these servers and a bare client does not.
             self._subprotocols = [BINARY_SUBPROTOCOL]
             self.setSessionParameters(
-                url=url, origin=http_origin(url), protocols=self._subprotocols
+                url=url, origin=http_origin(url), protocols=self._subprotocols, headers=headers
             )
 
         def buildProtocol(self, addr: object) -> ClosingProtocol:
