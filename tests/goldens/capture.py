@@ -1,6 +1,6 @@
 """Capture a golden fixture from a running fleet server.
 
-Run by hand, via `make goldens`; CI replays the fixtures this writes.
+`make goldens` writes the committed fixtures with this.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import Optional, Sequence
 
 from PIL import Image
 
@@ -19,7 +20,9 @@ from tests.functional.utils import (
     HOST,
     SCENE_SERVERS,
     VNCDO,
+    VNCServer,
     start_vnclog,
+    terminate,
     vnclog_can_reach,
 )
 from tests.goldens import distill, scenes
@@ -50,7 +53,11 @@ def _measured_fuzz(steps: list[distill.Step]) -> int:
     return math.ceil(worst) + JPEG_FUZZ_MARGIN
 
 
-def main() -> int:
+def fixture_name(server: VNCServer, encoding: str, pixel_format: str) -> str:
+    return f"{server.name}-{encoding}-{pixel_format}"
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--server",
@@ -79,10 +86,16 @@ def main() -> int:
         "--name",
         help="fixture directory name [tigervnc-ENCODING-PIXEL_FORMAT]",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=FIXTURE_ROOT,
+        help="write the fixture directory under here [%(default)s]",
+    )
+    args = parser.parse_args(argv)
     lossy = args.jpeg_quality is not None
     server = PROXYABLE[args.server]
-    name = args.name or f"{server.name}-{args.encoding}-{args.pixel_format}"
+    name = args.name or fixture_name(server, args.encoding, args.pixel_format)
 
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "capture.zip"
@@ -90,20 +103,24 @@ def main() -> int:
 
         # scene.vdo waits on `expect scenes/<key>.png`, named relative to
         # itself, so the driver runs from the directory holding both.
-        subprocess.run(
-            [VNCDO, "--timeout", str(SCENE_DEADLINE), "--encodings", args.encoding]
-            + (["--pixel-format", args.pixel_format] if args.pixel_format else [])
-            + (
-                [
-                    "--jpeg-quality", str(args.jpeg_quality),
-                    "--fuzz", str(JPEG_FUZZ),
-                ] if lossy else []
-            )
-            + list(server.extra_args)
-            + ["-s", f"{HOST}::{PROXY_PORT}", SCENE_VDO.name],
-            check=True, timeout=CAPTURE_DEADLINE, cwd=SCENE_VDO.parent,
-        )
-        proxy.wait(timeout=CAPTURE_DEADLINE)
+        try:
+            with proxy.stdout, proxy.stderr:
+                subprocess.run(
+                    [VNCDO, "--timeout", str(SCENE_DEADLINE), "--encodings", args.encoding,
+                     "--pixel-format", args.pixel_format]
+                    + (
+                        [
+                            "--jpeg-quality", str(args.jpeg_quality),
+                            "--fuzz", str(JPEG_FUZZ),
+                        ] if lossy else []
+                    )
+                    + list(server.extra_args)
+                    + ["-s", f"{HOST}::{PROXY_PORT}", SCENE_VDO.name],
+                    check=True, timeout=CAPTURE_DEADLINE, cwd=SCENE_VDO.parent,
+                )
+                proxy.wait(timeout=CAPTURE_DEADLINE)
+        finally:
+            terminate(proxy)
 
         with zipfile.ZipFile(archive) as zipped:
             s2c = zipped.read("s2c.bin")
@@ -116,7 +133,7 @@ def main() -> int:
             if step.key is None:
                 raise SystemExit(f"step {step.index} carries no keysym patch; capture is unusable")
 
-        directory = FIXTURE_ROOT / name
+        directory = args.output_dir / name
         if directory.exists():
             shutil.rmtree(directory)
         conditions = {
