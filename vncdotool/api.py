@@ -164,7 +164,7 @@ def connect(
     username: str | None = ...,
     cursor: CursorMode | str = ...,
 ) -> ThreadedVNCClientProxy: ...
-@overload  # noqa: E302
+@overload
 def connect(
     server: str,
     password: str | None = ...,
