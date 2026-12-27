@@ -958,12 +958,14 @@ class VNCDoToolClient(rfb.RFBClient):
         update = Image.frombytes(
             "RGB", size, data, "raw", self._rawModeFor(pixel_format)
         )
+        if self.screen is None:
+            self.screen = self._screenResizedTo((self.width, self.height))
         # track upward screen resizes, often occurs during os boot of VMs
         # When the screen is sent in chunks (as observed on VMWare ESXi), the canvas
         # needs to be resized to fit all existing contents and the update.
-        old_width, old_height = self.screen.size if self.screen else (self.width, self.height)
+        old_width, old_height = self.screen.size
         new_size = (max(x + width, old_width), max(y + height, old_height))
-        if self.screen is None or self.screen.size != new_size:
+        if self.screen.size != new_size:
             self.screen = self._screenResizedTo(new_size)
         self.screen.paste(update, (x, y))
 
