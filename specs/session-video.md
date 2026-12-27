@@ -50,7 +50,8 @@ The first screen can arrive as many rectangles, in one update or in several.
 `VNCDoToolClient.screenValid` is false, and nothing is written, until a full `refreshScreen`
 completes: every pixel has arrived, or the server has stopped sending more when asked again. So
 a click with no position, `stable` and `expect` wait for the rest as they do in a run without
-a video.
+a video. An update that paints while no refresh is pending also makes it true: the wait for
+macOS Screen Sharing asks for the screen without one.
 
 The client does not know the recorder is there. It counts the updates that painted its screen in
 `screenUpdates` and says in `updateRequested` whether one it asked for is still to come; the

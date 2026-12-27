@@ -1529,6 +1529,20 @@ class TestScreenSharingInputWait(TestCase):
         self.clock.advance(0.01)
         self.assertEqual(self.connected, [self.client])
 
+    def test_a_screen_painted_during_the_wait_is_not_asked_for_again_by_a_press(self) -> None:
+        self.client.framebufferUpdateRequest = mock.Mock()
+        self.connect(self.SCREEN_SHARING)
+        size = self.client.width, self.client.height
+        self.client.screen = Image.new("RGB", size)
+        self.client._paintRect(0, 0, *size)
+        self.client.commitUpdate([(0, 0, *size)])
+        self.clock.advance(self.wait)
+
+        self.client.mouseDown(1)
+
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+        self.assertEqual(self.client.buttons, 1)
+
     def test_a_zero_wait_connects_at_once(self) -> None:
         self.client.factory.apple_input_wait = 0
         self.client.framebufferUpdateRequest = mock.Mock()

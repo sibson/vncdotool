@@ -1012,9 +1012,11 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
         self.updateRequested = False
+        refresh = self._refresh
         if rectangles and self.screen is not None:
             self.screenUpdates += 1
-        refresh = self._refresh
+            if refresh is None:
+                self.screenValid = True
         if refresh is not None:
             if not rectangles or self.screen is None:
                 # No rectangle in this update painted self.screen; wait for
