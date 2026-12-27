@@ -87,16 +87,25 @@ Code style, for new code; don't restyle existing code to match:
 
 - Methods on protocol, client and factory classes are camelCase, as Twisted's
   are. Module functions are snake_case.
+- Use Twisted's own hooks and names: subclass or override rather than wrap,
+  even when its naming isn't PEP 8.
+- Call Twisted and other libraries directly. No wrapper layer, mode, option
+  or private helper until something needs it.
 - A public client command starts with `log.debug("mouseMove %d,%d", x, y)`:
   its name and arguments. One that handles a secret logs nothing
   (`typeSecret`).
 - Defaults are class attributes. Vary behaviour by overriding one
   (`VMWareFactory.protocol`) or adding a table entry (`KEYMAP`) before adding
   a class or a branch.
+- Use a lookup table rather than a long `if`/`elif` chain.
+- Put guard clauses first, then the plain path.
+- Raise builtin exceptions before defining custom ones.
 - Keep the main path readable in one place. A private helper needs a second
   caller, or a hard step worth naming.
 - Functions are short, and so are their local names (`d`, `w, h`). A test name
   states the behaviour in a few words.
+- Write short tests: a factory or helper, one action, then a check of the
+  result. Prefer a fake to mocks.
 
 Every user-visible fix gets a changelog fragment, `changes.d/NNN.txt` (or a
 slug when there is no issue), in the form `<description> (@author, #NNN)`
