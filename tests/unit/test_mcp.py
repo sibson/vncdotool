@@ -383,6 +383,13 @@ class TestParseArgs(unittest.TestCase):
             config = parse_args([])
         self.assertEqual((config.server, config.password, config.downscale), ("127.0.0.1", "pw", (1920, 1080)))
 
+    def test_a_bad_server_address_is_a_usage_error(self) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
+            parse_args(["-s", "ws://al:hunter2@h:abc"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("ws://<redacted>@h:abc is not a server address", stderr.getvalue())
+
     def test_downscale_takes_a_size_or_off(self) -> None:
         self.assertEqual(parse_args(["--downscale", "800x600"]).downscale, (800, 600))
         self.assertIsNone(parse_args(["--downscale", "off"]).downscale)
