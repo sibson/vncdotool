@@ -139,7 +139,7 @@ flowchart TD
 
 `VNCDoToolClient` overrides the `RFBClient` hooks and adds everything a
 caller uses. Updates are pulled, never free-running, except while a
-`Recorder` is attached: it asks for one whenever no refresh is pending. There is one pending
+`Recorder` is attached: it asks for one whenever no request is unanswered. There is one pending
 refresh and one pending resize at a time: a second `refreshScreen`
 overwrites the slot rather than queueing. A pointer action waiting for a
 position holds the slot too, so a caller that does not chain can lose it.

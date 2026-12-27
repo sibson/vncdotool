@@ -210,8 +210,8 @@ class _FullScreenReceived:
         return self.remaining.getbbox() is None
 
     @property
-    def pending(self) -> bool:
-        """Whether a non-incremental refresh is still riding on this."""
+    def full_refresh(self) -> bool:
+        """Whether this tracks a non-incremental refresh."""
         return self.remaining.size != (0, 0)
 
     def __str__(self) -> str:
@@ -1028,7 +1028,7 @@ class VNCDoToolClient(rfb.RFBClient):
                     self.framebufferUpdateRequest()
                     return
                 log.warning("%s", refresh.received)
-            if refresh.received.pending:
+            if refresh.received.full_refresh:
                 self.screen_valid = True
             self._refresh = None
             refresh.deferred.callback(self)
@@ -1065,7 +1065,7 @@ class VNCDoToolClient(rfb.RFBClient):
         if self.screen is not None:
             self.screen = self._screenResizedTo((width, height))
         self.width, self.height = width, height
-        if self._refresh is not None and self._refresh.received.pending:
+        if self._refresh is not None and self._refresh.received.full_refresh:
             self._refresh.received = _FullScreenReceived.awaiting(width, height)
 
 
