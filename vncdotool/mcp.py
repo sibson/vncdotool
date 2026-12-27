@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Sequence
+from typing import Any, Callable, Sequence
 
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred
@@ -110,7 +110,7 @@ class SessionLog:
     def __init__(self, path: str) -> None:
         self.path = path
         self.calls = 0
-        self.file = open(path, "ab", opener=open_private)
+        self.file = open(path, "ab", buffering=0, opener=open_private)
 
     def connected(self, server: str, proxy: Any) -> None:
         self.write({"time": timestamp(), "connected": {
@@ -120,28 +120,31 @@ class SessionLog:
             "scale_factor": float(proxy.scale_factor),
         }})
 
-    async def call(self, tool: str, arguments: dict[str, Any], answer: Awaitable[Any]) -> Any:
+    async def __call__(self, ctx: Any, call_next: Callable[[Any], Any]) -> Any:
+        if ctx.method != "tools/call":
+            return await call_next(ctx)
         self.calls += 1
-        seq, arrived, started = self.calls, timestamp(), time.monotonic()
-        result = None
+        seqno, arrived, started = self.calls, timestamp(), time.monotonic()
+        params = ctx.params or {}
+        ok, result = False, None
         try:
-            reply = await answer
-            result = json.loads(reply.content[-1].text)
+            reply = await call_next(ctx)
+            ok, result = not reply.get("isError"), json.loads(reply["content"][-1]["text"])
             return reply
         finally:
             self.write({
                 "time": arrived,
                 "duration_ms": round((time.monotonic() - started) * 1000),
-                "seq": seq,
-                "tool": tool,
-                "arguments": arguments,
+                "seqno": seqno,
+                "tool": params.get("name"),
+                "arguments": params.get("arguments") or {},
+                "ok": ok,
                 "result": result,
             })
 
     def write(self, entry: dict[str, Any]) -> None:
         try:
             self.file.write(json.dumps(entry).encode() + b"\n")
-            self.file.flush()
         except OSError as exc:
             with contextlib.suppress(OSError):
                 print(f"cannot write to --session-log {self.path}: {exc.strerror}", file=sys.stderr)
@@ -423,17 +426,11 @@ class Server(MCPServer):
     """Answers every failed call with one JSON error, and refuses arguments the SDK would drop."""
 
     def __init__(self, session: Session) -> None:
-        super().__init__("vncdotool", instructions=INSTRUCTIONS)
+        log = session.config.session_log
+        super().__init__("vncdotool", instructions=INSTRUCTIONS, middleware=None if log is None else [log])
         self.address = session.config.server
-        self.session_log = session.config.session_log
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
-        answer = self.answer(name, arguments, context)
-        if self.session_log is None:
-            return await answer
-        return await self.session_log.call(name, arguments, answer)
-
-    async def answer(self, name: str, arguments: dict[str, Any], context: Any) -> Any:
         parameters = {tool.name: list(tool.input_schema["properties"]) for tool in await self.list_tools()}
         takes = parameters.get(name, list(arguments))
         unknown = [argument for argument in arguments if argument not in takes]

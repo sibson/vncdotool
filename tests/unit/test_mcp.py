@@ -811,14 +811,14 @@ class TestSessionLog(unittest.TestCase):
     def session_with_a_full_disk(self, fake: FakeClient) -> Session:
         session = self.session(fake)
         assert session.config.session_log is not None
-        session.config.session_log.file = mock.Mock(flush=mock.Mock(side_effect=OSError(errno.ENOSPC, "disk full")))
+        session.config.session_log.file = mock.Mock(write=mock.Mock(side_effect=OSError(errno.ENOSPC, "disk full")))
         return session
 
     def lines(self) -> list[dict[str, Any]]:
         return [json.loads(line) for line in self.path.read_text().splitlines()]
 
     def calls(self) -> list[dict[str, Any]]:
-        return [line for line in self.lines() if "seq" in line]
+        return [line for line in self.lines() if "seqno" in line]
 
     def test_a_call_is_logged_with_its_arguments_and_result(self) -> None:
         fake = FakeClient()
@@ -830,9 +830,10 @@ class TestSessionLog(unittest.TestCase):
         self.assertLessEqual(arrived, connected["time"])
         self.assertGreaterEqual(logged.pop("duration_ms"), 40)
         self.assertEqual(logged, {
-            "seq": 1,
+            "seqno": 1,
             "tool": "click",
             "arguments": {"x": 64, "y": 40, "screenshot": True},
+            "ok": True,
             "result": {
                 "width": 128, "height": 96, "scale_factor": 2, "stable": True, "vdo": "click 1 64 40 stable 0.5",
             },
@@ -846,7 +847,7 @@ class TestSessionLog(unittest.TestCase):
             ("click", {"x": 999, "y": 1}),
             ("tap", {"x": 1}),
         )
-        self.assertEqual([(line["seq"], line["tool"], line["arguments"], line["result"]) for line in self.calls()], [
+        self.assertEqual([(line["seqno"], line["tool"], line["arguments"], line["result"]) for line in self.calls()], [
             (1, "click", {"x": 1, "z": 2}, {
                 "kind": "USAGE",
                 "message": "click has no argument z; it takes x, y, button, count, screenshot, stable",
@@ -862,6 +863,7 @@ class TestSessionLog(unittest.TestCase):
             }),
             (4, "tap", {"x": 1}, {"kind": "USAGE", "message": "Unknown tool: tap", "command": "tap(x=1)"}),
         ])
+        self.assertEqual([line["ok"] for line in self.calls()], [False] * 4)
 
     def test_typed_text_is_logged_and_a_secret_only_by_name(self) -> None:
         call_tools(
@@ -909,11 +911,12 @@ class TestSessionLog(unittest.TestCase):
         asyncio.run(run())
         logged, = self.calls()
         self.assertIsNone(logged["result"])
+        self.assertIs(logged["ok"], False)
 
     def test_a_second_session_adds_to_the_file(self) -> None:
         for _ in range(2):
             call_tools(self.session(FakeClient()), ("key", {"combo": "a"}))
-        self.assertEqual([line["seq"] for line in self.calls()], [1, 1])
+        self.assertEqual([line["seqno"] for line in self.calls()], [1, 1])
 
     @unittest.skipIf(os.name == "nt", "Windows has no owner-only mode")
     def test_the_file_is_private_to_its_owner(self) -> None:

@@ -20,13 +20,15 @@ Rejected: noting the start on the worker thread, a second path from the worker t
 the log for a time the other lines nearly always give.
 
 A line is written when its call finishes, so the file is not in arrival order;
-`seq` is.
+`seqno` is.
 
-## One `result`
+## Success and `result`
 
-`result` is the JSON the agent was given, whether the call worked or not. A failure is told
-by its `kind`, as the agent tells it, and `null` means that no answer was given. Separate
-`error` and `cancelled` keys would be a second format for what the tools already answer.
+Every call line has the same keys. `ok` is the opposite of the `isError` MCP put on the
+answer, and is `false` when there was no answer, so `jq 'select(.ok == false)'` finds every
+call that did not work. `result` is the JSON the agent was given, whether the call worked or
+not, and `null` when it was given none. Separate `error` and `cancelled` keys would be a
+second format for what the tools already answer.
 
 ## Connections
 
@@ -35,7 +37,7 @@ reconnect is therefore a second `connected` line, including after an idle drop,
 which no tool result reports. The line also says what desktop the coordinates
 after it refer to. A failed connection is the `result` of the call that tried it.
 
-A stdio server is a subprocess of its client, so `seq` starting again from 1 means that
+A stdio server is a subprocess of its client, so `seqno` starting again from 1 means that
 the client launched a new one; a `connected` line without that is a reconnect.
 
 `server` goes through `websocket.redact`, as addresses in messages do.
@@ -64,21 +66,24 @@ is written because a user asked for a record.
   that exists is left alone.
 - Opened once, at launch. A FILE that cannot be opened is a usage error, like a
   missing `--workdir`.
-- Flushed after each line, so a killed server loses only the call that was running, and
-  the file can be followed live. A flush is one `write` to the OS, not an `fsync`: about
-  1.5 µs a line on a laptop, against a call's network round trip.
+- Unbuffered, so each line is one `write` to the OS. A killed server loses only the call
+  that was running, and the file can be followed live.
 - If a write fails mid-session, the call's own answer stands and a warning goes to
   stderr. The action has already been sent, and an error would tell the agent to
-  do it again. A few kilobytes of failed lines stay buffered and go out once the file can be written; past that they are lost, and one may be cut short.
+  do it again. The line is lost, or cut short if the disk fills partway through it.
 
 ## Where it goes in the code
 
-`Server.call_tool` is the one method every call passes: the unknown-argument
-check, the SDK's validation, an unknown tool and the tool itself all run inside
-it. It hands `Server.answer`, which does that work, to `SessionLog.call`, which writes the
-line in a `finally`, so a cancelled call is logged too. `SessionLog` alone knows the format. `result` is the reply's text
-parsed back from JSON, so a field added to a tool's answer reaches the log with no
-further change.
+`SessionLog` is an SDK middleware, registered only when the option is given. Every call
+passes through it: the unknown-argument check, the SDK's validation, an unknown tool and the
+tool itself all run inside it. It writes the line in a `finally`, so a cancelled call is logged
+too. `Server` does not know about the log, and `SessionLog` alone knows the format. `result` is
+the reply's text parsed back from JSON, so a field added to a tool's answer reaches the log
+with no further change.
+
+The SDK's docstring for `MCPServer.middleware` calls it "Provisional" and says its signature may
+change in a 2.x minor release, which `mcp>=2.3,<3` admits. Such a change would break
+`vncdo-mcp` only when it is started with `--session-log`.
 
 ## With a video (#770)
 
@@ -96,17 +101,14 @@ is where `connected` is written. Neither needs the other to be built first.
 - The Python SDK traces every message with OpenTelemetry already. The attributes it
   documents name the tool but not its arguments or result, and reading spans needs an
   exporter set up.
-- The SDK's middleware sees every call. Its documentation marks it provisional: it may
-  change in a 2.x minor release.
 - FastMCP's `LoggingMiddleware` leaves payloads out by default. redisctl's audit log is
   JSON on stderr with `duration_ms`, arguments off by default and redacted when on.
   Playwright MCP has `--save-session`, which writes into its output directory.
 
 ## Rejected
 
-- **The SDK's middleware.** Same coverage as `Server.call_tool`, which vncdotool
-  already overrides. The SDK's docstring for `MCPServer.middleware` calls it "Provisional"
-  and says its signature may change in a 2.x minor release, which `mcp>=2.3,<3` admits.
+- **Wrapping `Server.call_tool`.** Same coverage without a provisional interface, but
+  `Server` has to know about the log and split its own work into a second method.
 - **Logging inside `call` in `build_server`.** It misses missing, misspelled and
   mistyped arguments, which fail before it.
 - **JSON on stderr**, redirected by the user. MCP clients own the server's stderr, and
