@@ -32,6 +32,7 @@ from vncdotool.client import (
     ProtocolError,
     RegionError,
     ScaleError,
+    UNPAINTED,
     VMWareClient,
     VNCDoToolClient,
     VNCDoToolFactory,
@@ -657,7 +658,7 @@ class TestVNCDoToolClient(TestCase):
         assert client.screen is not None
         assert client.screen.size == (300, 200)
         assert client.screen.getpixel((50, 30)) == color
-        assert client.screen.getpixel((0, 0)) == (0, 0, 0)
+        assert client.screen.getpixel((0, 0)) == UNPAINTED
 
     def test_commitUpdate(self) -> None:
         rects = mock.Mock()
@@ -1656,6 +1657,16 @@ class TestStableScreen(ClockedClient):
         self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
         assert not self.clock.getDelayedCalls()
 
+    def test_a_desktop_size_is_not_a_baseline(self) -> None:
+        self.client.screen = None
+        self.client.updateDesktopSize(4, 4)
+
+        settled = self.waitStable(1.0, 0)
+        self.clock.advance(1.1)
+
+        assert settled == []
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+
     def test_starts_the_window_once_a_first_frame_arrives(self) -> None:
         self.client.screen = None
         settled = self.waitStable(1.0, 0)
@@ -1833,6 +1844,18 @@ class TestWaitTimeout(ClockedClient):
 
         self.clock.advance(1)
         self.assertTimedOut(fired, "expect white.png: no match within 2s")
+
+    @mock.patch("vncdotool.client.Image.open")
+    def test_an_expect_does_not_match_a_screen_nothing_painted(self, image_open) -> None:
+        image_open.return_value = Image.new("RGB", (4, 4), UNPAINTED)
+        self.client.screen = None
+        self.client.updateDesktopSize(4, 4)
+
+        fired = self.outcome(self.client.expectScreen("blank.png", 0, timeout=2))
+
+        assert fired == []
+        self.clock.advance(2)
+        self.assertTimedOut(fired, "expect blank.png: no match within 2s")
 
     @mock.patch("vncdotool.client.Image.open")
     def test_an_expect_through_more_rounds_than_the_recursion_limit_still_times_out(self, image_open) -> None:

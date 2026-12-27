@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 
+from vncdotool.client import UNPAINTED
 from vncdotool.const import Encoding
 
 from tests.unit.utils import (
@@ -28,6 +29,40 @@ class TestDesktopSize(unittest.TestCase):
         self.assertIsNotNone(self.client.screen)
         self.assertEqual(self.client.screen.size, (8, 6))
         self.assertEqual(self.client.rectanglePos, [(0, 0, 4, 4)])
+        self.assertEqual(self.client.screen.getpixel((3, 3)), (1, 2, 3))
+        self.assertEqual(self.client.screen.getpixel((7, 5)), UNPAINTED)
+
+    def test_a_desktop_size_before_any_pixels_leaves_no_screen(self) -> None:
+        handshake(self.client, 4, 4)
+
+        self.client.dataReceived(framebuffer_update([rect(0, 0, 8, 6, Encoding.PSEUDO_DESKTOP_SIZE)]))
+
+        self.assertIsNone(self.client.screen)
+        self.assertEqual((self.client.width, self.client.height), (8, 6))
+
+    def test_the_first_pixels_after_a_desktop_size_make_a_screen_of_that_size(self) -> None:
+        handshake(self.client, 4, 4)
+        self.client.dataReceived(framebuffer_update([rect(0, 0, 8, 6, Encoding.PSEUDO_DESKTOP_SIZE)]))
+
+        self.client.dataReceived(framebuffer_update([rect(0, 0, 1, 1, Encoding.RAW, _pixel(1, 2, 3))]))
+
+        self.assertEqual(self.client.screen.size, (8, 6))
+        self.assertEqual(self.client.screen.getpixel((0, 0)), (1, 2, 3))
+        self.assertEqual(self.client.screen.getpixel((7, 5)), UNPAINTED)
+
+    def test_pixels_past_the_announced_size_grow_the_screen(self) -> None:
+        for already_painted in (False, True):
+            with self.subTest(already_painted=already_painted):
+                client = make_client()
+                handshake(client, 4, 4)
+                first = [rect(0, 0, 1, 1, Encoding.RAW, _pixel(9, 9, 9))] if already_painted else []
+                client.dataReceived(framebuffer_update([rect(0, 0, 4, 4, Encoding.PSEUDO_DESKTOP_SIZE), *first]))
+
+                client.dataReceived(framebuffer_update([rect(5, 0, 1, 1, Encoding.RAW, _pixel(1, 2, 3))]))
+
+                self.assertEqual(client.screen.size, (6, 4))
+                self.assertEqual(client.screen.getpixel((5, 0)), (1, 2, 3))
+                self.assertEqual(client.screen.getpixel((5, 3)), UNPAINTED)
 
 
 class TestExtendedDesktopSize(unittest.TestCase):
@@ -72,8 +107,6 @@ class TestExtendedDesktopSize(unittest.TestCase):
         self.cli.dataReceived(framebuffer_update([self.GRANTED]))
 
         self.assertEqual((self.cli.width, self.cli.height), (320, 240))
-        assert self.cli.screen is not None
-        self.assertEqual(self.cli.screen.size, (320, 240))
 
     def test_refused_resize_leaves_the_framebuffer_alone(self) -> None:
         self.cli.dataReceived(framebuffer_update([self.REFUSED]))

@@ -250,6 +250,9 @@ ExtendedDesktopSize, so it cannot work with this option.
 
 ## Captures and Matching
 
+Pixels the server never sent are dark green (`#008700`) in a capture. Black
+is what the server drew.
+
 ### `--cursor`
 
 `--cursor MODE` says what a capture does about the mouse pointer:
