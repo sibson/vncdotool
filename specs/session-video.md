@@ -47,7 +47,7 @@ a `LoopingCall`, five times a second. Each tick:
    incremental update, or a full one while there is no screen yet.
 
 The first screen can arrive as many rectangles. Until the update holding them ends,
-nothing is written and `VNCDoToolClient.hasScreen` is false, so a click with no position,
+nothing is written and `VNCDoToolClient.screenValid` is false, so a click with no position,
 `stable` and `expect` wait for the rest as they do in a run without a video.
 
 TigerVNC answers every full request with the desktop size alone and sends pixels for an

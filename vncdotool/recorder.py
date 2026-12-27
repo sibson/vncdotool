@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-FRAME_INTERVAL = 0.2
-PRESS_SHOWN = 0.5
+FRAMES_PER_SECOND = 5
+RING_PRESS_SECONDS = 0.5
 RING_RADIUS = 9
 
 
@@ -49,10 +49,10 @@ class Recorder:
         self._detach()
         self._client = client
         client.recorder = self
-        self._changed = client.hasScreen
+        self._changed = client.screenValid
         self.painting = False
         self.asked = False
-        self._ticking.start(FRAME_INTERVAL)
+        self._ticking.start(1 / FRAMES_PER_SECOND)
 
     def detach(self, client: VNCDoToolClient) -> None:
         if client is self._client:
@@ -103,7 +103,7 @@ class Recorder:
             )
 
     def _write_if_changed(self, client: VNCDoToolClient) -> None:
-        if self._closed or not client.hasScreen:
+        if self._closed or not client.screenValid:
             return
         ring = self._ring_on(client)
         if not self._changed and ring == self._ring:
@@ -131,5 +131,5 @@ class Recorder:
         pressed_at = client._pressed_at
         if client._moved_at is None and pressed_at is None:
             return None
-        just_pressed = pressed_at is not None and time.monotonic() - pressed_at < PRESS_SHOWN
+        just_pressed = pressed_at is not None and time.monotonic() - pressed_at < RING_PRESS_SECONDS
         return Ring(*client.pointer, filled=bool(client.buttons) or just_pressed)

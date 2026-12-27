@@ -14,7 +14,9 @@ from twisted.internet.task import Clock
 from tests.unit.utils import WatchedVideo, watch_videos
 from vncdotool import rfb
 from vncdotool.client import KasmVNCClient, VNCDoToolClient, VNCDoToolFactory
-from vncdotool.recorder import FRAME_INTERVAL, PRESS_SHOWN, Recorder
+from vncdotool.recorder import FRAMES_PER_SECOND, RING_PRESS_SECONDS, Recorder
+
+FRAME_INTERVAL = 1 / FRAMES_PER_SECOND
 
 RED = (255, 0, 0)
 BLUE = (0, 0, 255)
@@ -278,7 +280,7 @@ class TestRing(RecordsAScreen):
         self.client.mousePress(1)
         self.ticks()
         self.assertColour(self.video().frames[-1], (80, 60), RED)
-        self.clock.pump([FRAME_INTERVAL] * (int(PRESS_SHOWN / FRAME_INTERVAL) + 1))
+        self.clock.pump([FRAME_INTERVAL] * (int(RING_PRESS_SECONDS / FRAME_INTERVAL) + 1))
         frames = self.video().frames
         self.assertEqual(len(frames), 3)
         self.assertColour(frames[-1], (80, 60), WHITE)
