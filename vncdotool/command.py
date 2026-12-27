@@ -18,8 +18,8 @@ import os
 import shlex
 import sys
 import tempfile
-from collections.abc import Callable
-from typing import NoReturn, Sequence, cast
+from collections.abc import Callable, Sequence
+from typing import NoReturn, cast
 from types import TracebackType
 
 from twisted.internet import protocol, reactor
@@ -274,18 +274,15 @@ class ServerArgumentParser(argparse.ArgumentParser):
         return super().parse_known_args(args, namespace)
 
     def error(self, message: str) -> NoReturn:
-        self.usage_error(hide_logins(message, self.argv))
-
-    def usage_error(self, message: str) -> NoReturn:
-        super().error(message)
+        super().error(hide_logins(message, self.argv))
 
 
 class VNCDoToolArgumentParser(ServerArgumentParser):
     report: Report = Report()
 
-    def usage_error(self, message: str) -> NoReturn:
+    def error(self, message: str) -> NoReturn:
         self.print_usage(sys.stderr)
-        usage_exit(self.report, f"{self.prog}: error: {message}")
+        usage_exit(self.report, hide_logins(f"{self.prog}: error: {message}", self.argv))
 
     def format_help(self) -> str:
         result = super().format_help()
@@ -596,23 +593,22 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
         lex = shlex.shlex(posix=True)
         lex.whitespace_split = True
         args = list(lex)
-    typed = list(args)
 
     try:
         build_command_list(
             factory,
-            args,
+            list(args),
             options.delay,
             options.warp,
             factory.report,
             getattr(options, "secrets", None),
         )
     except CommandParseError as exc:
-        usage_exit(factory.report, hide_logins(str(exc), typed))
+        usage_exit(factory.report, hide_logins(str(exc), args))
     except (IndexError, ValueError) as exc:
-        usage_exit(factory.report, hide_logins(f"invalid command arguments: {exc}", typed))
+        usage_exit(factory.report, hide_logins(f"invalid command arguments: {exc}", args))
     except OSError as exc:
-        usage_exit(factory.report, hide_logins(f"{exc.filename}: {exc.strerror}", typed))
+        usage_exit(factory.report, hide_logins(f"{exc.filename}: {exc.strerror}", args))
 
     factory_connect(factory, options.host, options.port, options.address_family)
 
