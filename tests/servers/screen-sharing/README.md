@@ -1,9 +1,13 @@
 # Apple Screen Sharing on macOS
 
 An OS-hosted VNC server for vncdotool to test against on a macOS machine (a
-GitHub `macos-latest` runner in CI). `tests/functional/test_server_compat_native.py`
+GitHub `macos-26-intel` runner in CI). `tests/functional/test_server_compat_native.py`
 runs the same connect/type/capture round trip used for the Docker servers,
 and `collect-diagnostics.sh` gathers the evidence when something goes wrong.
+
+CI uses the Intel label because GitHub often has no Apple silicon runner
+free, which is what `macos-latest` asks for: after 15 minutes without one it
+cancels the job and fails the run.
 
 The setup is `.github/actions/os-server`. Against a server already up, the
 tests are:
