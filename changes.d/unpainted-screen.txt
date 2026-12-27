@@ -1,0 +1,5 @@
+[WARNING] Pixels the server never sent are dark green (`#008700`) in a capture
+instead of black, so they no longer look like something the server drew. A
+server that announces its desktop size before any pixels no longer leaves a
+blank screen that `expect` and `stable` accept, or that sends a click with no
+position to 0,0 (@sibson)

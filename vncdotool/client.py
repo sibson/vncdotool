@@ -37,6 +37,7 @@ from .security import SecurityError
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
 TFile = Union[str, Path, IO[bytes]]
 SCALE_FACTOR_STAMP = "vncdotool-scale-factor="
+UNPAINTED = (0, 135, 0)
 
 log = logging.getLogger(__name__)
 
@@ -218,7 +219,7 @@ class _FullScreenReceived:
         return (
             f"the server left {self._unpainted()} of the {width}x{height} "
             f"framebuffer unpainted after {self.requests} full-screen update "
-            f"requests; capturing it as black"
+            f"requests; capturing it as green"
         )
 
 
@@ -959,7 +960,7 @@ class VNCDoToolClient(rfb.RFBClient):
             "RGB", size, data, "raw", self._rawModeFor(pixel_format)
         )
         if not self.screen:
-            self.screen = Image.new("RGB", (self.width, self.height), "black")
+            self.screen = Image.new("RGB", (self.width, self.height), UNPAINTED)
             self.screen.paste(update, (x, y))
         # track upward screen resizes, often occurs during os boot of VMs
         # When the screen is sent in chunks (as observed on VMWare ESXi), the canvas
@@ -969,7 +970,7 @@ class VNCDoToolClient(rfb.RFBClient):
                 max(x + width, self.screen.size[0]),
                 max(y + height, self.screen.size[1]),
             )
-            new_screen = Image.new("RGB", new_size, "black")
+            new_screen = Image.new("RGB", new_size, UNPAINTED)
             new_screen.paste(self.screen, (0, 0))
             new_screen.paste(update, (x, y))
             self.screen = new_screen
@@ -1041,10 +1042,10 @@ class VNCDoToolClient(rfb.RFBClient):
             0 <= width < self.MAX_DESKTOP_SIZE and 0 <= height < self.MAX_DESKTOP_SIZE
         ):
             raise ValueError((width, height))
-        new_screen = Image.new("RGB", (width, height), "black")
-        if self.screen:
+        if self.screen is not None:
+            new_screen = Image.new("RGB", (width, height), UNPAINTED)
             new_screen.paste(self.screen, (0, 0))
-        self.screen = new_screen
+            self.screen = new_screen
         self.width, self.height = width, height
         if self._refresh is not None and self._refresh.received.pending:
             self._refresh.received = _FullScreenReceived.awaiting(width, height)
