@@ -2,7 +2,7 @@
 
 Status: accepted for 2.1.0. Issue #771.
 
-`vncdo-mcp --log-calls FILE` appends one JSON line to FILE for each tool call,
+`vncdo-mcp --session-log FILE` appends one JSON line to FILE for each tool call,
 so a person or a second agent can read afterwards what a session tried,
 false steps included. It is off unless asked for.
 
@@ -76,7 +76,8 @@ further change.
 
 ## With a video (#770)
 
-The two are separate options. They share a clock: UTC wall time to the
+The two are separate. An agent starts a video with a tool; the log is a launch option,
+since a record of what an agent did is not the agent's to turn off. They share a clock: UTC wall time to the
 millisecond. If a recording states the UTC time of its first frame, a log line's
 offset into it is a subtraction. A recorder also has to handle a reconnect, which
 is where `connected` is written. Neither needs the other to be built first.
@@ -105,6 +106,7 @@ is where `connected` is written. Neither needs the other to be built first.
   the SDK's own messages go there.
 - **`--log FILE`**, the issue's spelling. `vncdo --log FILE` is accepted today as
   short for `--logfile`, which is diagnostics, so one spelling would mean two things.
+- **`--transcript FILE`.** The other specs use the word for an agent's own conversation.
 - **A fixed name under `-C DIR`.** It ties the log to permission to save
   screenshots.
 - **Typed text as its length**, as the issue proposed. It hides what the log is

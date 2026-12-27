@@ -102,7 +102,7 @@ def timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-class CallLog:
+class SessionLog:
     def __init__(self, path: str) -> None:
         self.path = path
         self.calls = 0
@@ -116,7 +116,7 @@ class CallLog:
             self.append(json.dumps(entry) + "\n")
         except OSError as exc:
             with contextlib.suppress(OSError):
-                print(f"cannot write to --log-calls {self.path}: {exc.strerror}", file=sys.stderr)
+                print(f"cannot write to --session-log {self.path}: {exc.strerror}", file=sys.stderr)
 
 
 @dataclass
@@ -132,7 +132,7 @@ class Config:
     force_caps: bool = False
     workdir: str | None = None
     secrets: Secrets = field(default_factory=Secrets)
-    log: CallLog | None = None
+    log: SessionLog | None = None
 
 
 def error_kind(exc: BaseException) -> ExitStatus:
@@ -533,7 +533,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
     parser.add_argument("-C", "--workdir", metavar="DIR",
                         help="let screenshot save reference images, at paths inside DIR, the directory a replay "
                              "runs from with vncdo -C DIR; without it save is refused")
-    parser.add_argument("--log-calls", metavar="FILE",
+    parser.add_argument("--session-log", metavar="FILE",
                         help="append each tool call and its result to FILE as a line of JSON, typed text included")
     options = parser.parse_args(argv)
     secrets = declared_secrets(parser, options.secret)
@@ -541,12 +541,12 @@ def parse_args(argv: list[str] | None = None) -> Config:
     resolve_server(parser, options)
     if options.workdir is not None and not os.path.isdir(options.workdir):
         parser.error(f"--workdir {options.workdir}: no such directory")
-    log = None if options.log_calls is None else CallLog(options.log_calls)
+    log = None if options.session_log is None else SessionLog(options.session_log)
     if log is not None:
         try:
             log.append("")
         except OSError as exc:
-            parser.error(f"--log-calls {options.log_calls}: {exc.strerror}")
+            parser.error(f"--session-log {options.session_log}: {exc.strerror}")
     return Config(
         server=options.server,
         password=options.password,

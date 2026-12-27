@@ -786,7 +786,7 @@ class TestConnecting(unittest.TestCase):
         self.assertFalse(worked.is_error)
 
 
-class TestCallLog(unittest.TestCase):
+class TestSessionLog(unittest.TestCase):
     def setUp(self) -> None:
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
@@ -794,7 +794,7 @@ class TestCallLog(unittest.TestCase):
 
     def session(self, *clients: FakeClient, **config: Any) -> Session:
         waiting = list(clients)
-        launched = dataclasses.replace(parse_args(["--log-calls", str(self.path)]), **config)
+        launched = dataclasses.replace(parse_args(["--session-log", str(self.path)]), **config)
         return Session(launched, connect=lambda *args, **kwargs: waiting.pop(0))
 
     def lines(self) -> list[dict[str, Any]]:
@@ -897,7 +897,7 @@ class TestCallLog(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Windows has no owner-only mode")
     def test_the_file_is_private_to_its_owner(self) -> None:
-        parse_args(["--log-calls", str(self.path)])
+        parse_args(["--session-log", str(self.path)])
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
 
     def test_a_log_that_stops_being_writable_leaves_the_answer_alone(self) -> None:
@@ -907,7 +907,7 @@ class TestCallLog(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as stderr:
             _, pressed = call_tools(session, ("key", {"combo": "a"}))
         self.assertFalse(pressed.is_error)
-        self.assertIn(f"cannot write to --log-calls {self.path}", stderr.getvalue())
+        self.assertIn(f"cannot write to --session-log {self.path}", stderr.getvalue())
 
     def test_a_warning_nobody_reads_leaves_the_answer_alone(self) -> None:
         fake = FakeClient()
@@ -921,7 +921,7 @@ class TestCallLog(unittest.TestCase):
 
     def test_a_log_that_cannot_be_opened_is_refused_at_launch(self) -> None:
         with self.assertRaises(SystemExit) as raised, contextlib.redirect_stderr(io.StringIO()):
-            parse_args(["--log-calls", str(self.path / "calls.jsonl")])
+            parse_args(["--session-log", str(self.path / "calls.jsonl")])
         self.assertEqual(raised.exception.code, 2)
 
 

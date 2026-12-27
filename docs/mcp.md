@@ -51,7 +51,7 @@ with the same environment variables, and mean what
 | [`--force-caps`](vncdo.md#-force-caps) | | |
 | [`--secret`](vncdo.md#-secret) | `VNCDOTOOL_SECRET_<NAME>` | what `type_secret` types; each value is read the first time it is typed |
 | `-C`, `--workdir` | | not `vncdo`'s: the directory `screenshot` may save into, as [Leaving a Script Behind](#leaving-a-script-behind) describes |
-| `--log-calls` | | not `vncdo`'s: a file to record every tool call in, as [Logging a Session's Calls](#logging-a-sessions-calls) describes |
+| `--session-log` | | not `vncdo`'s: a file to record every tool call in, as [Logging a Session's Calls](#logging-a-sessions-calls) describes |
 
 ## Tools
 
@@ -183,11 +183,11 @@ even when the live run did not: `vncdo` leaves only its
 
 ## Logging a Session's Calls
 
-`--log-calls FILE` at launch appends one line of JSON to FILE for each tool
+`--session-log FILE` at launch appends one line of JSON to FILE for each tool
 call, the failed ones included, so you can see afterwards what an agent tried:
 
 ```
-claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver --log-calls calls.jsonl
+claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver --session-log session.jsonl
 ```
 
 ```json
