@@ -374,6 +374,7 @@ class TestVideo(unittest.TestCase):
         fake = FakeClient()
         fake.protocol.transport = mock.Mock()
         fake.protocol.screen = Image.new("RGB", (256, 192), "blue")
+        fake.protocol.screenUpdates = 1
         return fake
 
     def recorded(self, name: str) -> WatchedVideo:
@@ -397,7 +398,6 @@ class TestVideo(unittest.TestCase):
         video = self.recorded("flow/run.webm")
         self.assertTrue(video.closed)
         self.assertEqual(video.frames[0].size, (128, 96))
-        self.assertIsNone(self.fakes[0].protocol.recorder)
 
     def test_a_connection_lost_before_it_starts_leaves_nothing_recording(self) -> None:
         self.session.video("first.webm")
@@ -406,6 +406,10 @@ class TestVideo(unittest.TestCase):
             self.session.video("second.webm")
         self.assertIsNone(self.session.recorder)
         self.assertTrue(self.recorded("first.webm").closed)
+
+    def test_the_open_connection_can_end_the_recording(self) -> None:
+        self.session.video("run.webm")
+        self.assertIs(self.fakes[0].factory.recorder, self.session.recorder)
 
     def test_it_starts_from_a_fresh_screen(self) -> None:
         self.session.video("run.webm")

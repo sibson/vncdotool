@@ -230,6 +230,7 @@ def on_reactor(fn: Callable[..., Any], *args: Any) -> None:
 def start_recording(recorder: Recorder, client: Any) -> None:
     if client.factory.disconnected.called:
         raise ConnectionLostError("connection lost before the video started")
+    client.factory.recorder = recorder
     recorder.attach(client.protocol)
 
 

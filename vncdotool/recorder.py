@@ -32,9 +32,7 @@ class Recorder:
         self.path = path
         self.error: Exception | None = None
         self.seconds = 0.0
-        self._changed = False
-        self.asked = False
-        self.painting = False
+        self._updates_seen: int | None = None
         self._client: VNCDoToolClient | None = None
         self._ring: Ring | None = None
         self._writer: WebMWriter | None = None
@@ -48,28 +46,18 @@ class Recorder:
             return
         self._detach()
         self._client = client
-        client.recorder = self
-        self._changed = client.screenValid
-        self.painting = False
-        self.asked = False
+        self._updates_seen = None
         self._ticking.start(1 / FRAMES_PER_SECOND)
 
     def detach(self, client: VNCDoToolClient) -> None:
         if client is self._client:
             self._detach()
 
-    def updated(self) -> None:
-        self.asked = False
-        if self.painting:
-            self._changed = True
-        self.painting = False
-
     def _detach(self) -> None:
         if self._client is None:
             return
         self._ticking.stop()
         self._write_if_changed(self._client)
-        self._client.recorder = None
         self._client = None
 
     def close(self) -> None:
@@ -97,7 +85,7 @@ class Recorder:
         self._write_if_changed(client)
         if self._closed:
             self._detach()
-        elif client._refresh is None and not self.asked:
+        elif client._refresh is None and not client.updateRequested:
             client.framebufferUpdateRequest(
                 incremental=client.screen is not None or client._saw_extended_desktop_size
             )
@@ -106,9 +94,9 @@ class Recorder:
         if self._closed or not client.screenValid:
             return
         ring = self._ring_on(client)
-        if not self._changed and ring == self._ring:
+        if client.screenUpdates == self._updates_seen and ring == self._ring:
             return
-        self._changed, self._ring = False, ring
+        self._updates_seen, self._ring = client.screenUpdates, ring
         try:
             self._write(client._renderDownscaled(None, client.scale_factor), ring)
         except Exception as exc:

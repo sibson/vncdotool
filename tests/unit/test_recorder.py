@@ -46,6 +46,7 @@ class RecordsAScreen(unittest.TestCase):
     def connect(self) -> VNCDoToolClient:
         client = self.client_class()
         client.factory = VNCDoToolFactory()
+        client.factory.recorder = self.recorder
         client.factory.deferred.addErrback(lambda _: None)
         client.transport = mock.Mock()
         client.width, client.height = 160, 120
@@ -164,6 +165,20 @@ class TestWhileTheFirstScreenIsArriving(RecordsAScreen):
         self.assertColour(self.video().frames[0], (20, 100), BLUE)
 
 
+class TestACopyBeforeAnyPixels(RecordsAScreen):
+    def test_it_does_not_make_the_next_half_a_screen_valid(self) -> None:
+        self.client.beginUpdate()
+        self.client.copyRectangle(0, 0, 10, 10, 20, 20)
+        self.client.commitUpdate([(10, 10, 20, 20)])
+        self.client.beginUpdate()
+        self.client.updateRectangle(
+            0, 0, 160, 60, Image.new("RGBX", (160, 60), BLUE).tobytes(), rfb.PixelFormat(32, 24, False, True)
+        )
+        self.assertFalse(self.client.screenValid)
+        self.client.commitUpdate([(0, 0, 160, 60)])
+        self.assertTrue(self.client.screenValid)
+
+
 class TestFrames(RecordsAScreen):
     def test_no_file_is_made_before_there_is_a_screen(self) -> None:
         self.recorder.attach(self.client)
@@ -192,9 +207,7 @@ class TestFrames(RecordsAScreen):
         self.assertColour(self.video().frames[0], (20, 20), BLUE)
 
     def test_a_connection_starts_the_recorder_its_factory_holds(self) -> None:
-        self.client.factory.recorder = self.recorder
         self.client.vncConnectionMade()
-        self.assertIs(self.client.recorder, self.recorder)
         self.paint(BLUE)
         self.ticks()
         self.assertEqual(len(self.video().frames), 1)

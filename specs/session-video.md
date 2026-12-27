@@ -38,7 +38,7 @@ fault that depends on the timing of updates may not reproduce with
 writes each frame through `vncdotool/webm.py`. `vncdo` makes one and sets it on its factory as `recorder`, by
 the route in ARCHITECTURE.md's Settings, and `VNCDoToolClient` starts recording to
 it when it connects. `vncdo-mcp` starts one on a connection already open, through a
-call onto the reactor thread, and passes the running one to the factory of a reconnect. Recording is
+call onto the reactor thread, and sets it on that connection's factory and on a reconnect's. Recording is
 a `LoopingCall`, five times a second. Each tick:
 
 1. If an update painted pixels since the last frame, or the pointer's ring (below)
@@ -49,6 +49,11 @@ a `LoopingCall`, five times a second. Each tick:
 The first screen can arrive as many rectangles. Until the update holding them ends,
 nothing is written and `VNCDoToolClient.screenValid` is false, so a click with no position,
 `stable` and `expect` wait for the rest as they do in a run without a video.
+
+The client does not know the recorder is there. It counts the updates that painted its screen in
+`screenUpdates` and says in `updateRequested` whether one it asked for is still to come; the
+recorder reads both on each tick. The factory holds the recorder, for a connection to start it
+and to end it.
 
 TigerVNC answers every full request with the desktop size alone and sends pixels for an
 incremental one, so after an answer carrying ExtendedDesktopSize the next request is
