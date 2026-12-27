@@ -275,11 +275,9 @@ a decode error that looks like the bug but isn't. Crib `MSG_HANDSHAKE` and
 ```
 python -m unittest tests.unit.test_issue_NNN -v      # must report expected failure
 python -m unittest discover tests/unit               # everything else still green
-uv run ruff check vncdotool tests                    # CI-enforced lint
-uv run ruff format --check vncdotool tests           # CI-enforced formatting
 ```
 
-`AGENTS.md` has the lint and formatting rules.
+Then run the lint and format checks in `AGENTS.md`; CI enforces both.
 
 ## Repro evidence beyond the unit test
 
