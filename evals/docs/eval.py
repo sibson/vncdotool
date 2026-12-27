@@ -103,6 +103,8 @@ class Eval:
         self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "Project", cwd=path)
 
     def place_doc(self, path, rev, cond):
+        for excluded in self.t.get("exclude", []):
+            shutil.rmtree(path / excluded, ignore_errors=True)
         doc = path / self.t["doc_path"]
         name = "AGENTS.md" if (path / "AGENTS.md").exists() else "CLAUDE.md"
         guide = path / name
@@ -115,7 +117,13 @@ class Eval:
         if cond[0] == "B":
             if doc.exists():
                 doc.unlink()
-                for file, old, new in [[name, self.t["pointer_block"], ""], *self.t["mentions"]]:
+                for file in [name, *self.t.get("drop_paragraphs", [])]:
+                    if (path / file).exists():
+                        paragraphs = (path / file).read_text().split("\n\n")
+                        kept = [x for x in paragraphs if doc.name not in x]
+                        assert file != name or kept != paragraphs, f"{file} at {rev} has no pointer to {doc.name}"
+                        (path / file).write_text("\n\n".join(kept))
+                for file, old, new in self.t["mentions"]:
                     text = (path / file).read_text()
                     assert old in text, f"{file} at {rev} does not hold {old!r}"
                     (path / file).write_text(text.replace(old, new))
