@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Awaitable, Callable, Sequence
 
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred
@@ -102,11 +102,41 @@ def timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def open_private(path: str, flags: int) -> int:
+    return os.open(path, flags, 0o600)
+
+
 class SessionLog:
     def __init__(self, path: str) -> None:
         self.path = path
         self.calls = 0
-        self.file = open(path, "ab", opener=lambda path, flags: os.open(path, flags, 0o600))
+        self.file = open(path, "ab", opener=open_private)
+
+    def connected(self, server: str, proxy: Any) -> None:
+        self.write({"time": timestamp(), "connected": {
+            "server": websocket.redact(server),
+            "width": proxy.protocol.width,
+            "height": proxy.protocol.height,
+            "scale_factor": float(proxy.scale_factor),
+        }})
+
+    async def call(self, tool: str, arguments: dict[str, Any], answer: Awaitable[Any]) -> Any:
+        self.calls += 1
+        seq, arrived, started = self.calls, timestamp(), time.monotonic()
+        result = None
+        try:
+            reply = await answer
+            result = json.loads(reply.content[-1].text)
+            return reply
+        finally:
+            self.write({
+                "time": arrived,
+                "duration_ms": round((time.monotonic() - started) * 1000),
+                "seq": seq,
+                "tool": tool,
+                "arguments": arguments,
+                "result": result,
+            })
 
     def write(self, entry: dict[str, Any]) -> None:
         try:
@@ -130,7 +160,7 @@ class Config:
     force_caps: bool = False
     workdir: str | None = None
     secrets: Secrets = field(default_factory=Secrets)
-    log: SessionLog | None = None
+    session_log: SessionLog | None = None
 
 
 def error_kind(exc: BaseException) -> ExitStatus:
@@ -231,13 +261,8 @@ class Session:
             )
             proxy.pause(0)
             self.proxy = proxy
-            if self.config.log is not None:
-                self.config.log.write({"time": timestamp(), "connected": {
-                    "server": websocket.redact(self.config.server),
-                    "width": proxy.protocol.width,
-                    "height": proxy.protocol.height,
-                    "scale_factor": float(proxy.scale_factor),
-                }})
+            if self.config.session_log is not None:
+                self.config.session_log.connected(self.config.server, proxy)
         return self.proxy
 
     def proxy_timeout(self, window: float) -> float | None:
@@ -400,25 +425,13 @@ class Server(MCPServer):
     def __init__(self, session: Session) -> None:
         super().__init__("vncdotool", instructions=INSTRUCTIONS)
         self.address = session.config.server
-        self.log = session.config.log
+        self.session_log = session.config.session_log
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
-        if self.log is None:
-            return await self.answer(name, arguments, context)
-        self.log.calls += 1
-        call = {"call": self.log.calls, "tool": name, "arguments": arguments}
-        arrived, started = timestamp(), time.monotonic()
-        outcome: dict[str, Any] = {"cancelled": True}
-        try:
-            reply = await self.answer(name, arguments, context)
-            answer = json.loads(reply.content[-1].text)
-            if reply.is_error:
-                outcome = {"error": {"kind": answer["kind"], "message": answer["message"]}}
-            else:
-                outcome = {"result": answer}
-            return reply
-        finally:
-            self.log.write({"time": arrived, "seconds": round(time.monotonic() - started, 3), **call, **outcome})
+        answer = self.answer(name, arguments, context)
+        if self.session_log is None:
+            return await answer
+        return await self.session_log.call(name, arguments, answer)
 
     async def answer(self, name: str, arguments: dict[str, Any], context: Any) -> Any:
         parameters = {tool.name: list(tool.input_schema["properties"]) for tool in await self.list_tools()}
@@ -537,7 +550,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
     if options.workdir is not None and not os.path.isdir(options.workdir):
         parser.error(f"--workdir {options.workdir}: no such directory")
     try:
-        log = None if options.session_log is None else SessionLog(options.session_log)
+        session_log = None if options.session_log is None else SessionLog(options.session_log)
     except OSError as exc:
         parser.error(f"--session-log {options.session_log}: {exc.strerror}")
     return Config(
@@ -552,7 +565,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         force_caps=options.force_caps,
         workdir=options.workdir,
         secrets=secrets,
-        log=log,
+        session_log=session_log,
     )
 
 

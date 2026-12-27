@@ -804,21 +804,21 @@ class TestSessionLog(unittest.TestCase):
     def session(self, *clients: FakeClient, **config: Any) -> Session:
         waiting = list(clients)
         launched = dataclasses.replace(parse_args(["--session-log", str(self.path)]), **config)
-        assert launched.log is not None
-        self.addCleanup(launched.log.file.close)
+        assert launched.session_log is not None
+        self.addCleanup(launched.session_log.file.close)
         return Session(launched, connect=lambda *args, **kwargs: waiting.pop(0))
 
     def session_with_a_full_disk(self, fake: FakeClient) -> Session:
         session = self.session(fake)
-        assert session.config.log is not None
-        session.config.log.file = mock.Mock(flush=mock.Mock(side_effect=OSError(errno.ENOSPC, "disk full")))
+        assert session.config.session_log is not None
+        session.config.session_log.file = mock.Mock(flush=mock.Mock(side_effect=OSError(errno.ENOSPC, "disk full")))
         return session
 
     def lines(self) -> list[dict[str, Any]]:
         return [json.loads(line) for line in self.path.read_text().splitlines()]
 
     def calls(self) -> list[dict[str, Any]]:
-        return [line for line in self.lines() if "call" in line]
+        return [line for line in self.lines() if "seq" in line]
 
     def test_a_call_is_logged_with_its_arguments_and_result(self) -> None:
         fake = FakeClient()
@@ -828,9 +828,9 @@ class TestSessionLog(unittest.TestCase):
         arrived = logged.pop("time")
         self.assertRegex(arrived, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
         self.assertLessEqual(arrived, connected["time"])
-        self.assertGreaterEqual(logged.pop("seconds"), 0.04)
+        self.assertGreaterEqual(logged.pop("duration_ms"), 40)
         self.assertEqual(logged, {
-            "call": 1,
+            "seq": 1,
             "tool": "click",
             "arguments": {"x": 64, "y": 40, "screenshot": True},
             "result": {
@@ -846,17 +846,21 @@ class TestSessionLog(unittest.TestCase):
             ("click", {"x": 999, "y": 1}),
             ("tap", {"x": 1}),
         )
-        self.assertEqual([(line["call"], line["tool"], line["arguments"], line["error"]) for line in self.calls()], [
+        self.assertEqual([(line["seq"], line["tool"], line["arguments"], line["result"]) for line in self.calls()], [
             (1, "click", {"x": 1, "z": 2}, {
                 "kind": "USAGE",
                 "message": "click has no argument z; it takes x, y, button, count, screenshot, stable",
+                "command": "click(x=1, z=2)",
             }),
             (2, "click", {"x": "left", "y": 1}, {
                 "kind": "USAGE",
                 "message": "x: Input should be a valid integer, unable to parse string as an integer",
+                "command": "click(x='left', y=1)",
             }),
-            (3, "click", {"x": 999, "y": 1}, {"kind": "USAGE", "message": "(999, 1) is not on the 128x96 screen"}),
-            (4, "tap", {"x": 1}, {"kind": "USAGE", "message": "Unknown tool: tap"}),
+            (3, "click", {"x": 999, "y": 1}, {
+                "kind": "USAGE", "message": "(999, 1) is not on the 128x96 screen", "command": "click(x=999, y=1)",
+            }),
+            (4, "tap", {"x": 1}, {"kind": "USAGE", "message": "Unknown tool: tap", "command": "tap(x=1)"}),
         ])
 
     def test_typed_text_is_logged_and_a_secret_only_by_name(self) -> None:
@@ -904,13 +908,12 @@ class TestSessionLog(unittest.TestCase):
 
         asyncio.run(run())
         logged, = self.calls()
-        self.assertIs(logged["cancelled"], True)
-        self.assertNotIn("result", logged)
+        self.assertIsNone(logged["result"])
 
     def test_a_second_session_adds_to_the_file(self) -> None:
         for _ in range(2):
             call_tools(self.session(FakeClient()), ("key", {"combo": "a"}))
-        self.assertEqual([line["call"] for line in self.calls()], [1, 1])
+        self.assertEqual([line["seq"] for line in self.calls()], [1, 1])
 
     @unittest.skipIf(os.name == "nt", "Windows has no owner-only mode")
     def test_the_file_is_private_to_its_owner(self) -> None:

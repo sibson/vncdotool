@@ -13,24 +13,30 @@ recording a script, and still holds: nothing replays this file.
 
 ## Time and order
 
-`time` is when a call arrived and `seconds` runs to its answer, so a batched call's
-`seconds` includes its wait for the calls before it. Usually it began when the last call to
+`time` is when a call arrived and `duration_ms` runs to its answer, so a batched call's
+`duration_ms` includes its wait for the calls before it. Usually it began when the last call to
 reach the worker finished; a cancelled call hides that moment, since its action runs on.
 Rejected: noting the start on the worker thread, a second path from the worker to
 the log for a time the other lines nearly always give.
 
 A line is written when its call finishes, so the file is not in arrival order;
-`call` is.
+`seq` is.
+
+## One `result`
+
+`result` is the JSON the agent was given, whether the call worked or not. A failure is told
+by its `kind`, as the agent tells it, and `null` means that no answer was given. Separate
+`error` and `cancelled` keys would be a second format for what the tools already answer.
 
 ## Connections
 
 Opening a connection writes a `connected` line, from `Session.client`. A
 reconnect is therefore a second `connected` line, including after an idle drop,
 which no tool result reports. The line also says what desktop the coordinates
-after it refer to. A failed connection is the `error` of the call that tried it.
+after it refer to. A failed connection is the `result` of the call that tried it.
 
-`call` starting again from 1 means that the client started the server again;
-a `connected` line without that is a reconnect.
+A stdio server is a subprocess of its client, so `seq` starting again from 1 means that
+the client launched a new one; a `connected` line without that is a reconnect.
 
 `server` goes through `websocket.redact`, as addresses in messages do.
 
@@ -58,7 +64,9 @@ is written because a user asked for a record.
   that exists is left alone.
 - Opened once, at launch. A FILE that cannot be opened is a usage error, like a
   missing `--workdir`.
-- Flushed after each line, so a crash loses only the call that was running.
+- Flushed after each line, so a killed server loses only the call that was running, and
+  the file can be followed live. A flush is one `write` to the OS, not an `fsync`: about
+  1.5 µs a line on a laptop, against a call's network round trip.
 - If a write fails mid-session, the call's own answer stands and a warning goes to
   stderr. The action has already been sent, and an error would tell the agent to
   do it again. A few kilobytes of failed lines stay buffered and go out once the file can be written; past that they are lost, and one may be cut short.
@@ -67,8 +75,8 @@ is written because a user asked for a record.
 
 `Server.call_tool` is the one method every call passes: the unknown-argument
 check, the SDK's validation, an unknown tool and the tool itself all run inside
-it. It wraps `Server.answer`, which does that work, and writes the line in a `finally`,
-so a cancelled call is logged too. `result` is the reply's text
+it. It hands `Server.answer`, which does that work, to `SessionLog.call`, which writes the
+line in a `finally`, so a cancelled call is logged too. `SessionLog` alone knows the format. `result` is the reply's text
 parsed back from JSON, so a field added to a tool's answer reaches the log with no
 further change.
 
@@ -97,7 +105,8 @@ is where `connected` is written. Neither needs the other to be built first.
 ## Rejected
 
 - **The SDK's middleware.** Same coverage as `Server.call_tool`, which vncdotool
-  already overrides, on an interface that may change under the `mcp>=2.3,<3` pin.
+  already overrides. The SDK's docstring for `MCPServer.middleware` calls it "Provisional"
+  and says its signature may change in a 2.x minor release, which `mcp>=2.3,<3` admits.
 - **Logging inside `call` in `build_server`.** It misses missing, misspelled and
   mistyped arguments, which fail before it.
 - **JSON on stderr**, redirected by the user. MCP clients own the server's stderr, and
