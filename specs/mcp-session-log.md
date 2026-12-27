@@ -61,7 +61,7 @@ is written because a user asked for a record.
 - Flushed after each line, so a crash loses only the call that was running.
 - If a write fails mid-session, the call's own answer stands and a warning goes to
   stderr. The action has already been sent, and an error would tell the agent to
-  do it again. The line stays buffered and goes out with the next one that can be written.
+  do it again. A few kilobytes of failed lines stay buffered and go out once the file can be written; past that they are lost, and one may be cut short.
 
 ## Where it goes in the code
 
