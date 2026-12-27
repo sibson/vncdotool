@@ -55,6 +55,8 @@ class RecordsAScreen(unittest.TestCase):
     def paint(self, colour: tuple[int, int, int], client: VNCDoToolClient | None = None) -> None:
         client = client or self.client
         size = client.width, client.height
+        if not client.screenValid and client._refresh is None:
+            client.refreshScreen()
         client.beginUpdate()
         client.updateRectangle(
             0, 0, *size, Image.new("RGBX", size, colour).tobytes(), rfb.PixelFormat(32, 24, False, True)
@@ -165,18 +167,42 @@ class TestWhileTheFirstScreenIsArriving(RecordsAScreen):
         self.assertColour(self.video().frames[0], (20, 100), BLUE)
 
 
-class TestACopyBeforeAnyPixels(RecordsAScreen):
-    def test_it_does_not_make_the_next_half_a_screen_valid(self) -> None:
+class TestAFirstScreenInSeveralUpdates(RecordsAScreen):
+    def setUp(self) -> None:
+        super().setUp()
+        self.recorder.attach(self.client)
+        self.update_half(0)
+
+    def update_half(self, y: int) -> None:
+        data = Image.new("RGBX", (160, 60), BLUE).tobytes()
         self.client.beginUpdate()
-        self.client.copyRectangle(0, 0, 10, 10, 20, 20)
-        self.client.commitUpdate([(10, 10, 20, 20)])
-        self.client.beginUpdate()
-        self.client.updateRectangle(
-            0, 0, 160, 60, Image.new("RGBX", (160, 60), BLUE).tobytes(), rfb.PixelFormat(32, 24, False, True)
-        )
+        self.client.updateRectangle(0, y, 160, 60, data, rfb.PixelFormat(32, 24, False, True))
+        self.client.commitUpdate([(0, y, 160, 60)])
+
+    def test_the_whole_screen_is_asked_for_again(self) -> None:
+        self.ticks(3)
+        self.assertEqual(self.requests(), [False, False])
+
+    def test_the_first_frame_waits_for_the_rest(self) -> None:
+        self.ticks(3)
         self.assertFalse(self.client.screenValid)
-        self.client.commitUpdate([(0, 0, 160, 60)])
-        self.assertTrue(self.client.screenValid)
+        self.assertFalse(self.path.exists())
+        self.update_half(60)
+        self.ticks()
+        self.assertColour(self.video().frames[0], (20, 100), BLUE)
+
+    def test_an_incremental_refresh_does_not_stand_in_for_the_rest(self) -> None:
+        self.client.refreshScreen(incremental=True)
+        self.update_half(0)
+        self.assertFalse(self.client.screenValid)
+        self.ticks()
+        self.assertEqual(self.requests()[-1], False)
+
+    def test_a_server_that_never_sends_the_rest_is_still_recorded(self) -> None:
+        with self.assertLogs("vncdotool.client", "WARNING"):
+            self.update_half(0)
+        self.ticks()
+        self.assertEqual(len(self.video().frames), 1)
 
 
 class TestFrames(RecordsAScreen):
@@ -362,4 +388,4 @@ class TestFailure(RecordsAScreen):
             self.recorder.close()
         self.assertEqual(len(logs.output), 1)
         self.assertIsInstance(self.recorder.error, FileNotFoundError)
-        self.assertEqual(self.requests(), [])
+        self.assertEqual(self.requests(), [False])

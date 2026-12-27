@@ -280,6 +280,7 @@ class VNCDoToolClient(rfb.RFBClient):
     screens: tuple[rfb.Screen, ...] = ()
     _resize: _PendingResize | None = None
     _saw_extended_desktop_size: bool = False
+    screenValid: bool = False
     screenUpdates: int = 0
     updateRequested: bool = False
     _keyboard = Keyboard()
@@ -433,10 +434,6 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("mouseUp %s", button)
         mask = self._buttonMask(button)
         return self._waitForPointer().addCallback(self._setButtons, mask, False)
-
-    @property
-    def screenValid(self) -> bool:
-        return self.screenUpdates > 0
 
     def _waitForPointer(self) -> Deferred:
         if (
@@ -1031,6 +1028,8 @@ class VNCDoToolClient(rfb.RFBClient):
                     self.framebufferUpdateRequest()
                     return
                 log.warning("%s", refresh.received)
+            if refresh.received.pending:
+                self.screenValid = True
             self._refresh = None
             refresh.deferred.callback(self)
 

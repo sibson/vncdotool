@@ -490,7 +490,7 @@ class TestVNCDoToolClient(TestCase):
         client.framebufferUpdateRequest = mock.Mock()
         client.expected_image = target
         client.screen = screen
-        client.screenUpdates = 1
+        client.screenValid = True
         return client
 
     def test_expectCompareSuccess(self) -> None:
@@ -578,7 +578,7 @@ class TestVNCDoToolClient(TestCase):
         client = self.client
         client.width, client.height = size
         client.screen = Image.new("RGB", size, (200, 100, 50))
-        client.screenUpdates = 1
+        client.screenValid = True
         return client
 
     def _expectRegionAt(self, x, y, size=(10, 10)):
@@ -928,7 +928,7 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
     def client(self, downscale=None) -> VNCDoToolClient:
         client = TestScale.client(40, 20, downscale)
         client.screen = Image.new("RGB", (40, 20), "black")
-        client.screenUpdates = 1
+        client.screenValid = True
         client.screen.paste((255, 0, 0), (20, 0, 40, 20))
         client.framebufferUpdateRequest = mock.Mock()
         return client
@@ -1562,7 +1562,7 @@ class ClockedClient(TestCase):
         self.client.factory = mock.Mock(server_timeout=None)
         self.client.framebufferUpdateRequest = mock.Mock()
         self.client.screen = Image.new("RGB", (4, 4), "black")
-        self.client.screenUpdates = 1
+        self.client.screenValid = True
 
 
 class TestStableScreen(ClockedClient):
@@ -1654,7 +1654,7 @@ class TestStableScreen(ClockedClient):
 
     def test_asks_for_a_whole_screen_when_it_has_only_a_desktop_size(self) -> None:
         self.client.screen = None
-        self.client.screenUpdates = 0
+        self.client.screenValid = False
         self.client.updateDesktopSize(4, 4)
 
         self.waitStable(1.0, 0)
@@ -1664,7 +1664,7 @@ class TestStableScreen(ClockedClient):
 
     def test_starts_the_window_once_a_first_frame_arrives(self) -> None:
         self.client.screen = None
-        self.client.screenUpdates = 0
+        self.client.screenValid = False
         settled = self.waitStable(1.0, 0)
 
         self.client.screen = Image.new("RGB", (4, 4), "black")
@@ -1845,7 +1845,7 @@ class TestWaitTimeout(ClockedClient):
     def test_an_expect_does_not_match_a_screen_nothing_painted(self, image_open) -> None:
         image_open.return_value = Image.new("RGB", (4, 4), (0, 135, 0))
         self.client.screen = None
-        self.client.screenUpdates = 0
+        self.client.screenValid = False
         self.client.updateDesktopSize(4, 4)
 
         fired = self.outcome(self.client.expectScreen("blank.png", 0, timeout=2))

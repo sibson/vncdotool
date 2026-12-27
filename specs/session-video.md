@@ -43,21 +43,19 @@ a `LoopingCall`, five times a second. Each tick:
 
 1. If an update painted pixels since the last frame, or the pointer's ring (below)
    moved, filled or emptied, write a frame.
-2. If no refresh is pending and no request is unanswered, ask for an
-   incremental update, or a full one while there is no screen yet.
+2. If no refresh is pending, call `refreshScreen` while there is no whole screen yet;
+   after that, ask for an incremental update unless a request is unanswered.
 
-The first screen can arrive as many rectangles. Until the update holding them ends,
-nothing is written and `VNCDoToolClient.screenValid` is false, so a click with no position,
-`stable` and `expect` wait for the rest as they do in a run without a video.
+The first screen can arrive as many rectangles, in one update or in several.
+`VNCDoToolClient.screenValid` is false, and nothing is written, until a full `refreshScreen`
+completes: every pixel has arrived, or the server has stopped sending more when asked again. So
+a click with no position, `stable` and `expect` wait for the rest as they do in a run without
+a video.
 
 The client does not know the recorder is there. It counts the updates that painted its screen in
 `screenUpdates` and says in `updateRequested` whether one it asked for is still to come; the
 recorder reads both on each tick. The factory holds the recorder, for a connection to start it
 and to end it.
-
-TigerVNC answers every full request with the desktop size alone and sends pixels for an
-incremental one, so after an answer carrying ExtendedDesktopSize the next request is
-incremental even with no screen, as `commitUpdate` does for a refresh.
 
 The recorder does not ask while a request is unanswered. Asking on a tick
 rather than on each commit also bounds a server that answers every

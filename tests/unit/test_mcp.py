@@ -374,7 +374,7 @@ class TestVideo(unittest.TestCase):
         fake = FakeClient()
         fake.protocol.transport = mock.Mock()
         fake.protocol.screen = Image.new("RGB", (256, 192), "blue")
-        fake.protocol.screenUpdates = 1
+        fake.protocol.screenValid = True
         return fake
 
     def recorded(self, name: str) -> WatchedVideo:

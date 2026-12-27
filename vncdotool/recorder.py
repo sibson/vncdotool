@@ -85,10 +85,12 @@ class Recorder:
         self._write_if_changed(client)
         if self._closed:
             self._detach()
-        elif client._refresh is None and not client.updateRequested:
-            client.framebufferUpdateRequest(
-                incremental=client.screen is not None or client._saw_extended_desktop_size
-            )
+        elif client._refresh is not None:
+            return
+        elif not client.screenValid:
+            client.refreshScreen().addErrback(lambda _: None)
+        elif not client.updateRequested:
+            client.framebufferUpdateRequest(incremental=True)
 
     def _write_if_changed(self, client: VNCDoToolClient) -> None:
         if self._closed or not client.screenValid:
