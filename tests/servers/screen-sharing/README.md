@@ -9,7 +9,7 @@ CI uses the Intel label because GitHub often has no Apple silicon runner
 free, which is what `macos-latest` asks for: after 15 minutes without one it
 cancels the job and fails the run. `cryptography`, `cbor2` and `autobahn`
 publish no Intel Mac wheels, so the install compiles them, about five
-minutes, whenever the uv cache has no entry for the current lock file.
+minutes, whenever the uv cache misses, as it does after a lock file change.
 
 The setup is `.github/actions/os-server`. Against a server already up, the
 tests are:
