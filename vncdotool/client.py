@@ -281,7 +281,6 @@ class VNCDoToolClient(rfb.RFBClient):
     _resize: _PendingResize | None = None
     _saw_extended_desktop_size: bool = False
     screen_updates: int = 0
-    update_requested: bool = False
     _keyboard = Keyboard()
 
     SPECIAL_KEYS_US = '~!@#$%^&*()_+{}|:"<>?'
@@ -297,6 +296,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def __init__(self) -> None:
         super().__init__()
         self.handshake: Deferred = Deferred(lambda _: self.transport.loseConnection())
+        self.next_update: Deferred = Deferred()
 
     def connectionMade(self) -> None:
         super().connectionMade()
@@ -998,17 +998,12 @@ class VNCDoToolClient(rfb.RFBClient):
         self.screen.paste(region, (x, y))
         self._paintRect(x, y, width, height)
 
-    def framebufferUpdateRequest(
-        self, x: int = 0, y: int = 0, width: int | None = None, height: int | None = None, incremental: bool = False
-    ) -> None:
-        self.update_requested = True
-        super().framebufferUpdateRequest(x, y, width, height, incremental)
-
     def beginUpdate(self) -> None:
         self._saw_extended_desktop_size = False
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
-        self.update_requested = False
+        updated, self.next_update = self.next_update, Deferred()
+        updated.callback(None)
         if rectangles:
             self.screen_updates += 1
         refresh = self._refresh

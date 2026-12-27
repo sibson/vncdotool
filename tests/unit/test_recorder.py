@@ -85,12 +85,6 @@ class TestAsking(RecordsAScreen):
         self.ticks(5)
         self.assertEqual(self.requests(), [True])
 
-    def test_nothing_is_asked_while_a_command_waits_for_the_screen(self) -> None:
-        self.client.refreshScreen()
-        self.recorder.attach(self.client)
-        self.ticks(3)
-        self.assertEqual(self.requests(), [False])
-
     def test_an_answer_that_paints_nothing_frees_the_next_request(self) -> None:
         self.recorder.attach(self.client)
         self.client.commitUpdate([])
@@ -298,4 +292,4 @@ class TestFailure(RecordsAScreen):
             self.recorder.close()
         self.assertEqual(len(logs.output), 1)
         self.assertIsInstance(self.recorder.error, FileNotFoundError)
-        self.assertEqual(self.requests(), [])
+        self.assertEqual(self.requests(), [True])

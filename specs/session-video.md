@@ -39,11 +39,15 @@ writes each frame through `vncdotool/webm.py`. `vncdo` makes one and sets it on 
 the route in ARCHITECTURE.md's Settings, and the factory starts recording to
 it when it connects, before the first command. `vncdo-mcp` starts one on a connection already open, through a
 call onto the reactor thread, and sets it on that connection's factory and on a reconnect's. Recording is
-a `LoopingCall`, five times a second. Each tick:
+two `LoopingCall`s, each at most five times a second:
 
-1. If an update painted pixels since the last frame, or the pointer's ring (below)
-   moved, filled or emptied, write a frame.
-2. If no request is unanswered, ask for an incremental update.
+- One asks for an incremental update, and waits for the client's `next_update`, a deferred
+  that the next update fires, before asking again. `framebufferUpdateRequest` does not return
+  it: `api` waits on what a method returns, so a Python caller would block until the screen
+  changed.
+- One writes a frame, if an update painted pixels since the last one or the pointer's
+  ring (below) moved, filled or emptied. It does not wait for the server, which may have
+  nothing to send while the ring changes.
 
 The first screen can arrive as many rectangles, in one update or in several. So
 `VNCDoToolFactory._startVideo` waits for a full `refreshScreen` before it attaches the
@@ -53,13 +57,12 @@ frame shows the screen before the first action. If no screen comes within
 wait.
 
 The client only detaches the recorder. It counts the updates that carried rectangles in
-`screen_updates` and says in `update_requested` whether one it asked for is still to come; the
-recorder reads both on each tick. The factory holds the recorder, for a connection to start it
+`screen_updates`, which tells the recorder whether there is something to draw. The factory holds the recorder, for a connection to start it
 and to end it.
 
-The recorder does not ask while a request is unanswered. Asking on a tick
-rather than on each commit also bounds a server that answers every
-incremental request at once.
+Any update fires the deferred, since RFB does not say which request it answers. So the
+recorder may ask while a command's own request is unanswered. The loop's interval bounds a
+server that answers every incremental request at once.
 
 Frames are encoded on the reactor thread: 25 ms at worst for 1920x1080 in a
 27 s MCP session, 4% of its time. A 1280x800 screen full of text took 55 ms.
@@ -231,7 +234,7 @@ Surveyed 2026-12-26.
 
 - Unit: only what `ffmpeg` ignores is checked in the file's bytes, so that playing
   a file back does not show that they are right. The recorder, with a mocked transport and Twisted's `Clock`, is checked by the
-  images and times it hands the writer: one outstanding request,
+  images and times it hands the writer: no second request before an update,
   no frame while nothing changes, a frame after a press, and a failed write that
   leaves the run alone; the `video` tool's start, stop, restart,
   refusal outside `-C`, absence without it, and carrying on after a reconnect.

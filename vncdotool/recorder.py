@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from PIL import Image, ImageDraw
 from twisted.internet import reactor
+from twisted.internet.defer import Deferred
 from twisted.internet.task import LoopingCall
 
 from .webm import WebMWriter
@@ -37,8 +38,8 @@ class Recorder:
         self._writer: WebMWriter | None = None
         self._started = 0.0
         self._closed = False
-        self._ticking = LoopingCall(self._tick)
-        self._ticking.clock = reactor
+        self._drawing = LoopingCall(self._draw)
+        self._drawing.clock = reactor
 
     def attach(self, client: VNCDoToolClient) -> VNCDoToolClient:
         if self._closed:
@@ -46,7 +47,10 @@ class Recorder:
         self._detach()
         self._client = client
         self._drawn = None
-        self._ticking.start(1.0 / FRAMES_PER_SECOND)
+        self._asking = LoopingCall(self._ask, client)
+        self._asking.clock = reactor
+        self._asking.start(1.0 / FRAMES_PER_SECOND)
+        self._drawing.start(1.0 / FRAMES_PER_SECOND)
         return client
 
     def detach(self, client: VNCDoToolClient) -> None:
@@ -56,7 +60,8 @@ class Recorder:
     def _detach(self) -> None:
         if self._client is None:
             return
-        self._ticking.stop()
+        self._asking.stop()
+        self._drawing.stop()
         self._write_if_changed(self._client)
         self._client = None
 
@@ -79,14 +84,16 @@ class Recorder:
         self._closed = True
         log.warning("the video %s stopped: %s", self.path, error)
 
-    def _tick(self) -> None:
-        client = self._client
-        assert client is not None
-        self._write_if_changed(client)
+    @staticmethod
+    def _ask(client: VNCDoToolClient) -> Deferred:
+        client.framebufferUpdateRequest(incremental=True)
+        return client.next_update
+
+    def _draw(self) -> None:
+        assert self._client is not None
+        self._write_if_changed(self._client)
         if self._closed:
             self._detach()
-        elif not client.update_requested:
-            client.framebufferUpdateRequest(incremental=True)
 
     def _write_if_changed(self, client: VNCDoToolClient) -> None:
         if self._closed:
