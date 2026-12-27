@@ -27,7 +27,7 @@ A line is written when its call finishes, so the file is not in arrival order;
 Every call line has the same keys. `ok` is the opposite of the `isError` MCP put on the
 answer, and is `false` when there was no answer, so `jq 'select(.ok == false)'` finds every
 call that did not work. `result` is the JSON the agent was given, whether the call worked or
-not, and `null` when it was given none. Separate `error` and `cancelled` keys would be a
+not, and `null` when no tool answered. Separate `error` and `cancelled` keys would be a
 second format for what the tools already answer.
 
 ## Connections
@@ -70,7 +70,8 @@ is written because a user asked for a record.
   that was running, and the file can be followed live.
 - If a write fails mid-session, the call's own answer stands and a warning goes to
   stderr. The action has already been sent, and an error would tell the agent to
-  do it again. The line is lost, or cut short if the disk fills partway through it.
+  do it again. The line is lost. If the disk fills
+  partway through a line, that line is cut short with no warning, and the next one is joined to it.
 
 ## Where it goes in the code
 

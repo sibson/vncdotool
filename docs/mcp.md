@@ -205,7 +205,7 @@ claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver -
 | `seqno` | the order calls arrived in, from 1 in each process |
 | `tool`, `arguments` | as the agent sent them |
 | `ok` | `true` if the call worked, `false` if it failed or was cancelled |
-| `result` | the JSON the tool answered with, never the image. A failed call's is the object [Errors](#errors) describes. `null` when the client cancelled the call or closed the session before the answer; the action may still have been sent |
+| `result` | the JSON the tool answered with, never the image. A failed call's is the object [Errors](#errors) describes. `null` when the client cancelled the call or closed the session before the answer; the action may still have been sent. Also `null` when the request itself was malformed, which sends nothing |
 
 A `connected` line is written each time a connection opens, with the desktop's
 size in its own pixels. A second one is a reconnect, if `seqno` carries on
