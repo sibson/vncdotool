@@ -249,6 +249,16 @@ class TestFirstClick(unittest.TestCase):
         self.assertEqual(self.clicks(), [(0, 0), (0, 0)])
         self.client.framebufferUpdateRequest.assert_called_once()
 
+    def test_a_desktop_size_alone_does_not_stop_a_click_waiting_for_the_position(self) -> None:
+        self.client.dataReceived(framebuffer_update([rect(0, 0, 200, 200, Encoding.PSEUDO_DESKTOP_SIZE)]))
+        self.client.mousePress(1)
+        self.assertEqual(self.clicks(), [])
+
+        whole_screen = rect(0, 0, 200, 200, Encoding.RAW, _pixel(0, 0, 0) * (200 * 200))
+        self.client.dataReceived(framebuffer_update([POINTER_POS, whole_screen]))
+
+        self.assertEqual(self.clicks(), [(150, 120)])
+
     def test_a_click_after_a_move_does_not_wait(self) -> None:
         self.client.mouseMove(10, 20)
         self.client.pointerEvent.reset_mock()
