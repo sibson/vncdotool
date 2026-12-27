@@ -50,6 +50,20 @@ class TestDesktopSize(unittest.TestCase):
         self.assertEqual(self.client.screen.getpixel((0, 0)), (1, 2, 3))
         self.assertEqual(self.client.screen.getpixel((7, 5)), UNPAINTED)
 
+    def test_pixels_past_the_announced_size_grow_the_screen(self) -> None:
+        for already_painted in (False, True):
+            with self.subTest(already_painted=already_painted):
+                client = make_client()
+                handshake(client, 4, 4)
+                first = [rect(0, 0, 1, 1, Encoding.RAW, _pixel(9, 9, 9))] if already_painted else []
+                client.dataReceived(framebuffer_update([rect(0, 0, 4, 4, Encoding.PSEUDO_DESKTOP_SIZE), *first]))
+
+                client.dataReceived(framebuffer_update([rect(5, 0, 1, 1, Encoding.RAW, _pixel(1, 2, 3))]))
+
+                self.assertEqual(client.screen.size, (6, 4))
+                self.assertEqual(client.screen.getpixel((5, 0)), (1, 2, 3))
+                self.assertEqual(client.screen.getpixel((5, 3)), UNPAINTED)
+
 
 class TestExtendedDesktopSize(unittest.TestCase):
     """The rectangle bodies here are the bytes TigerVNC 1.12 sent on a raw

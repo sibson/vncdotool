@@ -250,8 +250,8 @@ ExtendedDesktopSize, so it cannot work with this option.
 
 ## Captures and Matching
 
-Dark green (`#008700`) in a capture marks pixels the server never sent.
-Black is what the server drew.
+Pixels the server never sent are dark green (`#008700`) in a capture. Black
+is what the server drew.
 
 ### `--cursor`
 

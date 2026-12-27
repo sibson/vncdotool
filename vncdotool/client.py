@@ -961,11 +961,10 @@ class VNCDoToolClient(rfb.RFBClient):
         )
         if not self.screen:
             self.screen = Image.new("RGB", (self.width, self.height), UNPAINTED)
-            self.screen.paste(update, (x, y))
         # track upward screen resizes, often occurs during os boot of VMs
         # When the screen is sent in chunks (as observed on VMWare ESXi), the canvas
         # needs to be resized to fit all existing contents and the update.
-        elif self.screen.size[0] < (x + width) or self.screen.size[1] < (y + height):
+        if self.screen.size[0] < (x + width) or self.screen.size[1] < (y + height):
             new_size = (
                 max(x + width, self.screen.size[0]),
                 max(y + height, self.screen.size[1]),
