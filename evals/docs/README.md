@@ -6,9 +6,10 @@ its own; questions share one per arm. A checkout is a new repository with one
 commit, since Claude Code shows an agent recent commit subjects and lets it run
 `git show`, which reach both the doc and the merged fix. With the doc (arm
 `A`), the checkout holds the doc and the
-pointer to it in `AGENTS.md`, or in `CLAUDE.md` at a revision with no
-`AGENTS.md`. Without it (arm `B`), both are removed, along with every other mention of the doc, since an agent that reads of a missing file
-spends turns looking for it. The task file lists those as `mentions`, and
+pointer to it in the agent guide (`AGENTS.md`, or `CLAUDE.md` at a revision
+without one). Without it (arm `B`), both are removed, along with every other
+mention of the doc, since an agent that reads of a missing file spends turns
+looking for it. The task file lists those as `mentions`, and
 `setup` stops if one is left. A task file names the doc, the pointer, the
 models and the tasks; `vncdotool.json` is this repo's.
 
