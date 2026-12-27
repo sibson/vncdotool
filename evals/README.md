@@ -137,7 +137,7 @@ today's harness from a worktree of it:
 ## Output
 
 Run directories land outside the repo (`--out`, by default under the
-system temp directory), so the repo's `CLAUDE.md` stays out of the agents'
+system temp directory), so the repo's `AGENTS.md` stays out of the agents'
 context. Each holds `transcript.jsonl`, `calls.txt` (every tool call with
 the start of its output), `final.png` and `result.json`; `results.jsonl`
 collects the records. A record carries the grade, turns, requests, cost, seconds,

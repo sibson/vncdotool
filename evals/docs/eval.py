@@ -103,17 +103,19 @@ class Eval:
         self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "Project", cwd=path)
 
     def place_doc(self, path, rev, cond):
-        doc, claude = path / self.t["doc_path"], path / "CLAUDE.md"
-        text = claude.read_text() if claude.exists() else ""
+        doc = path / self.t["doc_path"]
+        name = "AGENTS.md" if (path / "AGENTS.md").exists() else "CLAUDE.md"
+        guide = path / name
+        text = guide.read_text() if guide.exists() else ""
         if cond[0] == "A" and not doc.exists():
             doc.parent.mkdir(parents=True, exist_ok=True)
             doc.write_text(self.git("show", f"{self.t['doc_rev']}:{self.t['doc_path']}"))
             if self.t["pointer_marker"] not in text:
-                claude.write_text(text + self.t["pointer"])
+                guide.write_text(text + self.t["pointer"])
         if cond[0] == "B":
             if doc.exists():
                 doc.unlink()
-                for file, old, new in [["CLAUDE.md", self.t["pointer_block"], ""], *self.t["mentions"]]:
+                for file, old, new in [[name, self.t["pointer_block"], ""], *self.t["mentions"]]:
                     text = (path / file).read_text()
                     assert old in text, f"{file} at {rev} does not hold {old!r}"
                     (path / file).write_text(text.replace(old, new))
