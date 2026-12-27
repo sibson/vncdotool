@@ -45,6 +45,7 @@ flowchart TD
 | `client.py` | `VNCDoToolClient` and its factory: framebuffer, commands, waits, scaling, dialects, errors. |
 | `imagematch.py` | Whether two images are the same screen, and where they differ. |
 | `recorder.py` | Records a client's screen to a WebM video, and asks the server for updates while it does. |
+| `webm.py` | Writes images to a WebM file as VP8 key frames. No Twisted. |
 | `api.py` | Blocking facade over the reactor for non-Twisted callers. |
 | `secret.py` | Where a declared secret's value comes from: environment, file, keychain or command. |
 | `capture.py` | Capture archives. No Twisted. |

@@ -34,8 +34,8 @@ fault that depends on the timing of updates may not reproduce with
 
 ## Recording
 
-`vncdotool/recorder.py` holds a `Recorder`, which owns the file, the clock and
-the WebM writing. `vncdo` makes one and sets it on its factory as `recorder`, by
+`vncdotool/recorder.py` holds a `Recorder`, which owns the clock and
+writes each frame through `vncdotool/webm.py`. `vncdo` makes one and sets it on its factory as `recorder`, by
 the route in ARCHITECTURE.md's Settings, and `VNCDoToolClient` starts recording to
 it when it connects. `vncdo-mcp` starts one on a connection already open, through a
 call onto the reactor thread, and passes the running one to the factory of a reconnect. Recording is

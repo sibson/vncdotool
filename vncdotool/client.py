@@ -280,6 +280,7 @@ class VNCDoToolClient(rfb.RFBClient):
     screens: tuple[rfb.Screen, ...] = ()
     _resize: _PendingResize | None = None
     _saw_extended_desktop_size: bool = False
+    _first_screen_arriving: bool = False
     _keyboard = Keyboard()
 
     SPECIAL_KEYS_US = '~!@#$%^&*()_+{}|:"<>?'
@@ -435,7 +436,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     @property
     def hasScreen(self) -> bool:
-        return self.screen is not None and (self.recorder is None or self.recorder.painted)
+        return self.screen is not None and not self._first_screen_arriving
 
     def _waitForPointer(self) -> Deferred:
         if (
@@ -972,6 +973,7 @@ class VNCDoToolClient(rfb.RFBClient):
         )
         if self.screen is None:
             self.screen = self._screenResizedTo((self.width, self.height))
+            self._first_screen_arriving = True
         # track upward screen resizes, often occurs during os boot of VMs
         # When the screen is sent in chunks (as observed on VMWare ESXi), the canvas
         # needs to be resized to fit all existing contents and the update.
@@ -1016,6 +1018,7 @@ class VNCDoToolClient(rfb.RFBClient):
         self._saw_extended_desktop_size = False
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
+        self._first_screen_arriving = False
         if self.recorder is not None:
             self.recorder.updated()
         refresh = self._refresh

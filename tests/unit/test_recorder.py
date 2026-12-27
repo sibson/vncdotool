@@ -16,6 +16,7 @@ from tests import webm
 from vncdotool import rfb
 from vncdotool.client import KasmVNCClient, VNCDoToolClient, VNCDoToolFactory
 from vncdotool.recorder import FRAME_INTERVAL, PRESS_SHOWN, Recorder
+from vncdotool.webm import CLUSTER, CODEC_ID, DOC_TYPE, PIXEL_HEIGHT, PIXEL_WIDTH, SEGMENT, TIMESTAMP_SCALE
 
 RED = (255, 0, 0)
 BLUE = (0, 0, 255)
@@ -321,10 +322,10 @@ class TestFile(RecordsAScreen):
     def test_the_header_says_webm_vp8_in_milliseconds_and_the_first_size(self) -> None:
         self.record_two_frames()
         video = self.video()
-        self.assertEqual(video.all(webm.DOCTYPE)[0].data, b"webm")
-        self.assertEqual(video.all(webm.CODEC)[0].data, b"V_VP8")
-        self.assertEqual(video.uint(webm.TIMESTAMP_SCALE), 1_000_000)
-        self.assertEqual((video.uint(webm.WIDTH), video.uint(webm.HEIGHT)), (160, 120))
+        self.assertEqual(video.all(DOC_TYPE)[0].data, b"webm")
+        self.assertEqual(video.all(CODEC_ID)[0].data, b"V_VP8")
+        self.assertEqual(video.uint(TIMESTAMP_SCALE), 1_000_000)
+        self.assertEqual((video.uint(PIXEL_WIDTH), video.uint(PIXEL_HEIGHT)), (160, 120))
 
     def test_the_date_is_when_the_first_frame_was_taken(self) -> None:
         before = time.time()
@@ -346,8 +347,8 @@ class TestFile(RecordsAScreen):
         self.record_two_frames()
         self.recorder.close()
         video = self.video()
-        segment = video.all(webm.SEGMENT)[0].start + 12
-        clusters = [cluster.start - segment for cluster in video.all(webm.CLUSTER)]
+        segment = video.all(SEGMENT)[0].start + 12
+        clusters = [cluster.start - segment for cluster in video.all(CLUSTER)]
         self.assertEqual(video.cues, list(zip(video.times, clusters, strict=True)))
 
     def test_a_file_cut_short_keeps_every_whole_frame(self) -> None:

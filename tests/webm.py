@@ -7,20 +7,28 @@ from datetime import datetime, timedelta, timezone
 
 from PIL import Image
 
-MASTERS = {0x1A45DFA3, 0x18538067, 0x1549A966, 0x1654AE6B, 0xAE, 0xE0, 0x1F43B675, 0x1C53BB6B, 0xBB, 0xB7}
+from vncdotool.webm import (
+    CLUSTER,
+    CLUSTER_TIMESTAMP,
+    CUE_CLUSTER_POSITION,
+    CUE_POINT,
+    CUE_TIME,
+    CUE_TRACK_POSITIONS,
+    CUES,
+    DATE_UTC,
+    DURATION,
+    EBML,
+    INFO,
+    SEGMENT,
+    SIMPLE_BLOCK,
+    SIMPLE_BLOCK_KEY_FRAME,
+    TRACK_ENTRY,
+    TRACKS,
+    VIDEO,
+)
+
+MASTERS = {EBML, SEGMENT, INFO, TRACKS, TRACK_ENTRY, VIDEO, CLUSTER, CUES, CUE_POINT, CUE_TRACK_POSITIONS}
 UNKNOWN_SIZE = (1 << 56) - 1
-SEGMENT = 0x18538067
-DOCTYPE = 0x4282
-TIMESTAMP_SCALE = 0x2AD7B1
-DATE_UTC = 0x4461
-DURATION = 0x4489
-CODEC = 0x86
-WIDTH, HEIGHT = 0xB0, 0xBA
-CLUSTER = 0x1F43B675
-CLUSTER_TIME = 0xE7
-SIMPLE_BLOCK = 0xA3
-CUE_TIME = 0xB3
-CUE_POSITION = 0xF1
 VP8_KEY_FRAME_START = b"\x9d\x01\x2a"
 
 
@@ -95,12 +103,12 @@ class Video:
 
     @property
     def times(self) -> list[int]:
-        return [int.from_bytes(element.data, "big") for element in self.all(CLUSTER_TIME)]
+        return [int.from_bytes(element.data, "big") for element in self.all(CLUSTER_TIMESTAMP)]
 
     @property
     def cues(self) -> list[tuple[int, int]]:
         times = [int.from_bytes(element.data, "big") for element in self.all(CUE_TIME)]
-        positions = [int.from_bytes(element.data, "big") for element in self.all(CUE_POSITION)]
+        positions = [int.from_bytes(element.data, "big") for element in self.all(CUE_CLUSTER_POSITION)]
         return list(zip(times, positions, strict=True))
 
     @property
@@ -108,7 +116,7 @@ class Video:
         images = []
         for block in self.all(SIMPLE_BLOCK):
             payload = block.data[4:]
-            assert block.data[:4] == b"\x81\x00\x00\x80", block.data[:4]
+            assert block.data[:4] == SIMPLE_BLOCK_KEY_FRAME, block.data[:4]
             assert payload[3:6] == VP8_KEY_FRAME_START, payload[:6]
             chunk = b"WEBPVP8 " + struct.pack("<I", len(payload)) + payload + b"\x00" * (len(payload) % 2)
             riff = b"RIFF" + struct.pack("<I", len(chunk)) + chunk
