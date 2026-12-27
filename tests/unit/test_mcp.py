@@ -1,11 +1,14 @@
 import asyncio
 import contextlib
+import dataclasses
 import io
 import json
 import logging
+import os
 import shlex
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -781,6 +784,145 @@ class TestConnecting(unittest.TestCase):
         )
         self.assertEqual(json.loads(timed_out.content[0].text)["kind"], "TIMEOUT")
         self.assertFalse(worked.is_error)
+
+
+class TestCallLog(unittest.TestCase):
+    def setUp(self) -> None:
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.path = Path(root.name) / "calls.jsonl"
+
+    def session(self, *clients: FakeClient, **config: Any) -> Session:
+        waiting = list(clients)
+        launched = dataclasses.replace(parse_args(["--log-calls", str(self.path)]), **config)
+        return Session(launched, connect=lambda *args, **kwargs: waiting.pop(0))
+
+    def lines(self) -> list[dict[str, Any]]:
+        return [json.loads(line) for line in self.path.read_text().splitlines()]
+
+    def calls(self) -> list[dict[str, Any]]:
+        return [line for line in self.lines() if "call" in line]
+
+    def test_a_call_is_logged_with_its_arguments_and_result(self) -> None:
+        fake = FakeClient()
+        fake.stableScreen = lambda seconds: time.sleep(0.05)  # type: ignore[method-assign]
+        call_tools(self.session(fake), ("click", {"x": 64, "y": 40, "screenshot": True}))
+        connected, logged = self.lines()
+        arrived = logged.pop("time")
+        self.assertRegex(arrived, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+        self.assertLessEqual(arrived, connected["time"])
+        self.assertGreaterEqual(logged.pop("seconds"), 0.04)
+        self.assertEqual(logged, {
+            "call": 1,
+            "tool": "click",
+            "arguments": {"x": 64, "y": 40, "screenshot": True},
+            "result": {
+                "width": 128, "height": 96, "scale_factor": 2, "stable": True, "vdo": "click 1 64 40 stable 0.5",
+            },
+        })
+
+    def test_calls_that_fail_before_and_inside_the_tool_are_logged(self) -> None:
+        call_tools(
+            self.session(FakeClient()),
+            ("click", {"x": 1, "z": 2}),
+            ("click", {"x": "left", "y": 1}),
+            ("click", {"x": 999, "y": 1}),
+            ("tap", {"x": 1}),
+        )
+        self.assertEqual([(line["call"], line["tool"], line["arguments"], line["error"]) for line in self.calls()], [
+            (1, "click", {"x": 1, "z": 2}, {
+                "kind": "USAGE",
+                "message": "click has no argument z; it takes x, y, button, count, screenshot, stable",
+            }),
+            (2, "click", {"x": "left", "y": 1}, {
+                "kind": "USAGE",
+                "message": "x: Input should be a valid integer, unable to parse string as an integer",
+            }),
+            (3, "click", {"x": 999, "y": 1}, {"kind": "USAGE", "message": "(999, 1) is not on the 128x96 screen"}),
+            (4, "tap", {"x": 1}, {"kind": "USAGE", "message": "Unknown tool: tap"}),
+        ])
+
+    def test_typed_text_is_logged_and_a_secret_only_by_name(self) -> None:
+        call_tools(
+            self.session(FakeClient(), secrets=Secrets(values={"LOGIN": "hunter2"})),
+            ("type", {"text": "report"}),
+            ("type_secret", {"name": "LOGIN"}),
+        )
+        self.assertEqual([(line["arguments"], line["result"]["vdo"]) for line in self.calls()], [
+            ({"text": "report"}, "type report"),
+            ({"name": "LOGIN"}, "typesecret LOGIN"),
+        ])
+        self.assertNotIn("hunter2", self.path.read_text())
+
+    def test_each_connection_is_logged_with_its_desktop(self) -> None:
+        first, second = FakeClient(), FakeClient()
+        session = self.session(first, second, server="ws://me:hunter2@vnchost/vnc")
+        session.shot()
+        first.factory.disconnected.callback(None)
+        with mock.patch("vncdotool.mcp.drop"):
+            session.shot()
+        self.assertEqual(
+            [line["connected"] for line in self.lines()],
+            [{"server": "ws://<redacted>@vnchost/vnc", "width": 256, "height": 192, "scale_factor": 2}] * 2,
+        )
+
+    def test_a_cancelled_call_is_logged(self) -> None:
+        started, release = threading.Event(), threading.Event()
+        fake = FakeClient()
+
+        def wait(seconds: float) -> None:
+            started.set()
+            release.wait(10)
+
+        fake.stableScreen = wait  # type: ignore[method-assign]
+
+        async def run() -> None:
+            async with Client(build_server(self.session(fake))) as client:
+                call = asyncio.create_task(client.call_tool("click", {"x": 1, "y": 1, "stable": 1}))
+                await asyncio.to_thread(started.wait, 10)
+                call.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await call
+            release.set()
+
+        asyncio.run(run())
+        logged, = self.calls()
+        self.assertIs(logged["cancelled"], True)
+        self.assertNotIn("result", logged)
+
+    def test_a_second_session_adds_to_the_file(self) -> None:
+        for _ in range(2):
+            call_tools(self.session(FakeClient()), ("key", {"combo": "a"}))
+        self.assertEqual([line["call"] for line in self.calls()], [1, 1])
+
+    @unittest.skipIf(os.name == "nt", "Windows has no owner-only mode")
+    def test_the_file_is_private_to_its_owner(self) -> None:
+        parse_args(["--log-calls", str(self.path)])
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_a_log_that_stops_being_writable_leaves_the_answer_alone(self) -> None:
+        session = self.session(FakeClient())
+        self.path.unlink()
+        self.path.mkdir()
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            _, pressed = call_tools(session, ("key", {"combo": "a"}))
+        self.assertFalse(pressed.is_error)
+        self.assertIn(f"cannot write to --log-calls {self.path}", stderr.getvalue())
+
+    def test_a_warning_nobody_reads_leaves_the_answer_alone(self) -> None:
+        fake = FakeClient()
+        session = self.session(fake)
+        self.path.unlink()
+        self.path.mkdir()
+        with contextlib.redirect_stderr(mock.Mock(write=mock.Mock(side_effect=BrokenPipeError("gone")))):
+            _, pressed = call_tools(session, ("key", {"combo": "a"}))
+        self.assertFalse(pressed.is_error)
+        self.assertEqual(fake.typed, [ord("a")])
+
+    def test_a_log_that_cannot_be_opened_is_refused_at_launch(self) -> None:
+        with self.assertRaises(SystemExit) as raised, contextlib.redirect_stderr(io.StringIO()):
+            parse_args(["--log-calls", str(self.path / "calls.jsonl")])
+        self.assertEqual(raised.exception.code, 2)
 
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:

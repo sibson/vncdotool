@@ -9,31 +9,18 @@ false steps included. It is off unless asked for.
 It is evidence, not a script. `specs/agent-friendly.md` item 6 rejects
 recording a script, and still holds: nothing replays this file.
 
-## What a session looks like
+`docs/mcp.md` (Logging a Session's Calls) has the fields and how to read them.
 
-```json
-{"time": "2026-12-26T21:14:02.310Z", "connected": {"server": "127.0.0.1:5901", "width": 1920, "height": 1080, "scale_factor": 1.0}}
-{"time": "2026-12-26T21:14:02.118Z", "seconds": 0.41, "call": 1, "tool": "screenshot", "arguments": {}, "result": {"width": 1920, "height": 1080, "scale_factor": 1.0}}
-{"time": "2026-12-26T21:14:09.502Z", "seconds": 0.62, "call": 2, "tool": "click", "arguments": {"x": 640, "y": 400, "stable": 0.5}, "result": {"stable": true, "vdo": "click 1 640 400 stable 0.5"}}
-{"time": "2026-12-26T21:14:12.040Z", "seconds": 0.06, "call": 3, "tool": "type", "arguments": {"text": "report"}, "result": {"vdo": "type report"}}
-{"time": "2026-12-26T21:14:15.771Z", "seconds": 0.0, "call": 4, "tool": "click", "arguments": {"x": 640, "z": 400}, "error": {"kind": "USAGE", "message": "click has no argument z; it takes x, y, button, count, screenshot, stable"}}
-```
+## Time and order
 
-| Field | |
-|---|---|
-| `time` | when the call arrived, UTC, to the millisecond |
-| `seconds` | from then until its answer, on a monotonic clock |
-| `call` | the order calls arrived in, from 1 in each process |
-| `tool`, `arguments` | as the agent sent them |
-| `result` | the JSON the tool answered with: `vdo`, `stable`, `saved` and the rest. Never the image |
-| `error` | in place of `result`, the `kind` and `message` of the tool's error. Its `command` is left out, since `tool` and `arguments` say it |
-| `cancelled` | `true`, in place of both, when the client cancelled the call or closed the session before the answer. The action may still have been sent |
+`time` is when a call arrived and `seconds` runs to its answer, so a batched call's
+`seconds` includes its wait for the calls before it. Usually it began when the last call to
+reach the worker finished; a cancelled call hides that moment, since its action runs on.
+Rejected: noting the start on the worker thread, a second path from the worker to
+the log for a time the other lines nearly always give.
 
-The calls of one turn arrive together and run one at a time, so a later
-call's `seconds` includes its wait for the earlier ones. It began at its own
-`time` or when the call before it finished, whichever is later. A line is
-written when its call finishes, so a refused call comes out ahead of calls
-that arrived first and are still running; `call` gives the order.
+A line is written when its call finishes, so the file is not in arrival order;
+`call` is.
 
 ## Connections
 
@@ -75,38 +62,17 @@ is written because a user asked for a record.
   has answered.
 - If a write fails mid-session, the call's own answer stands and a warning goes to
   stderr. The action has already been sent, and an error would tell the agent to
-  do it again. Each later line is tried afresh.
+  do it again. Each later line is tried afresh. A disk that fills part-way through a line
+  can leave that line and the next one unreadable, which is not worth repairing.
 
 ## Where it goes in the code
 
 `Server.call_tool` is the one method every call passes: the unknown-argument
 check, the SDK's validation, an unknown tool and the tool itself all run inside
-it. The log wraps that method.
-
-- A `SessionLog` holds the path, the call counter and `write(dict)`. `Session`
-  owns it, since `client()` writes `connected`. With no `--log-calls` there is
-  none.
-- The current `call_tool` body becomes a helper. The wrapper notes the time,
-  awaits it, and writes in a `finally`, which covers a raised `ToolError` (an
-  unknown tool, logged as `USAGE` with its message) and `CancelledError`.
-- `result` is the reply's text content parsed back from JSON, so a field added to
-  a tool's answer reaches the log with no further change.
-
-About 40 lines in `vncdotool/mcp.py`, no new dependency and no new module.
-`docs/mcp.md` gets the option's row and a section with the fields; the `-C`
-help and "Leaving a Script Behind" lose their claim that nothing else is written.
-`specs/agent-friendly.md` item 6 links here. One changelog fragment.
-
-Unit tests in `tests/unit/test_mcp.py`, with the existing `FakeClient`:
-
-- one line for a call that works, with its `vdo`;
-- one for each way to fail: refused argument, wrong type, unknown tool, lost
-  connection, cancelled;
-- `type` logs its text, and `type_secret` the name with the value nowhere in the
-  file;
-- a second `connected` line after an idle drop;
-- append across two sessions, and mode `0600`;
-- a write that fails leaves the tool's answer unchanged.
+it. It wraps `Server.answer`, which does that work, and writes the line in a `finally`,
+so a call that raises or is cancelled is logged too. `result` is the reply's text
+parsed back from JSON, so a field added to a tool's answer reaches the log with no
+further change.
 
 ## With a video (#770)
 

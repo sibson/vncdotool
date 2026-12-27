@@ -51,6 +51,7 @@ with the same environment variables, and mean what
 | [`--force-caps`](vncdo.md#-force-caps) | | |
 | [`--secret`](vncdo.md#-secret) | `VNCDOTOOL_SECRET_<NAME>` | what `type_secret` types; each value is read the first time it is typed |
 | `-C`, `--workdir` | | not `vncdo`'s: the directory `screenshot` may save into, as [Leaving a Script Behind](#leaving-a-script-behind) describes |
+| `--log-calls` | | not `vncdo`'s: a file to record every tool call in, as [Logging a Session's Calls](#logging-a-sessions-calls) describes |
 
 ## Tools
 
@@ -179,3 +180,50 @@ server's `--downscale` value (`downscale 1920x1080` by default), and
 without a `stable` does not wait; add one if a later step needs its effect,
 even when the live run did not: `vncdo` leaves only its
 [`--delay`](vncdo.md#-delay) between commands.
+
+## Logging a Session's Calls
+
+`--log-calls FILE` at launch appends one line of JSON to FILE for each tool
+call, the failed ones included, so you can see afterwards what an agent tried:
+
+```
+claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver --log-calls calls.jsonl
+```
+
+```json
+{"time": "2026-12-26T21:14:02.310Z", "connected": {"server": "127.0.0.1:5901", "width": 1920, "height": 1080, "scale_factor": 1.0}}
+{"time": "2026-12-26T21:14:02.118Z", "seconds": 0.41, "call": 1, "tool": "screenshot", "arguments": {}, "result": {"width": 1920, "height": 1080, "scale_factor": 1.0}}
+{"time": "2026-12-26T21:14:09.502Z", "seconds": 0.62, "call": 2, "tool": "click", "arguments": {"x": 640, "y": 400, "stable": 0.5}, "result": {"stable": true, "vdo": "click 1 640 400 stable 0.5"}}
+{"time": "2026-12-26T21:14:12.040Z", "seconds": 0.06, "call": 3, "tool": "type", "arguments": {"text": "report"}, "result": {"vdo": "type report"}}
+{"time": "2026-12-26T21:14:15.771Z", "seconds": 0.0, "call": 4, "tool": "click", "arguments": {"x": 640, "z": 400}, "error": {"kind": "USAGE", "message": "click has no argument z; it takes x, y, button, count, screenshot, stable"}}
+```
+
+| Field | |
+|---|---|
+| `time` | when the call arrived, UTC, to the millisecond |
+| `seconds` | from then until its answer, on a monotonic clock |
+| `call` | the order calls arrived in, from 1 in each process |
+| `tool`, `arguments` | as the agent sent them |
+| `result` | the JSON the tool answered with: `vdo`, `stable`, `saved` and the rest. Never the image |
+| `error` | in place of `result`, the `kind` and `message` of the tool's error. Its `command` is left out, since `tool` and `arguments` say it |
+| `cancelled` | `true`, in place of both, when the client cancelled the call or closed the session before the answer. The action may still have been sent |
+
+A `connected` line is written each time a connection opens, with the desktop's
+size in its own pixels. A second one is a reconnect, if `call` carries on
+counting. Where `call` starts again from 1, the client restarted the server.
+A connection that fails is the `error` of the call that tried it.
+
+The calls of one turn arrive together and run one at a time, so a later
+call's `seconds` includes its wait for the earlier ones. A refused call does
+not wait. A cancelled one may still be running after its line is written, and
+holds up the calls behind it. A line is
+written when its call finishes, so a refused call can come out ahead of
+earlier ones still running; sort on `call` for the order they arrived in.
+
+The file holds what `type` typed, in plain text. A secret typed with
+`type_secret` appears only by name. The file is created readable by its owner alone, and
+is added to, never emptied. A relative FILE is under the directory the
+server starts in, not `-C`'s. If FILE cannot be opened the server does not start;
+if a later write fails, the call still returns its result and the
+server prints a warning to stderr. A server that is killed leaves no line for
+the call it was running.

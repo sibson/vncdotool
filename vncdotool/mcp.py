@@ -3,13 +3,16 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import contextlib
 import io
 import json
 import os
 import shlex
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -17,7 +20,7 @@ from twisted.internet import reactor
 from twisted.internet.defer import Deferred
 from twisted.internet.interfaces import IReactorThreads
 
-from . import api
+from . import api, websocket
 from .client import (
     ConnectionLostError,
     RegionError,
@@ -95,6 +98,27 @@ DEFAULT_DOWNSCALE = "1920x1080"
 Reply = tuple[bytes | None, dict[str, Any]]
 
 
+def timestamp() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+class CallLog:
+    def __init__(self, path: str) -> None:
+        self.path = path
+        self.calls = 0
+
+    def append(self, text: str) -> None:
+        with open(self.path, "a", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)) as log:
+            log.write(text)
+
+    def write(self, entry: dict[str, Any]) -> None:
+        try:
+            self.append(json.dumps(entry) + "\n")
+        except OSError as exc:
+            with contextlib.suppress(OSError):
+                print(f"cannot write to --log-calls {self.path}: {exc.strerror}", file=sys.stderr)
+
+
 @dataclass
 class Config:
     server: str = "127.0.0.1"
@@ -108,6 +132,7 @@ class Config:
     force_caps: bool = False
     workdir: str | None = None
     secrets: Secrets = field(default_factory=Secrets)
+    log: CallLog | None = None
 
 
 def error_kind(exc: BaseException) -> ExitStatus:
@@ -208,6 +233,13 @@ class Session:
             )
             proxy.pause(0)
             self.proxy = proxy
+            if self.config.log is not None:
+                self.config.log.write({"time": timestamp(), "connected": {
+                    "server": websocket.redact(self.config.server),
+                    "width": proxy.protocol.width,
+                    "height": proxy.protocol.height,
+                    "scale_factor": float(proxy.scale_factor),
+                }})
         return self.proxy
 
     def proxy_timeout(self, window: float) -> float | None:
@@ -370,8 +402,30 @@ class Server(MCPServer):
     def __init__(self, session: Session) -> None:
         super().__init__("vncdotool", instructions=INSTRUCTIONS)
         self.address = session.config.server
+        self.log = session.config.log
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        if self.log is None:
+            return await self.answer(name, arguments, context)
+        self.log.calls += 1
+        call = {"call": self.log.calls, "tool": name, "arguments": arguments}
+        arrived, started = timestamp(), time.monotonic()
+        outcome: dict[str, Any] = {"cancelled": True}
+        try:
+            reply = await self.answer(name, arguments, context)
+            answer = json.loads(reply.content[-1].text)
+            if reply.is_error:
+                outcome = {"error": {"kind": answer["kind"], "message": answer["message"]}}
+            else:
+                outcome = {"result": answer}
+            return reply
+        except ToolError as exc:
+            outcome = {"error": {"kind": ExitStatus.USAGE.name, "message": str(exc)}}
+            raise
+        finally:
+            self.log.write({"time": arrived, "seconds": round(time.monotonic() - started, 3), **call, **outcome})
+
+    async def answer(self, name: str, arguments: dict[str, Any], context: Any) -> Any:
         parameters = {tool.name: list(tool.input_schema["properties"]) for tool in await self.list_tools()}
         takes = parameters.get(name, list(arguments))
         unknown = [argument for argument in arguments if argument not in takes]
@@ -478,13 +532,21 @@ def parse_args(argv: list[str] | None = None) -> Config:
     add_session_options(parser, downscale=DEFAULT_DOWNSCALE)
     parser.add_argument("-C", "--workdir", metavar="DIR",
                         help="let screenshot save reference images, at paths inside DIR, the directory a replay "
-                             "runs from with vncdo -C DIR; without it nothing is written")
+                             "runs from with vncdo -C DIR; without it save is refused")
+    parser.add_argument("--log-calls", metavar="FILE",
+                        help="append each tool call and its result to FILE as a line of JSON, typed text included")
     options = parser.parse_args(argv)
     secrets = declared_secrets(parser, options.secret)
     check_timeout(parser, options)
     resolve_server(parser, options)
     if options.workdir is not None and not os.path.isdir(options.workdir):
         parser.error(f"--workdir {options.workdir}: no such directory")
+    log = None if options.log_calls is None else CallLog(options.log_calls)
+    if log is not None:
+        try:
+            log.append("")
+        except OSError as exc:
+            parser.error(f"--log-calls {options.log_calls}: {exc.strerror}")
     return Config(
         server=options.server,
         password=options.password,
@@ -497,6 +559,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
         force_caps=options.force_caps,
         workdir=options.workdir,
         secrets=secrets,
+        log=log,
     )
 
 

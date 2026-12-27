@@ -372,7 +372,8 @@ script needs no pruning.
   must edit before it is worth replaying, while the agent already knows
   which steps mattered. Recording also needed its own `checkpoint`
   command to save native references from a scaled session, which a
-  session that is scaled throughout does not need.
+  session that is scaled throughout does not need. `--log-calls` keeps the false
+  steps as evidence, not as a script ([mcp-session-log.md](mcp-session-log.md)).
 - A script written in scaled mode starts with a `downscale` line repeating
   the agent's `--downscale` value (`downscale 1920x1080`), so the file is
   self-describing and `vncdo test.vdo` replays it with no flag. A
