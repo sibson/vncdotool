@@ -79,9 +79,13 @@ without asking:
 `docs/rfbproto/rfbproto.rst` is then greppable, which beats fetching the
 rendered page a section at a time.
 
-Lint is plain flake8, configured in `.flake8`: line length 127,
-`extend-ignore = E203`. CI runs `flake8 --count --statistics vncdotool tests`,
-so run that before pushing. No black, no isort.
+Ruff lints and formats, configured in `pyproject.toml`. CI runs
+`uv run ruff check vncdotool tests` and
+`uv run ruff format --check vncdotool tests`, so run both before pushing.
+Files under `[tool.ruff.format] exclude` are not formatted yet: don't reformat
+one as part of another change. To take one off the list, delete its line and
+format it in a commit of its own, when no open PR touches it. `rfb.py` is
+vendored and stays on the list. No isort.
 
 Code style, for new code; don't restyle existing code to match:
 

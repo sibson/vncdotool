@@ -71,8 +71,11 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
-      - name: Run flake8
-        run: uv run flake8 --count --statistics vncdotool tests
+      - name: Run ruff check
+        run: uv run ruff check vncdotool tests
+
+      - name: Check formatting
+        run: uv run ruff format --check vncdotool tests
 
   docs:
     name: Docs

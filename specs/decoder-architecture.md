@@ -70,7 +70,7 @@ Stated independently of how. Each design decision should trace to one.
 - **C1** No unit test starts the Twisted reactor (`AGENTS.md`).
 - **C2** Anything touching the wire is checked against RFC 6143 or rfbproto, not
   inferred from surrounding code (`AGENTS.md`).
-- **C3** `flake8 --count --statistics vncdotool tests` is clean.
+- **C3** The lint and format checks are clean (`AGENTS.md`).
 - **C4** Every user-visible fix gets a changelog fragment in `changes.d/`.
 - **C5** Functional tests fail loudly rather than skipping when the fleet is
   down.
