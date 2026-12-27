@@ -9,9 +9,12 @@ commit, since Claude Code shows an agent recent commit subjects and lets it run
 pointer to it in the agent guide (`AGENTS.md`, or `CLAUDE.md` at a revision
 without one). Without it (arm `B`), both are removed, along with every other
 mention of the doc, since an agent that reads of a missing file spends turns
-looking for it. The task file lists those as `mentions`, and
-`setup` stops if one is left. A task file names the doc, the pointer, the
-models and the tasks; `vncdotool.json` is this repo's.
+looking for it. The pointer goes as whichever paragraph of the guide names the
+doc; the task file lists the other mentions as `mentions`, and `setup` stops if
+one is left. Both arms lose its `exclude` directories, which hold the eval's
+own prompts, and the paragraphs of its `drop_paragraphs` files that name the
+doc. A task file names the doc, the pointer, the models and the tasks;
+`vncdotool.json` is this repo's.
 
     python evals/docs/eval.py evals/docs/vncdotool.json setup
     python evals/docs/eval.py evals/docs/vncdotool.json run

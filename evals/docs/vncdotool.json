@@ -4,7 +4,8 @@
   "question_rev": "b2d323b",
   "pointer": "\n# Architecture\n\nBefore changing code under `vncdotool/`, read `ARCHITECTURE.md`:\nthe module map, the data flow, and the rules each part relies on.\n",
   "pointer_marker": "read `ARCHITECTURE.md`",
-  "pointer_block": "Before changing code under `vncdotool/`, read `ARCHITECTURE.md`:\nthe module map, the data flow, and the rules each part relies on.\n\n",
+  "exclude": ["evals/docs"],
+  "drop_paragraphs": ["evals/README.md"],
   "mentions": [
     [".vale.ini", "{README,ARCHITECTURE}.md", "README.md"],
     ["Makefile", "docs, README, ARCHITECTURE and specs", "docs, README and specs"],
