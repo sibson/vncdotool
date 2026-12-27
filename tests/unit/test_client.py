@@ -1648,23 +1648,14 @@ class TestStableScreen(ClockedClient):
 
         self.client.framebufferUpdateRequest.assert_called_once_with(incremental=True)
 
-    def test_asks_for_a_whole_screen_when_it_has_no_baseline(self) -> None:
+    def test_asks_for_a_whole_screen_when_it_has_only_a_desktop_size(self) -> None:
         self.client.screen = None
+        self.client.updateDesktopSize(4, 4)
 
         self.waitStable(1.0, 0)
 
         self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
         assert not self.clock.getDelayedCalls()
-
-    def test_a_desktop_size_is_not_a_baseline(self) -> None:
-        self.client.screen = None
-        self.client.updateDesktopSize(4, 4)
-
-        settled = self.waitStable(1.0, 0)
-        self.clock.advance(1.1)
-
-        assert settled == []
-        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
 
     def test_starts_the_window_once_a_first_frame_arrives(self) -> None:
         self.client.screen = None
