@@ -470,6 +470,15 @@ class TestVideo(unittest.TestCase):
             self.session.video(None)
         self.assertIsNone(self.session.recorder)
 
+    def test_a_write_that_failed_midway_fails_the_call_that_starts_another(self) -> None:
+        self.session.video("first.webm")
+        assert self.session.recorder is not None
+        with self.assertLogs("vncdotool.recorder", "WARNING"):
+            self.session.recorder._failed(OSError(28, "No space left on device"))
+        with self.assertRaisesRegex(OSError, "No space"):
+            self.session.video("second.webm")
+        self.assertIsNone(self.session.recorder)
+
 
 VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
     "click": ("click", {"x": 64, "y": 40}, "click 1 64 40"),

@@ -32,9 +32,8 @@ class Recorder:
         self.path = path
         self.error: Exception | None = None
         self.seconds = 0.0
-        self._updates_seen: int | None = None
         self._client: VNCDoToolClient | None = None
-        self._ring: Ring | None = None
+        self._drawn: tuple[int, Ring | None] | None = None
         self._writer: WebMWriter | None = None
         self._started = 0.0
         self._closed = False
@@ -46,7 +45,7 @@ class Recorder:
             return
         self._detach()
         self._client = client
-        self._updates_seen = None
+        self._drawn = None
         self._ticking.start(1.0 / FRAMES_PER_SECOND)
 
     def detach(self, client: VNCDoToolClient) -> None:
@@ -85,20 +84,21 @@ class Recorder:
         self._write_if_changed(client)
         if self._closed:
             self._detach()
-        elif client._refresh is not None:
+        elif client.update_requested:
             return
-        elif not client.screen_valid:
-            client.refreshScreen().addErrback(lambda _: None)
-        elif not client.update_requested:
+        elif client.screen_valid:
             client.framebufferUpdateRequest(incremental=True)
+        else:
+            client.refreshScreen().addErrback(lambda _: None)
 
     def _write_if_changed(self, client: VNCDoToolClient) -> None:
         if self._closed or not client.screen_valid:
             return
         ring = self._ring_on(client)
-        if client.screen_updates == self._updates_seen and ring == self._ring:
+        drawn = client.screen_updates, ring
+        if drawn == self._drawn:
             return
-        self._updates_seen, self._ring = client.screen_updates, ring
+        self._drawn = drawn
         try:
             self._write(client._renderDownscaled(None, client.scale_factor), ring)
         except Exception as exc:

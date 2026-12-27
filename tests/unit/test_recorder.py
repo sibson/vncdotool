@@ -11,9 +11,9 @@ from unittest import mock
 from PIL import Image
 from twisted.internet.task import Clock
 
-from tests.unit.utils import WatchedVideo, watch_videos
+from tests.unit.utils import PIXEL_FORMAT, WatchedVideo, make_client, watch_videos
 from vncdotool import rfb
-from vncdotool.client import KasmVNCClient, VNCDoToolClient, VNCDoToolFactory
+from vncdotool.client import KasmVNCClient, VNCDoToolClient
 from vncdotool.recorder import FRAMES_PER_SECOND, RING_PRESS_SECONDS, Recorder
 
 FRAME_INTERVAL = 1 / FRAMES_PER_SECOND
@@ -44,11 +44,9 @@ class RecordsAScreen(unittest.TestCase):
         self.client = self.connect()
 
     def connect(self) -> VNCDoToolClient:
-        client = self.client_class()
-        client.factory = VNCDoToolFactory()
+        client = make_client(self.client_class)
         client.factory.recorder = self.recorder
         client.factory.deferred.addErrback(lambda _: None)
-        client.transport = mock.Mock()
         client.width, client.height = 160, 120
         return client
 
@@ -58,17 +56,16 @@ class RecordsAScreen(unittest.TestCase):
         if not client.screen_valid and client._refresh is None:
             client.refreshScreen()
         client.beginUpdate()
-        client.updateRectangle(
-            0,
-            0,
-            *size,
-            Image.new("RGBX", size, colour).tobytes(),
-            rfb.PixelFormat(32, 24, False, True),
-        )
+        data = Image.new("RGBX", size, colour).tobytes()
+        client.updateRectangle(0, 0, *size, data, PIXEL_FORMAT)
         client.commitUpdate([(0, 0, *size)])
 
-    def requests(self, client: VNCDoToolClient | None = None) -> list[bool]:
-        written = [call.args[0] for call in (client or self.client).transport.write.call_args_list]
+    def paint_half(self, y: int) -> None:
+        data = Image.new("RGBX", (160, 60), BLUE).tobytes()
+        self.client.updateRectangle(0, y, 160, 60, data, PIXEL_FORMAT)
+
+    def requests(self) -> list[bool]:
+        written = [call.args[0] for call in self.client.transport.write.call_args_list]
         return [
             bool(data[1]) for data in written if data[0] == rfb.MsgC2S.FRAMEBUFFER_UPDATE_REQUEST
         ]
@@ -128,10 +125,6 @@ class TestWhileTheFirstScreenIsArriving(RecordsAScreen):
         self.client.beginUpdate()
         self.paint_half(0)
 
-    def paint_half(self, y: int) -> None:
-        data = Image.new("RGBX", (160, 60), BLUE).tobytes()
-        self.client.updateRectangle(0, y, 160, 60, data, rfb.PixelFormat(32, 24, False, True))
-
     def finish(self) -> None:
         self.paint_half(60)
         self.client.commitUpdate([(0, 0, 160, 60), (0, 60, 160, 60)])
@@ -182,9 +175,8 @@ class TestAFirstScreenInSeveralUpdates(RecordsAScreen):
         self.update_half(0)
 
     def update_half(self, y: int) -> None:
-        data = Image.new("RGBX", (160, 60), BLUE).tobytes()
         self.client.beginUpdate()
-        self.client.updateRectangle(0, y, 160, 60, data, rfb.PixelFormat(32, 24, False, True))
+        self.paint_half(y)
         self.client.commitUpdate([(0, y, 160, 60)])
 
     def test_the_whole_screen_is_asked_for_again(self) -> None:

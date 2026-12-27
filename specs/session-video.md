@@ -43,8 +43,8 @@ a `LoopingCall`, five times a second. Each tick:
 
 1. If an update painted pixels since the last frame, or the pointer's ring (below)
    moved, filled or emptied, write a frame.
-2. If no refresh is pending, call `refreshScreen` while there is no whole screen yet;
-   after that, ask for an incremental update unless a request is unanswered.
+2. If no request is unanswered, ask for an incremental update, or call `refreshScreen`
+   while there is no whole screen yet.
 
 The first screen can arrive as many rectangles, in one update or in several.
 `VNCDoToolClient.screen_valid` is false, and nothing is written, until a full `refreshScreen`
@@ -52,7 +52,7 @@ completes: every pixel has arrived, or the server has stopped sending more when 
 a click with no position, `stable` and `expect` wait for the rest as they do in a run without
 a video.
 
-The client does not know the recorder is there. It counts the updates that painted its screen in
+The client only attaches and detaches the recorder. It counts the updates that carried rectangles in
 `screen_updates` and says in `update_requested` whether one it asked for is still to come; the
 recorder reads both on each tick. The factory holds the recorder, for a connection to start it
 and to end it.
@@ -156,7 +156,8 @@ session or none. The agent starts a recording when its user asks for one:
 - The tool is offered only when the server has a `-C`, which keeps it out of every other
   session's context.
 - It asks for the whole screen first, so the first frame is the screen as recording starts.
-- Starting while a recording runs closes that one and starts the new one. `video()` with
+- Starting while a recording runs closes that one and starts the new one. If the first had
+  failed, the call reports that instead, and nothing is recording. `video()` with
   none running is a usage error.
 - The end of the session stops it. A reconnect does not: the same `Recorder` carries on,
   and the gap holds the last frame.

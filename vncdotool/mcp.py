@@ -319,12 +319,10 @@ class Session:
             raise CommandParseError(f"save writes {why}; name it {suffix}, not {name!r}")
         return path
 
-    def png_path(self, name: str) -> Path:
-        return self.save_path(name, ".png", "a PNG, the only lossless format that carries the scale factor expect reads")
-
     def shot(self, region: list[int] | None = None, save: str | None = None) -> Reply:
         check_region(region)
-        path = None if save is None else self.png_path(save)
+        why = "a PNG, the only lossless format that carries the scale factor expect reads"
+        path = None if save is None else self.save_path(save, ".png", why)
         client = self.client()
         out = io.BytesIO()
         out.name = "screenshot.png"
@@ -432,8 +430,7 @@ class Session:
         client = self.client()
         client.refreshScreen()
         if self.recorder is not None:
-            on_reactor(self.recorder.close)
-            self.recorder = None
+            self.stop_video()
         path.parent.mkdir(parents=True, exist_ok=True)
         recorder = Recorder(path)
         on_reactor(start_recording, recorder, client)
