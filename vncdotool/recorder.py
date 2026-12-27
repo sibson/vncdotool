@@ -47,7 +47,7 @@ class Recorder:
         self._detach()
         self._client = client
         self._updates_seen = None
-        self._ticking.start(1 / FRAMES_PER_SECOND)
+        self._ticking.start(1.0 / FRAMES_PER_SECOND)
 
     def detach(self, client: VNCDoToolClient) -> None:
         if client is self._client:
