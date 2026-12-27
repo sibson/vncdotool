@@ -170,6 +170,12 @@ def on_reactor(fn: Callable[..., Any], *args: Any) -> None:
     blockingCallFromThread(IReactorThreads(reactor), fn, *args)
 
 
+def start_recording(recorder: Recorder, client: Any) -> None:
+    if client.factory.disconnected.called:
+        raise ConnectionLostError("connection lost before the video started")
+    recorder.attach(client.protocol)
+
+
 class SessionClient(VNCDoToolClient):
     def runCommands(self, commands: Deferred) -> Deferred:
         commands.callback(self)
@@ -364,16 +370,16 @@ class Session:
             return None, self.stop_video()
         path = self.save_path(save, ".webm", "a WebM video")
         client = self.client()
-        if client.protocol.screen is None:
-            client.refreshScreen()
+        client.refreshScreen()
         if self.recorder is not None:
             on_reactor(self.recorder.close)
+            self.recorder = None
         path.parent.mkdir(parents=True, exist_ok=True)
         recorder = Recorder(path)
-        on_reactor(recorder.attach, client.protocol)
-        self.recorder = None if recorder.error else recorder
+        on_reactor(start_recording, recorder, client)
         if recorder.error:
             raise recorder.error
+        self.recorder = recorder
         return None, {"saved": str(path)}
 
     def stop_video(self) -> dict[str, Any]:

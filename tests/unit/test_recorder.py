@@ -110,6 +110,38 @@ class TestAsking(RecordsAScreen):
         self.assertEqual(self.requests(), [False])
 
 
+class TestCommandsBeforeAnyPixels(RecordsAScreen):
+    def setUp(self) -> None:
+        super().setUp()
+        self.recorder.attach(self.client)
+        self.client.updateDesktopSize(160, 120)
+        self.client.commitUpdate([(0, 0, 160, 120)])
+
+    def test_a_press_waits_to_learn_where_the_pointer_is(self) -> None:
+        pressed = self.client.mouseDown(1)
+        self.assertEqual(self.client.buttons, 0)
+        self.client.updatePointerPos(80, 60)
+        self.paint(BLUE)
+        self.assertTrue(pressed.called)
+        self.assertEqual((self.client.buttons, self.client.pointer), (1, (80, 60)))
+
+    def test_stable_does_not_settle_on_a_blank_screen(self) -> None:
+        settled = self.client.stableScreen(0.5)
+        self.clock.advance(1)
+        self.assertFalse(settled.called)
+        self.paint(BLUE)
+        self.clock.advance(1)
+        self.assertTrue(settled.called)
+
+    def test_expect_does_not_match_a_blank_screen(self) -> None:
+        reference = self.path.with_name("black.png")
+        Image.new("RGB", (160, 120), "black").save(reference)
+        matched = self.client.expectScreen(str(reference))
+        self.assertFalse(matched.called)
+        self.paint((0, 0, 0))
+        self.assertTrue(matched.called)
+
+
 class TestFrames(RecordsAScreen):
     def test_no_file_is_made_before_there_is_a_screen(self) -> None:
         self.recorder.attach(self.client)

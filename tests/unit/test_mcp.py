@@ -394,8 +394,15 @@ class TestVideo(unittest.TestCase):
         self.assertEqual(video.frames[0].size, (128, 96))
         self.assertIsNone(self.fakes[0].protocol.recorder)
 
-    def test_it_waits_for_a_screen_before_it_starts(self) -> None:
-        self.fakes[0].protocol.screen = None
+    def test_a_connection_lost_before_it_starts_leaves_nothing_recording(self) -> None:
+        self.session.video("first.webm")
+        self.fakes[0].refreshScreen = lambda: self.fakes[0].factory.disconnected.callback(None)
+        with self.assertRaises(ConnectionLostError):
+            self.session.video("second.webm")
+        self.assertIsNone(self.session.recorder)
+        self.assertTrue(self.recorded("first.webm").closed)
+
+    def test_it_starts_from_a_fresh_screen(self) -> None:
         self.session.video("run.webm")
         self.assertIn(("refreshScreen",), self.fakes[0].calls)
 

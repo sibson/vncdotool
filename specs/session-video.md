@@ -26,8 +26,9 @@ So the recorder has to ask. A recording made only of what a session already
 receives would miss what the issue wants to see.
 
 A recorded session therefore sends more requests than an unrecorded one, and
-its framebuffer is fresher. A capture may cost one extra full update, when
-the answer to the recorder's request arrives ahead of the capture's own. A
+its framebuffer is fresher. A capture may be satisfied by the answer to a
+request the recorder sent before it, a round trip older than the capture's own.
+RFB does not pair answers with requests, so the client cannot tell them apart. A
 fault that depends on the timing of updates may not reproduce with
 `--video`.
 
@@ -47,7 +48,9 @@ a `LoopingCall`, five times a second. Each tick:
 
 Nothing is written until a rectangle has painted. TigerVNC answers a full request with
 the desktop size alone, which gives the client a black screen before any pixels, and
-sends them for the incremental request after it.
+sends them for the incremental request after it. Until then `VNCDoToolClient.hasScreen` is
+false, so a click with no position, `stable` and `expect` wait for pixels as they do in a
+run without a video.
 
 The recorder does not ask while a request is unanswered. Asking on a tick
 rather than on each commit also bounds a server that answers every
@@ -109,9 +112,9 @@ cut off mid-cluster. Firefox and Safari have not been checked.
 | End | What is left |
 |---|---|
 | `vncdo` succeeds, fails a command or loses the connection; an MCP client closes the session | a closed file, up to the end |
-| Ctrl-C or SIGTERM to `vncdo` | the same: the recorder closes on the reactor's shutdown |
+| Ctrl-C or SIGTERM to `vncdo` | the same |
 | `kill -9`, or a client that kills `vncdo-mcp` | every frame written so far. It plays and seeks, but a browser shows no duration until it reaches the end |
-| never connected | no file: it is created with the first frame |
+| never connected, or ended before the screen arrived | no file: it is created with the first frame |
 
 `Recorder.close` runs when the `video` tool stops it, and once the reactor has
 stopped: after `reactor.run` in `vncdo`, which Ctrl-C and SIGTERM end too, and after
@@ -147,7 +150,7 @@ session or none. The agent starts a recording when its user asks for one:
   screenshots, so there is no new launch option.
 - The tool is offered only when the server has a `-C`, which keeps it out of every other
   session's context.
-- The first frame is the screen as it is when recording starts, not the next change.
+- It asks for the whole screen first, so the first frame is the screen as recording starts.
 - Starting while a recording runs closes that one and starts the new one. `video()` with
   none running is a usage error.
 - The end of the session stops it. A reconnect does not: the same `Recorder` carries on,
