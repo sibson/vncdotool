@@ -48,12 +48,16 @@ class TestWhatPlaybackDoesNotShow(unittest.TestCase):
     def test_each_frame_has_a_cue_with_its_time_and_place(self) -> None:
         data = self.record()
         segment = data.index(_ident(SEGMENT)) + len(_ident(SEGMENT)) + len(UNKNOWN_SIZE)
-        clusters = [found.start() - segment for found in re.finditer(re.escape(_ident(CLUSTER)), data)]
+        clusters = [
+            found.start() - segment for found in re.finditer(re.escape(_ident(CLUSTER)), data)
+        ]
         cues = [
             _element(
                 CUE_POINT,
                 _uint(CUE_TIME, milliseconds),
-                _element(CUE_TRACK_POSITIONS, _uint(CUE_TRACK, 1), _uint(CUE_CLUSTER_POSITION, position)),
+                _element(
+                    CUE_TRACK_POSITIONS, _uint(CUE_TRACK, 1), _uint(CUE_CLUSTER_POSITION, position)
+                ),
             )
             for milliseconds, position in zip((0, 200, 400, 1000), clusters, strict=True)
         ]

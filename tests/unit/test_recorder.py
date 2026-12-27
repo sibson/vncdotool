@@ -59,13 +59,19 @@ class RecordsAScreen(unittest.TestCase):
             client.refreshScreen()
         client.beginUpdate()
         client.updateRectangle(
-            0, 0, *size, Image.new("RGBX", size, colour).tobytes(), rfb.PixelFormat(32, 24, False, True)
+            0,
+            0,
+            *size,
+            Image.new("RGBX", size, colour).tobytes(),
+            rfb.PixelFormat(32, 24, False, True),
         )
         client.commitUpdate([(0, 0, *size)])
 
     def requests(self, client: VNCDoToolClient | None = None) -> list[bool]:
         written = [call.args[0] for call in (client or self.client).transport.write.call_args_list]
-        return [bool(data[1]) for data in written if data[0] == rfb.MsgC2S.FRAMEBUFFER_UPDATE_REQUEST]
+        return [
+            bool(data[1]) for data in written if data[0] == rfb.MsgC2S.FRAMEBUFFER_UPDATE_REQUEST
+        ]
 
     def video(self) -> WatchedVideo:
         return self.videos[self.path]
@@ -73,7 +79,9 @@ class RecordsAScreen(unittest.TestCase):
     def ticks(self, count: int = 1) -> None:
         self.clock.pump([FRAME_INTERVAL] * count)
 
-    def assertColour(self, image: Image.Image, position: tuple[int, int], colour: tuple[int, int, int]) -> None:
+    def assertColour(
+        self, image: Image.Image, position: tuple[int, int], colour: tuple[int, int, int]
+    ) -> None:
         self.assertEqual(image.getpixel(position), colour)
 
 

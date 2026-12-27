@@ -50,15 +50,27 @@ class PlaysVideos(TestCaseMixin):
                 self.fail(f"{program} not found -- install ffmpeg, which plays the recordings back")
 
     def run_quietly(self, *argv: str) -> str:
-        ran = subprocess.run(argv, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT_HEADROOM)
+        ran = subprocess.run(
+            argv, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT_HEADROOM
+        )
         self.assertEqual((ran.returncode, ran.stderr), (0, ""), f"{self.server.name}: {argv}")
         return ran.stdout.strip()
 
     def play(self, path: Path, start: float = 0) -> list[Image.Image]:
         with tempfile.TemporaryDirectory() as directory:
             self.run_quietly(
-                "ffmpeg", "-v", "error", "-ss", str(start), "-i", str(path),
-                "-fps_mode", "passthrough", "-enc_time_base", "1:1000", str(Path(directory, "%04d.png")),
+                "ffmpeg",
+                "-v",
+                "error",
+                "-ss",
+                str(start),
+                "-i",
+                str(path),
+                "-fps_mode",
+                "passthrough",
+                "-enc_time_base",
+                "1:1000",
+                str(Path(directory, "%04d.png")),
             )
             frames = []
             for frame in sorted(Path(directory).iterdir()):
@@ -67,7 +79,9 @@ class PlaysVideos(TestCaseMixin):
         return frames
 
     def probe(self, path: Path) -> dict[str, Any]:
-        return json.loads(self.run_quietly("ffprobe", "-v", "error", "-show_format", "-of", "json", str(path)))["format"]
+        return json.loads(
+            self.run_quietly("ffprobe", "-v", "error", "-show_format", "-of", "json", str(path))
+        )["format"]
 
 
 class RecordsTheScreen(PlaysVideos):
@@ -84,7 +98,10 @@ class RecordsTheScreen(PlaysVideos):
         seconds = float(probed["duration"])
         started = datetime.fromisoformat(probed["tags"]["creation_time"].replace("Z", "+00:00"))
         age = (datetime.now(timezone.utc) - started).total_seconds()
-        self.assertTrue(0 < age < seconds + SUBPROCESS_TIMEOUT_HEADROOM, f"{self.server.name}: started {age}s ago")
+        self.assertTrue(
+            0 < age < seconds + SUBPROCESS_TIMEOUT_HEADROOM,
+            f"{self.server.name}: started {age}s ago",
+        )
         self.assertGreater(seconds, REPAINT_SECONDS * 0.9, self.server.name)
         frames = self.play(path)
         near_the_end = self.play(path, start=seconds - 0.1)
@@ -92,7 +109,11 @@ class RecordsTheScreen(PlaysVideos):
         for frame, scene in ((frames[0], "0"), (frames[-1], SCENE), (near_the_end[0], SCENE)):
             with Image.open(SCENES_DIR / f"{scene}.png") as oracle:
                 difference = ImageChops.difference(frame, oracle.convert("RGB"))
-            self.assertLess(max(ImageStat.Stat(difference).mean), LOSSY_MEAN_DIFFERENCE, f"{self.server.name} {scene}")
+            self.assertLess(
+                max(ImageStat.Stat(difference).mean),
+                LOSSY_MEAN_DIFFERENCE,
+                f"{self.server.name} {scene}",
+            )
         return seconds
 
     def test_vncdo_records_a_change_no_command_waited_for(self) -> None:
@@ -112,8 +133,10 @@ class RecordsTheScreen(PlaysVideos):
 
     async def record(self, argv: list[str]) -> dict[str, Any]:
         async with Client(StdioServerParameters(command=argv[0], args=argv[1:])) as client:
-            answers = [await client.call_tool("video", {"save": "run.webm"}),
-                       await client.call_tool("key", {"combo": SCENE})]
+            answers = [
+                await client.call_tool("video", {"save": "run.webm"}),
+                await client.call_tool("key", {"combo": SCENE}),
+            ]
             await asyncio.sleep(REPAINT_SECONDS)
             answers.append(await client.call_tool("video", {}))
         for answer in answers:
@@ -162,10 +185,16 @@ class TestInterrupted(PlaysVideos, FleetTestCase):
         self.assertTrue(self.play(path))
 
 
-def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None
+) -> unittest.TestSuite:
     suite = unittest.TestSuite()
     for server in SCENE_SERVERS:
         name = f"TestVideo_{server.name.replace('-', '_')}"
-        suite.addTests(loader.loadTestsFromTestCase(type(name, (RecordsTheScreen, FleetTestCase), {"server": server})))
+        suite.addTests(
+            loader.loadTestsFromTestCase(
+                type(name, (RecordsTheScreen, FleetTestCase), {"server": server})
+            )
+        )
     suite.addTests(loader.loadTestsFromTestCase(TestInterrupted))
     return suite

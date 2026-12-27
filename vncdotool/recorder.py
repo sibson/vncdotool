@@ -108,7 +108,10 @@ class Recorder:
         if ring is not None:
             x, y, r = ring.x, ring.y, RING_RADIUS
             ImageDraw.Draw(image).ellipse(
-                (x - r, y - r, x + r, y + r), outline="red", width=2, fill="red" if ring.filled else None
+                (x - r, y - r, x + r, y + r),
+                outline="red",
+                width=2,
+                fill="red" if ring.filled else None,
             )
         now = time.monotonic()
         if self._writer is None:

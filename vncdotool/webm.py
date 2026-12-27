@@ -72,7 +72,7 @@ def vp8_key_frame(image: Image.Image) -> bytes:
     if webp[12:16] != b"VP8 ":
         raise ValueError(f"Pillow wrote a {webp[12:16]!r} chunk, not a plain VP8 frame")
     (length,) = unpack_from("<I", webp, 16)
-    return webp[20:20 + length]
+    return webp[20 : 20 + length]
 
 
 class WebMWriter:
@@ -80,28 +80,46 @@ class WebMWriter:
         frame = vp8_key_frame(image)
         self._cues: list[bytes] = []
         self._file = open(path, "w+b", opener=lambda name, flags: os.open(name, flags, 0o600))
-        self._file.write(_element(
-            EBML,
-            _uint(EBML_VERSION, 1), _uint(EBML_READ_VERSION, 1),
-            _uint(EBML_MAX_ID_LENGTH, 4), _uint(EBML_MAX_SIZE_LENGTH, 8),
-            _element(DOC_TYPE, b"webm"), _uint(DOC_TYPE_VERSION, 4), _uint(DOC_TYPE_READ_VERSION, 2),
-        ))
+        self._file.write(
+            _element(
+                EBML,
+                _uint(EBML_VERSION, 1),
+                _uint(EBML_READ_VERSION, 1),
+                _uint(EBML_MAX_ID_LENGTH, 4),
+                _uint(EBML_MAX_SIZE_LENGTH, 8),
+                _element(DOC_TYPE, b"webm"),
+                _uint(DOC_TYPE_VERSION, 4),
+                _uint(DOC_TYPE_READ_VERSION, 2),
+            )
+        )
         self._file.write(_ident(SEGMENT) + UNKNOWN_SIZE)
         self._segment = self._file.tell()
         duration = _element(DURATION, pack(">d", 0))
         info = _element(
             INFO,
-            duration, _uint(TIMESTAMP_SCALE, 1_000_000),
+            duration,
+            _uint(TIMESTAMP_SCALE, 1_000_000),
             _element(DATE_UTC, pack(">q", started_ns - MATROSKA_EPOCH_NS)),
-            _element(MUXING_APP, b"vncdotool"), _element(WRITING_APP, b"vncdotool"),
+            _element(MUXING_APP, b"vncdotool"),
+            _element(WRITING_APP, b"vncdotool"),
         )
         self._duration = self._segment + info.index(duration) + len(duration) - 8
         self._file.write(info)
-        self._file.write(_element(TRACKS, _element(
-            TRACK_ENTRY,
-            _uint(TRACK_NUMBER, 1), _uint(TRACK_UID, 1), _uint(TRACK_TYPE, 1), _element(CODEC_ID, b"V_VP8"),
-            _element(VIDEO, _uint(PIXEL_WIDTH, image.width), _uint(PIXEL_HEIGHT, image.height)),
-        )))
+        self._file.write(
+            _element(
+                TRACKS,
+                _element(
+                    TRACK_ENTRY,
+                    _uint(TRACK_NUMBER, 1),
+                    _uint(TRACK_UID, 1),
+                    _uint(TRACK_TYPE, 1),
+                    _element(CODEC_ID, b"V_VP8"),
+                    _element(
+                        VIDEO, _uint(PIXEL_WIDTH, image.width), _uint(PIXEL_HEIGHT, image.height)
+                    ),
+                ),
+            )
+        )
         self._write_frame(frame, 0)
 
     def write(self, image: Image.Image, milliseconds: int) -> None:
@@ -109,15 +127,23 @@ class WebMWriter:
 
     def _write_frame(self, frame: bytes, milliseconds: int) -> None:
         position = self._file.tell() - self._segment
-        self._file.write(_element(
-            CLUSTER, _uint(CLUSTER_TIMESTAMP, milliseconds), _element(SIMPLE_BLOCK, SIMPLE_BLOCK_KEY_FRAME, frame)
-        ))
+        self._file.write(
+            _element(
+                CLUSTER,
+                _uint(CLUSTER_TIMESTAMP, milliseconds),
+                _element(SIMPLE_BLOCK, SIMPLE_BLOCK_KEY_FRAME, frame),
+            )
+        )
         self._file.flush()
-        self._cues.append(_element(
-            CUE_POINT,
-            _uint(CUE_TIME, milliseconds),
-            _element(CUE_TRACK_POSITIONS, _uint(CUE_TRACK, 1), _uint(CUE_CLUSTER_POSITION, position)),
-        ))
+        self._cues.append(
+            _element(
+                CUE_POINT,
+                _uint(CUE_TIME, milliseconds),
+                _element(
+                    CUE_TRACK_POSITIONS, _uint(CUE_TRACK, 1), _uint(CUE_CLUSTER_POSITION, position)
+                ),
+            )
+        )
         self._frame, self._last = frame, milliseconds
 
     def close(self, milliseconds: int) -> None:
