@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 from twisted.internet import reactor
 from twisted.internet.task import LoopingCall
 
-from .webm import WebMWriter, vp8_key_frame
+from .webm import WebMWriter
 
 if TYPE_CHECKING:
     from .client import VNCDoToolClient
@@ -120,12 +120,11 @@ class Recorder:
             ImageDraw.Draw(image).ellipse(
                 (x - r, y - r, x + r, y + r), outline="red", width=2, fill="red" if ring.filled else None
             )
-        frame = vp8_key_frame(image)
         now = time.monotonic()
         if self._writer is None:
             self._started = now
             self._writer = WebMWriter(self.path, *image.size, started_ns=time.time_ns())
-        self._writer.write(frame, round((now - self._started) * 1000))
+        self._writer.write(image, round((now - self._started) * 1000))
 
     @staticmethod
     def _ring_on(client: VNCDoToolClient) -> Ring | None:

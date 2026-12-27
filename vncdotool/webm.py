@@ -104,7 +104,10 @@ class WebMWriter:
             _element(VIDEO, _uint(PIXEL_WIDTH, width), _uint(PIXEL_HEIGHT, height)),
         )))
 
-    def write(self, frame: bytes, milliseconds: int) -> None:
+    def write(self, image: Image.Image, milliseconds: int) -> None:
+        self._write_frame(vp8_key_frame(image), milliseconds)
+
+    def _write_frame(self, frame: bytes, milliseconds: int) -> None:
         position = self._file.tell() - self._segment
         self._file.write(_element(
             CLUSTER, _uint(CLUSTER_TIMESTAMP, milliseconds), _element(SIMPLE_BLOCK, SIMPLE_BLOCK_KEY_FRAME, frame)
@@ -120,7 +123,7 @@ class WebMWriter:
     def close(self, milliseconds: int) -> None:
         with self._file:
             if milliseconds > self._last:
-                self.write(self._frame, milliseconds)
+                self._write_frame(self._frame, milliseconds)
             self._file.write(_element(CUES, *self._cues))
             end = self._file.tell()
             self._file.seek(self._duration)

@@ -8,7 +8,7 @@ make test
 
 The functional tests exercise the real `vncdo` CLI via `subprocess.run`
 against the Docker Compose VNC test server fleet, which needs to be
-running:
+running. `ffmpeg` has to be installed too, to play recorded videos back:
 
 ```
 make servers-up

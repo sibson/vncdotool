@@ -4,7 +4,6 @@ import os
 import stat
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -12,11 +11,10 @@ from unittest import mock
 from PIL import Image
 from twisted.internet.task import Clock
 
-from tests import webm
+from tests.unit.utils import WatchedVideo, watch_videos
 from vncdotool import rfb
 from vncdotool.client import KasmVNCClient, VNCDoToolClient, VNCDoToolFactory
 from vncdotool.recorder import FRAME_INTERVAL, PRESS_SHOWN, Recorder
-from vncdotool.webm import CLUSTER, CODEC_ID, DOC_TYPE, PIXEL_HEIGHT, PIXEL_WIDTH, SEGMENT, TIMESTAMP_SCALE
 
 RED = (255, 0, 0)
 BLUE = (0, 0, 255)
@@ -38,6 +36,7 @@ class RecordsAScreen(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name, "run.webm")
+        self.videos = watch_videos(self)
         self.recorder = Recorder(self.path)
         self.addCleanup(self.recorder.close)
         self.client = self.connect()
@@ -63,16 +62,14 @@ class RecordsAScreen(unittest.TestCase):
         written = [call.args[0] for call in (client or self.client).transport.write.call_args_list]
         return [bool(data[1]) for data in written if data[0] == rfb.MsgC2S.FRAMEBUFFER_UPDATE_REQUEST]
 
-    def video(self) -> webm.Video:
-        return webm.Video.read(self.path.read_bytes())
+    def video(self) -> WatchedVideo:
+        return self.videos[self.path]
 
     def ticks(self, count: int = 1) -> None:
         self.clock.pump([FRAME_INTERVAL] * count)
 
     def assertColour(self, image: Image.Image, position: tuple[int, int], colour: tuple[int, int, int]) -> None:
-        shown = image.getpixel(position)
-        assert isinstance(shown, tuple)
-        self.assertLess(max(abs(a - b) for a, b in zip(shown, colour)), 40, f"{shown} is not {colour}")
+        self.assertEqual(image.getpixel(position), colour)
 
 
 class TestAsking(RecordsAScreen):
@@ -318,46 +315,6 @@ class TestFile(RecordsAScreen):
         self.ticks(5)
         self.paint(WHITE)
         self.ticks()
-
-    def test_the_header_says_webm_vp8_in_milliseconds_and_the_first_size(self) -> None:
-        self.record_two_frames()
-        video = self.video()
-        self.assertEqual(video.all(DOC_TYPE)[0].data, b"webm")
-        self.assertEqual(video.all(CODEC_ID)[0].data, b"V_VP8")
-        self.assertEqual(video.uint(TIMESTAMP_SCALE), 1_000_000)
-        self.assertEqual((video.uint(PIXEL_WIDTH), video.uint(PIXEL_HEIGHT)), (160, 120))
-
-    def test_the_date_is_when_the_first_frame_was_taken(self) -> None:
-        before = time.time()
-        self.record_two_frames()
-        self.assertAlmostEqual(self.video().date.timestamp(), before, delta=5)
-
-    def test_closing_holds_the_last_frame_and_fills_in_the_duration(self) -> None:
-        self.record_two_frames()
-        self.clock.advance(3)
-        self.recorder.close()
-        video = self.video()
-        end = round((6 * FRAME_INTERVAL + 3) * 1000)
-        self.assertTrue(video.closed)
-        self.assertEqual(video.duration, end)
-        self.assertEqual(video.times[-1], end)
-        self.assertColour(video.frames[-1], (80, 60), WHITE)
-
-    def test_the_cues_point_at_the_clusters(self) -> None:
-        self.record_two_frames()
-        self.recorder.close()
-        video = self.video()
-        segment = video.all(SEGMENT)[0].start + 12
-        clusters = [cluster.start - segment for cluster in video.all(CLUSTER)]
-        self.assertEqual(video.cues, list(zip(video.times, clusters, strict=True)))
-
-    def test_a_file_cut_short_keeps_every_whole_frame(self) -> None:
-        self.record_two_frames()
-        whole = self.path.read_bytes()
-        video = webm.Video.read(whole[:-10])
-        self.assertFalse(video.closed)
-        self.assertEqual(len(video.frames), 1)
-        self.assertEqual(len(webm.Video.read(whole).frames), 2)
 
     def test_closing_twice_changes_nothing(self) -> None:
         self.record_two_frames()

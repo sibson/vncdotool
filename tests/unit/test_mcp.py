@@ -23,7 +23,7 @@ from twisted.internet.error import ConnectionRefusedError
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
-from tests import webm
+from tests.unit.utils import WatchedVideo, watch_videos
 from vncdotool.api import ProxyTimeoutError
 from vncdotool.client import (
     AuthenticationError,
@@ -359,6 +359,7 @@ class TestVideo(unittest.TestCase):
         ):
             patch.start()
             self.addCleanup(patch.stop)
+        self.videos = watch_videos(self)
         self.fakes = [self.fake(), self.fake()]
         self.connected: list[Any] = []
 
@@ -375,8 +376,8 @@ class TestVideo(unittest.TestCase):
         fake.protocol.screen = Image.new("RGB", (256, 192), "blue")
         return fake
 
-    def recorded(self, name: str) -> webm.Video:
-        return webm.Video.read((self.root / name).read_bytes())
+    def recorded(self, name: str) -> WatchedVideo:
+        return self.videos[self.root / name]
 
     def answers(self, *calls: tuple[str, dict[str, Any]]) -> list[Any]:
         return [json.loads(answer.content[0].text) for answer in call_tools(self.session, *calls)[1:]]

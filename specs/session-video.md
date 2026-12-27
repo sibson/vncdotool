@@ -225,13 +225,15 @@ Surveyed 2026-12-26.
 
 ## Tests
 
-- Unit: the writer's output parsed back element by element, closed and cut off; the
-  recorder with a mocked transport and Twisted's `Clock` for one outstanding request,
+- Unit: only the cues are checked in the file's bytes. `ffmpeg` seeks without them, so playing
+  a file back does not show that they are right. The recorder, with a mocked transport and Twisted's `Clock`, is checked by the
+  images and times it hands the writer: one outstanding request,
   no frame while nothing changes, a frame after a press, and a failed write that
   leaves the run alone; the `video` tool's start, stop, restart,
   refusal outside `-C`, absence without it, and carrying on after a reconnect.
-- Functional: `vncdo --video` and the `video` tool against each scene server, the
-  first and last frames compared with the scenes either side of a change that no
+- Functional: `vncdo --video` and the `video` tool against each scene server, played back by
+  `ffmpeg`, which must report no error, find the duration and seek near the end. The
+  first and last frames are compared with the scenes either side of a change that no
   command waited for, and a capture taken while recording. An interrupted and a killed
   `vncdo`, against TigerVNC.
 - Not yet done, by hand before release: Firefox, Safari, and a macOS Screen Sharing server, which

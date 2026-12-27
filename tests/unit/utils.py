@@ -9,12 +9,17 @@ where that happens.
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 from struct import pack
+from typing import Any
 from unittest import mock
+
+from PIL import Image
 
 from vncdotool import pixelformat, rfb
 from vncdotool.client import VNCDoToolClient, VNCDoToolFactory
 from vncdotool.const import AuthTypes, Encoding, MsgS2C
+from vncdotool.webm import WebMWriter
 
 # The default PixelFormat() maps to image_mode="RGBX", so every fixture
 # below is written in that wire byte order: R, G, B, pad.
@@ -74,3 +79,33 @@ def assert_pixels(test: unittest.TestCase, image, expected: list[tuple[int, int,
         got = rgb.getpixel((x, y))
         if got != want:
             test.fail(f"pixel mismatch at ({x}, {y}): got {got} want {want}")
+
+
+class WatchedVideo(WebMWriter):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.frames: list[Image.Image] = []
+        self.times: list[int] = []
+        self.closed = False
+
+    def write(self, image: Image.Image, milliseconds: int) -> None:
+        super().write(image, milliseconds)
+        self.frames.append(image)
+        self.times.append(milliseconds)
+
+    def close(self, milliseconds: int) -> None:
+        super().close(milliseconds)
+        self.closed = True
+
+
+def watch_videos(case: unittest.TestCase) -> dict[Path, WatchedVideo]:
+    videos: dict[Path, WatchedVideo] = {}
+
+    def make(path: Path, *args: Any, **kwargs: Any) -> WatchedVideo:
+        videos[path] = WatchedVideo(path, *args, **kwargs)
+        return videos[path]
+
+    patch = mock.patch("vncdotool.recorder.WebMWriter", make)
+    patch.start()
+    case.addCleanup(patch.stop)
+    return videos
