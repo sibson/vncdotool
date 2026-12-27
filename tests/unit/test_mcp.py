@@ -16,8 +16,10 @@ from mcp import Client
 from PIL import Image
 from twisted.internet.defer import Deferred, succeed
 from twisted.internet.error import ConnectionRefusedError
+from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
+from tests import webm
 from vncdotool.api import ProxyTimeoutError
 from vncdotool.client import (
     AuthenticationError,
@@ -40,8 +42,10 @@ from vncdotool.mcp import (
     describe_call,
     drop,
     error_kind,
+    main,
     parse_args,
 )
+from vncdotool.recorder import Recorder
 from vncdotool.secret import Secrets
 
 
@@ -340,6 +344,117 @@ class TestSave(unittest.TestCase):
         self.assertEqual(raised.exception.code, 2)
 
 
+class TestVideo(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        for patch in (
+            mock.patch("vncdotool.mcp.blockingCallFromThread", lambda reactor, fn, *args: fn(*args)),
+            mock.patch("vncdotool.recorder.reactor", Clock()),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.fakes = [self.fake(), self.fake()]
+        self.connected: list[Any] = []
+
+        def connect(server: str, password: str | None, factory: Any, **kwargs: Any) -> FakeClient:
+            self.connected.append(factory)
+            return self.fakes[len(self.connected) - 1]
+
+        self.session = Session(Config(workdir=str(self.root)), connect=connect)
+        self.addCleanup(self.session.close)
+
+    def fake(self) -> FakeClient:
+        fake = FakeClient()
+        fake.protocol.transport = mock.Mock()
+        fake.protocol.screen = Image.new("RGB", (256, 192), "blue")
+        return fake
+
+    def recorded(self, name: str) -> webm.Video:
+        return webm.Video.read((self.root / name).read_bytes())
+
+    def answers(self, *calls: tuple[str, dict[str, Any]]) -> list[Any]:
+        return [json.loads(answer.content[0].text) for answer in call_tools(self.session, *calls)[1:]]
+
+    def test_the_tool_is_offered_only_with_a_workdir(self) -> None:
+        with_workdir, = call_tools(self.session)
+        without, = call_tools(session_for(FakeClient()))
+        self.assertIn("video", [tool.name for tool in with_workdir.tools])
+        self.assertNotIn("video", [tool.name for tool in without.tools])
+
+    def test_it_records_from_the_call_that_starts_it_to_the_one_that_stops_it(self) -> None:
+        started, stopped = self.answers(("video", {"save": "flow/run.webm"}), ("video", {}))
+        path = str(self.root / "flow" / "run.webm")
+        self.assertEqual(started, {"saved": path})
+        self.assertEqual(stopped["saved"], path)
+        self.assertGreaterEqual(stopped["seconds"], 0)
+        video = self.recorded("flow/run.webm")
+        self.assertTrue(video.closed)
+        self.assertEqual(video.frames[0].size, (128, 96))
+        self.assertIsNone(self.fakes[0].protocol.recorder)
+
+    def test_it_waits_for_a_screen_before_it_starts(self) -> None:
+        self.fakes[0].protocol.screen = None
+        self.session.video("run.webm")
+        self.assertIn(("refreshScreen",), self.fakes[0].calls)
+
+    def test_starting_again_closes_the_first(self) -> None:
+        self.session.video("first.webm")
+        self.session.video("second.webm")
+        self.assertTrue(self.recorded("first.webm").closed)
+        self.assertFalse(self.recorded("second.webm").closed)
+
+    def test_a_reconnect_hands_the_recorder_to_the_new_connection(self) -> None:
+        self.session.video("run.webm")
+        self.fakes[0].factory.disconnected.callback(None)
+        with mock.patch("vncdotool.mcp.drop"):
+            self.session.client()
+        self.assertIsNone(self.connected[0].recorder)
+        self.assertIsInstance(self.connected[1].recorder, Recorder)
+        self.assertFalse(self.recorded("run.webm").closed)
+
+    def test_the_end_of_the_session_closes_it(self) -> None:
+        self.session.video("run.webm")
+        self.session.close()
+        self.assertTrue(self.recorded("run.webm").closed)
+
+    def test_the_server_closes_its_session_once_the_reactor_has_stopped(self) -> None:
+        order = mock.Mock()
+        with mock.patch("vncdotool.mcp.build_server"), mock.patch("vncdotool.mcp.api.shutdown", order.shutdown), \
+                mock.patch.object(Session, "close", order.close):
+            main([])
+        self.assertEqual(order.mock_calls, [mock.call.shutdown(), mock.call.close()])
+
+    def test_stopping_with_nothing_recording_is_a_usage_error(self) -> None:
+        answer, = self.answers(("video", {}))
+        self.assertEqual(answer["kind"], "USAGE")
+        self.assertEqual(self.connected, [])
+
+    def test_a_name_outside_the_workdir_or_not_webm_is_a_usage_error(self) -> None:
+        for name in ("../run.webm", "run.mp4", "run"):
+            with self.subTest(name=name), self.assertRaises(CommandParseError):
+                self.session.video(name)
+        self.assertEqual(self.connected, [])
+
+    def test_a_file_that_cannot_be_written_fails_the_call_that_starts_it(self) -> None:
+        (self.root / "run.webm").mkdir()
+        with self.assertLogs("vncdotool.recorder", "WARNING"), self.assertRaises(OSError):
+            self.session.video("run.webm")
+        with self.assertRaises(CommandParseError):
+            self.session.video(None)
+
+    def test_a_write_that_failed_midway_fails_the_call_that_stops_it(self) -> None:
+        self.session.video("run.webm")
+        recorder = self.session.recorder
+        assert recorder is not None
+        with self.assertLogs("vncdotool.recorder", "WARNING"):
+            recorder._failed(OSError(28, "No space left on device"))
+        with self.assertRaisesRegex(OSError, "No space"):
+            self.session.video(None)
+        self.assertIsNone(self.session.recorder)
+
+
 VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
     "click": ("click", {"x": 64, "y": 40}, "click 1 64 40"),
     "click_with_a_screenshot": ("click", {"x": 64, "y": 40, "screenshot": True}, "click 1 64 40 stable 0.5"),
@@ -479,7 +594,7 @@ class TestServer(unittest.TestCase):
     def test_every_tool_asks_to_be_loaded_without_a_search(self) -> None:
         listed, = call_tools(session_for(FakeClient()))
         self.assertEqual({tool.name: (tool.meta or {}).get("anthropic/alwaysLoad") for tool in listed.tools},
-                         {name: True for name in DESCRIPTIONS})
+                         {name: True for name in DESCRIPTIONS if name != "video"})
 
     def test_a_plain_screenshot_has_no_script_line(self) -> None:
         _, shot = call_tools(session_for(FakeClient()), ("screenshot", {"region": [0, 0, 4, 4]}))

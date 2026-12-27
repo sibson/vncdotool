@@ -16,6 +16,7 @@ from typing import Any, Callable, Sequence
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred
 from twisted.internet.interfaces import IReactorThreads
+from twisted.internet.threads import blockingCallFromThread
 
 from . import api
 from .client import (
@@ -31,6 +32,7 @@ from .command import (
     resolve_server,
 )
 from .cursor import CursorMode
+from .recorder import Recorder
 from .secret import Secrets
 
 try:
@@ -87,6 +89,8 @@ DESCRIPTIONS = {
     "key": "Press a key or combination count times: enter, tab, esc, f5, Page_Down, ctrl-c, ctrl+shift+t, "
            "ctrl-alt-del.",
     "stable": "Wait until the screen, or the region, has gone seconds without changing; then screenshot it.",
+    "video": "Record the screen to a video, when the user asks for one: save starts it, writing a .webm under the "
+             "server's --workdir, and a call without save stops it. The end of the session stops it too.",
     "resize": "Ask the server to make its desktop width x height, in its own pixels.",
 }
 
@@ -162,6 +166,10 @@ def drop(proxy: Any) -> None:
     IReactorThreads(reactor).callFromThread(proxy.protocol.transport.loseConnection)
 
 
+def on_reactor(fn: Callable[..., Any], *args: Any) -> None:
+    blockingCallFromThread(IReactorThreads(reactor), fn, *args)
+
+
 class SessionClient(VNCDoToolClient):
     def runCommands(self, commands: Deferred) -> Deferred:
         commands.callback(self)
@@ -174,6 +182,7 @@ class Session:
         self._connect = connect
         self.proxy: Any = None
         self.unconfirmed = False
+        self.recorder: Recorder | None = None
 
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
@@ -184,6 +193,7 @@ class Session:
             "force_caps": config.force_caps,
             "server_timeout": config.timeout or None,
             "downscale": config.downscale,
+            "recorder": self.recorder,
         })
         apply_dialect(factory, config.dialect)
         return factory
@@ -232,23 +242,23 @@ class Session:
         finally:
             client.timeout = self.proxy_timeout(0)
 
-    def save_path(self, name: str) -> Path:
+    def save_path(self, name: str, suffix: str, why: str) -> Path:
         if self.config.workdir is None:
             raise CommandParseError("save needs vncdo-mcp started with --workdir DIR")
         root = Path(self.config.workdir).resolve()
         path = (root / name).resolve()
         if path == root or not path.is_relative_to(root):
             raise CommandParseError(f"save takes a path inside --workdir {self.config.workdir}, not {name!r}")
-        if path.suffix.lower() != ".png":
-            raise CommandParseError(
-                "save writes a PNG, the only lossless format that carries the scale factor expect reads; "
-                f"name it .png, not {name!r}"
-            )
+        if path.suffix.lower() != suffix:
+            raise CommandParseError(f"save writes {why}; name it {suffix}, not {name!r}")
         return path
+
+    def png_path(self, name: str) -> Path:
+        return self.save_path(name, ".png", "a PNG, the only lossless format that carries the scale factor expect reads")
 
     def shot(self, region: list[int] | None = None, save: str | None = None) -> Reply:
         check_region(region)
-        path = None if save is None else self.save_path(save)
+        path = None if save is None else self.png_path(save)
         client = self.client()
         out = io.BytesIO()
         out.name = "screenshot.png"
@@ -348,6 +358,36 @@ class Session:
         self.wait_for_quiet(seconds, region)
         png, summary = self.shot(region)
         return png, {**summary, "vdo": vdo_line(["rstable", seconds, *region] if region else ["stable", seconds])}
+
+    def video(self, save: str | None) -> Reply:
+        if save is None:
+            return None, self.stop_video()
+        path = self.save_path(save, ".webm", "a WebM video")
+        client = self.client()
+        if client.protocol.screen is None:
+            client.refreshScreen()
+        if self.recorder is not None:
+            on_reactor(self.recorder.close)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        recorder = Recorder(path)
+        on_reactor(recorder.attach, client.protocol)
+        self.recorder = None if recorder.error else recorder
+        if recorder.error:
+            raise recorder.error
+        return None, {"saved": str(path)}
+
+    def stop_video(self) -> dict[str, Any]:
+        recorder, self.recorder = self.recorder, None
+        if recorder is None:
+            raise CommandParseError("no video is being recorded; save starts one")
+        on_reactor(recorder.close)
+        if recorder.error:
+            raise recorder.error
+        return {"saved": str(recorder.path), "seconds": round(recorder.seconds, 1)}
+
+    def close(self) -> None:
+        if self.recorder is not None:
+            self.recorder.close()
 
     def resize(self, width: int, height: int) -> Reply:
         client = self.client()
@@ -466,6 +506,11 @@ def build_server(session: Session) -> Any:
     async def resize(width: int, height: int) -> CallToolResult:
         return await call(lambda: session.resize(width, height))
 
+    if session.config.workdir is not None:
+        @tool
+        async def video(save: str | None = None) -> CallToolResult:
+            return await call(lambda: session.video(save))
+
     return server
 
 
@@ -477,8 +522,8 @@ def parse_args(argv: list[str] | None = None) -> Config:
     add_server_options(parser)
     add_session_options(parser, downscale=DEFAULT_DOWNSCALE)
     parser.add_argument("-C", "--workdir", metavar="DIR",
-                        help="let screenshot save reference images, at paths inside DIR, the directory a replay "
-                             "runs from with vncdo -C DIR; without it nothing is written")
+                        help="let screenshot save reference images and video record, at paths inside DIR, the "
+                             "directory a replay runs from with vncdo -C DIR; without it nothing is written")
     options = parser.parse_args(argv)
     secrets = declared_secrets(parser, options.secret)
     check_timeout(parser, options)
@@ -504,7 +549,9 @@ def main(argv: list[str] | None = None) -> None:
     if not HAVE_MCP:
         sys.exit("vncdo-mcp needs the MCP SDK: pip install 'vncdotool[mcp]'")
     config = parse_args(argv)
+    session = Session(config)
     try:
-        build_server(Session(config)).run("stdio")
+        build_server(session).run("stdio")
     finally:
         api.shutdown()
+        session.close()

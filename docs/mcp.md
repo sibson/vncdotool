@@ -50,7 +50,7 @@ with the same environment variables, and mean what
 | [`--dialect`](vncdo.md#-dialect) | | a KasmVNC server needs it before it answers any pointer tool |
 | [`--force-caps`](vncdo.md#-force-caps) | | |
 | [`--secret`](vncdo.md#-secret) | `VNCDOTOOL_SECRET_<NAME>` | what `type_secret` types; each value is read the first time it is typed |
-| `-C`, `--workdir` | | not `vncdo`'s: the directory `screenshot` may save into, as [Leaving a Script Behind](#leaving-a-script-behind) describes |
+| `-C`, `--workdir` | | not `vncdo`'s: the directory `screenshot` may save into, as [Leaving a Script Behind](#leaving-a-script-behind) describes, and `video` may [record into](#recording-a-video) |
 
 ## Tools
 
@@ -66,6 +66,7 @@ with the same environment variables, and mean what
 | `key` | `combo` (`enter`, `Page_Down`, `ctrl-c`, `ctrl+s`, `ctrl-alt-del`), `count=1` | `vdo`; a screenshot with `screenshot=true` |
 | `stable` | `seconds=1, region?` | screenshot, `vdo` |
 | `resize` | `width, height` | `{width, height, scale_factor}`, `vdo` |
+| `video` | `save?` | `{saved}` when it starts, `{saved, seconds}` when it stops; only with `-C` |
 
 `type_secret` types a password the launch command declared, as
 [`typesecret`](commands.md#typesecret-name) does. The agent sends the name,
@@ -145,6 +146,22 @@ negative `stable`, an argument that is missing, misspelled or of the wrong
 type, or a `type_secret` name that was not declared or whose source fails, is
 a `USAGE` error and sends nothing. The error never carries a secret's value,
 nor the names of the other secrets.
+
+## Recording a Video
+
+Ask the agent to record, and it calls `video(save="signup.webm")` to start and
+`video()` to stop. The end of the session stops it too. The video is written as
+`DIR/signup.webm`, over any file of that name, and shows what the screen did
+between the calls as well as during them. [`--video`](vncdo.md#-video) in `vncdo`
+describes the file.
+
+The tool is there only when the server was launched with `-C DIR`, and a name that is not
+a `.webm` inside `DIR` is a `USAGE` error. Starting again while recording closes the first
+video. A lost connection does not: the last frame holds until the next call connects.
+
+The agent can forget to start it, so ask at the beginning of the task. The video holds
+everything the screen showed, including a secret typed into a field that does not
+mask it.
 
 ## Leaving a Script Behind
 

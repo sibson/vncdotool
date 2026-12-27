@@ -19,6 +19,7 @@ import shlex
 import sys
 import tempfile
 from collections.abc import Callable
+from pathlib import Path
 from typing import NoReturn, cast
 from types import TracebackType
 
@@ -49,6 +50,7 @@ from .client import (
 )
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
 from .loggingproxy import VNCLoggingServerFactory
+from .recorder import Recorder
 from .replay import DEFAULT_BIND, Capture
 from .secret import SecretError, Secrets
 
@@ -1073,6 +1075,11 @@ def vncdo(argv: list[str] | None = None) -> None:
         "paths are read and written there [current directory]",
     )
     parser.add_argument(
+        "--video",
+        metavar="FILE.webm",
+        help="record the screen to FILE.webm for the whole run, everything typed where the screen shows it included",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         default=False,
@@ -1158,8 +1165,18 @@ def vncdo(argv: list[str] | None = None) -> None:
     else:
         factory.blur = options.blur
 
+    if options.video is not None:
+        if not options.video.lower().endswith(".webm"):
+            parser.error(f"--video writes WebM; name it .webm, not {options.video!r}")
+        video = Path(options.video)
+        if not video.parent.is_dir():
+            parser.error(f"--video {options.video}: no such directory")
+        factory.recorder = Recorder(video)
+
     reactor.run()
 
+    if factory.recorder is not None:
+        factory.recorder.close()
     status = ExitStatus.ERROR if factory.exit_status is None else factory.exit_status
     factory.report.emit(status)
     sys.exit(status)

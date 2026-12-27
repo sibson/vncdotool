@@ -6,6 +6,7 @@ import logging
 import os
 import socket
 import tempfile
+from pathlib import Path
 import unittest
 from struct import pack
 from unittest import mock
@@ -923,6 +924,32 @@ class TestVncdoArgvParameter(unittest.TestCase):
                 mock.patch('vncdotool.command.build_tool') as build_tool, self.assertRaises(SystemExit):
             command.vncdo(argv + ['key', 'a'])
         return build_tool.call_args.args[0]
+
+    def run_with_video(self, name, *before) -> mock.Mock:
+        with mock.patch('vncdotool.command.build_tool') as build_tool, contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit) as raised:
+            command.vncdo([*before, '--video', name, 'key', 'a'])
+        self.status = raised.exception.code
+        return build_tool.return_value
+
+    def test_video_records_to_the_file_and_closes_it_after_the_run(self, reactor, connect) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch('vncdotool.command.Recorder') as recorder:
+            reactor.run.side_effect = lambda: recorder.return_value.close.assert_not_called()
+            factory = self.run_with_video(os.path.join(tmp, 'run.webm'))
+        recorder.assert_called_once_with(Path(tmp, 'run.webm'))
+        self.assertIs(factory.recorder, recorder.return_value)
+        recorder.return_value.close.assert_called_once_with()
+
+    def test_a_video_that_is_not_webm_is_a_usage_error(self, reactor, connect) -> None:
+        self.run_with_video('run.mp4')
+        self.assertEqual(self.status, command.ExitStatus.USAGE)
+        reactor.run.assert_not_called()
+
+    def test_a_video_in_a_missing_directory_is_a_usage_error(self, reactor, connect) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.run_with_video(os.path.join(tmp, 'absent', 'run.webm'))
+        self.assertEqual(self.status, command.ExitStatus.USAGE)
+        reactor.run.assert_not_called()
 
     def test_a_vnc_url_leaves_no_password_in_the_server(self, reactor, connect) -> None:
         options = self.options_for(['-s', 'vnc://:secret@127.0.0.1:5901'], {'VNCDOTOOL_PASSWORD': 'env'})

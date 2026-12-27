@@ -32,6 +32,7 @@ from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
 from .keys import KEYMAP  # noqa: F401
 from .keys import TYPED_KEY_NAMES, Keyboard, MacKeyboard
+from .recorder import Recorder
 from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
@@ -289,6 +290,8 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
+    _pressed_at: float | None = None
+    recorder: Recorder | None = None
 
     def __init__(self) -> None:
         super().__init__()
@@ -302,6 +305,8 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
+        if self.recorder is not None:
+            self.recorder.detach(self)
         self.transport = _ClosedTransport(self.transport)
         waiting: filter[_PendingRefresh | _PendingResize] = filter(None, (self._refresh, self._resize))
         self._refresh = self._resize = None
@@ -445,6 +450,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def _setButtons(self: TClient, _: object, mask: int, down: bool) -> TClient:
         if down:
             self.buttons |= mask
+            self._pressed_at = time.monotonic()
         else:
             self.buttons &= ~mask
         self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
@@ -930,6 +936,8 @@ class VNCDoToolClient(rfb.RFBClient):
             encodings.append(JPEG_QUALITY_ENCODINGS[self.requested_jpeg_quality])
         self.setEncodings(encodings)
         self._endHandshake()
+        if self.factory.recorder is not None:
+            self.factory.recorder.attach(self)
         self.factory.clientConnectionMade(self)
 
     def bell(self) -> None:
@@ -979,6 +987,8 @@ class VNCDoToolClient(rfb.RFBClient):
         self._paintRect(x, y, width, height)
 
     def _paintRect(self, x: int, y: int, width: int, height: int) -> None:
+        if self.recorder is not None:
+            self.recorder.painting = True
         if self._refresh is not None:
             self._refresh.received.paintRect(x, y, width, height)
 
@@ -991,10 +1001,19 @@ class VNCDoToolClient(rfb.RFBClient):
         self.screen.paste(region, (x, y))
         self._paintRect(x, y, width, height)
 
+    def framebufferUpdateRequest(
+        self, x: int = 0, y: int = 0, width: int | None = None, height: int | None = None, incremental: bool = False
+    ) -> None:
+        if self.recorder is not None:
+            self.recorder.asked = True
+        super().framebufferUpdateRequest(x, y, width, height, incremental)
+
     def beginUpdate(self) -> None:
         self._saw_extended_desktop_size = False
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
+        if self.recorder is not None:
+            self.recorder.updated()
         refresh = self._refresh
         if refresh is not None:
             if not rectangles or self.screen is None:
@@ -1141,6 +1160,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
     downscale: tuple[int, int] | None = None
     apple_input_wait: float = APPLE_INPUT_WAIT_SECONDS
     server_timeout: float | None = None
+    recorder: Recorder | None = None
 
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()

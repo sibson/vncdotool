@@ -1,6 +1,6 @@
 # A video of a session
 
-Status: accepted, not built. Issue #770.
+Status: built. Issue #770.
 
 `vncdo --video FILE.webm` writes a video of the screen for the whole run. In
 `vncdo-mcp`, a `video` tool starts and stops one. It is off unless asked for.
@@ -37,15 +37,19 @@ fault that depends on the timing of updates may not reproduce with
 the WebM writing. `vncdo` makes one and sets it on its factory as `recorder`, by
 the route in ARCHITECTURE.md's Settings, and `VNCDoToolClient` starts recording to
 it when it connects. `vncdo-mcp` starts one on a connection already open, through a
-client method, and passes the running one to the factory of a reconnect. Recording is
+call onto the reactor thread, and passes the running one to the factory of a reconnect. Recording is
 a `LoopingCall`, five times a second. Each tick:
 
-1. If an update was committed since the last frame, or the pointer's ring (below)
+1. If an update painted pixels since the last frame, or the pointer's ring (below)
    moved, filled or emptied, write a frame.
 2. If no refresh is pending and no request is unanswered, ask for an
    incremental update, or a full one while there is no screen yet.
 
-Only one request of the recorder's is ever outstanding. Asking on a tick
+Nothing is written until a rectangle has painted. TigerVNC answers a full request with
+the desktop size alone, which gives the client a black screen before any pixels, and
+sends them for the incremental request after it.
+
+The recorder does not ask while a request is unanswered. Asking on a tick
 rather than on each commit also bounds a server that answers every
 incremental request at once.
 
@@ -77,7 +81,7 @@ frame, and Pillow writes WebP: the recorder saves each frame as WebP, takes the
 `VP8 ` chunk's payload and puts it in a Matroska cluster. Whammy and
 webm-writer-js do the same in JavaScript. Quality 80, method 0.
 
-The writer is about 45 lines, in this order:
+`WebMWriter` writes, in this order:
 
 | Element | |
 |---|---|
@@ -109,9 +113,9 @@ cut off mid-cluster. Firefox and Safari have not been checked.
 | `kill -9`, or a client that kills `vncdo-mcp` | every frame written so far. It plays and seeks, but a browser shows no duration until it reaches the end |
 | never connected | no file: it is created with the first frame |
 
-`Recorder.close` runs when the `video` tool stops it and from a `before shutdown`
-reactor trigger, which `vncdo`, Ctrl-C and `api.shutdown` all reach; a second call
-does nothing. A dropped connection writes a last frame, if one
+`Recorder.close` runs when the `video` tool stops it, and once the reactor has
+stopped: after `reactor.run` in `vncdo`, which Ctrl-C and SIGTERM end too, and after
+`api.shutdown` in `vncdo-mcp`. A second call does nothing. A dropped connection writes a last frame, if one
 is due, and leaves the file open: an MCP session may reconnect.
 
 If a write fails, the recording stops with one warning on stderr, and the run
@@ -222,9 +226,10 @@ Surveyed 2026-12-26.
   leaves the run alone; the `video` tool's start, stop, restart,
   refusal outside `-C`, absence without it, and carrying on after a reconnect.
 - Functional: `vncdo --video` and the `video` tool against each scene server, the
-  last frame compared with the scene through a lossy blur. This is also what shows
-  whether any server minds the extra requests; only the eval desktop has been tried.
-- By hand, before release: Firefox, Safari, and a macOS Screen Sharing server, which
+  first and last frames compared with the scenes either side of a change that no
+  command waited for, and a capture taken while recording. An interrupted and a killed
+  `vncdo`, against TigerVNC.
+- Not yet done, by hand before release: Firefox, Safari, and a macOS Screen Sharing server, which
   drops input as it starts sending the screen.
 
 `docs/vncdo.md` gets the option, `docs/mcp.md` the tool and ARCHITECTURE.md the module.
