@@ -481,7 +481,7 @@ def main():
                         "computer-use tool, the baseline; MODEL then is haiku, sonnet or opus) [%(default)s]")
     parser.add_argument("--out", type=Path,
                         default=Path(tempfile.gettempdir()) / "vncdotool-evals" / time.strftime("%Y%m%d-%H%M%S"),
-                        help="where run directories go; outside the repo, so its CLAUDE.md stays out of the agents' context")
+                        help="where run directories go; outside the repo, so its AGENTS.md stays out of the agents' context")
     parser.add_argument("--repeat", type=int, default=1, help="runs per task and condition [%(default)s]")
     parser.add_argument("--record", action="store_true",
                         help=f"append each graded run to {HISTORY.relative_to(REPO)}, the tracked record "
