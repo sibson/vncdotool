@@ -46,7 +46,10 @@ a `LoopingCall`, five times a second. Each tick:
 2. If no refresh is pending and no request is unanswered, ask for an
    incremental update, or a full one while there is no screen yet.
 
-Nothing is written until the client has a screen, which takes a painted rectangle.
+The first screen can arrive as many rectangles. Until the update holding them ends,
+nothing is written and `VNCDoToolClient.hasScreen` is false, so a click with no position,
+`stable` and `expect` wait for the rest as they do in a run without a video.
+
 TigerVNC answers every full request with the desktop size alone and sends pixels for an
 incremental one, so after an answer carrying ExtendedDesktopSize the next request is
 incremental even with no screen, as `commitUpdate` does for a refresh.

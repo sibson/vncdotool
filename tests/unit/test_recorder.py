@@ -110,6 +110,60 @@ class TestAsking(RecordsAScreen):
         self.assertEqual(self.requests(), [False])
 
 
+class TestWhileTheFirstScreenIsArriving(RecordsAScreen):
+    def setUp(self) -> None:
+        super().setUp()
+        self.recorder.attach(self.client)
+        self.client.beginUpdate()
+        self.paint_half(0)
+
+    def paint_half(self, y: int) -> None:
+        data = Image.new("RGBX", (160, 60), BLUE).tobytes()
+        self.client.updateRectangle(0, y, 160, 60, data, rfb.PixelFormat(32, 24, False, True))
+
+    def finish(self) -> None:
+        self.paint_half(60)
+        self.client.commitUpdate([(0, 0, 160, 60), (0, 60, 160, 60)])
+
+    def test_a_press_waits_to_learn_where_the_pointer_is(self) -> None:
+        pressed = self.client.mouseDown(1)
+        self.assertEqual(self.client.buttons, 0)
+        self.client.updatePointerPos(80, 60)
+        self.finish()
+        self.assertEqual(self.requests()[-1], False)
+        self.paint(BLUE)
+        self.assertTrue(pressed.called)
+        self.assertEqual((self.client.buttons, self.client.pointer), (1, (80, 60)))
+
+    def test_stable_does_not_settle_on_half_a_screen(self) -> None:
+        settled = self.client.stableScreen(0.5)
+        self.clock.advance(1)
+        self.assertFalse(settled.called)
+        self.finish()
+        self.assertEqual(self.requests()[-1], False)
+        self.paint(BLUE)
+        self.clock.advance(1)
+        self.assertTrue(settled.called)
+
+    def test_expect_does_not_match_half_a_screen(self) -> None:
+        reference = self.path.with_name("half.png")
+        Image.new("RGB", (160, 60), BLUE).save(reference)
+        matched = self.client.expectScreen(str(reference))
+        self.assertFalse(matched.called)
+        self.finish()
+        self.assertEqual(self.requests()[-1], False)
+        self.paint(BLUE)
+        self.assertTrue(matched.called)
+
+    def test_a_pointer_move_does_not_write_half_a_screen(self) -> None:
+        self.client.mouseMove(80, 30)
+        self.ticks()
+        self.assertFalse(self.path.exists())
+        self.finish()
+        self.ticks()
+        self.assertColour(self.video().frames[0], (20, 100), BLUE)
+
+
 class TestFrames(RecordsAScreen):
     def test_no_file_is_made_before_there_is_a_screen(self) -> None:
         self.recorder.attach(self.client)

@@ -107,7 +107,7 @@ class _StableWatch:
         self.timer: Any = None
 
     def start(self) -> Deferred:
-        if self.client.screen is not None:
+        if self.client.hasScreen:
             self.baseline = self.render()
             self._request(incremental=True)
             self._restart()
@@ -433,10 +433,14 @@ class VNCDoToolClient(rfb.RFBClient):
         mask = self._buttonMask(button)
         return self._waitForPointer().addCallback(self._setButtons, mask, False)
 
+    @property
+    def hasScreen(self) -> bool:
+        return self.screen is not None and (self.recorder is None or self.recorder.painted)
+
     def _waitForPointer(self) -> Deferred:
         if (
             self._moved_at is not None or
-            self.screen is not None or
+            self.hasScreen or
             self.factory.cursor is CursorMode.SERVER
         ):
             return succeed(self)
@@ -743,7 +747,7 @@ class VNCDoToolClient(rfb.RFBClient):
         self, data: object, region: tuple[int, int, int, int], fuzz: int, blur: int, scale_factor: Fraction = Fraction(1)
     ) -> Deferred | VNCDoToolClient:
         incremental = False
-        if self.screen:
+        if self.hasScreen:
             incremental = True
             if imagematch.matches(self._renderDownscaled(region, scale_factor), self.expected_image, fuzz, blur):
                 return self

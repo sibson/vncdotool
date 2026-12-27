@@ -156,6 +156,7 @@ class Recorder:
         self._changed = False
         self.asked = False
         self.painting = False
+        self.painted = False
         self._client: VNCDoToolClient | None = None
         self._ring: Ring | None = None
         self._writer: WebMWriter | None = None
@@ -170,7 +171,7 @@ class Recorder:
         self._detach()
         self._client = client
         client.recorder = self
-        self._changed = client.screen is not None
+        self._changed = self.painted = client.screen is not None
         self.painting = False
         self.asked = False
         self._ticking.start(FRAME_INTERVAL)
@@ -182,7 +183,7 @@ class Recorder:
     def updated(self) -> None:
         self.asked = False
         if self.painting:
-            self._changed = True
+            self._changed = self.painted = True
         self.painting = False
 
     def _detach(self) -> None:
@@ -224,7 +225,7 @@ class Recorder:
             )
 
     def _write_if_changed(self, client: VNCDoToolClient) -> None:
-        if self._closed or client.screen is None:
+        if self._closed or not self.painted or client.screen is None:
             return
         ring = self._ring_on(client)
         if not self._changed and ring == self._ring:
