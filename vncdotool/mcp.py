@@ -109,7 +109,7 @@ def open_private(path: str, flags: int) -> int:
 class SessionLog:
     def __init__(self, path: str) -> None:
         self.path = path
-        self.calls = 0
+        self.seqno = 0
         self.file = open(path, "ab", buffering=0, opener=open_private)
 
     def connected(self, server: str, proxy: Any) -> None:
@@ -123,24 +123,25 @@ class SessionLog:
     async def __call__(self, ctx: Any, call_next: Callable[[Any], Any]) -> Any:
         if ctx.method != "tools/call":
             return await call_next(ctx)
-        self.calls += 1
-        seqno, arrived, started = self.calls, timestamp(), time.monotonic()
+        self.seqno += 1
         params = ctx.params or {}
-        ok, result = False, None
+        entry = {
+            "time": timestamp(),
+            "seqno": self.seqno,
+            "tool": params.get("name"),
+            "arguments": params.get("arguments") or {},
+            "ok": False,
+            "result": None,
+        }
+        started = time.monotonic()
         try:
             reply = await call_next(ctx)
-            ok, result = not reply.get("isError"), json.loads(reply["content"][-1]["text"])
+            entry["ok"] = not reply.get("isError")
+            entry["result"] = json.loads(reply["content"][-1]["text"])
             return reply
         finally:
-            self.write({
-                "time": arrived,
-                "duration_ms": round((time.monotonic() - started) * 1000),
-                "seqno": seqno,
-                "tool": params.get("name"),
-                "arguments": params.get("arguments") or {},
-                "ok": ok,
-                "result": result,
-            })
+            entry["duration_ms"] = round((time.monotonic() - started) * 1000)
+            self.write(entry)
 
     def write(self, entry: dict[str, Any]) -> None:
         try:
@@ -426,8 +427,9 @@ class Server(MCPServer):
     """Answers every failed call with one JSON error, and refuses arguments the SDK would drop."""
 
     def __init__(self, session: Session) -> None:
-        log = session.config.session_log
-        super().__init__("vncdotool", instructions=INSTRUCTIONS, middleware=None if log is None else [log])
+        super().__init__("vncdotool", instructions=INSTRUCTIONS)
+        if session.config.session_log is not None:
+            self.middleware.append(session.config.session_log)
         self.address = session.config.server
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:

@@ -192,20 +192,20 @@ claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver -
 
 ```json
 {"time": "2026-12-26T21:14:02.310Z", "connected": {"server": "127.0.0.1:5901", "width": 1920, "height": 1080, "scale_factor": 1.0}}
-{"time": "2026-12-26T21:14:02.118Z", "duration_ms": 410, "seqno": 1, "tool": "screenshot", "arguments": {}, "ok": true, "result": {"width": 1920, "height": 1080, "scale_factor": 1.0}}
-{"time": "2026-12-26T21:14:09.502Z", "duration_ms": 620, "seqno": 2, "tool": "click", "arguments": {"x": 640, "y": 400, "stable": 0.5}, "ok": true, "result": {"stable": true, "vdo": "click 1 640 400 stable 0.5"}}
-{"time": "2026-12-26T21:14:12.040Z", "duration_ms": 60, "seqno": 3, "tool": "type", "arguments": {"text": "report"}, "ok": true, "result": {"vdo": "type report"}}
-{"time": "2026-12-26T21:14:15.771Z", "duration_ms": 0, "seqno": 4, "tool": "click", "arguments": {"x": 640, "z": 400}, "ok": false, "result": {"kind": "USAGE", "message": "click has no argument z; it takes x, y, button, count, screenshot, stable", "command": "click(x=640, z=400)"}}
+{"time": "2026-12-26T21:14:02.118Z", "seqno": 1, "tool": "screenshot", "arguments": {}, "ok": true, "result": {"width": 1920, "height": 1080, "scale_factor": 1.0}, "duration_ms": 410}
+{"time": "2026-12-26T21:14:09.502Z", "seqno": 2, "tool": "click", "arguments": {"x": 640, "y": 400, "stable": 0.5}, "ok": true, "result": {"stable": true, "vdo": "click 1 640 400 stable 0.5"}, "duration_ms": 620}
+{"time": "2026-12-26T21:14:12.040Z", "seqno": 3, "tool": "type", "arguments": {"text": "report"}, "ok": true, "result": {"vdo": "type report"}, "duration_ms": 60}
+{"time": "2026-12-26T21:14:15.771Z", "seqno": 4, "tool": "click", "arguments": {"x": 640, "z": 400}, "ok": false, "result": {"kind": "USAGE", "message": "click has no argument z; it takes x, y, button, count, screenshot, stable", "command": "click(x=640, z=400)"}, "duration_ms": 0}
 ```
 
 | Field | |
 |---|---|
 | `time` | when the call arrived, UTC, to the millisecond |
-| `duration_ms` | milliseconds from then until its answer |
 | `seqno` | the order calls arrived in, from 1 in each process |
 | `tool`, `arguments` | as the agent sent them |
 | `ok` | `true` if the call worked, `false` if it failed or was cancelled |
 | `result` | the JSON the tool answered with, never the image. A failed call's is the object [Errors](#errors) describes. `null` when the client cancelled the call or closed the session before the answer; the action may still have been sent. Also `null` when the request itself was malformed, which sends nothing |
+| `duration_ms` | milliseconds from `time` until its answer |
 
 A `connected` line is written each time a connection opens, with the desktop's
 size in its own pixels. A second one is a reconnect, if `seqno` carries on
