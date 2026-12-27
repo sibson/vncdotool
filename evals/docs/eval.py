@@ -114,15 +114,16 @@ class Eval:
             doc.write_text(self.git("show", f"{self.t['doc_rev']}:{self.t['doc_path']}"))
             if self.t["pointer_marker"] not in text:
                 guide.write_text(text + self.t["pointer"])
+        pointers = [name] if cond[0] == "B" and doc.exists() else []
+        for file in [*pointers, *self.t.get("drop_paragraphs", [])]:
+            if (path / file).exists():
+                paragraphs = (path / file).read_text().split("\n\n")
+                kept = [x for x in paragraphs if doc.name not in x]
+                assert file != name or kept != paragraphs, f"{file} at {rev} has no pointer to {doc.name}"
+                (path / file).write_text("\n\n".join(kept))
         if cond[0] == "B":
             if doc.exists():
                 doc.unlink()
-                for file in [name, *self.t.get("drop_paragraphs", [])]:
-                    if (path / file).exists():
-                        paragraphs = (path / file).read_text().split("\n\n")
-                        kept = [x for x in paragraphs if doc.name not in x]
-                        assert file != name or kept != paragraphs, f"{file} at {rev} has no pointer to {doc.name}"
-                        (path / file).write_text("\n\n".join(kept))
                 for file, old, new in self.t["mentions"]:
                     text = (path / file).read_text()
                     assert old in text, f"{file} at {rev} does not hold {old!r}"
