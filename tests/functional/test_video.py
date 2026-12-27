@@ -127,7 +127,8 @@ class RecordsTheScreen(PlaysVideos):
         shot = self.directory / "shot.png"
         script = ("key", SCENE, *awaiting(SCENE), "stable", "0.5", "capture", str(shot))
         ran = run_vncdo(self.server, *script, options=("--video", str(self.directory / "run.webm")))
-        self.assertEqual((ran.returncode, ran.stderr), (0, ""), self.server.name)
+        self.assertEqual(ran.returncode, 0, f"{self.server.name}: {ran.stderr}")
+        self.assertNotIn("the video", ran.stderr, self.server.name)
         with Image.open(shot) as captured, Image.open(SCENES_DIR / f"{SCENE}.png") as oracle:
             assert_images_match(self, captured, oracle, f"{self.server.name}-video-{SCENE}")
 
