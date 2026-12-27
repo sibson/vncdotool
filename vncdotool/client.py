@@ -107,7 +107,7 @@ class _StableWatch:
         self.timer: Any = None
 
     def start(self) -> Deferred:
-        if self.client.screenValid:
+        if self.client.screen_valid:
             self.baseline = self.render()
             self._request(incremental=True)
             self._restart()
@@ -280,10 +280,9 @@ class VNCDoToolClient(rfb.RFBClient):
     screens: tuple[rfb.Screen, ...] = ()
     _resize: _PendingResize | None = None
     _saw_extended_desktop_size: bool = False
-    screenValid: bool = False
-    _firstScreen: _FullScreenReceived | None = None
-    screenUpdates: int = 0
-    updateRequested: bool = False
+    screen_valid: bool = False
+    screen_updates: int = 0
+    update_requested: bool = False
     _keyboard = Keyboard()
 
     SPECIAL_KEYS_US = '~!@#$%^&*()_+{}|:"<>?'
@@ -439,7 +438,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def _waitForPointer(self) -> Deferred:
         if (
             self._moved_at is not None or
-            self.screenValid or
+            self.screen_valid or
             self.factory.cursor is CursorMode.SERVER
         ):
             return succeed(self)
@@ -746,7 +745,7 @@ class VNCDoToolClient(rfb.RFBClient):
         self, data: object, region: tuple[int, int, int, int], fuzz: int, blur: int, scale_factor: Fraction = Fraction(1)
     ) -> Deferred | VNCDoToolClient:
         incremental = False
-        if self.screenValid:
+        if self.screen_valid:
             incremental = True
             if imagematch.matches(self._renderDownscaled(region, scale_factor), self.expected_image, fuzz, blur):
                 return self
@@ -990,10 +989,6 @@ class VNCDoToolClient(rfb.RFBClient):
         return resized
 
     def _paintRect(self, x: int, y: int, width: int, height: int) -> None:
-        if not self.screenValid:
-            if self._firstScreen is None:
-                self._firstScreen = _FullScreenReceived.awaiting(self.width, self.height)
-            self._firstScreen.paintRect(x, y, width, height)
         if self._refresh is not None:
             self._refresh.received.paintRect(x, y, width, height)
 
@@ -1009,19 +1004,16 @@ class VNCDoToolClient(rfb.RFBClient):
     def framebufferUpdateRequest(
         self, x: int = 0, y: int = 0, width: int | None = None, height: int | None = None, incremental: bool = False
     ) -> None:
-        self.updateRequested = True
+        self.update_requested = True
         super().framebufferUpdateRequest(x, y, width, height, incremental)
 
     def beginUpdate(self) -> None:
         self._saw_extended_desktop_size = False
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
-        self.updateRequested = False
+        self.update_requested = False
         if rectangles and self.screen is not None:
-            self.screenUpdates += 1
-        if self._firstScreen is not None and self._firstScreen.complete:
-            self.screenValid = True
-            self._firstScreen = None
+            self.screen_updates += 1
         refresh = self._refresh
         if refresh is not None:
             if not rectangles or self.screen is None:
@@ -1037,7 +1029,7 @@ class VNCDoToolClient(rfb.RFBClient):
                     return
                 log.warning("%s", refresh.received)
             if refresh.received.pending:
-                self.screenValid = True
+                self.screen_valid = True
             self._refresh = None
             refresh.deferred.callback(self)
 
@@ -1073,7 +1065,6 @@ class VNCDoToolClient(rfb.RFBClient):
         if self.screen is not None:
             self.screen = self._screenResizedTo((width, height))
         self.width, self.height = width, height
-        self._firstScreen = None
         if self._refresh is not None and self._refresh.received.pending:
             self._refresh.received = _FullScreenReceived.awaiting(width, height)
 

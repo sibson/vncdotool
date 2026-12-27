@@ -55,7 +55,7 @@ class RecordsAScreen(unittest.TestCase):
     def paint(self, colour: tuple[int, int, int], client: VNCDoToolClient | None = None) -> None:
         client = client or self.client
         size = client.width, client.height
-        if not client.screenValid and client._refresh is None:
+        if not client.screen_valid and client._refresh is None:
             client.refreshScreen()
         client.beginUpdate()
         client.updateRectangle(
@@ -193,7 +193,7 @@ class TestAFirstScreenInSeveralUpdates(RecordsAScreen):
 
     def test_the_first_frame_waits_for_the_rest(self) -> None:
         self.ticks(3)
-        self.assertFalse(self.client.screenValid)
+        self.assertFalse(self.client.screen_valid)
         self.assertFalse(self.path.exists())
         self.update_half(60)
         self.ticks()
@@ -202,13 +202,13 @@ class TestAFirstScreenInSeveralUpdates(RecordsAScreen):
     def test_a_desktop_that_grows_has_to_arrive_at_its_new_size(self) -> None:
         self.client.updateDesktopSize(160, 180)
         self.update_half(60)
-        self.assertFalse(self.client.screenValid)
+        self.assertFalse(self.client.screen_valid)
 
     def test_an_incremental_refresh_does_not_stand_in_for_the_rest(self) -> None:
         self.client.refreshScreen(incremental=True)
         self.update_half(0)
         self.update_half(0)
-        self.assertFalse(self.client.screenValid)
+        self.assertFalse(self.client.screen_valid)
         self.ticks()
         self.assertEqual(self.requests()[-1], False)
 

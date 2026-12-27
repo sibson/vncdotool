@@ -87,18 +87,18 @@ class Recorder:
             self._detach()
         elif client._refresh is not None:
             return
-        elif not client.screenValid:
+        elif not client.screen_valid:
             client.refreshScreen().addErrback(lambda _: None)
-        elif not client.updateRequested:
+        elif not client.update_requested:
             client.framebufferUpdateRequest(incremental=True)
 
     def _write_if_changed(self, client: VNCDoToolClient) -> None:
-        if self._closed or not client.screenValid:
+        if self._closed or not client.screen_valid:
             return
         ring = self._ring_on(client)
-        if client.screenUpdates == self._updates_seen and ring == self._ring:
+        if client.screen_updates == self._updates_seen and ring == self._ring:
             return
-        self._updates_seen, self._ring = client.screenUpdates, ring
+        self._updates_seen, self._ring = client.screen_updates, ring
         try:
             self._write(client._renderDownscaled(None, client.scale_factor), ring)
         except Exception as exc:
