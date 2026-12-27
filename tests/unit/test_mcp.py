@@ -590,6 +590,14 @@ class TestServer(unittest.TestCase):
         self.assertNotIn("hunter2", misnamed.content[0].text)
         self.assertEqual(fake.calls, [])
 
+    def test_an_unknown_tool_is_a_usage_error(self) -> None:
+        _, result = call_tools(session_for(FakeClient()), ("tap", {"x": 1}))
+        self.assertTrue(result.is_error)
+        self.assertEqual(
+            json.loads(result.content[0].text),
+            {"kind": "USAGE", "message": "Unknown tool: tap", "command": "tap(x=1)"},
+        )
+
     def test_an_unknown_argument_is_a_usage_error_and_sends_nothing(self) -> None:
         fake = FakeClient()
         _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1, "settle": 2}))

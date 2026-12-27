@@ -417,9 +417,6 @@ class Server(MCPServer):
             else:
                 outcome = {"result": answer}
             return reply
-        except ToolError as exc:
-            outcome = {"error": {"kind": ExitStatus.USAGE.name, "message": str(exc)}}
-            raise
         finally:
             self.log.write({"time": arrived, "seconds": round(time.monotonic() - started, 3), **call, **outcome})
 
@@ -435,7 +432,7 @@ class Server(MCPServer):
         except ToolError as exc:
             cause = exc.__cause__
             if cause is None:
-                raise
+                return failure(ExitStatus.USAGE, str(exc), name, arguments)
             if isinstance(cause, ValidationError):
                 message = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in cause.errors())
                 return failure(ExitStatus.USAGE, message, name, arguments)

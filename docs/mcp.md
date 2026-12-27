@@ -142,7 +142,7 @@ The server never prompts, since stdin carries MCP. A server that asks for
 a credential the configuration lacks, such as the username macOS Screen
 Sharing wants, fails the call with `AUTHENTICATION_FAILED`. A point off
 the screen, a button other than 1-3, a `click` `count` other than 1-3, a
-negative `stable`, an argument that is missing, misspelled or of the wrong
+negative `stable`, a tool that does not exist, an argument that is missing, misspelled or of the wrong
 type, or a `type_secret` name that was not declared or whose source fails, is
 a `USAGE` error and sends nothing. The error never carries a secret's value,
 nor the names of the other secrets.

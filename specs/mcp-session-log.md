@@ -68,7 +68,7 @@ is written because a user asked for a record.
 `Server.call_tool` is the one method every call passes: the unknown-argument
 check, the SDK's validation, an unknown tool and the tool itself all run inside
 it. It wraps `Server.answer`, which does that work, and writes the line in a `finally`,
-so a call that raises or is cancelled is logged too. `result` is the reply's text
+so a cancelled call is logged too. `result` is the reply's text
 parsed back from JSON, so a field added to a tool's answer reaches the log with no
 further change.
 
