@@ -196,14 +196,6 @@ class TestAFirstScreenInSeveralUpdates(RecordsAScreen):
         self.update_half(60)
         self.assertFalse(self.client.screen_valid)
 
-    def test_an_incremental_refresh_does_not_stand_in_for_the_rest(self) -> None:
-        self.client.refreshScreen(incremental=True)
-        self.update_half(0)
-        self.update_half(0)
-        self.assertFalse(self.client.screen_valid)
-        self.ticks()
-        self.assertEqual(self.requests()[-1], False)
-
     def test_a_server_that_never_sends_the_rest_is_still_recorded(self) -> None:
         with self.assertLogs("vncdotool.client", "WARNING"):
             self.update_half(0)

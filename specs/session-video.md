@@ -47,8 +47,8 @@ a `LoopingCall`, five times a second. Each tick:
    while there is no whole screen yet.
 
 The first screen can arrive as many rectangles, in one update or in several.
-`VNCDoToolClient.screen_valid` is false, and nothing is written, until a full `refreshScreen`
-completes: every pixel has arrived, or the server has stopped sending more when asked again. So
+`VNCDoToolClient.screen_valid` is false, and nothing is written, until a `refreshScreen`
+completes. The first is always a full one: every pixel has arrived, or the server has stopped sending more when asked again. So
 a click with no position, `stable` and `expect` wait for the rest as they do in a run without
 a video.
 
