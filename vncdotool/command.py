@@ -648,10 +648,11 @@ def add_server_options(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def resolve_credentials(parser: argparse.ArgumentParser, options: argparse.Namespace) -> None:
-    """Move the credentials in a vnc:// --server into the options that carry them."""
+def resolve_server(parser: argparse.ArgumentParser, options: argparse.Namespace) -> None:
+    """Parse --server, moving the credentials in a vnc:// URL into the options that carry them."""
     try:
         options.server, username, password = split_vnc_url(options.server)
+        options.address_family, options.host, options.port = parse_server(options.server)
     except ValueError as exc:
         parser.error(str(exc))
     if options.username is None:
@@ -878,11 +879,7 @@ def vnclog() -> None:
 
     setup_logging(options)
 
-    resolve_credentials(parser, options)
-    try:
-        options.address_family, options.host, options.port = parse_server(options.server)
-    except ValueError as exc:
-        parser.error(str(exc))
+    resolve_server(parser, options)
 
     output = ""
     # The error names only --one-shot; --capture-raw implies it.
@@ -1096,11 +1093,7 @@ def vncdo(argv: list[str] | None = None) -> None:
         parser.error("no command provided")
 
     setup_logging(options)
-    resolve_credentials(parser, options)
-    try:
-        options.address_family, options.host, options.port = parse_server(options.server)
-    except ValueError as exc:
-        parser.error(str(exc))
+    resolve_server(parser, options)
 
     check_timeout(parser, options)
     if options.quirk_apple_input_wait < 0:
