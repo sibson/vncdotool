@@ -32,7 +32,6 @@ from vncdotool.client import (
     ProtocolError,
     RegionError,
     ScaleError,
-    UNPAINTED,
     VMWareClient,
     VNCDoToolClient,
     VNCDoToolFactory,
@@ -658,7 +657,7 @@ class TestVNCDoToolClient(TestCase):
         assert client.screen is not None
         assert client.screen.size == (300, 200)
         assert client.screen.getpixel((50, 30)) == color
-        assert client.screen.getpixel((0, 0)) == UNPAINTED
+        assert client.screen.getpixel((0, 0)) == (0, 135, 0)
 
     def test_commitUpdate(self) -> None:
         rects = mock.Mock()
@@ -1847,7 +1846,7 @@ class TestWaitTimeout(ClockedClient):
 
     @mock.patch("vncdotool.client.Image.open")
     def test_an_expect_does_not_match_a_screen_nothing_painted(self, image_open) -> None:
-        image_open.return_value = Image.new("RGB", (4, 4), UNPAINTED)
+        image_open.return_value = Image.new("RGB", (4, 4), (0, 135, 0))
         self.client.screen = None
         self.client.updateDesktopSize(4, 4)
 

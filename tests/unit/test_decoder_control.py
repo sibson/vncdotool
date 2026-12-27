@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import unittest
 
-from vncdotool.client import UNPAINTED
 from vncdotool.const import Encoding
 
 from tests.unit.utils import (
@@ -30,7 +29,7 @@ class TestDesktopSize(unittest.TestCase):
         self.assertEqual(self.client.screen.size, (8, 6))
         self.assertEqual(self.client.rectanglePos, [(0, 0, 4, 4)])
         self.assertEqual(self.client.screen.getpixel((3, 3)), (1, 2, 3))
-        self.assertEqual(self.client.screen.getpixel((7, 5)), UNPAINTED)
+        self.assertEqual(self.client.screen.getpixel((7, 5)), (0, 135, 0))
 
     def test_a_desktop_size_before_any_pixels_leaves_no_screen(self) -> None:
         handshake(self.client, 4, 4)
@@ -48,7 +47,7 @@ class TestDesktopSize(unittest.TestCase):
 
         self.assertEqual(self.client.screen.size, (8, 6))
         self.assertEqual(self.client.screen.getpixel((0, 0)), (1, 2, 3))
-        self.assertEqual(self.client.screen.getpixel((7, 5)), UNPAINTED)
+        self.assertEqual(self.client.screen.getpixel((7, 5)), (0, 135, 0))
 
     def test_pixels_past_the_announced_size_grow_the_screen(self) -> None:
         for already_painted in (False, True):
@@ -62,7 +61,7 @@ class TestDesktopSize(unittest.TestCase):
 
                 self.assertEqual(client.screen.size, (6, 4))
                 self.assertEqual(client.screen.getpixel((5, 0)), (1, 2, 3))
-                self.assertEqual(client.screen.getpixel((5, 3)), UNPAINTED)
+                self.assertEqual(client.screen.getpixel((5, 3)), (0, 135, 0))
 
 
 class TestExtendedDesktopSize(unittest.TestCase):
