@@ -206,6 +206,9 @@ class TestHideLogins(unittest.TestCase):
     def test_an_address_missing_its_first_letter_loses_its_login(self) -> None:
         assert hide_logins("invalid float value: 's://al:pw@h'") == "invalid float value: 's://<redacted>@h'"
 
+    def test_an_address_read_as_the_verbose_option_loses_its_login(self) -> None:
+        assert hide_logins("unrecognized arguments: -nc://al:pw@h") == "unrecognized arguments: -nc://<redacted>@h"
+
     def test_other_urls_are_unchanged(self) -> None:
         message = "me@example.com what? http://al:pw@h/a?b"
         assert hide_logins(message) == message

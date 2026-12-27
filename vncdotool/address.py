@@ -14,8 +14,8 @@ VNC_URL_FORM = (
     "and any special character in USER or PASSWORD percent-encoded"
 )
 
-URL_LOGIN = re.compile(r"((?:vnc|w?ss?)://)(?!\[USER\])\S*@", re.IGNORECASE)
-URL_QUERY = re.compile(r"((?:vnc|w?ss?)://[^\s?]*)\?\S*[\w>]", re.IGNORECASE)
+URL_LOGIN = re.compile(r"((?:v?nc|w?ss?)://)(?!\[USER\])\S*@", re.IGNORECASE)
+URL_QUERY = re.compile(r"((?:v?nc|w?ss?)://[^\s?]*)\?\S*[\w>]", re.IGNORECASE)
 
 
 def hide_logins(message: str) -> str:
