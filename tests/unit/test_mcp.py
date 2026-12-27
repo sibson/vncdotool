@@ -913,6 +913,27 @@ class TestSessionLog(unittest.TestCase):
         self.assertIsNone(logged["result"])
         self.assertIs(logged["ok"], False)
 
+    def test_overlapping_calls_keep_the_number_they_arrived_with(self) -> None:
+        started, release = threading.Event(), threading.Event()
+        fake = FakeClient()
+
+        def wait(seconds: float) -> None:
+            started.set()
+            release.wait(10)
+
+        fake.stableScreen = wait  # type: ignore[method-assign]
+
+        async def run() -> None:
+            async with Client(build_server(self.session(fake))) as client:
+                slow = asyncio.create_task(client.call_tool("click", {"x": 1, "y": 1, "stable": 1}))
+                await asyncio.to_thread(started.wait, 10)
+                await client.call_tool("click", {"x": 1, "z": 2})
+                release.set()
+                await slow
+
+        asyncio.run(run())
+        self.assertEqual([(line["seqno"], line["ok"]) for line in self.calls()], [(2, False), (1, True)])
+
     def test_a_second_session_adds_to_the_file(self) -> None:
         for _ in range(2):
             call_tools(self.session(FakeClient()), ("key", {"combo": "a"}))
