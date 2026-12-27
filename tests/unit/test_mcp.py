@@ -365,6 +365,7 @@ class TestVideo(unittest.TestCase):
 
         def connect(server: str, password: str | None, factory: Any, **kwargs: Any) -> FakeClient:
             self.connected.append(factory)
+            self.connect_timeout = kwargs["timeout"]
             return self.fakes[len(self.connected) - 1]
 
         self.session = Session(Config(workdir=str(self.root)), connect=connect)
@@ -427,7 +428,8 @@ class TestVideo(unittest.TestCase):
             self.session.client()
         self.assertIsNone(self.connected[0].recorder)
         self.assertIsInstance(self.connected[1].recorder, Recorder)
-        self.assertEqual(self.fakes[1].timeout, self.session.proxy_timeout(0))
+        self.assertEqual(self.connect_timeout, 60 + 60 + PROXY_MARGIN)
+        self.assertEqual(self.fakes[1].timeout, 60 + PROXY_MARGIN)
         self.assertFalse(self.recorded("run.webm").closed)
 
     def test_the_end_of_the_session_closes_it(self) -> None:
