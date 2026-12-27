@@ -126,7 +126,8 @@ class Eval:
                 self.drop_paragraphs(path / file, doc.name)
         if cond[0] == "B":
             if doc.exists():
-                assert self.drop_paragraphs(guide, doc.name) == 1, f"{name} at {rev}: not one pointer to {doc.name}"
+                dropped = self.drop_paragraphs(guide, doc.name)
+                assert dropped == 1, f"{name} at {rev}: not one pointer to {doc.name}"
                 doc.unlink()
                 for file, old, new in self.t["mentions"]:
                     text = (path / file).read_text()
