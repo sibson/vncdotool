@@ -46,10 +46,8 @@ jobs:
       # a --counts flag, and a change to the harness cannot read as a change
       # to the decode path.
       - name: Count the base with the same harness
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git checkout "$BASE_SHA" -- vncdotool/
+          git checkout HEAD^1 -- vncdotool/
           uv run python -m tests.goldens.benchmark --counts > base.json
           git checkout HEAD -- vncdotool/
 
