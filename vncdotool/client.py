@@ -38,7 +38,6 @@ from .security import SecurityError
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
 TFile = Union[str, Path, IO[bytes]]
 SCALE_FACTOR_STAMP = "vncdotool-scale-factor="
-UNPAINTED = (0, 135, 0)
 
 log = logging.getLogger(__name__)
 
@@ -967,24 +966,23 @@ class VNCDoToolClient(rfb.RFBClient):
         update = Image.frombytes(
             "RGB", size, data, "raw", self._rawModeFor(pixel_format)
         )
-        if not self.screen:
-            self.screen = Image.new("RGB", (self.width, self.height), UNPAINTED)
         # track upward screen resizes, often occurs during os boot of VMs
         # When the screen is sent in chunks (as observed on VMWare ESXi), the canvas
         # needs to be resized to fit all existing contents and the update.
-        if self.screen.size[0] < (x + width) or self.screen.size[1] < (y + height):
-            new_size = (
-                max(x + width, self.screen.size[0]),
-                max(y + height, self.screen.size[1]),
-            )
-            new_screen = Image.new("RGB", new_size, UNPAINTED)
-            new_screen.paste(self.screen, (0, 0))
-            new_screen.paste(update, (x, y))
-            self.screen = new_screen
-        else:
-            self.screen.paste(update, (x, y))
+        old_width, old_height = self.screen.size if self.screen else (self.width, self.height)
+        new_size = (max(x + width, old_width), max(y + height, old_height))
+        if self.screen is None or self.screen.size != new_size:
+            self.screen = self._screenResizedTo(new_size)
+        self.screen.paste(update, (x, y))
 
         self._paintRect(x, y, width, height)
+
+    def _screenResizedTo(self, size: tuple[int, int]) -> Image.Image:
+        unpainted = "#008700"
+        resized = Image.new("RGB", size, unpainted)
+        if self.screen is not None:
+            resized.paste(self.screen, (0, 0))
+        return resized
 
     def _paintRect(self, x: int, y: int, width: int, height: int) -> None:
         if self.recorder is not None:
@@ -1061,9 +1059,7 @@ class VNCDoToolClient(rfb.RFBClient):
         ):
             raise ValueError((width, height))
         if self.screen is not None:
-            new_screen = Image.new("RGB", (width, height), UNPAINTED)
-            new_screen.paste(self.screen, (0, 0))
-            self.screen = new_screen
+            self.screen = self._screenResizedTo((width, height))
         self.width, self.height = width, height
         if self._refresh is not None and self._refresh.received.pending:
             self._refresh.received = _FullScreenReceived.awaiting(width, height)

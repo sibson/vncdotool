@@ -32,7 +32,6 @@ from vncdotool.client import (
     ProtocolError,
     RegionError,
     ScaleError,
-    UNPAINTED,
     VMWareClient,
     VNCDoToolClient,
     VNCDoToolFactory,
@@ -658,7 +657,7 @@ class TestVNCDoToolClient(TestCase):
         assert client.screen is not None
         assert client.screen.size == (300, 200)
         assert client.screen.getpixel((50, 30)) == color
-        assert client.screen.getpixel((0, 0)) == UNPAINTED
+        assert client.screen.getpixel((0, 0)) == (0, 135, 0)
 
     def test_commitUpdate(self) -> None:
         rects = mock.Mock()
@@ -1649,23 +1648,14 @@ class TestStableScreen(ClockedClient):
 
         self.client.framebufferUpdateRequest.assert_called_once_with(incremental=True)
 
-    def test_asks_for_a_whole_screen_when_it_has_no_baseline(self) -> None:
+    def test_asks_for_a_whole_screen_when_it_has_only_a_desktop_size(self) -> None:
         self.client.screen = None
+        self.client.updateDesktopSize(4, 4)
 
         self.waitStable(1.0, 0)
 
         self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
         assert not self.clock.getDelayedCalls()
-
-    def test_a_desktop_size_is_not_a_baseline(self) -> None:
-        self.client.screen = None
-        self.client.updateDesktopSize(4, 4)
-
-        settled = self.waitStable(1.0, 0)
-        self.clock.advance(1.1)
-
-        assert settled == []
-        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
 
     def test_starts_the_window_once_a_first_frame_arrives(self) -> None:
         self.client.screen = None
@@ -1847,7 +1837,7 @@ class TestWaitTimeout(ClockedClient):
 
     @mock.patch("vncdotool.client.Image.open")
     def test_an_expect_does_not_match_a_screen_nothing_painted(self, image_open) -> None:
-        image_open.return_value = Image.new("RGB", (4, 4), UNPAINTED)
+        image_open.return_value = Image.new("RGB", (4, 4), (0, 135, 0))
         self.client.screen = None
         self.client.updateDesktopSize(4, 4)
 
