@@ -91,6 +91,7 @@ include = [
 
 [tool.ruff]
 line-length = 100
+force-exclude = true
 
 [tool.ruff.lint]
 select = ["E", "F", "W"]
