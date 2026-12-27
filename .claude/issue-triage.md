@@ -23,9 +23,13 @@ straight into `RFBClient`.
 
 ## Release
 
-Blockers: issues labelled `release-blocker`.
+Blockers: issues in milestone `2.1.0`, or labelled `release-blocker`.
 due_months: 3
 overdue_months: 6
+
+The `2.x` milestone holds what is wanted but not in the next release. An item
+in neither has not been decided. The maintainer decides, and the decision is
+recorded by setting the milestone on the issue or pull request.
 
 ## Step 1: versions to pull out
 

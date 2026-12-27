@@ -153,6 +153,8 @@ From an up-to-date, clean `main`:
    squash it: the first commit is the one that gets tagged.
 1. `make release-tag` after that merge. It tags the release commit, and the
    tag makes `publish.yml` upload to PyPI and create the GitHub release.
+1. Close the release's milestone, open one for the next version, and name it on
+   the `Blockers:` line of `.claude/issue-triage.md`.
 1. blog post/twitter
 
 Between releases `main` carries `X.Y.Z.dev0`, where `X.Y.Z` is the lowest
