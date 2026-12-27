@@ -877,6 +877,16 @@ class TestBuildTool(unittest.TestCase):
 
         assert raised.exception.code == command.ExitStatus.USAGE
 
+    def test_a_server_address_given_as_a_command_hides_its_login(self, reactor, connect) -> None:
+        with contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit):
+            command.build_tool(self.options, ['vnc://al:hunter2@h', 'capture', 'a.png'])
+        assert stderr.getvalue() == 'unknown cmd "vnc://<redacted>@h"\n'
+
+    def test_a_server_address_given_to_a_command_hides_its_login(self, reactor, connect) -> None:
+        with contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit):
+            command.build_tool(self.options, ['pause', 'vnc://al:hunter2@h'])
+        assert "could not convert string to float: 'vnc://<redacted>@h'" in stderr.getvalue()
+
 
 @mock.patch('vncdotool.command.factory_connect')
 @mock.patch('vncdotool.command.reactor', new_callable=mock.Mock)
@@ -1189,7 +1199,6 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.real_build_tool = command.build_tool
         self.build_tool = self.patch('vncdotool.command.build_tool')
 
     def parse(self, argv):
@@ -1377,16 +1386,6 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
 
     def test_a_non_numeric_delay_is_a_usage_error(self) -> None:
         assert '--delay' in self.usage_error(['--delay', 'soon', 'key', 'a'])
-
-    def test_a_server_address_given_as_a_command_hides_its_login(self) -> None:
-        self.build_tool.side_effect = self.real_build_tool
-        message = self.usage_error(['vnc://al:hunter2@h', 'capture', 'a.png'])
-        assert message == 'unknown cmd "vnc://<redacted>@h"\n'
-
-    def test_a_server_address_given_to_a_command_hides_its_login(self) -> None:
-        self.build_tool.side_effect = self.real_build_tool
-        message = self.usage_error(['pause', 'vnc://al:hunter2@h'])
-        assert "could not convert string to float: 'vnc://<redacted>@h'" in message
 
     def test_an_unrecognized_option_hides_the_login_in_its_address(self) -> None:
         message = self.usage_error(['--sever=vnc://al:hunter2@h', 'key', 'a'])
