@@ -51,6 +51,7 @@ with the same environment variables, and mean what
 | [`--force-caps`](vncdo.md#-force-caps) | | |
 | [`--secret`](vncdo.md#-secret) | `VNCDOTOOL_SECRET_<NAME>` | what `type_secret` types; each value is read the first time it is typed |
 | `-C`, `--workdir` | | not `vncdo`'s: the directory `screenshot` may save into, as [Leaving a Script Behind](#leaving-a-script-behind) describes |
+| `--session-log` | | not `vncdo`'s: a file to record every tool call in, as [Logging a Session's Calls](#logging-a-sessions-calls) describes |
 
 ## Tools
 
@@ -141,7 +142,7 @@ The server never prompts, since stdin carries MCP. A server that asks for
 a credential the configuration lacks, such as the username macOS Screen
 Sharing wants, fails the call with `AUTHENTICATION_FAILED`. A point off
 the screen, a button other than 1-3, a `click` `count` other than 1-3, a
-negative `stable`, an argument that is missing, misspelled or of the wrong
+negative `stable`, a tool that does not exist, an argument that is missing, misspelled or of the wrong
 type, or a `type_secret` name that was not declared or whose source fails, is
 a `USAGE` error and sends nothing. The error never carries a secret's value,
 nor the names of the other secrets.
@@ -179,3 +180,51 @@ server's `--downscale` value (`downscale 1920x1080` by default), and
 without a `stable` does not wait; add one if a later step needs its effect,
 even when the live run did not: `vncdo` leaves only its
 [`--delay`](vncdo.md#-delay) between commands.
+
+## Logging a Session's Calls
+
+`--session-log FILE` at launch appends one line of JSON to FILE for each tool
+call, the failed ones included, so you can see afterwards what an agent tried:
+
+```
+claude mcp add vncdotool -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver --session-log session.jsonl
+```
+
+```json
+{"time": "2026-12-26T21:14:02.310Z", "connected": {"server": "127.0.0.1:5901", "width": 1920, "height": 1080, "scale_factor": 1.0}}
+{"time": "2026-12-26T21:14:02.118Z", "seqno": 1, "tool": "screenshot", "arguments": {}, "ok": true, "result": {"width": 1920, "height": 1080, "scale_factor": 1.0}, "duration_ms": 410}
+{"time": "2026-12-26T21:14:09.502Z", "seqno": 2, "tool": "click", "arguments": {"x": 640, "y": 400, "stable": 0.5}, "ok": true, "result": {"stable": true, "vdo": "click 1 640 400 stable 0.5"}, "duration_ms": 620}
+{"time": "2026-12-26T21:14:12.040Z", "seqno": 3, "tool": "type", "arguments": {"text": "report"}, "ok": true, "result": {"vdo": "type report"}, "duration_ms": 60}
+{"time": "2026-12-26T21:14:15.771Z", "seqno": 4, "tool": "click", "arguments": {"x": 640, "z": 400}, "ok": false, "result": {"kind": "USAGE", "message": "click has no argument z; it takes x, y, button, count, screenshot, stable", "command": "click(x=640, z=400)"}, "duration_ms": 0}
+```
+
+| Field | |
+|---|---|
+| `time` | when the call arrived, UTC, to the millisecond |
+| `seqno` | the order calls arrived in, from 1 in each process |
+| `tool`, `arguments` | as the agent sent them |
+| `ok` | `true` if the call worked, `false` if it failed or was cancelled |
+| `result` | the JSON the tool answered with, never the image. A failed call's is the object [Errors](#errors) describes. `null` when the client cancelled the call or closed the session before the answer; the action may still have been sent. Also `null` when the request itself was malformed, which sends nothing |
+| `duration_ms` | milliseconds from `time` until its answer |
+
+A `connected` line is written each time a connection opens, with the desktop's
+size in its own pixels. A second one is a reconnect, if `seqno` carries on
+counting. Where `seqno` starts again from 1, a new `vncdo-mcp` process began: the
+MCP client runs the server as its own subprocess, and starts another for a new
+session or when you reconnect the server from the client.
+A connection that fails is the `result` of the call that tried it.
+
+The calls of one turn arrive together and run one at a time, so a later
+call's `duration_ms` includes its wait for the earlier ones. A refused call does
+not wait. A cancelled one may still be running after its line is written, and
+holds up the calls behind it. A line is
+written when its call finishes, so a refused call can come out ahead of
+earlier ones still running; sort on `seqno` for the order they arrived in.
+
+The file holds what `type` typed, in plain text. A secret typed with
+`type_secret` appears only by name. The file is created readable by its owner alone, and
+is added to, never emptied. A relative FILE is under the directory the
+server starts in, not `-C`'s. If FILE cannot be opened the server does not start;
+if a later write fails, the call still returns its result and the
+server prints a warning to stderr. A server that is killed leaves no line for
+the call it was running.
