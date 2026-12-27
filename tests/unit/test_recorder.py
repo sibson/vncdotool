@@ -194,6 +194,7 @@ class TestAFirstScreenInSeveralUpdates(RecordsAScreen):
     def test_an_incremental_refresh_does_not_stand_in_for_the_rest(self) -> None:
         self.client.refreshScreen(incremental=True)
         self.update_half(0)
+        self.update_half(0)
         self.assertFalse(self.client.screenValid)
         self.ticks()
         self.assertEqual(self.requests()[-1], False)
