@@ -13,6 +13,7 @@
     ["specs/decoder-architecture.md", "`ARCHITECTURE.md` places the package in the framebuffer-update path;\nthis page owns", "This page owns"],
     ["specs/security-handler-architecture.md", "`ARCHITECTURE.md` places the package in the\nhandshake; this page owns", "This page owns"]
   ],
+  "site_dirs": ["vncdotool", "docs", "specs"],
   "models": ["sonnet", "haiku"],
   "fixes": [
     {"id": "x620", "base": "6131577", "fix": "ff29857",
