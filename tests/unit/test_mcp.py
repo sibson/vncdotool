@@ -374,7 +374,6 @@ class TestVideo(unittest.TestCase):
         fake = FakeClient()
         fake.protocol.transport = mock.Mock()
         fake.protocol.screen = Image.new("RGB", (256, 192), "blue")
-        fake.protocol.screen_valid = True
         return fake
 
     def recorded(self, name: str) -> WatchedVideo:
@@ -428,6 +427,7 @@ class TestVideo(unittest.TestCase):
             self.session.client()
         self.assertIsNone(self.connected[0].recorder)
         self.assertIsInstance(self.connected[1].recorder, Recorder)
+        self.assertEqual(self.fakes[1].timeout, self.session.proxy_timeout(0))
         self.assertFalse(self.recorded("run.webm").closed)
 
     def test_the_end_of_the_session_closes_it(self) -> None:

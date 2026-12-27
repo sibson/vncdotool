@@ -276,11 +276,12 @@ class Session:
                 self.config.server,
                 self.config.password,
                 self.factory_class(),
-                timeout=self.proxy_timeout(0),
+                timeout=self.proxy_timeout(self.config.timeout),
                 username=self.config.username,
                 cursor=CursorMode.OMIT,
             )
             proxy.pause(0)
+            proxy.timeout = self.proxy_timeout(0)
             self.proxy = proxy
             if self.config.session_log is not None:
                 self.config.session_log.connected(self.config.server, proxy)

@@ -107,7 +107,7 @@ class _StableWatch:
         self.timer: Any = None
 
     def start(self) -> Deferred:
-        if self.client.screen_valid:
+        if self.client.screen is not None:
             self.baseline = self.render()
             self._request(incremental=True)
             self._restart()
@@ -280,7 +280,6 @@ class VNCDoToolClient(rfb.RFBClient):
     screens: tuple[rfb.Screen, ...] = ()
     _resize: _PendingResize | None = None
     _saw_extended_desktop_size: bool = False
-    screen_valid: bool = False
     screen_updates: int = 0
     update_requested: bool = False
     _keyboard = Keyboard()
@@ -438,7 +437,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def _waitForPointer(self) -> Deferred:
         if (
             self._moved_at is not None or
-            self.screen_valid or
+            self.screen is not None or
             self.factory.cursor is CursorMode.SERVER
         ):
             return succeed(self)
@@ -745,7 +744,7 @@ class VNCDoToolClient(rfb.RFBClient):
         self, data: object, region: tuple[int, int, int, int], fuzz: int, blur: int, scale_factor: Fraction = Fraction(1)
     ) -> Deferred | VNCDoToolClient:
         incremental = False
-        if self.screen_valid:
+        if self.screen:
             incremental = True
             if imagematch.matches(self._renderDownscaled(region, scale_factor), self.expected_image, fuzz, blur):
                 return self
@@ -938,8 +937,6 @@ class VNCDoToolClient(rfb.RFBClient):
             encodings.append(JPEG_QUALITY_ENCODINGS[self.requested_jpeg_quality])
         self.setEncodings(encodings)
         self._endHandshake()
-        if self.factory.recorder is not None:
-            self.factory.recorder.attach(self)
         self.factory.clientConnectionMade(self)
 
     def bell(self) -> None:
@@ -1028,7 +1025,6 @@ class VNCDoToolClient(rfb.RFBClient):
                     self.framebufferUpdateRequest()
                     return
                 log.warning("%s", refresh.received)
-            self.screen_valid = True
             self._refresh = None
             refresh.deferred.callback(self)
 
@@ -1164,6 +1160,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()
         self.deferred.addCallback(self._waitForAppleInput)
+        self.deferred.addCallback(self._startVideo)
         self.disconnected: Deferred = Deferred()
 
     def _waitForAppleInput(self, protocol: VNCDoToolClient) -> VNCDoToolClient | Deferred:
@@ -1172,6 +1169,17 @@ class VNCDoToolFactory(rfb.RFBFactory):
         log.info("macOS Screen Sharing drops input as it starts sending the screen; waiting %gs", self.apple_input_wait)
         protocol.framebufferUpdateRequest(incremental=False)
         return protocol.pause(self.apple_input_wait)
+
+    def _startVideo(self, protocol: VNCDoToolClient) -> VNCDoToolClient | Deferred:
+        if self.recorder is None:
+            return protocol
+
+        def failed(reason: Failure) -> Failure:
+            protocol.transport.loseConnection()
+            return reason
+
+        screen = protocol._withServerTimeout(protocol.refreshScreen(), None, "video: no screen update")
+        return screen.addCallbacks(self.recorder.attach, failed)
 
     def buildProtocol(self, addr: IAddress | None) -> VNCDoToolClient:
         protocol = cast("VNCDoToolClient", super().buildProtocol(addr))

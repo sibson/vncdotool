@@ -36,23 +36,23 @@ fault that depends on the timing of updates may not reproduce with
 
 `vncdotool/recorder.py` holds a `Recorder`, which owns the clock and
 writes each frame through `vncdotool/webm.py`. `vncdo` makes one and sets it on its factory as `recorder`, by
-the route in ARCHITECTURE.md's Settings, and `VNCDoToolClient` starts recording to
-it when it connects. `vncdo-mcp` starts one on a connection already open, through a
+the route in ARCHITECTURE.md's Settings, and the factory starts recording to
+it when it connects, before the first command. `vncdo-mcp` starts one on a connection already open, through a
 call onto the reactor thread, and sets it on that connection's factory and on a reconnect's. Recording is
 a `LoopingCall`, five times a second. Each tick:
 
 1. If an update painted pixels since the last frame, or the pointer's ring (below)
    moved, filled or emptied, write a frame.
-2. If no request is unanswered, ask for an incremental update, or call `refreshScreen`
-   while there is no whole screen yet.
+2. If no request is unanswered, ask for an incremental update.
 
-The first screen can arrive as many rectangles, in one update or in several.
-`VNCDoToolClient.screen_valid` is false, and nothing is written, until a `refreshScreen`
-completes. The first is always a full one: every pixel has arrived, or the server has stopped sending more when asked again. So
-a click with no position, `stable` and `expect` wait for the rest as they do in a run without
-a video.
+The first screen can arrive as many rectangles, in one update or in several. So
+`VNCDoToolFactory._startVideo` waits for a full `refreshScreen` before it attaches the
+recorder and lets the commands run: none of them can act on half a screen, and the first
+frame shows the screen before the first action. If no screen comes within
+`server_timeout`, the run fails and the connection is closed. A run without a video does not
+wait.
 
-The client only attaches and detaches the recorder. It counts the updates that carried rectangles in
+The client only detaches the recorder. It counts the updates that carried rectangles in
 `screen_updates` and says in `update_requested` whether one it asked for is still to come; the
 recorder reads both on each tick. The factory holds the recorder, for a connection to start it
 and to end it.
@@ -119,7 +119,7 @@ cut off mid-cluster. Firefox and Safari have not been checked.
 | `vncdo` succeeds, fails a command or loses the connection; an MCP client closes the session | a closed file, up to the end |
 | Ctrl-C or SIGTERM to `vncdo` | the same |
 | `kill -9`, or a client that kills `vncdo-mcp` | every frame written so far. It plays and seeks, but a browser shows no duration until it reaches the end |
-| never connected, or ended before the screen arrived | no file: it is created with the first frame |
+| never connected, or no first screen | no file: it is created with the first frame |
 
 `Recorder.close` runs when the `video` tool stops it, and once the reactor has
 stopped: after `reactor.run` in `vncdo`, which Ctrl-C and SIGTERM end too, and after

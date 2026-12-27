@@ -488,8 +488,9 @@ packed with text far more: up to about 400 KB a frame. There is no limit.
 `ffmpeg -i login.webm login.mp4` makes it many times smaller.
 
 Without `--video`, vncdo asks the server for the screen only when a command needs it.
-With it, vncdo asks throughout the run, so a fault that depends on the
-timing of updates may not reproduce.
+With it, vncdo waits for the first whole screen before running the first command, and
+fails if none comes within [`--timeout`](#-t-timeout). It then asks throughout the run, so a
+fault that depends on the timing of updates may not reproduce.
 
 ### `-v`, `--verbose`
 

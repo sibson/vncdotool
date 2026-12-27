@@ -40,13 +40,14 @@ class Recorder:
         self._ticking = LoopingCall(self._tick)
         self._ticking.clock = reactor
 
-    def attach(self, client: VNCDoToolClient) -> None:
+    def attach(self, client: VNCDoToolClient) -> VNCDoToolClient:
         if self._closed:
-            return
+            return client
         self._detach()
         self._client = client
         self._drawn = None
         self._ticking.start(1.0 / FRAMES_PER_SECOND)
+        return client
 
     def detach(self, client: VNCDoToolClient) -> None:
         if client is self._client:
@@ -84,15 +85,11 @@ class Recorder:
         self._write_if_changed(client)
         if self._closed:
             self._detach()
-        elif client.update_requested:
-            return
-        elif client.screen_valid:
+        elif not client.update_requested:
             client.framebufferUpdateRequest(incremental=True)
-        else:
-            client.refreshScreen().addErrback(lambda _: None)
 
     def _write_if_changed(self, client: VNCDoToolClient) -> None:
-        if self._closed or not client.screen_valid:
+        if self._closed:
             return
         ring = self._ring_on(client)
         drawn = client.screen_updates, ring
