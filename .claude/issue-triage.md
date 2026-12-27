@@ -275,11 +275,11 @@ a decode error that looks like the bug but isn't. Crib `MSG_HANDSHAKE` and
 ```
 python -m unittest tests.unit.test_issue_NNN -v      # must report expected failure
 python -m unittest discover tests/unit               # everything else still green
-flake8 --count --statistics vncdotool tests          # CI-enforced lint
+uv run ruff check vncdotool tests                    # CI-enforced lint
+uv run ruff format --check vncdotool tests           # CI-enforced formatting
 ```
 
-Lint is plain flake8 (`.flake8`): line length 127, `extend-ignore = E203`.
-No black, no isort.
+`AGENTS.md` has the lint and formatting rules.
 
 ## Repro evidence beyond the unit test
 
