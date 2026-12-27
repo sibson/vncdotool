@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import dataclasses
+import errno
 import io
 import json
 import logging
@@ -795,7 +796,15 @@ class TestSessionLog(unittest.TestCase):
     def session(self, *clients: FakeClient, **config: Any) -> Session:
         waiting = list(clients)
         launched = dataclasses.replace(parse_args(["--session-log", str(self.path)]), **config)
+        assert launched.log is not None
+        self.addCleanup(launched.log.file.close)
         return Session(launched, connect=lambda *args, **kwargs: waiting.pop(0))
+
+    def session_with_a_full_disk(self, fake: FakeClient) -> Session:
+        session = self.session(fake)
+        assert session.config.log is not None
+        session.config.log.file = mock.Mock(flush=mock.Mock(side_effect=OSError(errno.ENOSPC, "disk full")))
+        return session
 
     def lines(self) -> list[dict[str, Any]]:
         return [json.loads(line) for line in self.path.read_text().splitlines()]
@@ -897,23 +906,19 @@ class TestSessionLog(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Windows has no owner-only mode")
     def test_the_file_is_private_to_its_owner(self) -> None:
-        parse_args(["--session-log", str(self.path)])
+        self.session()
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
 
     def test_a_log_that_stops_being_writable_leaves_the_answer_alone(self) -> None:
-        session = self.session(FakeClient())
-        self.path.unlink()
-        self.path.mkdir()
+        session = self.session_with_a_full_disk(FakeClient())
         with contextlib.redirect_stderr(io.StringIO()) as stderr:
             _, pressed = call_tools(session, ("key", {"combo": "a"}))
         self.assertFalse(pressed.is_error)
-        self.assertIn(f"cannot write to --session-log {self.path}", stderr.getvalue())
+        self.assertIn(f"cannot write to --session-log {self.path}: disk full", stderr.getvalue())
 
     def test_a_warning_nobody_reads_leaves_the_answer_alone(self) -> None:
         fake = FakeClient()
-        session = self.session(fake)
-        self.path.unlink()
-        self.path.mkdir()
+        session = self.session_with_a_full_disk(fake)
         with contextlib.redirect_stderr(mock.Mock(write=mock.Mock(side_effect=BrokenPipeError("gone")))):
             _, pressed = call_tools(session, ("key", {"combo": "a"}))
         self.assertFalse(pressed.is_error)

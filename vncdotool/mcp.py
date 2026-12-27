@@ -106,14 +106,12 @@ class SessionLog:
     def __init__(self, path: str) -> None:
         self.path = path
         self.calls = 0
-
-    def append(self, text: str) -> None:
-        with open(self.path, "a", encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600)) as log:
-            log.write(text)
+        self.file = open(path, "ab", opener=lambda path, flags: os.open(path, flags, 0o600))
 
     def write(self, entry: dict[str, Any]) -> None:
         try:
-            self.append(json.dumps(entry) + "\n")
+            self.file.write(json.dumps(entry).encode() + b"\n")
+            self.file.flush()
         except OSError as exc:
             with contextlib.suppress(OSError):
                 print(f"cannot write to --session-log {self.path}: {exc.strerror}", file=sys.stderr)
@@ -541,12 +539,10 @@ def parse_args(argv: list[str] | None = None) -> Config:
     resolve_server(parser, options)
     if options.workdir is not None and not os.path.isdir(options.workdir):
         parser.error(f"--workdir {options.workdir}: no such directory")
-    log = None if options.session_log is None else SessionLog(options.session_log)
-    if log is not None:
-        try:
-            log.append("")
-        except OSError as exc:
-            parser.error(f"--session-log {options.session_log}: {exc.strerror}")
+    try:
+        log = None if options.session_log is None else SessionLog(options.session_log)
+    except OSError as exc:
+        parser.error(f"--session-log {options.session_log}: {exc.strerror}")
     return Config(
         server=options.server,
         password=options.password,

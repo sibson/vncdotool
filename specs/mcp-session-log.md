@@ -56,14 +56,12 @@ is written because a user asked for a record.
   configuration change, and overwriting would lose the session under study.
 - Created `0600`, since it holds what was typed. The mode of a file
   that exists is left alone.
-- Opened at launch as a check. A FILE that cannot be opened is a usage error,
-  like a missing `--workdir`.
-- Opened, appended to and closed for each line, so a line is on disk once its call
-  has answered.
+- Opened once, at launch. A FILE that cannot be opened is a usage error, like a
+  missing `--workdir`.
+- Flushed after each line, so a crash loses only the call that was running.
 - If a write fails mid-session, the call's own answer stands and a warning goes to
   stderr. The action has already been sent, and an error would tell the agent to
-  do it again. Each later line is tried afresh. A disk that fills part-way through a line
-  can leave that line and the next one unreadable, which is not worth repairing.
+  do it again. The line stays buffered and goes out with the next one that can be written.
 
 ## Where it goes in the code
 
@@ -104,6 +102,9 @@ is where `connected` is written. Neither needs the other to be built first.
   mistyped arguments, which fail before it.
 - **JSON on stderr**, redirected by the user. MCP clients own the server's stderr, and
   the SDK's own messages go there.
+- **`logging.FileHandler`.** It would need the file created beforehand to be private, a
+  failed write prints a traceback rather than one line naming the file, and an
+  unused log would still build an entry for every call.
 - **`--log FILE`**, the issue's spelling. `vncdo --log FILE` is accepted today as
   short for `--logfile`, which is diagnostics, so one spelling would mean two things.
 - **`--transcript FILE`.** The other specs use the word for an agent's own conversation.
