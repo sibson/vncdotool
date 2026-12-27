@@ -102,9 +102,16 @@ class Eval:
         self.git("add", "-A", cwd=path)
         self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "Project", cwd=path)
 
+    def drop_paragraphs(self, file, word):
+        paragraphs = file.read_text().split("\n\n")
+        kept = [x for x in paragraphs if word not in x]
+        file.write_text("\n\n".join(kept))
+        return len(paragraphs) - len(kept)
+
     def place_doc(self, path, rev, cond):
         for excluded in self.t.get("exclude", []):
-            shutil.rmtree(path / excluded, ignore_errors=True)
+            if (path / excluded).exists():
+                shutil.rmtree(path / excluded)
         doc = path / self.t["doc_path"]
         name = "AGENTS.md" if (path / "AGENTS.md").exists() else "CLAUDE.md"
         guide = path / name
@@ -114,15 +121,12 @@ class Eval:
             doc.write_text(self.git("show", f"{self.t['doc_rev']}:{self.t['doc_path']}"))
             if self.t["pointer_marker"] not in text:
                 guide.write_text(text + self.t["pointer"])
-        pointers = [name] if cond[0] == "B" and doc.exists() else []
-        for file in [*pointers, *self.t.get("drop_paragraphs", [])]:
+        for file in self.t.get("drop_paragraphs", []):
             if (path / file).exists():
-                paragraphs = (path / file).read_text().split("\n\n")
-                kept = [x for x in paragraphs if doc.name not in x]
-                assert file != name or kept != paragraphs, f"{file} at {rev} has no pointer to {doc.name}"
-                (path / file).write_text("\n\n".join(kept))
+                self.drop_paragraphs(path / file, doc.name)
         if cond[0] == "B":
             if doc.exists():
+                assert self.drop_paragraphs(guide, doc.name) == 1, f"{name} at {rev}: not one pointer to {doc.name}"
                 doc.unlink()
                 for file, old, new in self.t["mentions"]:
                     text = (path / file).read_text()
