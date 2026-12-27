@@ -191,6 +191,11 @@ class TestAFirstScreenInSeveralUpdates(RecordsAScreen):
         self.ticks()
         self.assertColour(self.video().frames[0], (20, 100), BLUE)
 
+    def test_a_desktop_that_grows_has_to_arrive_at_its_new_size(self) -> None:
+        self.client.updateDesktopSize(160, 180)
+        self.update_half(60)
+        self.assertFalse(self.client.screenValid)
+
     def test_an_incremental_refresh_does_not_stand_in_for_the_rest(self) -> None:
         self.client.refreshScreen(incremental=True)
         self.update_half(0)
