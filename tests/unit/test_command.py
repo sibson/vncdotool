@@ -887,6 +887,20 @@ class TestBuildTool(unittest.TestCase):
             command.build_tool(self.options, ['pause', 'vnc://al:hunter2@h'])
         assert "could not convert string to float: 'vnc://<redacted>@h'" in stderr.getvalue()
 
+    def test_a_server_address_in_a_script_hides_its_login(self, reactor, connect) -> None:
+        with tempfile.NamedTemporaryFile("w", suffix=".vdo") as script:
+            script.write("vnc://al:hunter2@h key a")
+            script.flush()
+            with contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit):
+                command.build_tool(self.options, [script.name])
+        assert stderr.getvalue() == 'unknown cmd "vnc://<redacted>@h"\n'
+
+    def test_a_server_address_given_as_the_workdir_hides_its_login(self, reactor, connect) -> None:
+        self.options.workdir = "vnc://al:hunter2@h"
+        with contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit):
+            command.build_tool(self.options, ["key", "a"])
+        assert "--workdir vnc://<redacted>@h: " in stderr.getvalue()
+
 
 @mock.patch('vncdotool.command.factory_connect')
 @mock.patch('vncdotool.command.reactor', new_callable=mock.Mock)

@@ -3,7 +3,7 @@ import unittest
 from unittest import mock, skipUnless
 
 from vncdotool import websocket
-from vncdotool.address import format_address, hide_logins, parse_server, split_vnc_url
+from vncdotool.address import VNC_URL_FORM, format_address, hide_logins, parse_server, split_vnc_url
 
 
 class TestParseServer(unittest.TestCase):
@@ -186,27 +186,29 @@ class TestSplitVncUrl(unittest.TestCase):
 class TestHideLogins(unittest.TestCase):
 
     def test_an_address_loses_its_login_and_the_rest_survives(self) -> None:
-        shown = hide_logins('unknown cmd "vnc://al:p w@h:1": see vnc://USER@HOST', ["key", "vnc://al:p w@h:1"])
-        assert shown == 'unknown cmd "vnc://<redacted>@h:1": see vnc://USER@HOST'
+        assert hide_logins('unknown cmd "vnc://al:pw@h:1": try me@host') == (
+            'unknown cmd "vnc://<redacted>@h:1": try me@host')
+
+    def test_the_form_an_address_takes_survives(self) -> None:
+        message = f"vnc://<redacted>@h is not a server address: {VNC_URL_FORM}"
+        assert hide_logins(message) == message
 
     def test_an_address_inside_an_option_loses_its_login_and_query(self) -> None:
-        argument = "--server=WSS://al:pw@h/x?password=y"
-        assert hide_logins(f"what is {argument}?", [argument]) == "what is --server=WSS://<redacted>@h/x?<redacted>?"
+        assert hide_logins("what is --server=WSS://al:pw@h/x?password=y?") == (
+            "what is --server=WSS://<redacted>@h/x?<redacted>?")
 
-    def test_an_address_the_message_escaped_loses_its_login(self) -> None:
-        argument = "vnc://al:p\\w@h"
-        assert hide_logins(f"invalid float value: {argument!r}", [argument]) == "invalid float value: 'vnc://<redacted>@h'"
+    def test_a_query_with_a_quote_in_it_is_hidden_whole(self) -> None:
+        assert hide_logins("""not "ws://h/x?password=a'b".""") == 'not "ws://h/x?<redacted>".'
+
+    def test_a_hidden_query_stays_as_it_is(self) -> None:
+        assert hide_logins("ws://h/x?<redacted> is bad") == "ws://h/x?<redacted> is bad"
 
     def test_an_address_missing_its_first_letter_loses_its_login(self) -> None:
-        assert hide_logins("invalid float value: 's://al:pw@h'", ["-ws://al:pw@h"]) == (
-            "invalid float value: 's://<redacted>@h'")
+        assert hide_logins("invalid float value: 's://al:pw@h'") == "invalid float value: 's://<redacted>@h'"
 
-    def test_an_address_the_message_lowercased_loses_its_login(self) -> None:
-        assert hide_logins("not 'vnc://al:pw@h'", ["vnc://al:Pw@h"]) == "not 'vnc://<redacted>@h'"
-
-    def test_other_arguments_are_unchanged(self) -> None:
+    def test_other_urls_are_unchanged(self) -> None:
         message = "me@example.com what? http://al:pw@h/a?b"
-        assert hide_logins(message, message.split()) == message
+        assert hide_logins(message) == message
 
 
 class ErrorHidesLogin:

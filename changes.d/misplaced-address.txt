@@ -1,3 +1,3 @@
-A `vnc://`, `ws://` or `wss://` address given without `-s`, or to the wrong
-option, no longer has its login or query string printed in the error. `vnclog`
+A usage error that repeats a `vnc://`, `ws://` or `wss://` address, such as one
+given without `-s` or to the wrong option, hides its login and query string. `vnclog`
 reports an OUTPUT it cannot open as a usage error instead of a traceback (@sibson)
