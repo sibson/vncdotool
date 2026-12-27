@@ -12,9 +12,8 @@ import queue
 import socket
 import sys
 import threading
-from functools import partial
 from types import TracebackType
-from typing import Any, Callable, TypeVar, overload
+from typing import Any, TypeVar, overload
 
 from PIL import Image
 from twisted.internet import reactor
@@ -102,54 +101,54 @@ class ThreadedVNCClientProxy:
         if not callable(method):
             return getattr(self.protocol, attr)
 
-        return partial(self._call, attr, method)
+        def callable_threaded_proxy(*args: Any, **kwargs: Any) -> Any:
+            results: queue.Queue[Any] = queue.Queue()
+            running: list[Deferred] = []
+            abandoned = threading.Event()
 
-    def _call(self, name: str, method: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
-        results: queue.Queue[Any] = queue.Queue()
-        running: list[Deferred] = []
-        abandoned = threading.Event()
+            def threaded_call(
+                protocol: VNCDoToolClient, *args: Any, **kwargs: Any
+            ) -> Deferred | VNCDoToolClient:
+                def deliver(result: Any) -> VNCDoToolClient:
+                    results.put(result)
+                    return protocol
 
-        def threaded_call(
-            protocol: VNCDoToolClient, *args: Any, **kwargs: Any
-        ) -> Deferred | VNCDoToolClient:
-            def deliver(result: Any) -> VNCDoToolClient:
-                results.put(result)
-                return protocol
+                if abandoned.is_set():
+                    return protocol
+                d = maybeDeferred(method, protocol, *args, **kwargs).addBoth(deliver)
+                running.append(d)
+                return d
 
-            if abandoned.is_set():
-                return protocol
-            d = maybeDeferred(method, protocol, *args, **kwargs).addBoth(deliver)
-            running.append(d)
-            return d
+            def abandon() -> None:
+                abandoned.set()
+                for d in running:
+                    d.cancel()
 
-        def abandon() -> None:
-            abandoned.set()
-            for d in running:
-                d.cancel()
+            def errback_not_connected(
+                reason: Failure, *args: Any, **kwargs: Any
+            ) -> Failure:
+                results.put(reason)
+                return reason
 
-        def errback_not_connected(
-            reason: Failure, *args: Any, **kwargs: Any
-        ) -> Failure:
-            results.put(reason)
-            return reason
+            IReactorThreads(reactor).callFromThread(
+                self.factory.deferred.addCallbacks,  # ensure we're connected
+                threaded_call,
+                errback_not_connected,
+                args,
+                kwargs,
+            )
+            try:
+                result = results.get(timeout=self.timeout)
+            except queue.Empty:
+                IReactorThreads(reactor).callFromThread(abandon)
+                raise ProxyTimeoutError(f"{attr}: no response within {self.timeout:g}s; the call was cancelled")
 
-        IReactorThreads(reactor).callFromThread(
-            self.factory.deferred.addCallbacks,  # ensure we're connected
-            threaded_call,
-            errback_not_connected,
-            args,
-            kwargs,
-        )
-        try:
-            result = results.get(timeout=self.timeout)
-        except queue.Empty:
-            IReactorThreads(reactor).callFromThread(abandon)
-            raise ProxyTimeoutError(f"{name}: no response within {self.timeout:g}s; the call was cancelled")
+            if isinstance(result, Failure):
+                result.raiseException()
 
-        if isinstance(result, Failure):
-            result.raiseException()
+            return result
 
-        return result
+        return callable_threaded_proxy
 
     def __dir__(self) -> list[str]:
         return dir(self.__class__) + dir(self.factory.protocol)

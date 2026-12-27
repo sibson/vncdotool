@@ -14,7 +14,7 @@ from unittest import mock
 
 from mcp import Client
 from PIL import Image
-from twisted.internet.defer import Deferred, maybeDeferred, succeed
+from twisted.internet.defer import Deferred, succeed
 from twisted.internet.error import ConnectionRefusedError
 from twisted.python.failure import Failure
 
@@ -35,6 +35,7 @@ from vncdotool.mcp import (
     PROXY_MARGIN,
     Config,
     Session,
+    SessionClient,
     build_server,
     describe_call,
     drop,
@@ -48,7 +49,7 @@ def proxy_timeout() -> ProxyTimeoutError:
     return ProxyTimeoutError("keyPress: no response within 65s; the call was cancelled")
 
 
-class RecordingClient(VNCDoToolClient):
+class RecordingClient(SessionClient):
     def __init__(self, calls: list[tuple[Any, ...]]) -> None:
         super().__init__()
         self.calls = calls
@@ -88,9 +89,9 @@ class FakeClient:
     def typed(self) -> list[int]:
         return [call[1] for call in self.calls if call[0] == "key" and call[2]]
 
-    def _call(self, name: str, method: Callable[..., Any]) -> Any:
+    def runCommands(self, commands: Deferred) -> Any:
         outcome: list[Any] = []
-        maybeDeferred(method, self.protocol).addBoth(outcome.append)
+        self.protocol.runCommands(commands).addBoth(outcome.append)
         if isinstance(outcome[0], Failure):
             outcome[0].raiseException()
         return outcome[0]

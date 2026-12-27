@@ -162,6 +162,12 @@ def drop(proxy: Any) -> None:
     IReactorThreads(reactor).callFromThread(proxy.protocol.transport.loseConnection)
 
 
+class SessionClient(VNCDoToolClient):
+    def runCommands(self, commands: Deferred) -> Deferred:
+        commands.callback(self)
+        return commands
+
+
 class Session:
     def __init__(self, config: Config, connect: Callable[..., Any] = api.connect) -> None:
         self.config = config
@@ -172,6 +178,7 @@ class Session:
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
         factory = type("MCPSessionFactory", (VNCDoToolFactory,), {
+            "protocol": SessionClient,
             "tls_ca_certs": config.tls_ca_cert,
             "tls_allow_unverified": config.tls_insecure_skip_verify,
             "force_caps": config.force_caps,
@@ -301,12 +308,7 @@ class Session:
         build_command_list(factory, words, secrets=self.config.secrets)
         client = self.client()
         self.on_screen(client, *points)
-
-        def start(protocol: VNCDoToolClient) -> Deferred:
-            factory.deferred.callback(protocol)
-            return factory.deferred
-
-        client._call(commands[0][0], start)
+        client.runCommands(factory.deferred)
         self.unconfirmed = True
         return vdo_line(*commands)
 
