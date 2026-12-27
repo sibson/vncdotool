@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import asyncio
 import base64
 import io
@@ -25,7 +24,7 @@ from .client import (
     apply_dialect,
 )
 from .command import (
-    EXIT_STATUS_FOR_ERROR, ExitStatus, add_server_options, add_session_options,
+    EXIT_STATUS_FOR_ERROR, ExitStatus, ServerArgumentParser, add_server_options, add_session_options,
     check_timeout, connect_failure_message, declared_secrets, parse_downscale,
     resolve_credentials,
 )
@@ -541,7 +540,7 @@ def build_server(session: Session) -> Any:
 
 
 def parse_args(argv: list[str] | None = None) -> Config:
-    parser = argparse.ArgumentParser(
+    parser = ServerArgumentParser(
         prog="vncdo-mcp",
         description="MCP server over stdio that sees and drives one VNC server",
     )

@@ -412,6 +412,13 @@ class TestParseArgs(unittest.TestCase):
             config = parse_args(["-s", "vnc://me:secret@h:5901"])
         self.assertEqual((config.server, config.username, config.password), ("h::5901", "me", "secret"))
 
+    def test_a_server_address_without_its_option_hides_its_login(self) -> None:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
+            parse_args(["vnc://al:hunter2@h"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("unrecognized arguments: vnc://<redacted>@h", stderr.getvalue())
+
     def test_the_downscale_comes_from_the_environment_and_the_flag_beats_it(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_DOWNSCALE": "off"}, clear=True):
             self.assertIsNone(parse_args([]).downscale)

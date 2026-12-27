@@ -19,7 +19,7 @@ import shlex
 import sys
 import tempfile
 from collections.abc import Callable
-from typing import NoReturn, cast
+from typing import NoReturn, Sequence, cast
 from types import TracebackType
 
 from twisted.internet import protocol, reactor
@@ -32,7 +32,7 @@ from twisted.python.log import PythonLoggingObserver
 from . import decoders, pixelformat, websocket
 from .capture import check_capture_target
 from .cursor import CursorMode
-from .address import format_address, parse_server, split_vnc_url
+from .address import format_address, hide_logins, parse_server, split_vnc_url
 from .client import (
     DIALECTS,
     JPEG_QUALITY_ENCODINGS,
@@ -264,10 +264,26 @@ class ExitingProcess(protocol.ProcessProtocol):
         sys.stderr.buffer.flush()
 
 
-class VNCDoToolArgumentParser(argparse.ArgumentParser):
-    report: Report = Report()
+class ServerArgumentParser(argparse.ArgumentParser):
+    """Hides the login of a server URL that an error repeats from the command line."""
+
+    argv: Sequence[str] = ()
+
+    def parse_known_args(self, args=None, namespace=None):  # type: ignore[no-untyped-def,override]
+        self.argv = sys.argv[1:] if args is None else args
+        return super().parse_known_args(args, namespace)
 
     def error(self, message: str) -> NoReturn:
+        self.usage_error(hide_logins(message, self.argv))
+
+    def usage_error(self, message: str) -> NoReturn:
+        super().error(message)
+
+
+class VNCDoToolArgumentParser(ServerArgumentParser):
+    report: Report = Report()
+
+    def usage_error(self, message: str) -> NoReturn:
         self.print_usage(sys.stderr)
         usage_exit(self.report, f"{self.prog}: error: {message}")
 
@@ -580,6 +596,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
         lex = shlex.shlex(posix=True)
         lex.whitespace_split = True
         args = list(lex)
+    typed = list(args)
 
     try:
         build_command_list(
@@ -591,11 +608,11 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             getattr(options, "secrets", None),
         )
     except CommandParseError as exc:
-        usage_exit(factory.report, str(exc))
+        usage_exit(factory.report, hide_logins(str(exc), typed))
     except (IndexError, ValueError) as exc:
-        usage_exit(factory.report, f"invalid command arguments: {exc}")
+        usage_exit(factory.report, hide_logins(f"invalid command arguments: {exc}", typed))
     except OSError as exc:
-        usage_exit(factory.report, f"{exc.filename}: {exc.strerror}")
+        usage_exit(factory.report, hide_logins(f"{exc.filename}: {exc.strerror}", typed))
 
     factory_connect(factory, options.host, options.port, options.address_family)
 
@@ -816,7 +833,7 @@ def vnclog() -> None:
     usage = "%(prog)s [options] [OUTPUT]"
     description = "Capture user interactions with a VNC Server"
 
-    parser = argparse.ArgumentParser(usage=usage, description=description)
+    parser = ServerArgumentParser(usage=usage, description=description)
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     add_standard_options(parser)
     parser.add_argument(
@@ -929,7 +946,10 @@ def vnclog() -> None:
     elif output == "-":
         factory.output = sys.stdout
     else:
-        factory.output = open(output, "w")
+        try:
+            factory.output = open(output, "w")
+        except OSError as exc:
+            parser.error(f"{output}: {exc.strerror}")
 
     if viewer:
         host = "localhost" if options.bind in ("", "0.0.0.0", "::") else options.bind

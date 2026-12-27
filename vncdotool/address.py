@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import socket
+from typing import Iterable
 from urllib.parse import unquote, urlsplit
 
 from . import websocket
@@ -12,6 +14,22 @@ VNC_URL_FORM = (
     "use vnc://[USER][:PASSWORD]@HOST[:PORT], with no path or query "
     "and any special character in USER or PASSWORD percent-encoded"
 )
+
+SERVER_URL = re.compile(r"(?:vnc|wss?)://.*", re.IGNORECASE | re.DOTALL)
+
+
+def hide_logins(message: str, arguments: Iterable[str]) -> str:
+    """Redact, wherever `message` repeats them, the server URLs in `arguments`."""
+    for argument in arguments:
+        match = SERVER_URL.search(argument)
+        if match:
+            url = match.group()
+            # argparse reads -ws://HOST as -w with the value s://HOST, and
+            # --downscale lowercases its value, so match less than the exact URL.
+            hidden = websocket.redact(url)[1:]
+            for quoted in (url, repr(url)[1:-1]):
+                message = re.sub(re.escape(quoted[1:]), lambda _: hidden, message, flags=re.IGNORECASE)
+    return message
 
 
 def bad_address(server: str, reason: str) -> ValueError:

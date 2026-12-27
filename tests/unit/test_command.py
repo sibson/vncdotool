@@ -1189,6 +1189,7 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
 
     def setUp(self) -> None:
         super().setUp()
+        self.real_build_tool = command.build_tool
         self.build_tool = self.patch('vncdotool.command.build_tool')
 
     def parse(self, argv):
@@ -1377,6 +1378,28 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
     def test_a_non_numeric_delay_is_a_usage_error(self) -> None:
         assert '--delay' in self.usage_error(['--delay', 'soon', 'key', 'a'])
 
+    def test_a_server_address_given_as_a_command_hides_its_login(self) -> None:
+        self.build_tool.side_effect = self.real_build_tool
+        message = self.usage_error(['vnc://al:hunter2@h', 'capture', 'a.png'])
+        assert message == 'unknown cmd "vnc://<redacted>@h"\n'
+
+    def test_a_server_address_given_to_a_command_hides_its_login(self) -> None:
+        self.build_tool.side_effect = self.real_build_tool
+        message = self.usage_error(['pause', 'vnc://al:hunter2@h'])
+        assert "could not convert string to float: 'vnc://<redacted>@h'" in message
+
+    def test_an_unrecognized_option_hides_the_login_in_its_address(self) -> None:
+        message = self.usage_error(['--sever=vnc://al:hunter2@h', 'key', 'a'])
+        assert 'unrecognized arguments: --sever=vnc://<redacted>@h' in message
+
+    def test_an_ambiguous_option_hides_the_login_in_its_address(self) -> None:
+        message = self.usage_error(['--s=vnc://al:hunter2@h', 'key', 'a'])
+        assert 'ambiguous option: --s=vnc://<redacted>@h could match' in message
+
+    def test_a_server_address_given_to_another_option_hides_its_login(self) -> None:
+        message = self.usage_error(['-t', 'vnc://al:hunter2@h', 'key', 'a'])
+        assert "invalid float value: 'vnc://<redacted>@h'" in message
+
     def test_a_non_numeric_display_is_a_usage_error(self) -> None:
         message = self.usage_error(['-s', '127.0.0.1:x', 'pause', '0'])
         assert '127.0.0.1:x' in message
@@ -1534,6 +1557,15 @@ class TestVnclogArgumentParsing(CLIParsingTestCase):
     def test_an_unbalanced_viewer_quote_is_a_usage_error(self) -> None:
         assert '--viewer' in self.usage_error(['--viewer', "vncviewer 'Raw", '-'])
 
+    def test_an_output_that_cannot_be_opened_is_a_usage_error(self) -> None:
+        target = os.path.join(self.tmp, 'missing', 'out.vdo')
+        assert f'{target}: No such file or directory' in self.usage_error([target])
+
+    def test_a_server_address_given_as_output_hides_its_login(self) -> None:
+        message = self.usage_error(['vnc://al:hunter2@h'])
+        assert 'vnc://<redacted>@h: ' in message
+        assert 'hunter2' not in message
+
     def test_a_non_numeric_server_display_is_a_usage_error(self) -> None:
         message = self.usage_error(['-s', '127.0.0.1:x', 'out.vdo'])
         assert '127.0.0.1:x' in message
@@ -1597,6 +1629,10 @@ class TestVncdoReplayArgumentParsing(CLIParsingTestCase):
         archive, extra = self.replay_client.call_args.args[3:]
         assert archive == 'capture.zip'
         assert extra == ['capture', 'out.png']
+
+    def test_a_server_address_given_as_the_archive_hides_its_login(self) -> None:
+        self.patch('vncdotool.replay.load_capture', side_effect=ValueError("'vnc://al:hunter2@h': no such file"))
+        self.assertIn("'vnc://<redacted>@h': no such file", self.usage_error(['vnc://al:hunter2@h']))
 
     def test_an_option_between_the_archive_and_the_commands_is_a_usage_error(self) -> None:
         """optparse read the commands past the option; argparse matches one
