@@ -225,7 +225,7 @@ Surveyed 2026-12-26.
 
 ## Tests
 
-- Unit: only the cues are checked in the file's bytes. `ffmpeg` seeks without them, so playing
+- Unit: only what `ffmpeg` ignores is checked in the file's bytes, so that playing
   a file back does not show that they are right. The recorder, with a mocked transport and Twisted's `Clock`, is checked by the
   images and times it hands the writer: one outstanding request,
   no frame while nothing changes, a frame after a press, and a failed write that

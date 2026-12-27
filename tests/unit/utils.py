@@ -11,7 +11,6 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 from struct import pack
-from typing import Any
 from unittest import mock
 
 from PIL import Image
@@ -82,10 +81,10 @@ def assert_pixels(test: unittest.TestCase, image, expected: list[tuple[int, int,
 
 
 class WatchedVideo(WebMWriter):
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self.frames: list[Image.Image] = []
-        self.times: list[int] = []
+    def __init__(self, path: Path, image: Image.Image, started_ns: int) -> None:
+        super().__init__(path, image, started_ns)
+        self.frames = [image]
+        self.times = [0]
         self.closed = False
 
     def write(self, image: Image.Image, milliseconds: int) -> None:
@@ -101,8 +100,8 @@ class WatchedVideo(WebMWriter):
 def watch_videos(case: unittest.TestCase) -> dict[Path, WatchedVideo]:
     videos: dict[Path, WatchedVideo] = {}
 
-    def make(path: Path, *args: Any, **kwargs: Any) -> WatchedVideo:
-        videos[path] = WatchedVideo(path, *args, **kwargs)
+    def make(path: Path, image: Image.Image, started_ns: int) -> WatchedVideo:
+        videos[path] = WatchedVideo(path, image, started_ns)
         return videos[path]
 
     patch = mock.patch("vncdotool.recorder.WebMWriter", make)

@@ -76,10 +76,9 @@ def vp8_key_frame(image: Image.Image) -> bytes:
 
 
 class WebMWriter:
-    def __init__(self, path: Path, width: int, height: int, started_ns: int) -> None:
+    def __init__(self, path: Path, image: Image.Image, started_ns: int) -> None:
+        frame = vp8_key_frame(image)
         self._cues: list[bytes] = []
-        self._last = 0
-        self._frame = b""
         self._file = open(path, "w+b", opener=lambda name, flags: os.open(name, flags, 0o600))
         self._file.write(_element(
             EBML,
@@ -101,8 +100,9 @@ class WebMWriter:
         self._file.write(_element(TRACKS, _element(
             TRACK_ENTRY,
             _uint(TRACK_NUMBER, 1), _uint(TRACK_UID, 1), _uint(TRACK_TYPE, 1), _element(CODEC_ID, b"V_VP8"),
-            _element(VIDEO, _uint(PIXEL_WIDTH, width), _uint(PIXEL_HEIGHT, height)),
+            _element(VIDEO, _uint(PIXEL_WIDTH, image.width), _uint(PIXEL_HEIGHT, image.height)),
         )))
+        self._write_frame(frame, 0)
 
     def write(self, image: Image.Image, milliseconds: int) -> None:
         self._write_frame(vp8_key_frame(image), milliseconds)

@@ -58,7 +58,7 @@ class PlaysVideos(TestCaseMixin):
         with tempfile.TemporaryDirectory() as directory:
             self.run_quietly(
                 "ffmpeg", "-v", "error", "-ss", str(start), "-i", str(path),
-                "-fps_mode", "passthrough", str(Path(directory, "%04d.png")),
+                "-fps_mode", "passthrough", "-enc_time_base", "1:1000", str(Path(directory, "%04d.png")),
             )
             frames = []
             for frame in sorted(Path(directory).iterdir()):

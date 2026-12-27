@@ -123,8 +123,9 @@ class Recorder:
         now = time.monotonic()
         if self._writer is None:
             self._started = now
-            self._writer = WebMWriter(self.path, *image.size, started_ns=time.time_ns())
-        self._writer.write(image, round((now - self._started) * 1000))
+            self._writer = WebMWriter(self.path, image, started_ns=time.time_ns())
+        else:
+            self._writer.write(image, round((now - self._started) * 1000))
 
     @staticmethod
     def _ring_on(client: VNCDoToolClient) -> Ring | None:
