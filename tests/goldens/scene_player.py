@@ -17,8 +17,6 @@ DEFAULT_SCENE_DIR = Path(__file__).resolve().parent / "scenes"
 # Keeps each PutImage request under the server's maximum request length.
 BAND_ROWS = 32
 
-HELD_INTERVAL = 0.02
-
 
 def _to_zpixmap(image: Image.Image) -> bytes:
     """Depth-24 ZPixmap data: B, G, R, pad per pixel on an LSBFirst server."""
@@ -34,7 +32,7 @@ class ScenePlayer:
         if self.display.display.info.image_byte_order != 0:
             raise SystemExit("scene_player: X server is not LSBFirst; ZPixmap byte order would be wrong")
         screen = self.display.screen()
-        self.screen_image = Image.open(self.scene_dir / "0.png")
+        self.screen_image: Image.Image = Image.open(self.scene_dir / "0.png")
         width, height = self.screen_image.size
         self.window = screen.root.create_window(
             0, 0, width, height, 0, screen.root_depth,
@@ -98,12 +96,14 @@ class ScenePlayer:
 
         counter = self.video
         buffer = video_module.frame(video_module.SEED, counter)
-        self.screen_image = video_module.to_image(buffer)
         for first, last in video_module.dirty(counter):
             self._put(buffer, first, last)
+        if counter == video_module.LENGTH:
+            self.video = None
+            self.screen_image = video_module.to_image(buffer)
+            return
         self.video = counter + 1
-        interval = HELD_INTERVAL if counter >= video_module.LENGTH else video_module.PLAY_INTERVAL
-        self.next_frame = max(time.monotonic(), self.next_frame + interval)
+        self.next_frame = max(time.monotonic(), self.next_frame + video_module.PLAY_INTERVAL)
 
     def dispatch(self, event) -> None:
         if event.type == X.Expose:

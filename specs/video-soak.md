@@ -1,11 +1,13 @@
 # Video Soak: Design
 
-Status: phases 1 and 2 built. `make soak` runs every encoding tigervnc emits
-against every pixel format, fifteen cases at about 36 seconds each, all green.
-The digest manifest and the Deferred items are not built. Extends the scene
-player of
-[decoder-goldens.md](decoder-goldens.md) and depends on the polling loop of
-[screen-stability.md](screen-stability.md).
+Status: built, except for the Deferred items. `make soak` runs every encoding
+tigervnc emits against every pixel format, fifteen cases at about 36 seconds
+each. Extends the scene player of [decoder-goldens.md](decoder-goldens.md) and
+depends on the polling loop of [screen-stability.md](screen-stability.md).
+
+`make soak` is manual, as `make goldens` is. The cases live in
+`tests/functional/video_soak.py`, a name that `make functional-test` and CI do
+not collect. `make soak UNITTEST_ARGS="-k zrle_rgb565"` runs one of them.
 
 ## Problem
 
@@ -41,24 +43,23 @@ it back, the video has a fixed length L and holds when it reaches it. The
 oracle is `frame(seed, L)`, and there is no timing question left to answer.
 
 The signal that L arrived needs nothing on screen either: the lanes stop
-changing, which `rstable` already detects.
+changing, which `stableRegion` already detects.
 
 L is a constant in `video.py`, read by the player in the container and the
-oracle on the host from the same source. It is 2000 for the test that runs by
-default, about a minute of playback. Making it larger is the deep soak, see
+oracle on the host from the same source. It is 2000, about 33 seconds of
+playback. Making it larger is the deep soak, see
 Deferred.
 
-## The marks
+## The mark
 
-Two, and neither carries an ordinal.
-
-**The phase glyph** is the existing center patch, stamped through
-`stamp_patch` and read through `read_patch`, holding the digit of the
-retirement phase the video has reached and a terminal glyph once it holds at L.
+**The phase glyph** is the scene player's patch, stamped through
+`stamp_patch` and read through `read_patch`, moved from the center into the
+marks lane. It holds a glyph for the retirement phase the video has reached,
+`0`, `s`, `d`, `x`, `g` and `p` in order, and `f` once it holds at L.
 One mark answers three questions: that video mode started at all, how far a
 failing run got, and whether it finished.
 
-It replaces a five-digit ordinal, which does not fit. At the established
+A five-digit frame ordinal does not fit. At the established
 4-pixel cell five digits are 200 pixels wide before margins, against a
 256-pixel screen, and stacking them onto two rows costs about 13% of the
 screen. That area is worth more as evidence: a mark can never be retired, so
@@ -70,14 +71,6 @@ place.
 Glyphs rather than a packed binary encoding because the machinery exists, it is
 already proven to survive every pixel format and every JPEG quality tigervnc
 offers, and a person looking at a failed run's PNG can read it.
-
-**The ticker** is a 4x4 cell in the top strip that toggles black and white
-every frame and keeps toggling after the video holds. It is not an identifier
-and carries no glyph. Driving explains what it is for.
-
-Black and white read back at any depth for the reason the glyph patch does:
-they are every channel's extremes, and a pixel format reproduces its extremes
-exactly however few bits it keeps.
 
 ## Shape of the video
 
@@ -101,19 +94,18 @@ At the golden geometry of 256x192.
 
 | Rows | Lane | Motion | Exercises |
 |---|---|---|---|
-| 0-7 | marks | the ticker; the phase glyph sits lower, at the center | not content |
-| 8-63 | scroll | shifts k pixels a frame, k in 1, 16, 64 across sub-lanes | CopyRect where the server emits one; hextile's 16-pixel and ZRLE's 64-pixel tile grids, which k=1 forces every tile across and k=16 and k=64 land exactly on |
-| 64-103 | palette | a grid of flat cells recoloured each frame from a palette whose *size* cycles 1, 2, 4, 16, 17, 256 | RRE subrectangle lists; ZRLE's packed-palette branches and the 16-to-17 cliff into raw; Tight's palette filter |
-| 104-135 | gradient | a smooth ramp, phase swept | Tight's gradient filter; ZRLE's raw-tile fallback; quantization under reduced-depth formats |
-| 136-167 | noise | a 64x64 tile blitted at moving offsets | raw fallback; the worst case for zlib; bandwidth |
-| 168-191 | confetti | rectangles of 4 to 12 pixels that appear and vanish at hashed positions | many-rectangle updates; decode ordering; how far the server coalesces under load |
+| 0-39 | marks | the phase glyph | not content |
+| 40-87 | scroll | shifts k pixels a frame, k in 1, 16, 64 across sub-lanes | hextile's 16-pixel and ZRLE's 64-pixel tile grids, which k=1 forces every tile across and k=16 and k=64 land exactly on |
+| 88-127 | palette | a grid of flat cells recoloured each frame from a palette whose *size* cycles 1, 2, 4, 16, 17, 256 | RRE subrectangle lists; ZRLE's packed-palette branches and the 16-to-17 cliff into raw; Tight's palette filter |
+| 128-159 | gradient | a smooth ramp, phase swept | ZRLE's raw-tile fallback; quantization under reduced-depth formats |
+| 160-175 | noise | a 64x64 tile blitted at moving offsets | raw fallback; the worst case for zlib; bandwidth |
+| 176-191 | confetti | rectangles of 4 to 12 pixels that appear and vanish at hashed positions | many-rectangle updates; decode ordering; how far the server coalesces under load |
 
-Lane boundaries at 64 and 104 are deliberate: the first sits on the ZRLE tile
-grid and the second does not, so both the aligned and the straddling case
-appear in every run.
+Nothing here reaches Tight's gradient filter, which the decoder rejects with a
+`DecodeError`, or CopyRect, which no case offers the server.
 
-The phase glyph sits at the center and crosses the palette and gradient lanes.
-Those lanes composite it last, so it changes only when the phase does.
+The phase glyph has a lane to itself because a change of phase repaints it. A
+glyph inside a content lane would repaint that lane after it froze.
 
 ### A quiet stretch
 
@@ -143,12 +135,12 @@ The capture is thus five samples of decoder correctness taken thousands of
 rectangles apart, rather than one taken at the end.
 
 Measured by mutation, which is the standard
-[decoder-goldens.md](decoder-goldens.md) sets. Inverting every Basic rectangle
-in the window from rectangle 300 to rectangle 1500 leaves 12288 wrong pixels in
-the scroll lane, whose freeze falls inside that window, and none anywhere else.
-Moving the window to rectangles 3000 through 4200 moves the damage to the
-gradient lane alone. A defect confined to an early stretch of the stream is
-still legible at the end, and the lane it lands in says when it happened.
+[decoder-goldens.md](decoder-goldens.md) sets. Inverting Tight's Basic
+rectangles 300 through 1200 leaves 12288 wrong pixels in the scroll lane, whose
+freeze falls inside that window, and none anywhere else. Inverting 2000 through
+3300 instead damages the gradient and noise lanes alone. A defect confined to an
+early stretch of the stream is still legible at the end, and the lane it lands
+in says when it happened.
 
 Freezing is permanent within a run. Thawing a lane would repaint it, with the
 same effect.
@@ -156,11 +148,10 @@ same effect.
 Freezes are staggered across L at 0.25, 0.45, 0.6, 0.8 and 1.0, and the phase
 glyph names which of those the run has passed.
 
-**The last freeze is L itself.** An earlier draft stopped the last lane at 0.8
-and left 400 frames in which nothing but the ticker moved. `rstable` cannot
-tell that from the end of the video, so it settled early and the capture found
-the phase glyph rather than the terminal one, every run. Ending the video on
-its last freeze is what makes lanes going quiet mean the video is over.
+**The last freeze is L itself.** Were it any earlier, the rest of the video
+would move nothing. `stableRegion` cannot tell that from the end, so it would
+settle early. Ending the video on its last freeze is what makes lanes
+going quiet mean the video is over.
 
 ## The generator
 
@@ -211,121 +202,90 @@ fills are slice assignments. Every lane costs O(rows touched). Playback is then
 bounded by `PutImage` and by the encoder, which is where the stress belongs.
 
 The canonical buffer is BGRX with the pad byte zeroed, which is what
-`scene_player._to_zpixmap` hands X, so the player converts nothing per frame.
-`to_rgb()` derives the comparison form, once per test run.
+`scene_player._to_zpixmap` hands X, so the player uploads it as it is.
+`to_rgb()` derives the comparison form.
 
 ## The player
 
-`scene_player.py` gains a mode. `v` enters video mode from any scene, and any
-scene key leaves. The video advances to L on its own and holds, with the ticker
-still running.
+`scene_player.py` has a video mode. `v` enters video mode from any scene, and any
+scene key leaves. The video advances to L on its own and holds.
 
 `run()` blocks in `display.next_event()`, which cannot drive a free-running
 loop. Video mode polls `pending_events()` and paints between events instead.
 
 **The video is paced, and that is what sets the stress.** Left to run flat out
 the generator reaches about 800 frames a second, and the server samples a small
-fraction of them: the first working run drew all 2000 frames in three seconds
-and the decoder saw 534 rectangles. Paced to 60 frames a second the same 2000
-frames take 33 seconds and the decoder sees 5301 rectangles and 27.9 MB of
-pixels, ten times the work.
+fraction of them: all 2000 frames go by in three seconds and the decoder sees
+534 rectangles. Paced to 60 frames a second the same 2000 frames take 33 seconds
+and the decoder sees about 4500 Tight rectangles covering 35 million pixels.
 
-The rate the server sustains is the same 183 rectangles a second either way.
-Frames drawn faster than that are drawn into a void, so stress scales with L
-and not with the frame rate, and a deeper soak is a larger L rather than a
-faster player.
+Flat out, the server sent about 180 rectangles a second. Frames drawn faster
+than it can send are drawn into a void, so stress scales with L and not with the
+frame rate, and a deeper soak is a larger L rather than a faster player.
 
 ## Driving
 
-One `vncdo` process, and therefore one connection and one zlib stream, for the
-whole run:
+One connection, and therefore one zlib stream, for the whole run. `play` in
+`tests/functional/video_soak.py` drives it:
 
-    vncdo --incremental-refreshes SERVER \
-      key v \
-      expect first.png \
-      rstable 2.0 0 8 256 184 \
-      capture out.png
+    client.keyPress("v")
+    client.expectRegion(started, 115, 5)
+    client.stableRegion(2.0, 0, 40, 256, 152)
+    client.renderScreen().save(out)
+
+**The soak drives the library, not `vncdo`.** `vncdo capture` asks the server
+for the whole screen. That is right for a capture, and fatal here: the
+accumulated framebuffer is the test subject, and a full repaint replaces it with
+one the server drew fresh. The repaint is a single update with no history behind
+it, so a decoder that handles a fresh full-screen rectangle and mishandles the
+five-thousandth incremental one still produces a clean final screen.
+`renderScreen` returns the framebuffer as it stands and asks the server for
+nothing. Each case runs `play` in a subprocess, which contains a hang and gives
+every case a reactor of its own.
 
 **`pause` cannot drive a soak.** `VNCDoToolClient.pause` is a bare
 `reactor.callLater`. RFB is client-pull, so a client that sends no
-FramebufferUpdateRequest receives nothing, and `pause 20` watches twenty
-seconds of video arrive nowhere. `_StableWatch` is the loop that does pull,
-re-requesting incrementally after every update it decodes, so `rstable` is both
-the pump and the detector for the video having stopped. The soak needs no new
-command.
+FramebufferUpdateRequest receives nothing, and a pause watches the video arrive
+nowhere. `_StableWatch` is the loop that does pull, re-requesting incrementally
+after every update it decodes, so `stableRegion` is both the pump and the
+detector for the video having stopped.
 
-**`--incremental-refreshes` is required, not a tuning knob.** `captureScreen`
-defaults to `refreshScreen(incremental=False)`, which asks the server for the
-whole screen. That is the right default for `capture` generally, and fatal
-here: the accumulated framebuffer is the test subject, and a full repaint
-replaces it with one the server drew fresh. The repaint is decoded by the same
-decoder, but it is a single update with no history behind it, so a decoder that
-handles a fresh full-screen rectangle and mishandles the five-thousandth
-incremental one still produces a clean final screen.
+**`expectRegion` guards the start.** `stableRegion` starting before the player
+has repainted would settle on the outgoing scene and return early. So the drive
+first waits for the opening phase glyph, cropped from `frame(seed, 0)` into a
+temporary file. It waits for the glyph alone because the lanes have moved on by
+the time a whole frame could be compared.
 
-**The ticker is what lets the capture finish.** An incremental request on a
-screen that has genuinely stopped may never be answered; rfbproto is explicit
-that "there may be an indefinite period between the FramebufferUpdateRequest
-and the FramebufferUpdate," which a server is free to take. `commitUpdate`
-re-requests whenever an update
-paints nothing, so the capture would block until the subprocess timeout. The
-ticker keeps one 4x4 change always pending. Its box is masked out of the
-comparison, since its phase at capture time is not a function of L.
-
-**`expect` guards the start.** `rstable` starting before the player has
-repainted would settle on the outgoing scene and return early. Waiting for
-`frame(seed, 0)`, written to a temporary file, makes that a failure naming the
-frame it waited for rather than a mismatch against `frame(seed, L)`. It is the
-same guard `scene.vdo` uses between keys.
-
-The `rstable` box is rows 8 to 191: every lane, and not the ticker.
+The `stableRegion` box is rows 40 to 191, every content lane.
 
 ## Comparison
 
 Read the phase glyph. Anything but the terminal glyph means the video did not
 finish, which is reported as itself rather than as a mismatch.
 
+Then check that the encoding the case asked for arrived, since a server may
+answer with Raw instead.
+
 Then compare the capture against `frame(seed, L)` within
 `pixelformat.channel_tolerance` for the negotiated format, the bound
-[decoder-goldens.md](decoder-goldens.md) derives, with the ticker box masked.
-
-A failure reports the phase reached, the lane the first differing pixel falls
-in, its coordinates and both values, and writes the captured frame beside the
-expected one.
-
-## Failure diagnosis
-
-A failing run is not reproducible from its own bytes: none are committed, and
-the next run negotiates different rectangles. So the run records. `vnclog`
-runs alongside, and its archive is deleted when the test passes and kept when
-it does not, which gives `vncdo-replay --server` something to replay at a
-viewer.
-
-## Phasing
-
-1. `video.py` with the lanes, retirement and `frame`, under unit test. The
-   phase glyphs and the ticker in `scenes.py`. Video mode in the player.
-   `make soak`, and one functional test against tigervnc at the default
-   encoding and `bgrx8888`.
-2. The encoding and pixel-format cross product, one case per pair through
-   `load_tests`: the encodings are `test_encodings.EMITTED["tigervnc"]`, so
-   the soak offers only what the server was measured to send. Each case
-   compares within the format's per-channel `channel_tolerance`, which
-   `assert_images_match` accepts as a triple for this.
-3. The digest manifest.
-
-`make soak` is manual, as `make goldens` is. Whether a short run belongs in CI
-is decided once its runtime and its failure rate are known, and not before.
+[decoder-goldens.md](decoder-goldens.md) derives.
+`assert_images_match` writes the capture, the expected frame, and their
+difference on a mismatch. The lane the damage falls in dates the defect.
 
 ## Deferred
 
+- **Recording a failing run.** The next run negotiates different rectangles, so
+  a failure cannot be replayed from its bytes. Running `vnclog` alongside and
+  keeping its archive when the test fails would give `vncdo-replay` something
+  to replay.
+- **A short run in CI**, to be decided from the soak's runtime and failure rate.
 - **The deep soak**, a second key selecting a composition with a much larger L.
   The phase glyph is what tells the two apart in a capture. Deferred because
   one composition is enough to find out whether any of this holds.
 - **A rectangle floor.** Nothing here catches a server coalescing so hard that
   the client reaches L in a handful of updates and the decoder is barely
-  touched. `vncdo -v -v` names the encoding of every rectangle it receives, so
-  parsing stderr for a count is the assertion that proves a run was stressful.
+  touched. The debug log names the encoding of every rectangle received, so
+  counting those lines is the assertion that proves a run was stressful.
   It is the only check here that would, and it is deferred only because it is
   worth writing against a real run's numbers rather than a guess.
 - **The digest manifest**: a `sha256` per frame of the canonical buffer for one
@@ -344,13 +304,10 @@ is decided once its runtime and its failure rate are known, and not before.
   mismatch: unmistakable, and mislabelled as a decoder defect. The manifest is
   what labels it correctly, and until it lands the first comparison of a new
   run is read with this in mind.
-- **Neither `rexpect` nor `rstable` has a timeout.** A decoder broken from the
-  first rectangle never draws the patch `rexpect` waits for, and one corrupting
-  a lane badly enough to keep it changing restarts `rstable`'s window every
-  update. Both then run until `run_vncdo` reaps the subprocess, and the failure
-  reads as a hang rather than as a mismatch. Observed, not predicted: inverting
-  every Basic rectangle from the first hung the run. The containment is the
-  test's own timeout, which is why it is minutes rather than tens of them.
+- **A badly broken decoder fails as a timeout, not as a mismatch.** One broken
+  from the first rectangle never draws the patch `expectRegion` waits for.
+  Inverting every Basic rectangle from the first did exactly this. No picture is
+  written, and the message names the wait that expired.
 - **The server may not keep up.** Heavy coalescing turns many frames into one
   update. That is a case worth having rather than a defect, but it means
   elapsed time says nothing about how many updates a run decoded. A rectangle

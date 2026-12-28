@@ -35,7 +35,9 @@ class Difference:
         # the channels for luminance, and a delta of one count in blue would
         # round away to nothing.
         red, green, blue = self.delta.split()
-        self.worst_by_channel = tuple(band.getextrema()[1] for band in (red, green, blue))
+        self.worst_by_channel: Tuple[int, ...] = tuple(
+            band.getextrema()[1] for band in (red, green, blue)  # type: ignore[misc]
+        )
         worst_band = ImageChops.lighter(ImageChops.lighter(red, green), blue)
         self.worst: int = worst_band.getextrema()[1]  # type: ignore[assignment]
         self.pixels = sum(worst_band.histogram()[1:])

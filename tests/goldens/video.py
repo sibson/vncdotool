@@ -37,8 +37,6 @@ FREEZE: Dict[str, int] = {
 
 QUIET = (120, 180)
 
-TICKER_BOX = (WIDTH - 8, 0, 4, 4)
-
 PHASE_GLYPHS = ("0", "s", "d", "x", "g", "p")
 TERMINAL_GLYPH = "f"
 
@@ -51,9 +49,6 @@ PALETTE_HOLD = 40
 
 NOISE_TILE = 64
 CONFETTI_COUNT = 40
-
-_BLACK = bytes((0, 0, 0, 0))
-_WHITE = bytes((255, 255, 255, 0))
 
 
 def mix(value: int) -> int:
@@ -101,18 +96,11 @@ def patch_box() -> Tuple[int, int, int, int]:
     return left, top, scenes.PATCH_SIZE[0], bottom - top
 
 
-def mask_ticker(image: Image.Image) -> Image.Image:
-    left, top, width, height = TICKER_BOX
-    masked = image.copy()
-    masked.paste((0, 0, 0), (left, top, left + width, top + height))
-    return masked
-
-
 def dirty(counter: int) -> Tuple[Tuple[int, int], ...]:
     if counter <= 0:
         return ((0, HEIGHT),)
 
-    spans = [(TICKER_BOX[1], TICKER_BOX[1] + TICKER_BOX[3])]
+    spans = []
     if phase_at(counter) != phase_at(counter - 1) or (counter >= LENGTH > counter - 1):
         spans.append(_patch_rows())
     for lane, freeze in FREEZE.items():
@@ -141,7 +129,7 @@ def _bgr(value: int) -> bytes:
 
 
 def _fill(buffer: bytearray, top: int, bottom: int, pixel: bytes) -> None:
-    buffer[top * STRIDE:bottom * STRIDE] = pixel * (WIDTH * (bottom - top))
+    buffer[top * STRIDE : bottom * STRIDE] = pixel * (WIDTH * (bottom - top))
 
 
 def _scroll(buffer: bytearray, seed: int, counter: int) -> None:
@@ -154,9 +142,9 @@ def _scroll(buffer: bytearray, seed: int, counter: int) -> None:
         for x in range(WIDTH):
             pattern += _bgr(_hash(seed, 0x5C, index, x // 6) & 0xFFFFFF)
         shift = (stride * clock) % WIDTH
-        row = bytes(pattern[-shift * 4:] + pattern[:-shift * 4]) if shift else bytes(pattern)
+        row = bytes(pattern[-shift * 4 :] + pattern[: -shift * 4]) if shift else bytes(pattern)
         for y in range(start, end):
-            buffer[y * STRIDE:(y + 1) * STRIDE] = row
+            buffer[y * STRIDE : (y + 1) * STRIDE] = row
 
 
 def _palette(buffer: bytearray, seed: int, counter: int) -> None:
@@ -172,7 +160,7 @@ def _palette(buffer: bytearray, seed: int, counter: int) -> None:
             pick = _hash(seed, 0x7B, clock, cell_top, column) % size if size > 1 else 0
             row += colours[pick] * PALETTE_CELL
         for y in range(cell_top, cell_top + rows):
-            buffer[y * STRIDE:(y + 1) * STRIDE] = bytes(row)
+            buffer[y * STRIDE : (y + 1) * STRIDE] = bytes(row)
 
 
 def _gradient(buffer: bytearray, seed: int, counter: int) -> None:
@@ -184,7 +172,7 @@ def _gradient(buffer: bytearray, seed: int, counter: int) -> None:
         ramp = ((x + phase) * 255) // (WIDTH - 1) % 256
         row += bytes((ramp, (ramp * 2) % 256, 255 - ramp, 0))
     for y in range(top, bottom):
-        buffer[y * STRIDE:(y + 1) * STRIDE] = bytes(row)
+        buffer[y * STRIDE : (y + 1) * STRIDE] = bytes(row)
 
 
 def _noise(buffer: bytearray, seed: int, counter: int) -> None:
@@ -195,10 +183,10 @@ def _noise(buffer: bytearray, seed: int, counter: int) -> None:
     offset_y = (clock * 5) % NOISE_TILE
     for index, y in enumerate(range(top, bottom)):
         source = ((index + offset_y) % NOISE_TILE) * NOISE_TILE * 4
-        line = tile[source:source + NOISE_TILE * 4]
-        line = line[offset_x * 4:] + line[:offset_x * 4]
+        line = tile[source : source + NOISE_TILE * 4]
+        line = line[offset_x * 4 :] + line[: offset_x * 4]
         repeated = line * (WIDTH // NOISE_TILE + 1)
-        buffer[y * STRIDE:(y + 1) * STRIDE] = bytes(repeated[:STRIDE])
+        buffer[y * STRIDE : (y + 1) * STRIDE] = bytes(repeated[:STRIDE])
 
 
 _NOISE_CACHE: Dict[int, bytes] = {}
@@ -230,15 +218,7 @@ def _confetti(buffer: bytearray, seed: int, counter: int) -> None:
         pixel = _bgr((value >> 32) & 0xFFFFFF)
         for row in range(y, min(y + size, bottom)):
             at = row * STRIDE + x * 4
-            buffer[at:at + size * 4] = pixel * size
-
-
-def _ticker(buffer: bytearray, counter: int) -> None:
-    left, top, width, height = TICKER_BOX
-    pixel = _WHITE if counter % 2 else _BLACK
-    for row in range(top, top + height):
-        at = row * STRIDE + left * 4
-        buffer[at:at + width * 4] = pixel * width
+            buffer[at : at + size * 4] = pixel * size
 
 
 def _stamp_phase(buffer: bytearray, counter: int) -> None:
@@ -257,5 +237,4 @@ def frame(seed: int, counter: int) -> bytes:
     _noise(buffer, seed, counter)
     _confetti(buffer, seed, counter)
     _stamp_phase(buffer, counter)
-    _ticker(buffer, counter)
     return bytes(buffer)
