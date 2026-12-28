@@ -800,7 +800,7 @@ class TestBuildTool(unittest.TestCase):
             address_family=socket.AF_INET,
             timeout=0,
             report=command.Report(),
-            downscale=None, workdir=None,
+            downscale=None, workdir=None, video=None,
         )
 
     def test_failure_to_connect_names_the_server(self, reactor, connect) -> None:
@@ -925,19 +925,16 @@ class TestVncdoArgvParameter(unittest.TestCase):
             command.vncdo(argv + ['key', 'a'])
         return build_tool.call_args.args[0]
 
-    def run_with_video(self, name, *before) -> mock.Mock:
-        with mock.patch('vncdotool.command.build_tool') as build_tool, contextlib.redirect_stderr(io.StringIO()), \
-                self.assertRaises(SystemExit) as raised:
+    def run_with_video(self, name, *before) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
             command.vncdo([*before, '--video', name, 'key', 'a'])
         self.status = raised.exception.code
-        return build_tool.return_value
 
     def test_video_records_to_the_file_and_closes_it_after_the_run(self, reactor, connect) -> None:
         with tempfile.TemporaryDirectory() as tmp, mock.patch('vncdotool.command.Recorder') as recorder:
             reactor.run.side_effect = lambda: recorder.return_value.close.assert_not_called()
-            factory = self.run_with_video(os.path.join(tmp, 'run.webm'))
+            self.run_with_video(os.path.join(tmp, 'run.webm'))
         recorder.assert_called_once_with(Path(tmp, 'run.webm'))
-        self.assertIs(factory.recorder, recorder.return_value)
         recorder.return_value.close.assert_called_once_with()
 
     def test_a_video_that_is_not_webm_is_a_usage_error(self, reactor, connect) -> None:
@@ -1745,7 +1742,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
     def options(self, report) -> mock.Mock:
         return mock.Mock(
             verbose=False, delay=None, warp=1.0, host='127.0.0.1',
-            port=5900, address_family=socket.AF_INET, timeout=0, report=report, downscale=None, workdir=None,
+            port=5900, address_family=socket.AF_INET, timeout=0, report=report, downscale=None, workdir=None, video=None,
         )
 
     def test_a_script_is_read_from_the_workdir(self, reactor, connect) -> None:
@@ -1880,7 +1877,7 @@ class TestPerWaitTimeout(unittest.TestCase):
 
     def run_for(self, seconds, timeout, args):
         options = mock.Mock(
-            verbose=False, delay=None, warp=1.0, timeout=timeout, downscale=None, workdir=None,
+            verbose=False, delay=None, warp=1.0, timeout=timeout, downscale=None, workdir=None, video=None,
             report=command.Report(),
         )
         factory = command.build_tool(options, args)
@@ -1935,6 +1932,7 @@ class TestScreenSharingInputWait(unittest.TestCase):
             timeout=60,
             downscale=None,
             workdir=None,
+            video=None,
             report=command.Report(),
         )
 
@@ -1980,6 +1978,7 @@ class TestHandshakeTimeout(unittest.TestCase):
         self.options = mock.Mock(
             verbose=False,
             workdir=None,
+            video=None,
             delay=None,
             warp=1.0,
             host='10.0.0.5',
@@ -2012,6 +2011,18 @@ class TestHandshakeTimeout(unittest.TestCase):
         self.connected(factory).vncConnectionMade()
 
         assert not [c for c in self.reactor.getDelayedCalls() if c.func != self.reactor.stop]
+
+    def test_a_video_holds_the_commands_until_there_is_a_screen(self) -> None:
+        self.options.video = 'run.webm'
+        factory = command.build_tool(self.options, ['key', 'a'])
+        client = self.connected(factory)
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            client.vncConnectionMade()
+            self.reactor.advance(60)
+
+        assert factory.exit_status == command.ExitStatus.TIMEOUT
+        assert 'video: no screen update within 60s' in stderr.getvalue()
+        assert not [c for c in client.transport.write.call_args_list if c.args[0][0] == 4]
 
     def test_the_apple_input_wait_does_not_count_as_handshake_time(self) -> None:
         self.options.timeout = 2

@@ -49,7 +49,6 @@ from vncdotool.mcp import (
     main,
     parse_args,
 )
-from vncdotool.recorder import Recorder
 from vncdotool.secret import Secrets
 
 
@@ -365,7 +364,6 @@ class TestVideo(unittest.TestCase):
 
         def connect(server: str, password: str | None, factory: Any, **kwargs: Any) -> FakeClient:
             self.connected.append(factory)
-            self.connect_timeout = kwargs["timeout"]
             return self.fakes[len(self.connected) - 1]
 
         self.session = Session(Config(workdir=str(self.root)), connect=connect)
@@ -375,6 +373,7 @@ class TestVideo(unittest.TestCase):
         fake = FakeClient()
         fake.protocol.transport = mock.Mock()
         fake.protocol.screen = Image.new("RGB", (256, 192), "blue")
+        fake.startVideo = lambda recorder: fake.protocol._record(None, recorder)
         return fake
 
     def recorded(self, name: str) -> WatchedVideo:
@@ -401,19 +400,11 @@ class TestVideo(unittest.TestCase):
 
     def test_a_connection_lost_before_it_starts_leaves_nothing_recording(self) -> None:
         self.session.video("first.webm")
-        self.fakes[0].refreshScreen = lambda: self.fakes[0].factory.disconnected.callback(None)
+        self.fakes[0].startVideo = mock.Mock(side_effect=ConnectionLostError("lost"))
         with self.assertRaises(ConnectionLostError):
             self.session.video("second.webm")
         self.assertIsNone(self.session.recorder)
         self.assertTrue(self.recorded("first.webm").closed)
-
-    def test_the_open_connection_can_end_the_recording(self) -> None:
-        self.session.video("run.webm")
-        self.assertIs(self.fakes[0].factory.recorder, self.session.recorder)
-
-    def test_it_starts_from_a_fresh_screen(self) -> None:
-        self.session.video("run.webm")
-        self.assertIn(("refreshScreen",), self.fakes[0].calls)
 
     def test_starting_again_closes_the_first(self) -> None:
         self.session.video("first.webm")
@@ -426,11 +417,19 @@ class TestVideo(unittest.TestCase):
         self.fakes[0].factory.disconnected.callback(None)
         with mock.patch("vncdotool.mcp.drop"):
             self.session.client()
-        self.assertIsNone(self.connected[0].recorder)
-        self.assertIsInstance(self.connected[1].recorder, Recorder)
-        self.assertEqual(self.connect_timeout, 60 + 60 + PROXY_MARGIN)
-        self.assertEqual(self.fakes[1].timeout, 60 + PROXY_MARGIN)
+        self.assertIs(self.fakes[1].protocol.recorder, self.session.recorder)
         self.assertFalse(self.recorded("run.webm").closed)
+
+    def test_a_reconnect_that_cannot_record_is_dropped_and_tried_again(self) -> None:
+        self.session.video("run.webm")
+        self.fakes[0].factory.disconnected.callback(None)
+        self.fakes[1].startVideo = mock.Mock(side_effect=TimeoutError("video: no screen update"))
+        with mock.patch("vncdotool.mcp.drop") as drop:
+            with self.assertRaises(TimeoutError):
+                self.session.client()
+        drop.assert_called_with(self.fakes[1])
+        self.assertIsNone(self.session.proxy)
+        self.assertIsNotNone(self.session.recorder)
 
     def test_the_end_of_the_session_closes_it(self) -> None:
         self.session.video("run.webm")
@@ -467,7 +466,7 @@ class TestVideo(unittest.TestCase):
         recorder = self.session.recorder
         assert recorder is not None
         with self.assertLogs("vncdotool.recorder", "WARNING"):
-            recorder._failed(OSError(28, "No space left on device"))
+            recorder.failed(OSError(28, "No space left on device"))
         with self.assertRaisesRegex(OSError, "No space"):
             self.session.video(None)
         self.assertIsNone(self.session.recorder)
@@ -476,7 +475,7 @@ class TestVideo(unittest.TestCase):
         self.session.video("first.webm")
         assert self.session.recorder is not None
         with self.assertLogs("vncdotool.recorder", "WARNING"):
-            self.session.recorder._failed(OSError(28, "No space left on device"))
+            self.session.recorder.failed(OSError(28, "No space left on device"))
         with self.assertRaisesRegex(OSError, "No space"):
             self.session.video("second.webm")
         self.assertIsNone(self.session.recorder)

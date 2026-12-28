@@ -13,8 +13,8 @@ from twisted.internet.task import Clock
 
 from tests.unit.utils import PIXEL_FORMAT, WatchedVideo, make_client, watch_videos
 from vncdotool import rfb
-from vncdotool.client import ConnectionLostError, KasmVNCClient, VNCDoToolClient
-from vncdotool.recorder import FRAMES_PER_SECOND, RING_PRESS_SECONDS, Recorder
+from vncdotool.client import ConnectionLostError, KasmVNCDialect
+from vncdotool.recorder import FRAMES_PER_SECOND, RING_PRESS_SECONDS, Recorder, RecorderClient
 
 FRAME_INTERVAL = 1 / FRAMES_PER_SECOND
 
@@ -24,7 +24,7 @@ WHITE = (255, 255, 255)
 
 
 class RecordsAScreen(unittest.TestCase):
-    client_class: type[VNCDoToolClient] = VNCDoToolClient
+    client_class: type[RecorderClient] = RecorderClient
 
     def setUp(self) -> None:
         self.clock = Clock()
@@ -43,19 +43,22 @@ class RecordsAScreen(unittest.TestCase):
         self.addCleanup(self.recorder.close)
         self.client = self.connect()
 
-    def connect(self) -> VNCDoToolClient:
+    def connect(self) -> RecorderClient:
         client = make_client(self.client_class)
-        client.factory.recorder = self.recorder
+        client.factory.deferred.addErrback(lambda _: None)
         client.width, client.height = 160, 120
         return client
 
-    def paint(self, colour: tuple[int, int, int], client: VNCDoToolClient | None = None) -> None:
+    def paint(self, colour: tuple[int, int, int], client: RecorderClient | None = None) -> None:
         client = client or self.client
         size = client.width, client.height
         client.beginUpdate()
         data = Image.new("RGBX", size, colour).tobytes()
         client.updateRectangle(0, 0, *size, data, PIXEL_FORMAT)
         client.commitUpdate([(0, 0, *size)])
+
+    def record(self, client: RecorderClient | None = None) -> None:
+        (client or self.client)._record(None, self.recorder)
 
     def requests(self) -> list[bool]:
         written = [call.args[0] for call in self.client.transport.write.call_args_list]
@@ -81,31 +84,30 @@ class TestAsking(RecordsAScreen):
         self.paint(BLUE)
 
     def test_an_unanswered_request_is_not_repeated(self) -> None:
-        self.recorder.attach(self.client)
+        self.record()
         self.ticks(5)
         self.assertEqual(self.requests(), [True])
 
     def test_an_answer_that_paints_nothing_frees_the_next_request(self) -> None:
-        self.recorder.attach(self.client)
+        self.record()
         self.client.commitUpdate([])
         self.ticks()
         self.assertEqual(self.requests(), [True, True])
 
     def test_nothing_is_asked_after_the_recording_stops(self) -> None:
-        self.recorder.attach(self.client)
+        self.record()
         self.client.commitUpdate([])
-        self.recorder.close()
+        self.client.stopVideo()
         self.ticks(3)
         self.assertEqual(self.requests(), [True])
 
 
-class TestConnecting(RecordsAScreen):
+class TestStarting(RecordsAScreen):
     def setUp(self) -> None:
         super().setUp()
         self.client.factory.server_timeout = 5
         self.outcome: list[object] = []
-        self.client.factory.deferred.addBoth(self.outcome.append)
-        self.client.vncConnectionMade()
+        self.client.startVideo(self.recorder).addBoth(self.outcome.append)
 
     def paint_half(self, y: int) -> None:
         self.client.beginUpdate()
@@ -113,7 +115,7 @@ class TestConnecting(RecordsAScreen):
         self.client.updateRectangle(0, y, 160, 60, data, PIXEL_FORMAT)
         self.client.commitUpdate([(0, y, 160, 60)])
 
-    def test_the_commands_and_the_video_wait_for_the_whole_screen(self) -> None:
+    def test_it_waits_for_the_whole_screen(self) -> None:
         self.paint_half(0)
         self.ticks()
         self.assertEqual(self.requests(), [False, False])
@@ -123,13 +125,12 @@ class TestConnecting(RecordsAScreen):
         self.assertEqual(self.outcome, [self.client])
         self.assertColour(self.video().frames[0], (20, 100), BLUE)
 
-    def test_a_screen_that_never_comes_fails_the_run_and_ends_the_connection(self) -> None:
+    def test_a_screen_that_never_comes_fails(self) -> None:
         self.clock.advance(5)
         self.assertIsInstance(self.outcome[0].value, TimeoutError)
-        self.client.transport.loseConnection.assert_called_once_with()
         self.assertFalse(self.path.exists())
 
-    def test_a_connection_lost_before_the_screen_comes_fails_the_run(self) -> None:
+    def test_a_connection_lost_before_the_screen_comes_fails(self) -> None:
         self.client.connectionLost()
         self.assertIsInstance(self.outcome[0].value, ConnectionLostError)
 
@@ -137,20 +138,20 @@ class TestConnecting(RecordsAScreen):
 class TestFrames(RecordsAScreen):
     def test_a_screen_already_there_is_the_first_frame(self) -> None:
         self.paint(BLUE)
-        self.recorder.attach(self.client)
+        self.record()
         video = self.video()
         self.assertEqual(video.times, [0])
         self.assertColour(video.frames[0], (80, 60), BLUE)
 
     def test_a_still_screen_adds_no_frames(self) -> None:
         self.paint(BLUE)
-        self.recorder.attach(self.client)
+        self.record()
         self.ticks(20)
         self.assertEqual(self.video().times, [0])
 
     def test_a_change_is_a_frame_at_the_time_it_was_seen(self) -> None:
         self.paint(BLUE)
-        self.recorder.attach(self.client)
+        self.record()
         self.ticks(10)
         self.paint(WHITE)
         self.ticks()
@@ -161,12 +162,12 @@ class TestFrames(RecordsAScreen):
     def test_a_frame_is_in_the_downscaled_pixels_a_capture_has(self) -> None:
         self.client.downscale = (80, 80)
         self.paint(BLUE)
-        self.recorder.attach(self.client)
+        self.record()
         self.assertEqual(self.video().frames[0].size, (80, 60))
 
     def test_a_frame_after_a_resize_has_the_new_size(self) -> None:
         self.paint(BLUE)
-        self.recorder.attach(self.client)
+        self.record()
         self.client.updateDesktopSize(100, 90)
         self.paint(BLUE)
         self.ticks()
@@ -174,7 +175,7 @@ class TestFrames(RecordsAScreen):
 
     def test_a_change_just_before_the_connection_ends_is_kept(self) -> None:
         self.paint(BLUE)
-        self.recorder.attach(self.client)
+        self.record()
         self.clock.advance(FRAME_INTERVAL / 2)
         self.paint(WHITE)
         self.client.connectionLost()
@@ -182,20 +183,20 @@ class TestFrames(RecordsAScreen):
 
     def test_another_connection_carries_on_in_the_same_file(self) -> None:
         self.paint(BLUE)
-        self.recorder.attach(self.client)
+        self.record()
         self.client.connectionLost()
         self.clock.advance(5)
         again = self.connect()
         self.paint(WHITE, again)
-        self.recorder.attach(again)
+        self.record(again)
         self.assertEqual(self.video().times, [0, 5000])
 
     def test_an_old_connection_ending_late_leaves_the_new_one_recording(self) -> None:
         self.paint(BLUE)
-        self.recorder.attach(self.client)
+        self.record()
         again = self.connect()
         self.paint(BLUE, again)
-        self.recorder.attach(again)
+        self.record(again)
         self.client.connectionLost()
         self.paint(WHITE, again)
         self.ticks()
@@ -206,7 +207,7 @@ class TestRing(RecordsAScreen):
     def setUp(self) -> None:
         super().setUp()
         self.paint(WHITE)
-        self.recorder.attach(self.client)
+        self.record()
 
     def test_no_ring_is_drawn_before_the_pointer_is_used(self) -> None:
         self.assertColour(self.video().frames[0], (0, 8), WHITE)
@@ -241,12 +242,16 @@ class TestRing(RecordsAScreen):
         self.assertEqual(self.client.renderScreen().getpixel((80, 60)), WHITE)
 
 
+class KasmVNCRecorder(KasmVNCDialect, RecorderClient):
+    pass
+
+
 class TestKasmVNCRing(RecordsAScreen):
-    client_class = KasmVNCClient
+    client_class = KasmVNCRecorder
 
     def test_a_click_in_the_kasmvnc_dialect_fills_the_ring(self) -> None:
         self.paint(WHITE)
-        self.recorder.attach(self.client)
+        self.record()
         self.client.mouseMove(80, 60)
         self.client.mousePress(1)
         self.ticks()
@@ -256,7 +261,7 @@ class TestKasmVNCRing(RecordsAScreen):
 class TestFile(RecordsAScreen):
     def record_two_frames(self) -> None:
         self.paint(BLUE)
-        self.recorder.attach(self.client)
+        self.record()
         self.ticks(5)
         self.paint(WHITE)
         self.ticks()
@@ -286,7 +291,7 @@ class TestFailure(RecordsAScreen):
         self.recorder.path = self.path.parent / "missing" / "run.webm"
         with self.assertLogs("vncdotool.recorder", "WARNING") as logs:
             self.paint(BLUE)
-            self.recorder.attach(self.client)
+            self.record()
             self.paint(WHITE)
             self.ticks(5)
             self.recorder.close()

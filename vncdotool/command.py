@@ -50,7 +50,7 @@ from .client import (
 )
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
 from .loggingproxy import VNCLoggingServerFactory
-from .recorder import Recorder
+from .recorder import Recorder, RecorderClient
 from .replay import DEFAULT_BIND, Capture
 from .secret import SecretError, Secrets
 
@@ -119,6 +119,7 @@ def has_terminal() -> bool:
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
+    recorder: Recorder | None = None
 
     def __init__(self) -> None:
         super().__init__()
@@ -577,6 +578,16 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory.report = options.report
     factory.server = options.server
     factory.deferred.addCallback(factory.report.connected)
+
+    if options.video is not None:
+        video = Path(options.video)
+        if video.suffix.lower() != ".webm":
+            usage_exit(options.report, f"--video writes WebM; name it .webm, not {options.video!r}")
+        if not video.parent.is_dir():
+            usage_exit(options.report, f"--video {options.video}: no such directory")
+        factory.recorder = Recorder(video)
+        factory.protocol = RecorderClient
+        factory.deferred.addCallback(RecorderClient.startVideo, factory.recorder)
 
     if args == ["-"]:
         lex = shlex.shlex(posix=True)
@@ -1164,14 +1175,6 @@ def vncdo(argv: list[str] | None = None) -> None:
         parser.error(f"--blur takes a radius of 0 or more, not {options.blur}")
     else:
         factory.blur = options.blur
-
-    if options.video is not None:
-        if not options.video.lower().endswith(".webm"):
-            parser.error(f"--video writes WebM; name it .webm, not {options.video!r}")
-        video = Path(options.video)
-        if not video.parent.is_dir():
-            parser.error(f"--video {options.video}: no such directory")
-        factory.recorder = Recorder(video)
 
     reactor.run()
 

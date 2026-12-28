@@ -25,7 +25,6 @@ from . import api, websocket
 from .client import (
     ConnectionLostError,
     RegionError,
-    VNCDoToolClient,
     VNCDoToolFactory,
     apply_dialect,
 )
@@ -35,7 +34,7 @@ from .command import (
     resolve_server,
 )
 from .cursor import CursorMode
-from .recorder import Recorder
+from .recorder import Recorder, RecorderClient
 from .secret import Secrets
 
 try:
@@ -227,14 +226,7 @@ def on_reactor(fn: Callable[..., Any], *args: Any) -> None:
     blockingCallFromThread(IReactorThreads(reactor), fn, *args)
 
 
-def start_recording(recorder: Recorder, client: Any) -> None:
-    if client.factory.disconnected.called:
-        raise ConnectionLostError("connection lost before the video started")
-    client.factory.recorder = recorder
-    recorder.attach(client.protocol)
-
-
-class SessionClient(VNCDoToolClient):
+class SessionClient(RecorderClient):
     def runCommands(self, commands: Deferred) -> Deferred:
         commands.callback(self)
         return commands
@@ -257,7 +249,6 @@ class Session:
             "force_caps": config.force_caps,
             "server_timeout": config.timeout or None,
             "downscale": config.downscale,
-            "recorder": self.recorder,
         })
         apply_dialect(factory, config.dialect)
         return factory
@@ -276,13 +267,18 @@ class Session:
                 self.config.server,
                 self.config.password,
                 self.factory_class(),
-                timeout=self.proxy_timeout(self.config.timeout),
+                timeout=self.proxy_timeout(0),
                 username=self.config.username,
                 cursor=CursorMode.OMIT,
             )
             proxy.pause(0)
-            proxy.timeout = self.proxy_timeout(0)
             self.proxy = proxy
+            if self.recorder is not None:
+                try:
+                    proxy.startVideo(self.recorder)
+                except Exception:
+                    self.forget()
+                    raise
             if self.config.session_log is not None:
                 self.config.session_log.connected(self.config.server, proxy)
         return self.proxy
@@ -429,12 +425,11 @@ class Session:
             return None, self.stop_video()
         path = self.save_path(save, ".webm", "a WebM video")
         client = self.client()
-        client.refreshScreen()
         if self.recorder is not None:
             self.stop_video()
         path.parent.mkdir(parents=True, exist_ok=True)
         recorder = Recorder(path)
-        on_reactor(start_recording, recorder, client)
+        client.startVideo(recorder)
         if recorder.error:
             raise recorder.error
         self.recorder = recorder
@@ -444,6 +439,8 @@ class Session:
         recorder, self.recorder = self.recorder, None
         if recorder is None:
             raise CommandParseError("no video is being recorded; save starts one")
+        if self.proxy is not None:
+            on_reactor(self.proxy.protocol.stopVideo)
         on_reactor(recorder.close)
         if recorder.error:
             raise recorder.error

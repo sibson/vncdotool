@@ -34,31 +34,25 @@ fault that depends on the timing of updates may not reproduce with
 
 ## Recording
 
-`vncdotool/recorder.py` holds a `Recorder`, which owns the clock and
-writes each frame through `vncdotool/webm.py`. `vncdo` makes one and sets it on its factory as `recorder`, by
-the route in ARCHITECTURE.md's Settings, and the factory starts recording to
-it when it connects, before the first command. `vncdo-mcp` starts one on a connection already open, through a
-call onto the reactor thread, and sets it on that connection's factory and on a reconnect's. Recording is
-two `LoopingCall`s, each at most five times a second:
+`vncdotool/recorder.py` holds two classes. `Recorder` is the video: its file, through
+`vncdotool/webm.py`, and its clock. It outlives a connection. `RecorderClient` is a
+`VNCDoToolClient` that can film itself. It overrides `commitUpdate`, `_setButtons` and
+`connectionLost` to see what it needs, so the client and its factory know nothing of video.
 
-- One asks for an incremental update, and waits for the client's `next_update`, a deferred
-  that the next update fires, before asking again. `framebufferUpdateRequest` does not return
-  it: `api` waits on what a method returns, so a Python caller would block until the screen
-  changed.
+`startVideo(recorder)` is a command like any other. `vncdo --video` puts it on the factory's
+deferred ahead of the script's commands. `vncdo-mcp` always connects with a `RecorderClient`
+and calls it when the tool is used, and again after a reconnect.
+
+It waits for a full `refreshScreen`, since the first screen can arrive as many rectangles, in
+one update or in several. So no command acts on half a screen, and the first frame shows
+the screen before the first action. If no screen comes within `server_timeout`, it fails as
+any other wait does. Then it runs two `LoopingCall`s, each at most five times a second:
+
+- One asks for an incremental update, and waits for `next_framebuffer_update`, a deferred
+  that the next update fires with the screen, before asking again.
 - One writes a frame, if an update painted pixels since the last one or the pointer's
   ring (below) moved, filled or emptied. It does not wait for the server, which may have
   nothing to send while the ring changes.
-
-The first screen can arrive as many rectangles, in one update or in several. So
-`VNCDoToolFactory._startVideo` waits for a full `refreshScreen` before it attaches the
-recorder and lets the commands run: none of them can act on half a screen, and the first
-frame shows the screen before the first action. If no screen comes within
-`server_timeout`, the run fails and the connection is closed. A run without a video does not
-wait.
-
-The client only detaches the recorder. It counts the updates that carried rectangles in
-`screen_updates`, which tells the recorder whether there is something to draw. The factory holds the recorder, for a connection to start it
-and to end it.
 
 Any update fires the deferred, since RFB does not say which request it answers. So the
 recorder may ask while a command's own request is unanswered. The loop's interval bounds a
@@ -81,8 +75,8 @@ A frame can show half of an update still arriving. The next one corrects it.
   once it has moved, filled for half a second after a button press. MCP
   captures leave the pointer out, and most servers never send its shape, so
   without the ring a viewer cannot see where a click went. It is drawn on the
-  video only, never on a capture. Mark it from `_movePointer` and `_setButtons`:
-  the KasmVNC dialect replaces `pointerEvent`.
+  video only, never on a capture. The press is seen
+  in `_setButtons`: the KasmVNC dialect replaces `pointerEvent`.
 - **Keys** are not shown, since they may be a password.
 
 ## The format
@@ -158,12 +152,13 @@ session or none. The agent starts a recording when its user asks for one:
   screenshots, so there is no new launch option.
 - The tool is offered only when the server has a `-C`, which keeps it out of every other
   session's context.
-- It asks for the whole screen first, so the first frame is the screen as recording starts.
+- It waits for the whole screen first, so the first frame is the screen as recording starts.
 - Starting while a recording runs closes that one and starts the new one. If the first had
   failed, the call reports that instead, and nothing is recording. `video()` with
   none running is a usage error.
 - The end of the session stops it. A reconnect does not: the same `Recorder` carries on,
-  and the gap holds the last frame.
+  and the gap holds the last frame. A new connection that sends no screen fails the call and
+  is dropped, so the next call tries again.
 - It returns no `vdo`: recording is not a step of a script.
 
 An agent can forget to start it, or stop it. A user who wants every session recorded

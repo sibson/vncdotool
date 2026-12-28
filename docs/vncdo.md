@@ -438,7 +438,7 @@ stderr:
 ```
 
 (printed on one line; wrapped here). `exit_status` is the process's own exit
-status. `desktop` is null when the run ended before its first command, and
+status. `desktop` is null when the connection never completed, and
 `pointer` with it. `captures` lists every file written, with the size
 written. On failure `error` is `{"kind", "message", "command"}`: `kind` is
 the exit status's name from [the table](#exit-status), `message` what

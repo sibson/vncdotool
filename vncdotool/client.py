@@ -32,7 +32,6 @@ from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
 from .keys import KEYMAP  # noqa: F401
 from .keys import TYPED_KEY_NAMES, Keyboard, MacKeyboard
-from .recorder import Recorder
 from .security import SecurityError
 
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
@@ -280,7 +279,6 @@ class VNCDoToolClient(rfb.RFBClient):
     screens: tuple[rfb.Screen, ...] = ()
     _resize: _PendingResize | None = None
     _saw_extended_desktop_size: bool = False
-    screen_updates: int = 0
     _keyboard = Keyboard()
 
     SPECIAL_KEYS_US = '~!@#$%^&*()_+{}|:"<>?'
@@ -291,12 +289,10 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
-    _pressed_at: float | None = None
 
     def __init__(self) -> None:
         super().__init__()
         self.handshake: Deferred = Deferred(lambda _: self.transport.loseConnection())
-        self.next_update: Deferred = Deferred()
 
     def connectionMade(self) -> None:
         super().connectionMade()
@@ -306,8 +302,6 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
-        if self.factory.recorder is not None:
-            self.factory.recorder.detach(self)
         self.transport = _ClosedTransport(self.transport)
         waiting: filter[_PendingRefresh | _PendingResize] = filter(None, (self._refresh, self._resize))
         self._refresh = self._resize = None
@@ -451,7 +445,6 @@ class VNCDoToolClient(rfb.RFBClient):
     def _setButtons(self: TClient, _: object, mask: int, down: bool) -> TClient:
         if down:
             self.buttons |= mask
-            self._pressed_at = time.monotonic()
         else:
             self.buttons &= ~mask
         self.pointerEvent(self.x, self.y, buttonmask=self.buttons)
@@ -1002,10 +995,6 @@ class VNCDoToolClient(rfb.RFBClient):
         self._saw_extended_desktop_size = False
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
-        updated, self.next_update = self.next_update, Deferred()
-        updated.callback(None)
-        if rectangles:
-            self.screen_updates += 1
         refresh = self._refresh
         if refresh is not None:
             if not rectangles or self.screen is None:
@@ -1150,12 +1139,10 @@ class VNCDoToolFactory(rfb.RFBFactory):
     downscale: tuple[int, int] | None = None
     apple_input_wait: float = APPLE_INPUT_WAIT_SECONDS
     server_timeout: float | None = None
-    recorder: Recorder | None = None
 
     def __init__(self) -> None:
         self.deferred: Deferred = Deferred()
         self.deferred.addCallback(self._waitForAppleInput)
-        self.deferred.addCallback(self._startVideo)
         self.disconnected: Deferred = Deferred()
 
     def _waitForAppleInput(self, protocol: VNCDoToolClient) -> VNCDoToolClient | Deferred:
@@ -1164,17 +1151,6 @@ class VNCDoToolFactory(rfb.RFBFactory):
         log.info("macOS Screen Sharing drops input as it starts sending the screen; waiting %gs", self.apple_input_wait)
         protocol.framebufferUpdateRequest(incremental=False)
         return protocol.pause(self.apple_input_wait)
-
-    def _startVideo(self, protocol: VNCDoToolClient) -> VNCDoToolClient | Deferred:
-        if self.recorder is None:
-            return protocol
-
-        def failed(reason: Failure) -> Failure:
-            protocol.transport.loseConnection()
-            return reason
-
-        screen = protocol._withServerTimeout(protocol.refreshScreen(), None, "video: no screen update")
-        return screen.addCallbacks(self.recorder.attach, failed)
 
     def buildProtocol(self, addr: IAddress | None) -> VNCDoToolClient:
         protocol = cast("VNCDoToolClient", super().buildProtocol(addr))
