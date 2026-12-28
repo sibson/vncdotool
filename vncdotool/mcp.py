@@ -219,6 +219,7 @@ def vdo_line(*commands: list[Any]) -> str:
 
 
 def drop(proxy: Any) -> None:
+    IReactorThreads(reactor).callFromThread(proxy.protocol.stopVideo)
     IReactorThreads(reactor).callFromThread(proxy.protocol.transport.loseConnection)
 
 
@@ -273,7 +274,7 @@ class Session:
             )
             proxy.pause(0)
             self.proxy = proxy
-            if self.recorder is not None:
+            if self.recorder is not None and not self.recorder.closed:
                 try:
                     proxy.startVideo(self.recorder)
                 except Exception:

@@ -69,6 +69,7 @@ class Recorder:
     def failed(self, error: Exception) -> None:
         self.error = error
         self.closed = True
+        self._writer = None
         log.warning("the video %s stopped: %s", self.path, error)
 
 

@@ -406,6 +406,25 @@ class TestVideo(unittest.TestCase):
         self.assertIsNone(self.session.recorder)
         self.assertTrue(self.recorded("first.webm").closed)
 
+    def test_a_change_just_before_it_stops_is_kept(self) -> None:
+        self.session.video("run.webm")
+        client = self.fakes[0].protocol
+        client.screen = Image.new("RGB", (256, 192), "white")
+        client.commitUpdate([(0, 0, 256, 192)])
+        self.session.video(None)
+        self.assertEqual(self.recorded("run.webm").frames[-1].getpixel((0, 0)), (255, 255, 255))
+
+    def test_a_reconnect_does_not_go_on_with_a_video_that_failed(self) -> None:
+        self.session.video("run.webm")
+        assert self.session.recorder is not None
+        with self.assertLogs("vncdotool.recorder", "WARNING"):
+            self.session.recorder.failed(OSError(28, "No space left on device"))
+        self.fakes[0].factory.disconnected.callback(None)
+        self.fakes[1].startVideo = mock.Mock()
+        with mock.patch("vncdotool.mcp.drop"):
+            self.session.client()
+        self.fakes[1].startVideo.assert_not_called()
+
     def test_starting_again_closes_the_first(self) -> None:
         self.session.video("first.webm")
         self.session.video("second.webm")
@@ -907,11 +926,13 @@ class TestServer(unittest.TestCase):
 
 
 class TestDrop(unittest.TestCase):
-    def test_a_connected_proxy_loses_its_transport(self) -> None:
+    def test_a_connected_proxy_stops_its_video_and_loses_its_transport(self) -> None:
         proxy = mock.Mock()
         with mock.patch("vncdotool.mcp.IReactorThreads") as threads:
             drop(proxy)
-        threads.return_value.callFromThread.assert_called_once_with(proxy.protocol.transport.loseConnection)
+        self.assertEqual(threads.return_value.callFromThread.mock_calls, [
+            mock.call(proxy.protocol.stopVideo), mock.call(proxy.protocol.transport.loseConnection),
+        ])
 
 
 class TestConnecting(unittest.TestCase):
