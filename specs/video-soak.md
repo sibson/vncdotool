@@ -54,8 +54,8 @@ Deferred.
 
 **The phase glyph** is the scene player's patch, stamped through
 `stamp_patch` and read through `read_patch`, moved from the center into the
-marks lane. It holds a glyph for the retirement phase the video has reached,
-`0`, `s`, `d`, `x`, `g` and `p` in order, and `f` once it holds at L.
+marks lane. It holds a glyph for the retirement phase the video has reached:
+`0`, `s`, `d`, `x` and `g` in order, then `f` once it holds at L.
 One mark answers three questions: that video mode started at all, how far a
 failing run got, and whether it finished.
 
@@ -196,10 +196,10 @@ those resample.
 **Bulk operations, not per-pixel Python.** Hashing every one of 49152 pixels
 costs around 500000 interpreter operations a frame, which caps playback near 5
 to 20 frames a second and puts the bottleneck in the wrong place. So the noise
-tile is hashed once at import and afterwards blitted at frame-varying offsets,
-gradients are one precomputed row repeated, scrolls are slice rotations, and
-fills are slice assignments. Every lane costs O(rows touched). Playback is then
-bounded by `PutImage` and by the encoder, which is where the stress belongs.
+tile is hashed once, for the first frame, and afterwards blitted at
+frame-varying offsets. Scroll and gradient compute one row a frame per sub-lane
+and repeat it, and fills are slice assignments. A frame takes about 1.4 ms on a
+laptop against the 16.7 ms between frames, so the encoder sets the pace.
 
 The canonical buffer is BGRX with the pad byte zeroed, which is what
 `scene_player._to_zpixmap` hands X, so the player uploads it as it is.

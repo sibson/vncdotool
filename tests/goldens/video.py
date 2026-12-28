@@ -37,8 +37,8 @@ FREEZE: Dict[str, int] = {
 
 QUIET = (120, 180)
 
-PHASE_GLYPHS = ("0", "s", "d", "x", "g", "p")
-TERMINAL_GLYPH = "f"
+PHASE_GLYPHS = ("0", "s", "d", "x", "g", "f")
+TERMINAL_GLYPH = PHASE_GLYPHS[-1]
 
 SCROLL_STRIDES: Dict[int, int] = {1: 0, 16: 16, 64: 32}
 SCROLL_SUBLANE = 16
@@ -81,10 +81,6 @@ def phase_at(counter: int) -> int:
     return sum(1 for freeze in FREEZE.values() if counter >= freeze)
 
 
-def phase_glyph(phase: int) -> str:
-    return PHASE_GLYPHS[min(phase, len(PHASE_GLYPHS) - 1)]
-
-
 def _patch_rows() -> Tuple[int, int]:
     top = PATCH_AT[1] - scenes.PATCH_SIZE[1] // 2
     return top, top + scenes.PATCH_SIZE[1]
@@ -101,7 +97,7 @@ def dirty(counter: int) -> Tuple[Tuple[int, int], ...]:
         return ((0, HEIGHT),)
 
     spans = []
-    if phase_at(counter) != phase_at(counter - 1) or (counter >= LENGTH > counter - 1):
+    if phase_at(counter) != phase_at(counter - 1):
         spans.append(_patch_rows())
     for lane, freeze in FREEZE.items():
         if _clock(lane, counter) != _clock(lane, counter - 1):
@@ -222,9 +218,8 @@ def _confetti(buffer: bytearray, seed: int, counter: int) -> None:
 
 
 def _stamp_phase(buffer: bytearray, counter: int) -> None:
-    glyph = TERMINAL_GLYPH if counter >= LENGTH else phase_glyph(phase_at(counter))
     image = to_image(bytes(buffer))
-    scenes.stamp_patch(image, glyph, PATCH_AT)
+    scenes.stamp_patch(image, PHASE_GLYPHS[phase_at(counter)], PATCH_AT)
     buffer[:] = bytearray(image.tobytes("raw", "BGRX"))
 
 

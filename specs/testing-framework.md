@@ -273,7 +273,8 @@ generated compatibility page; revisit only if someone asks for it.
 - **Keysym-echo test surface**: the scene player
   (`tests/goldens/scene_player.py`) repaints a whole scene for each key that
   names one and for each click in a `click_targets` region, so a test can
-  assert the exact pixels for those inputs. A key with no scene paints
+  assert the exact pixels for those inputs. Apart from `v`, which plays the
+  video of [video-soak.md](video-soak.md), a key with no scene paints
   nothing, so the fleet cannot answer "which keysym arrived" for an
   arbitrary key, which is what the KEYMAP issues need. That needs a surface
   echoing every keystroke at a fixed position (for example, a full-screen

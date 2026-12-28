@@ -59,6 +59,9 @@ the wrong label: the c2s stream names the scene that was asked for.
 | `c` | scroll a region by N pixels | CopyRect, if the server emits one |
 | `f` | full-screen repaint | single large rect, encoder size chunking |
 
+`v` is not a scene and no golden uses it: it plays the generated video of
+[video-soak.md](video-soak.md).
+
 Keys stay plain lowercase letters and digits. The key classes with server
 translation quirks are the subject of the KEYMAP issues, and the scene driver
 must not depend on the thing under investigation elsewhere.

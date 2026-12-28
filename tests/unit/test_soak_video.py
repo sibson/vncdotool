@@ -100,14 +100,8 @@ class TestQuietStretch(unittest.TestCase):
 
 
 class TestPhaseGlyph(unittest.TestCase):
-    def test_every_phase_has_a_glyph(self) -> None:
-        for phase in range(len(video.FREEZE) + 1):
-            with self.subTest(phase=phase):
-                self.assertIn(video.phase_glyph(phase), scenes.GLYPHS)
-
-    def test_the_terminal_glyph_is_not_a_phase_glyph(self) -> None:
-        phases = {video.phase_glyph(phase) for phase in range(len(video.FREEZE) + 1)}
-        self.assertNotIn(video.TERMINAL_GLYPH, phases)
+    def test_every_phase_has_a_glyph_of_its_own(self) -> None:
+        self.assertEqual(len(set(video.PHASE_GLYPHS)), len(video.FREEZE) + 1)
 
     def test_the_phase_counts_freezes_passed(self) -> None:
         self.assertEqual(video.phase_at(0), 0)
@@ -123,7 +117,7 @@ class TestPhaseGlyph(unittest.TestCase):
             with self.subTest(freeze=freeze):
                 self.assertEqual(
                     _glyph_of(video.frame(video.SEED, freeze)),
-                    video.phase_glyph(video.phase_at(freeze)),
+                    video.PHASE_GLYPHS[video.phase_at(freeze)],
                 )
 
 
