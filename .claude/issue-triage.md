@@ -23,7 +23,9 @@ straight into `RFBClient`.
 
 ## Release
 
-Blockers: issues labelled `release-blocker`.
+Blockers: issues and PRs in milestone `Next release`. Milestone `Later` means
+the maintainer decided it is not in the next release; no milestone means not
+decided. Put the reason on the issue or PR.
 due_months: 3
 overdue_months: 6
 

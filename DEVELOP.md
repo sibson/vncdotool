@@ -155,6 +155,8 @@ From an up-to-date, clean `main`:
    to PyPI and create the GitHub release. If the wait is interrupted or a
    required check fails, run `make release-tag` once the pull request has
    merged.
+1. Rename the `Next release` milestone to the version, close it, and create a
+   new `Next release`.
 1. blog post/twitter
 
 Between releases `main` carries `X.Y.Z.dev0`, where `X.Y.Z` is the lowest
@@ -163,3 +165,7 @@ version the next release can have. When a change calls for a larger one, move
 `make release` still applies. `make release-minor` and `make release-major`
 bump past the version `main` carries: from `2.1.0.dev0` they release 2.2.0 and
 3.0.0.
+
+What must land first is in the
+[`Next release` milestone](https://github.com/sibson/vncdotool/milestones);
+`Later` holds what was decided against for that release.
