@@ -34,7 +34,7 @@ class FrozenLane(TestCaseMixin):
     freeze: int
 
     def test_is_not_uploaded_again(self) -> None:
-        uploads = _uploads(self.freeze, self.freeze + 5)
+        uploads = _uploads(self.freeze, video.LENGTH)
         self.assertEqual(uploads.count(video.LANES[self.lane]), 1)
 
 
