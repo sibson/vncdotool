@@ -93,6 +93,7 @@ Code style, for new code; don't restyle existing code to match:
   are. Module functions are snake_case.
 - Use Twisted's own hooks and names: subclass or override rather than wrap,
   even when its naming isn't PEP 8.
+- Wait on a Deferred, not a flag something polls.
 - Call Twisted and other libraries directly. No wrapper layer, mode, option
   or private helper until something needs it.
 - A public client command starts with `log.debug("mouseMove %d,%d", x, y)`:
