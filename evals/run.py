@@ -37,7 +37,9 @@ SURFACE_NOTE = {
     "mcp": "A vncdotool MCP server named `vnc` is connected to that machine. vncdotool's guide for agents "
            "is ./llms.txt in this directory.",
     "computer": "You see and control that machine's screen through your computer tools; you have no shell.",
+    "mcp-api": "You see and control that machine's screen through your tools; you have no shell.",
 }
+NO_SHELL = {"computer", "mcp-api"}
 
 
 def form_entry(state, name, plan):
@@ -423,6 +425,9 @@ def run_one(out, name, model, surface, index):
         container = subprocess.run(COMPOSE + ["ps", "-q", "desktop"], capture_output=True, text=True,
                                    check=True).stdout.strip()
         rc = computer.run(container, model, prompt, run_dir / "transcript.jsonl")
+    elif surface == "mcp-api":
+        import mcp_api
+        rc = mcp_api.run(str(BIN / "vncdo-mcp"), mcp_args(run_dir), model, prompt, run_dir / "transcript.jsonl")
     else:
         build = opencode_cmd if model in OPENCODE_MODELS else claude_cmd
         cmd = build(task, model, surface, run_dir, prompt)
@@ -477,8 +482,9 @@ def main():
                         help="comma-separated, from: " + ", ".join(TASKS) + " [%(default)s]")
     parser.add_argument("--conditions", default="haiku:cli,haiku:mcp",
                         help="comma-separated MODEL:SURFACE; MODEL is a claude --model alias or one of "
-                        + ", ".join(OPENCODE_MODELS) + "; SURFACE is cli, mcp, or computer (the model's own "
-                        "computer-use tool, the baseline; MODEL then is haiku, sonnet or opus) [%(default)s]")
+                        + ", ".join(OPENCODE_MODELS) + "; SURFACE is cli, mcp, mcp-api (vncdo-mcp without "
+                        "Claude Code) or computer (the model's own computer-use tool, the baseline); MODEL for the "
+                        "last two is haiku, sonnet or opus [%(default)s]")
     parser.add_argument("--out", type=Path,
                         default=Path(tempfile.gettempdir()) / "vncdotool-evals" / time.strftime("%Y%m%d-%H%M%S"),
                         help="where run directories go; outside the repo, so its AGENTS.md stays out of the agents' context")
@@ -497,9 +503,9 @@ def main():
         parser.error(f"unknown tasks: {', '.join(sorted(unknown))}")
     conditions = [tuple(c.split(":")) for c in options.conditions.split(",")]
     if any(len(c) != 2 or c[1] not in SURFACE_NOTE for c in conditions):
-        parser.error("each condition is MODEL:cli, MODEL:mcp or MODEL:computer")
-    if any(s == "computer" for _, s in conditions) and any(TASKS[t].get("cli") for t in tasks):
-        parser.error("the computer surface has no shell, so it cannot run a task that leaves a vncdo script")
+        parser.error("each condition is MODEL:cli, MODEL:mcp, MODEL:mcp-api or MODEL:computer")
+    if any(s in NO_SHELL for _, s in conditions) and any(TASKS[t].get("cli") for t in tasks):
+        parser.error("the computer and mcp-api surfaces have no shell, so they cannot run a task that leaves a vncdo script")
 
     options.out.mkdir(parents=True, exist_ok=True)
     provenance = describe_checkout(options.out)

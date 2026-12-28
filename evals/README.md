@@ -84,8 +84,9 @@ appears five seconds later either way.
 `--conditions` takes `MODEL:SURFACE` pairs. `MODEL` is a `claude --model`
 alias, run as `claude -p`, or an `oc-*` name from `OPENCODE_MODELS`, run
 as `opencode run`. `SURFACE` is `cli` (`vncdo` allowed in Bash), `mcp`
-(`vncdo-mcp` connected; the `script` task also gets `vncdo`), or
-`computer`, the baseline the other two are measured against.
+(`vncdo-mcp` connected; the `script` task also gets `vncdo`), `mcp-api`
+(`vncdo-mcp` without Claude Code), or `computer`, the baseline the others
+are measured against.
 
 `computer` gives the model (`haiku`, `sonnet` or `opus`, the current
 version of each) Anthropic's own computer-use tool,
@@ -98,12 +99,18 @@ credentials (`ant auth login`, or `ANTHROPIC_API_KEY`), and its cost is
 computed from the response's token usage at list prices. It has no shell,
 so it cannot run `script`: leave that task out of any average set beside it.
 
-Compare the surfaces on `requests`, the number of model responses, not on
-`turns` or cost. For `computer`, `turns` is the same number as `requests`,
-but `claude -p` reports the number of tool calls plus one, however many went
-in one request. Every `claude -p` request also re-reads Claude Code's own
-prompt and tools, about 42,000 tokens, and its cache writes are priced for
-an hour rather than five minutes.
+`mcp-api` gives the same models `vncdo-mcp`'s tools and instructions in a
+Messages API loop, `evals/mcp_api.py`, with the credentials, pricing and
+lack of a shell that `computer` has. Its cost is comparable with
+`computer`'s, and the gap between it and `mcp` is what Claude Code adds. It
+still pays more for each screenshot, which is 1920x1080 against 1280x720.
+
+Compare `cli` and `mcp` with the others on `requests`, the number of model
+responses, not on `turns` or cost. For `computer` and `mcp-api`, `turns` is
+the same number as `requests`, but `claude -p` reports the number of tool
+calls plus one, however many went in one request. Every `claude -p` request
+also re-reads Claude Code's own prompt and tools, about 42,000 tokens, and
+its cache writes are priced for an hour rather than five minutes.
 
 Two differences remain in `requests` and seconds. `claude -p` agents are
 pointed at `llms.txt`, and some spend a request reading it. `computer` waits
