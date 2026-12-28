@@ -23,13 +23,11 @@ straight into `RFBClient`.
 
 ## Release
 
-Blockers: issues in milestone `2.1.0`, or labelled `release-blocker`.
+Blockers: issues and PRs in milestone `Next release`. Milestone `Later` means
+the maintainer decided it is not in the next release; no milestone means not
+decided. Put the reason on the issue or PR.
 due_months: 3
 overdue_months: 6
-
-The `2.x` milestone holds what is wanted but not in the next release. An item
-in neither has not been decided. The maintainer decides, and the decision is
-recorded by setting the milestone on the issue or pull request.
 
 ## Step 1: versions to pull out
 
@@ -279,11 +277,9 @@ a decode error that looks like the bug but isn't. Crib `MSG_HANDSHAKE` and
 ```
 python -m unittest tests.unit.test_issue_NNN -v      # must report expected failure
 python -m unittest discover tests/unit               # everything else still green
-flake8 --count --statistics vncdotool tests          # CI-enforced lint
 ```
 
-Lint is plain flake8 (`.flake8`): line length 127, `extend-ignore = E203`.
-No black, no isort.
+Then run the lint and format checks in `AGENTS.md`; CI enforces both.
 
 ## Repro evidence beyond the unit test
 

@@ -28,6 +28,35 @@ class TestDesktopSize(unittest.TestCase):
         self.assertIsNotNone(self.client.screen)
         self.assertEqual(self.client.screen.size, (8, 6))
         self.assertEqual(self.client.rectanglePos, [(0, 0, 4, 4)])
+        self.assertEqual(self.client.screen.getpixel((3, 3)), (1, 2, 3))
+        self.assertEqual(self.client.screen.getpixel((7, 5)), (0, 135, 0))
+
+    def test_a_desktop_size_makes_no_screen_until_the_first_pixels(self) -> None:
+        handshake(self.client, 4, 4)
+
+        self.client.dataReceived(framebuffer_update([rect(0, 0, 8, 6, Encoding.PSEUDO_DESKTOP_SIZE)]))
+
+        self.assertIsNone(self.client.screen)
+        self.assertEqual((self.client.width, self.client.height), (8, 6))
+
+        self.client.dataReceived(framebuffer_update([rect(0, 0, 1, 1, Encoding.RAW, _pixel(1, 2, 3))]))
+
+        self.assertEqual(self.client.screen.size, (8, 6))
+        self.assertEqual(self.client.screen.getpixel((0, 0)), (1, 2, 3))
+        self.assertEqual(self.client.screen.getpixel((7, 5)), (0, 135, 0))
+
+    def test_pixels_past_the_announced_size_grow_the_screen(self) -> None:
+        for painted_before in ([], [rect(0, 0, 1, 1, Encoding.RAW, _pixel(9, 9, 9))]):
+            with self.subTest(painted_before=painted_before):
+                client = make_client()
+                handshake(client, 4, 4)
+                client.dataReceived(framebuffer_update([rect(0, 0, 4, 4, Encoding.PSEUDO_DESKTOP_SIZE), *painted_before]))
+
+                client.dataReceived(framebuffer_update([rect(5, 0, 1, 1, Encoding.RAW, _pixel(1, 2, 3))]))
+
+                self.assertEqual(client.screen.size, (6, 4))
+                self.assertEqual(client.screen.getpixel((5, 0)), (1, 2, 3))
+                self.assertEqual(client.screen.getpixel((5, 3)), (0, 135, 0))
 
 
 class TestExtendedDesktopSize(unittest.TestCase):
@@ -72,8 +101,6 @@ class TestExtendedDesktopSize(unittest.TestCase):
         self.cli.dataReceived(framebuffer_update([self.GRANTED]))
 
         self.assertEqual((self.cli.width, self.cli.height), (320, 240))
-        assert self.cli.screen is not None
-        self.assertEqual(self.cli.screen.size, (320, 240))
 
     def test_refused_resize_leaves_the_framebuffer_alone(self) -> None:
         self.cli.dataReceived(framebuffer_update([self.REFUSED]))

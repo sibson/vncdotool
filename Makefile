@@ -29,10 +29,10 @@ help:
 	@echo "docs:		build documentation"
 	@echo "prose-lint:	check docs, README, ARCHITECTURE and specs with vale"
 	@echo "release-preview:	show the CHANGELOG entries the next release will write"
-	@echo "release:	open the PR for the version main is heading to, X.Y.Z.dev0 to X.Y.Z"
-	@echo "release-minor:	open the PR for the minor release after that, X.Y+1.0"
-	@echo "release-major:	open the PR for the next major release, X+1.0.0"
-	@echo "release-tag:	tag the merged release, which publishes it"
+	@echo "release:	publish the version main is heading to, X.Y.Z.dev0 to X.Y.Z"
+	@echo "release-minor:	publish the minor release after that, X.Y+1.0"
+	@echo "release-major:	publish the next major release, X+1.0.0"
+	@echo "release-tag:	finish a release whose make release was interrupted"
 
 .PHONY: release-preview
 release-preview:

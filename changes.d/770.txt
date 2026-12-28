@@ -1,0 +1,2 @@
+`vncdo --video FILE.webm` records the screen for the whole run, and `vncdo-mcp -C DIR` gives the
+agent a `video` tool that starts and stops a recording in DIR (@sibson, #770)

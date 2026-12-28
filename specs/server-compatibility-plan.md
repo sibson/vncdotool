@@ -86,7 +86,7 @@ no desktop session for a VNC server to share, so a screen-sharing server
 has nothing to serve), and they only run on Windows hosts anyway (no help
 for local dev on Linux/macOS, and no such thing as a macOS container at
 all). So these two stay on full GitHub-hosted `windows-latest` /
-`macos-latest` VMs, which are free for public repositories, but they are
+`macos-26-intel` VMs, which are free for public repositories, but they are
 only spun up when something relevant changes.
 
 **QEMU/KVM joins this tier too, but for a different reason.** It's not a
@@ -100,7 +100,7 @@ this server (a cloud provider's VM console, `virt-manager`, a bare `qemu`
 invocation) more closely than a Dockerized one would. Same rationale as
 Windows/macOS being untouched by a Python display driver: the server under
 test should look like what a user's server actually looks like. It runs on
-`ubuntu-latest` rather than `windows-latest`/`macos-latest`, so it's cheaper
+`ubuntu-latest` rather than `windows-latest`/`macos-26-intel`, so it's cheaper
 than the other two Tier 2 jobs, but it follows the same trigger policy.
 
 For all three jobs, each is only spun up when something relevant changes:

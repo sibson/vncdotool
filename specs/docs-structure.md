@@ -24,7 +24,7 @@ past, and only the part of it a user has to act on.
 | `commands.md` | command language reference | each command as written after `vncdo` or in a `.vdo` script, its arguments, and how it fails; how scripts are read |
 | `vnclog.md` | `vnclog` program reference | recording proxy options, `--capture-raw`, `--one-shot`, `--file-per-client` |
 | `vncdo-replay.md` | `vncdo-replay` program reference | server and client modes and their options |
-| `mcp.md` | `vncdo-mcp` guide and reference | the `[mcp]` extra and `uvx`, configuration, tools, errors, leaving a script behind; links to `vncdo.md` for the options and rules it shares |
+| `mcp.md` | `vncdo-mcp` guide and reference | the `[mcp]` extra and `uvx`, configuration, tools, errors, leaving a script behind, logging a session's calls; links to `vncdo.md` for the options and rules it shares |
 | `capture.md` | task guide: a capture for a bug report | the steps, what the archive holds and strips; links to `vnclog.md` and `vncdo-replay.md` for flags |
 | `library.md` | task guide for Python callers | `api.connect`, the one-thread rule, waits and timeouts from Python |
 | `api.md` | generated API reference | mkdocstrings output, nothing hand-written |

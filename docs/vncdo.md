@@ -250,6 +250,9 @@ ExtendedDesktopSize, so it cannot work with this option.
 
 ## Captures and Matching
 
+Pixels the server never sent are dark green (`#008700`) in a capture. Black
+is what the server drew.
+
 ### `--cursor`
 
 `--cursor MODE` says what a capture does about the mouse pointer:
@@ -417,7 +420,7 @@ and written there, so `vncdo -C outputs test.vdo` replays a script whose
 lines name references bare. A DIR that does not exist exits 2.
 
 The MCP server takes `-C` too, with a different meaning: there it is the
-directory a `screenshot` may save into ([`vncdo-mcp`](mcp.md#leaving-a-script-behind)).
+directory a `screenshot` or a `video` may save into ([`vncdo-mcp`](mcp.md#leaving-a-script-behind)).
 
 ### `--json`
 
@@ -451,6 +454,43 @@ object.
 
 Without `--json`, vncdo prints nothing on stdout but what `pointer` asks
 for, `--version` and `-h`.
+
+### `--video`
+
+`--video FILE.webm` records the screen to FILE for the whole run, as a video a
+browser plays:
+
+```
+> vncdo --video login.webm login.vdo
+```
+
+FILE must end in `.webm` and its directory must exist, or vncdo exits 2. It is
+relative to [`-C`](#-c-workdir), and an existing file is overwritten.
+
+The video runs in real time, at up to five frames a second, and a screen that
+is not changing adds nothing to the file. It is in the pixels a `capture`
+has, so [`--downscale`](#-downscale) makes it smaller. A red ring marks the
+pointer once the script has used it, and fills when a button is pressed. It ends with the
+last command, so end the script with a `stable` to see what that command did.
+
+A failed or interrupted run leaves the video up to that point, which is what shows
+why an `expect` timed out. A killed one leaves it too, but a player shows no length for it
+until it has played through. If FILE cannot be written, vncdo warns on stderr and the
+run carries on.
+
+!!! warning
+
+    The video holds everything the screen showed, including a password typed into a
+    field that does not mask it. A new file is readable only by you.
+
+A changing 1920x1080 desktop takes a few megabytes a minute, and a busy one
+packed with text far more: up to about 400 KB a frame. There is no limit.
+`ffmpeg -i login.webm login.mp4` makes it many times smaller.
+
+Without `--video`, vncdo asks the server for the screen only when a command needs it.
+With it, vncdo waits for the first whole screen before running the first command, and
+fails if none comes within [`--timeout`](#-t-timeout). It then asks throughout the run, so a
+fault that depends on the timing of updates may not reproduce.
 
 ### `-v`, `--verbose`
 
