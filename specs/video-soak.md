@@ -199,7 +199,7 @@ to 20 frames a second and puts the bottleneck in the wrong place. So the noise
 tile is hashed once, for the first frame, and afterwards blitted at
 frame-varying offsets. Scroll and gradient compute one row a frame per sub-lane
 and repeat it, and fills are slice assignments. A frame takes about 1.4 ms on a
-laptop against the 16.7 ms between frames, so the encoder sets the pace.
+laptop against the 16.7 ms between frames, so it is not the bottleneck.
 
 The canonical buffer is BGRX with the pad byte zeroed, which is what
 `scene_player._to_zpixmap` hands X, so the player uploads it as it is.
