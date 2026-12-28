@@ -102,7 +102,7 @@ so it cannot run `script`: leave that task out of any average set beside it.
 `mcp-api` gives the same models `vncdo-mcp`'s tools and instructions in a
 Messages API loop, `evals/mcp_api.py`, with the credentials, pricing and
 lack of a shell that `computer` has. Its cost is comparable with
-`computer`'s, and the gap between it and `mcp` is what Claude Code adds. It
+`computer`'s, and the gap between it and `mcp` is mostly what Claude Code adds. It
 still pays more for each screenshot, which is 1920x1080 against 1280x720.
 
 Compare `cli` and `mcp` with the others on `requests`, the number of model
