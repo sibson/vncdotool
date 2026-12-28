@@ -189,7 +189,7 @@ default font changed shape across releases. Anything that resamples, quantizes
 or draws curves is an implementation detail, and the container and host
 versions drift independently.
 
-Pillow stays at the edges. The player calls `Image.frombytes`, the test calls
+Pillow stays at the edges. `to_image` calls `Image.frombytes`, the test calls
 `Image.open` on the capture, and `stamp_patch` draws the phase glyph. None of
 those resample.
 
@@ -197,13 +197,14 @@ those resample.
 costs around 500000 interpreter operations a frame, which caps playback near 5
 to 20 frames a second and puts the bottleneck in the wrong place. So the noise
 tile is hashed once, for the first frame, and afterwards blitted at
-frame-varying offsets. Scroll and gradient compute one row a frame per sub-lane
-and repeat it, and fills are slice assignments. A frame takes about 1.4 ms on a
-laptop against the 16.7 ms between frames, so it is not the bottleneck.
+frame-varying offsets. Each scroll sub-lane's row is hashed once and rotated,
+the gradient computes one row a frame and repeats it, and fills are slice
+assignments. A frame takes about 0.5 ms on a laptop against the 16.7 ms between
+frames, so the generator is not the bottleneck.
 
 The canonical buffer is BGRX with the pad byte zeroed, which is what
 `scene_player._to_zpixmap` hands X, so the player uploads it as it is.
-`to_rgb()` derives the comparison form.
+`to_image()` turns it into the image the comparison takes.
 
 ## The player
 
@@ -213,11 +214,16 @@ scene key leaves. The video advances to L on its own and holds.
 `run()` blocks in `display.next_event()`, which cannot drive a free-running
 loop. Video mode polls `pending_events()` and paints between events instead.
 
-**The video is paced, and that is what sets the stress.** Left to run flat out
-the generator reaches about 800 frames a second, and the server samples a small
-fraction of them: all 2000 frames go by in three seconds and the decoder sees
-534 rectangles. Paced to 60 frames a second the same 2000 frames take 33 seconds
-and the decoder sees about 4500 Tight rectangles covering 35 million pixels.
+**The player uploads only the lanes that changed.** X damages every row a
+`PutImage` touches, changed or not, so uploading the whole frame would repaint
+the frozen lanes and undo retirement. `advance` compares each lane with the
+bytes last shown, which needs no second account of what moves when.
+
+**The video is paced, and that is what sets the stress.** Left to run flat out,
+the player shows all 2000 frames in about three seconds, the server samples a
+small fraction of them, and the decoder sees 534 rectangles. Paced to 60 frames
+a second the same 2000 frames take 33 seconds, and the decoder sees about 4500
+Tight rectangles covering 35 million pixels.
 
 Flat out, the server sent about 180 rectangles a second. Frames drawn faster
 than it can send are drawn into a void, so stress scales with L and not with the

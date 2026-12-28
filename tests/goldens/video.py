@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Dict, Tuple
 
 from PIL import Image
@@ -40,7 +41,7 @@ QUIET = (120, 180)
 PHASE_GLYPHS = ("0", "s", "d", "x", "g", "f")
 TERMINAL_GLYPH = PHASE_GLYPHS[-1]
 
-SCROLL_STRIDES: Dict[int, int] = {1: 0, 16: 16, 64: 32}
+SCROLL_STRIDES = (1, 16, 64)
 SCROLL_SUBLANE = 16
 
 PALETTE_SIZES = (1, 2, 4, 16, 17, 256)
@@ -65,51 +66,12 @@ def _hash(*parts: int) -> int:
     return value
 
 
-def to_rgb(buffer: bytes) -> bytes:
-    out = bytearray(len(buffer) // 4 * 3)
-    out[0::3] = buffer[2::4]
-    out[1::3] = buffer[1::4]
-    out[2::3] = buffer[0::4]
-    return bytes(out)
-
-
 def to_image(buffer: bytes) -> Image.Image:
-    return Image.frombytes("RGB", scenes.SIZE, to_rgb(buffer))
+    return Image.frombytes("RGB", scenes.SIZE, buffer, "raw", "BGRX")
 
 
 def phase_at(counter: int) -> int:
     return sum(1 for freeze in FREEZE.values() if counter >= freeze)
-
-
-def _patch_rows() -> Tuple[int, int]:
-    top = PATCH_AT[1] - scenes.PATCH_SIZE[1] // 2
-    return top, top + scenes.PATCH_SIZE[1]
-
-
-def patch_box() -> Tuple[int, int, int, int]:
-    top, bottom = _patch_rows()
-    left = PATCH_AT[0] - scenes.PATCH_SIZE[0] // 2
-    return left, top, scenes.PATCH_SIZE[0], bottom - top
-
-
-def dirty(counter: int) -> Tuple[Tuple[int, int], ...]:
-    if counter <= 0:
-        return ((0, HEIGHT),)
-
-    spans = []
-    if phase_at(counter) != phase_at(counter - 1):
-        spans.append(_patch_rows())
-    for lane, freeze in FREEZE.items():
-        if _clock(lane, counter) != _clock(lane, counter - 1):
-            spans.append(LANES[lane])
-
-    merged: list = []
-    for start, end in sorted(spans):
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
-        else:
-            merged.append((start, end))
-    return tuple(merged)
 
 
 def _clock(lane: str, counter: int) -> int:
@@ -124,111 +86,91 @@ def _bgr(value: int) -> bytes:
     return bytes(((value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF, 0))
 
 
-def _fill(buffer: bytearray, top: int, bottom: int, pixel: bytes) -> None:
-    buffer[top * STRIDE : bottom * STRIDE] = pixel * (WIDTH * (bottom - top))
+def _fill(buffer: bytearray, top: int, bottom: int, row: bytes) -> None:
+    buffer[top * STRIDE : bottom * STRIDE] = row * (bottom - top)
+
+
+@lru_cache(maxsize=None)
+def _scroll_row(seed: int, index: int) -> bytes:
+    return b"".join(_bgr(_hash(seed, 0x5C, index, x // 6)) for x in range(WIDTH))
 
 
 def _scroll(buffer: bytearray, seed: int, counter: int) -> None:
-    top, bottom = LANES["scroll"]
+    top, _ = LANES["scroll"]
     clock = _clock("scroll", counter)
-    for index, (stride, offset) in enumerate(sorted(SCROLL_STRIDES.items())):
-        start = top + offset
-        end = min(start + SCROLL_SUBLANE, bottom)
-        pattern = bytearray()
-        for x in range(WIDTH):
-            pattern += _bgr(_hash(seed, 0x5C, index, x // 6) & 0xFFFFFF)
-        shift = (stride * clock) % WIDTH
-        row = bytes(pattern[-shift * 4 :] + pattern[: -shift * 4]) if shift else bytes(pattern)
-        for y in range(start, end):
-            buffer[y * STRIDE : (y + 1) * STRIDE] = row
+    for index, stride in enumerate(SCROLL_STRIDES):
+        start = top + index * SCROLL_SUBLANE
+        row = _scroll_row(seed, index)
+        shift = (stride * clock) % WIDTH * 4
+        _fill(buffer, start, start + SCROLL_SUBLANE, row[-shift:] + row[:-shift])
 
 
 def _palette(buffer: bytearray, seed: int, counter: int) -> None:
     top, bottom = LANES["palette"]
     clock = _clock("palette", counter)
     size = PALETTE_SIZES[(clock // PALETTE_HOLD) % len(PALETTE_SIZES)]
-    colours = [_bgr(_hash(seed, 0x7A, size, index) & 0xFFFFFF) for index in range(size)]
-    columns = WIDTH // PALETTE_CELL
+    colours = [_bgr(_hash(seed, 0x7A, size, index)) for index in range(size)]
     for cell_top in range(top, bottom, PALETTE_CELL):
-        rows = min(PALETTE_CELL, bottom - cell_top)
-        row = bytearray()
-        for column in range(columns):
-            pick = _hash(seed, 0x7B, clock, cell_top, column) % size if size > 1 else 0
-            row += colours[pick] * PALETTE_CELL
-        for y in range(cell_top, cell_top + rows):
-            buffer[y * STRIDE : (y + 1) * STRIDE] = bytes(row)
+        row = b"".join(
+            colours[_hash(seed, 0x7B, clock, cell_top, column) % size] * PALETTE_CELL
+            for column in range(WIDTH // PALETTE_CELL)
+        )
+        _fill(buffer, cell_top, cell_top + PALETTE_CELL, row)
 
 
-def _gradient(buffer: bytearray, seed: int, counter: int) -> None:
-    top, bottom = LANES["gradient"]
-    clock = _clock("gradient", counter)
-    phase = clock % WIDTH
+def _gradient(buffer: bytearray, counter: int) -> None:
+    phase = _clock("gradient", counter) % WIDTH
     row = bytearray()
     for x in range(WIDTH):
         ramp = ((x + phase) * 255) // (WIDTH - 1) % 256
         row += bytes((ramp, (ramp * 2) % 256, 255 - ramp, 0))
-    for y in range(top, bottom):
-        buffer[y * STRIDE : (y + 1) * STRIDE] = bytes(row)
+    _fill(buffer, *LANES["gradient"], bytes(row))
+
+
+@lru_cache(maxsize=None)
+def _noise_tile(seed: int) -> bytes:
+    return b"".join(_bgr(_hash(seed, 0x4E, cell)) for cell in range(NOISE_TILE * NOISE_TILE))
 
 
 def _noise(buffer: bytearray, seed: int, counter: int) -> None:
     top, bottom = LANES["noise"]
     clock = _clock("noise", counter)
     tile = _noise_tile(seed)
-    offset_x = (clock * 3) % NOISE_TILE
-    offset_y = (clock * 5) % NOISE_TILE
+    shift = (clock * 3) % NOISE_TILE * 4
     for index, y in enumerate(range(top, bottom)):
-        source = ((index + offset_y) % NOISE_TILE) * NOISE_TILE * 4
+        source = ((index + clock * 5) % NOISE_TILE) * NOISE_TILE * 4
         line = tile[source : source + NOISE_TILE * 4]
-        line = line[offset_x * 4 :] + line[: offset_x * 4]
-        repeated = line * (WIDTH // NOISE_TILE + 1)
-        buffer[y * STRIDE : (y + 1) * STRIDE] = bytes(repeated[:STRIDE])
-
-
-_NOISE_CACHE: Dict[int, bytes] = {}
-
-
-def _noise_tile(seed: int) -> bytes:
-    cached = _NOISE_CACHE.get(seed)
-    if cached is None:
-        tile = bytearray()
-        for cell in range(NOISE_TILE * NOISE_TILE):
-            tile += _bgr(_hash(seed, 0x4E, cell) & 0xFFFFFF)
-        cached = bytes(tile)
-        _NOISE_CACHE[seed] = cached
-    return cached
+        _fill(buffer, y, y + 1, (line[shift:] + line[:shift]) * (WIDTH // NOISE_TILE))
 
 
 def _confetti(buffer: bytearray, seed: int, counter: int) -> None:
     top, bottom = LANES["confetti"]
     clock = _clock("confetti", counter)
-    _fill(buffer, top, bottom, _bgr(0x101820))
-    height = bottom - top
+    _fill(buffer, top, bottom, _bgr(0x101820) * WIDTH)
     for index in range(CONFETTI_COUNT):
         value = _hash(seed, 0xC0, clock, index)
         if (value >> 60) & 1:
             continue
         size = 4 + (value % 9)
-        x = (value >> 8) % max(1, WIDTH - size)
-        y = top + ((value >> 24) % max(1, height - size))
-        pixel = _bgr((value >> 32) & 0xFFFFFF)
-        for row in range(y, min(y + size, bottom)):
+        x = (value >> 8) % (WIDTH - size)
+        y = top + (value >> 24) % (bottom - top - size)
+        for row in range(y, y + size):
             at = row * STRIDE + x * 4
-            buffer[at : at + size * 4] = pixel * size
+            buffer[at : at + size * 4] = _bgr(value >> 32) * size
 
 
 def _stamp_phase(buffer: bytearray, counter: int) -> None:
     image = to_image(bytes(buffer))
     scenes.stamp_patch(image, PHASE_GLYPHS[phase_at(counter)], PATCH_AT)
-    buffer[:] = bytearray(image.tobytes("raw", "BGRX"))
+    buffer[:] = image.tobytes("raw", "BGRX")
 
 
 def frame(seed: int, counter: int) -> bytes:
-    buffer = bytearray(WIDTH * HEIGHT * 4)
-    _fill(buffer, *LANES["marks"], _bgr(0x202830))
+    buffer = bytearray(STRIDE * HEIGHT)
+    _fill(buffer, *LANES["marks"], _bgr(0x202830) * WIDTH)
     _scroll(buffer, seed, counter)
     _palette(buffer, seed, counter)
-    _gradient(buffer, seed, counter)
+    _gradient(buffer, counter)
     _noise(buffer, seed, counter)
     _confetti(buffer, seed, counter)
     _stamp_phase(buffer, counter)

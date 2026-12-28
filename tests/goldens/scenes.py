@@ -215,17 +215,20 @@ def _glyph_origin(image: Image.Image, at: Optional[Tuple[int, int]] = None) -> T
     return x - columns * GLYPH_CELL // 2, y - rows * GLYPH_CELL // 2
 
 
+def patch_box(at: Tuple[int, int]) -> Tuple[int, int, int, int]:
+    width, height = PATCH_SIZE
+    left, top = at[0] - width // 2, at[1] - height // 2
+    return left, top, left + width, top + height
+
+
 def stamp_patch(image: Image.Image, key: str, at: Optional[Tuple[int, int]] = None) -> None:
     width, height = PATCH_SIZE
     if image.size[0] < width or image.size[1] < height:
         raise ValueError(f"a {width}x{height} patch does not fit a {image.size[0]}x{image.size[1]} screen")
 
-    x, y = _centre(image) if at is None else at
+    left, top, right, bottom = patch_box(_centre(image) if at is None else at)
     draw = ImageDraw.Draw(image)
-    draw.rectangle(
-        [x - width // 2, y - height // 2, x - width // 2 + width - 1, y - height // 2 + height - 1],
-        fill=GLYPH_PAPER,
-    )
+    draw.rectangle([left, top, right - 1, bottom - 1], fill=GLYPH_PAPER)
     left, top = _glyph_origin(image, at)
     for row, line in enumerate(GLYPHS[key]):
         for column, cell in enumerate(line):

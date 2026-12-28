@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import subprocess
 import sys
 import tempfile
@@ -17,9 +16,9 @@ from vncdotool.client import VNCDoToolFactory
 
 from .imagediff import assert_images_match
 from .test_encodings import EMITTED, RECTANGLE_ENCODING
-from .utils import HOST, TIGERVNC, FleetTestCase, run_vncdo
+from .utils import HOST, TIGERVNC, FleetTestCase, VNCServer, reset_to_scene_zero
 
-SOAK_TIMEOUT = float(os.environ.get("VNCDOTOOL_SOAK_TIMEOUT", "180"))
+SOAK_TIMEOUT = 180.0
 START_TIMEOUT = 10.0
 SETTLE_SECONDS = 2.0
 PLAY = "import sys; from tests.functional.video_soak import play; play(*sys.argv[1:])"
@@ -32,7 +31,7 @@ def play(encoding: str, pixel_format: str, started: str, out: str) -> None:
         "pixel_format": pixelformat.PIXEL_FORMATS[pixel_format],
     }
     factory = type("SoakFactory", (VNCDoToolFactory,), offers)
-    left, top, _, _ = video.patch_box()
+    left, top, _, _ = scenes.patch_box(video.PATCH_AT)
     lanes = video.LANES["marks"][1]
     with api.connect(f"{HOST}::{TIGERVNC.port}", factory_class=factory) as client:
         client.keyPress(video.PLAY_KEY)
@@ -45,20 +44,20 @@ def play(encoding: str, pixel_format: str, started: str, out: str) -> None:
 
 
 class SoaksThroughTheVideo(TestCaseMixin):
+    server: VNCServer
     encoding: str
     pixel_format: str
 
     def tearDown(self) -> None:
-        run_vncdo(TIGERVNC, "key", "0")
+        reset_to_scene_zero(self, self.server)
 
     def test_the_decoder_survives_the_whole_video(self) -> None:
-        left, top, width, height = video.patch_box()
         label = f"video-soak-{self.encoding}-{self.pixel_format}"
 
         with tempfile.TemporaryDirectory() as tmp:
             started = Path(tmp) / "started.png"
             opening = video.to_image(video.frame(video.SEED, 0))
-            opening.crop((left, top, left + width, top + height)).save(started)
+            opening.crop(scenes.patch_box(video.PATCH_AT)).save(started)
             out = Path(tmp) / "soak.png"
             result = subprocess.run(
                 [sys.executable, "-c", PLAY, self.encoding, self.pixel_format, started, out],
