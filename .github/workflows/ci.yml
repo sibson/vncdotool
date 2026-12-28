@@ -161,6 +161,9 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      - name: Install ffmpeg, which plays the recorded videos back
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Resolve the fleet image tag
         run: echo "FLEET_TAG=$(tests/servers/fleet-tag.sh)" >> "$GITHUB_ENV"
 

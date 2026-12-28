@@ -19,6 +19,7 @@ import shlex
 import sys
 import tempfile
 from collections.abc import Callable
+from pathlib import Path
 from typing import NoReturn, cast
 from types import TracebackType
 
@@ -49,6 +50,7 @@ from .client import (
 )
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
 from .loggingproxy import VNCLoggingServerFactory
+from .recorder import Recorder, RecorderClient
 from .replay import DEFAULT_BIND, Capture
 from .secret import SecretError, Secrets
 
@@ -117,6 +119,7 @@ def has_terminal() -> bool:
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
+    recorder: Recorder | None = None
 
     def __init__(self) -> None:
         super().__init__()
@@ -575,6 +578,16 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory.report = options.report
     factory.server = options.server
     factory.deferred.addCallback(factory.report.connected)
+
+    if options.video is not None:
+        video = Path(options.video)
+        if video.suffix.lower() != ".webm":
+            usage_exit(options.report, f"--video writes WebM; name it .webm, not {options.video!r}")
+        if not video.parent.is_dir():
+            usage_exit(options.report, f"--video {options.video}: no such directory")
+        factory.recorder = Recorder(video)
+        factory.protocol = RecorderClient
+        factory.deferred.addCallback(RecorderClient.startVideo, factory.recorder)
 
     if args == ["-"]:
         lex = shlex.shlex(posix=True)
@@ -1073,6 +1086,11 @@ def vncdo(argv: list[str] | None = None) -> None:
         "paths are read and written there [current directory]",
     )
     parser.add_argument(
+        "--video",
+        metavar="FILE.webm",
+        help="record the screen to FILE.webm for the whole run, everything typed where the screen shows it included",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         default=False,
@@ -1160,6 +1178,8 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     reactor.run()
 
+    if factory.recorder is not None:
+        factory.recorder.close()
     status = ExitStatus.ERROR if factory.exit_status is None else factory.exit_status
     factory.report.emit(status)
     sys.exit(status)
