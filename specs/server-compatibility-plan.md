@@ -226,7 +226,9 @@ macOS Screen Sharing differs from the others:
   and reports the connection made only after `--quirk-apple-input-wait`
   seconds (3 by default), so every session against it starts that much
   later, captures included. Fence is not
-  supported: a ClientFence makes it drop all later input.
+  supported: a ClientFence makes it drop all later input. A second connection
+  that does not log in leaves the discarding as long as it was, so the
+  wake-up above is no cure for it.
 - Super, Alt and Hyper arrive as Command, and Meta as Option. Mode_switch
   and ISO_Level3_Shift do nothing. A character is turned into the key and
   modifiers that type it on the Mac's layout, and the held Option and Shift
