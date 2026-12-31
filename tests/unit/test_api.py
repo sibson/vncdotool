@@ -79,8 +79,8 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def proxy(self, factory: Any) -> Any:
-        return _Proxy(factory, timeout=0.01)
+    def proxy(self, factory: Any, timeout: float = 0.01) -> Any:
+        return _Proxy(factory, timeout=timeout)
 
     def test_a_command_reaches_the_override_on_the_factorys_client(self) -> None:
         class Client(VNCDoToolClient):
@@ -119,7 +119,7 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
     def test_a_call_from_another_thread_waits_for_the_running_one(self) -> None:
         protocol = _Protocol()
         factory = _Factory(protocol)
-        patient = _Proxy(factory, timeout=5)  # type: ignore[arg-type]
+        patient = self.proxy(factory, timeout=5)
         thread = threading.Thread(target=patient.slow)
         thread.start()
         self.assertTrue(protocol.started.wait(5))
