@@ -10,7 +10,7 @@ from PIL import Image
 from ..const import JPEG_QUALITY_ENCODINGS, Encoding
 from ..pixelformat import TPIXEL_FORMAT, PixelFormat, tpixel_bytes
 from .base import WholeRectDecoder
-from .buffer import index_tables
+from .buffer import packed_index_tables
 from .errors import DecodeError
 
 STREAMS = 4
@@ -210,7 +210,7 @@ class TightDecoder(WholeRectDecoder):
             return b""
 
         if len(palette) == 2:
-            table = index_tables(palette, 1)[0]
+            table = packed_index_tables(palette, 1)[0]
             pixels = b"".join(map(table.__getitem__, data))
             stride = width * len(palette[0])
             padded = row_size * 8 * len(palette[0])

@@ -7,7 +7,7 @@ from .errors import DecodeError
 
 
 @lru_cache(maxsize=64)
-def index_tables(
+def packed_index_tables(
     palette: tuple[bytes, ...], bits: int
 ) -> tuple[tuple[bytes, ...], tuple[bytes, ...] | None]:
     """Each of the 256 bytes a packed-index row can hold, as its pixels.

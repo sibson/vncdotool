@@ -9,7 +9,7 @@ from typing import ClassVar, Generator, Tuple
 from ..const import Encoding
 from ..pixelformat import PixelFormat, cpixel_bytes, cpixel_offset
 from .base import PixelDecoder
-from .buffer import RectBuffer, index_tables
+from .buffer import RectBuffer, packed_index_tables
 from .errors import DecodeError
 
 TILE = 64
@@ -165,7 +165,7 @@ class ZRLEDecoder(PixelDecoder):
                     target.fill(tx, ty, tw, th, palette[0])
                 else:
                     bits = 1 if palette_size == 2 else (2 if palette_size <= 4 else 4)
-                    expanded, undefined = index_tables(palette, bits)
+                    expanded, undefined = packed_index_tables(palette, bits)
                     per_byte = 8 // bits
                     # RFC 6143 7.7.6: "padding bits are used to align each
                     # row to an exact number of bytes" -- so a row is its own
