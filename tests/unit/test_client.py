@@ -507,7 +507,7 @@ class TestVNCDoToolClient(TestCase):
 
         assert client.expected_image == image.convert.return_value
         Deferred.return_value.addCallback.assert_called_once_with(
-            client._expectCompare, region, 5, 0, 1
+            client._expectCompare, region, 5, 0, 1, fname
         )
 
     def _comparing(self, target, screen):
@@ -543,7 +543,7 @@ class TestVNCDoToolClient(TestCase):
 
         client.framebufferUpdateRequest.assert_called_once_with(incremental=1)
         client._refresh.deferred.addCallback.assert_called_once_with(
-            client._expectCompare, (0, 0, 1, 1), 0, 0, 1
+            client._expectCompare, (0, 0, 1, 1), 0, 0, 1, ""
         )
 
     @mock.patch("vncdotool.client.Deferred")
@@ -1054,35 +1054,34 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         client.screen.save(out, format="PNG", pnginfo=info)
         self.assertMatched(client.expectScreen(out, 30), client)  # type: ignore[arg-type]
 
+    def unmatched(self, client, size, scale_factor=None, x=0, y=0, paint=None):
+        d = client.expectRegion(self.reference(size, scale_factor), x, y, 0)
+        if paint is not None:
+            client.screen.paste(paint, (0, 0, 40, 20))
+        with mock.patch.object(client.factory, "expectCancelled") as cancelled:
+            d.addErrback(lambda _: None)
+            d.cancel()
+        return cancelled.call_args.args[-1] if cancelled.called else None
+
     def test_an_unmatched_region_is_saved_as_its_reference_would_have_been(self) -> None:
         client = self.client()
-        client.expectRegion(self.reference((5, 5), 2), 5, 2, 0)  # type: ignore[arg-type]
         actual = io.BytesIO()
 
-        self.assertTrue(client.saveUnmatched(actual))
+        client.saveImage(self.unmatched(client, (5, 5), 2, 5, 2), actual, "PNG")
 
         self.assertEqual(client.captured_size, (5, 5))
         self.assertMatched(client.expectRegion(actual, 5, 2, 0), client)  # type: ignore[arg-type]
 
     def test_the_unmatched_frame_is_the_one_compared_not_one_painted_since(self) -> None:
         client = self.client()
-        client.expectScreen(self.reference((20, 10)), 0)  # type: ignore[arg-type]
-        assert client.screen is not None
-        client.screen.paste((255, 255, 255), (0, 0, 40, 20))
-        actual = io.BytesIO()
+        actual = self.unmatched(client, (20, 10), paint=(255, 255, 255))
+        self.assertEqual(actual.getpixel((0, 0)), (0, 0, 0))
 
-        client.saveUnmatched(actual)
-
-        with Image.open(actual) as image:
-            self.assertEqual(image.getpixel((0, 0)), (0, 0, 0))
-
-    def test_nothing_is_saved_when_no_frame_was_compared(self) -> None:
+    def test_no_frame_is_reported_when_none_was_compared(self) -> None:
         client = self.client()
         client.expectScreen(self.reference((20, 10)), 0)  # type: ignore[arg-type]
         client.screen = None
-        client.expectScreen(self.reference((20, 10)), 0)  # type: ignore[arg-type]
-
-        self.assertFalse(client.saveUnmatched(io.BytesIO()))
+        self.assertIsNone(self.unmatched(client, (20, 10)))
 
     def test_an_unreadable_stamp_is_refused(self) -> None:
         for stamp in ("1/0", "0", "two"):

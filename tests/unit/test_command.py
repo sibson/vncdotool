@@ -2097,7 +2097,7 @@ class TestPerWaitTimeout(unittest.TestCase):
         black = Image.new("RGB", (800, 600), "black")
         with (
             mock.patch.object(
-                command.VNCDoToolClient, "saveUnmatched", side_effect=OSError(28, "full")
+                command.VNCDoToolClient, "saveImage", side_effect=OSError(28, "full")
             ),
             self.assertLogs(level="WARNING") as logs,
         ):

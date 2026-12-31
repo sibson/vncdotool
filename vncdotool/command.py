@@ -19,11 +19,11 @@ import shlex
 import sys
 import tempfile
 from collections.abc import Callable
-from functools import partial
 from pathlib import Path
 from typing import NoReturn, cast
 from types import TracebackType
 
+from PIL import Image
 from twisted.internet import protocol, reactor
 from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.defer import Deferred
@@ -45,6 +45,7 @@ from .client import (
     ConnectionLostError,
     ProtocolError,
     TClient,
+    TFile,
     VNCDoToolClient,
     VNCDoToolFactory,
     apply_dialect,
@@ -122,6 +123,7 @@ class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
     recorder: Recorder | None = None
+    save_unmatched = False
 
     def __init__(self) -> None:
         super().__init__()
@@ -160,6 +162,18 @@ class VNCDoCLIFactory(VNCDoToolFactory):
             None if self.server is None else connect_failure_message(self.server, reason.value)
         )
         self.error(reason, ExitStatus.CONNECTION_FAILED, message)
+
+    def expectCancelled(
+        self, client: VNCDoToolClient, reference: TFile, actual: Image.Image
+    ) -> None:
+        if not self.save_unmatched:
+            return
+        path = f"{Path(str(reference)).stem}-actual.png"
+        try:
+            client.saveImage(actual, path)
+            self.report.captured(client, path)
+        except OSError as exc:
+            log.warning("cannot save %s: %s", path, exc)
 
     def error(
         self,
@@ -421,28 +435,6 @@ def _type_text(factory: VNCDoToolFactory, text: str, delay: float | None) -> Non
             factory.deferred.addCallback(VNCDoToolClient.pause, delay)
 
 
-TExpect = Callable[..., "Deferred[VNCDoToolClient]"]
-
-
-def _expect_or_save(
-    expect: TExpect, report: Report, client: VNCDoToolClient, filename: str, *args: object
-) -> Deferred[VNCDoToolClient]:
-    actual = f"{Path(filename).stem}-actual.png"
-    return expect(client, filename, *args).addErrback(_save_unmatched, report, client, actual)
-
-
-def _save_unmatched(
-    reason: Failure, report: Report, client: VNCDoToolClient, actual: str
-) -> Failure:
-    reason.trap(TimeoutError)
-    try:
-        if client.saveUnmatched(actual):
-            report.captured(client, actual)
-    except OSError as exc:
-        log.warning("cannot save %s: %s", actual, exc)
-    return reason
-
-
 def build_command_list(
     factory: VNCDoToolFactory,
     args: list[str],
@@ -450,14 +442,8 @@ def build_command_list(
     warp: float = 1.0,
     report: Report = Report(),
     secrets: Secrets | None = None,
-    save_unmatched: bool = False,
 ) -> None:
     client = factory.protocol
-    expect_screen: TExpect = client.expectScreen
-    expect_region: TExpect = client.expectRegion
-    if save_unmatched:
-        expect_screen = partial(_expect_or_save, expect_screen, report)
-        expect_region = partial(_expect_or_save, expect_region, report)
     secrets = secrets or Secrets()
 
     if delay:
@@ -538,7 +524,7 @@ def build_command_list(
             factory.deferred.addCallback(report.captured, filename)
         elif cmd == "expect":
             filename = args.pop(0)
-            factory.deferred.addCallback(expect_screen, filename, _trailing_fuzz(args))
+            factory.deferred.addCallback(client.expectScreen, filename, _trailing_fuzz(args))
         elif cmd == "rcapture":
             filename = args.pop(0)
             x = int(args.pop(0))
@@ -556,7 +542,7 @@ def build_command_list(
             filename = args.pop(0)
             x = int(args.pop(0))
             y = int(args.pop(0))
-            factory.deferred.addCallback(expect_region, filename, x, y, _trailing_fuzz(args))
+            factory.deferred.addCallback(client.expectRegion, filename, x, y, _trailing_fuzz(args))
         elif cmd == "stable":
             seconds = float(args.pop(0))
             factory.deferred.addCallback(client.stableScreen, seconds, _trailing_fuzz(args, cmd))
@@ -615,6 +601,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             os.chdir(options.workdir)
         except OSError as exc:
             usage_exit(options.report, f"--workdir {options.workdir}: {exc.strerror}")
+        factory.save_unmatched = True
     factory.downscale = options.downscale
     factory.report = options.report
     factory.server = options.server
@@ -644,7 +631,6 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             options.warp,
             factory.report,
             getattr(options, "secrets", None),
-            save_unmatched=bool(options.workdir),
         )
     except CommandParseError as exc:
         usage_exit(factory.report, str(exc))
