@@ -107,7 +107,10 @@ size limit; the documentation gives these figures. `ffmpeg -i run.webm run.mp4`
 took that session to 0.1 MB.
 
 Checked in Chromium: duration, seeking, playing to the end, a resize, and a file
-cut off mid-cluster. Firefox and Safari have not been checked.
+cut off mid-cluster. Checked in Firefox 153 and Safari 26.6: seeking and playing
+to the end, for a closed file and one cut off by `kill -9`. Firefox gave the
+length of the cut-off file, 4 s long, before playing it. A resize has not been
+checked in either.
 
 ## How a run can end
 
@@ -238,8 +241,8 @@ Surveyed 2026-12-26.
   first and last frames are compared with the scenes either side of a change that no
   command waited for, and a capture taken while recording. An interrupted and a killed
   `vncdo`, against TigerVNC.
-- Not yet done, by hand before release: Firefox, Safari, and a macOS Screen Sharing server, which
-  drops input as it starts sending the screen.
+- By hand: playback in Firefox and Safari, and a recording of macOS 26 Screen Sharing, which
+  drops input as it starts sending the screen. Keys sent while recording landed.
 
 `docs/vncdo.md` gets the option, `docs/mcp.md` the tool and ARCHITECTURE.md the module.
 The `-C` help in `vncdotool/mcp.py` says that it allows videos too.
