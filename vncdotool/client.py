@@ -38,7 +38,7 @@ from .const import (
     Screen,
 )
 from .cursor import CursorMode
-from .keys import KEYMAP  # noqa: F401
+from .keys import KEYMAP as KEYMAP
 from .keys import TYPED_KEY_NAMES, Keyboard, MacKeyboard
 from .pixelformat import PixelFormat
 from .security import SecurityError
@@ -655,7 +655,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def expectScreen(
         self,
-        filename: str,
+        filename: TFile,
         fuzz: int | None = None,
         blur: int | None = None,
         timeout: float | None = None,
@@ -678,7 +678,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def expectRegion(
         self,
-        filename: str,
+        filename: TFile,
         x: int,
         y: int,
         fuzz: int | None = None,
@@ -759,7 +759,7 @@ class VNCDoToolClient(rfb.RFBClient):
         )
 
     def _expectFramebuffer(
-        self, filename: str, x: int, y: int, fuzz: int | None, blur: int | None
+        self, filename: TFile, x: int, y: int, fuzz: int | None, blur: int | None
     ) -> Deferred[VNCDoToolClient]:
         with Image.open(filename) as image:
             scale_factor = self._referenceScaleFactor(image)

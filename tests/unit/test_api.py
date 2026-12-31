@@ -1,5 +1,6 @@
 import socket
 import unittest
+from importlib.resources import files
 from typing import Any
 from unittest import mock
 
@@ -41,6 +42,11 @@ class _Proxy(api.ThreadedVNCClientProxy):
     fast = api.blocking(_Protocol.fast)
     whoami = api.blocking(_Protocol.whoami)
     fail = api.blocking(_Protocol.fail)
+
+
+class TestPackage(unittest.TestCase):
+    def test_type_checkers_may_read_its_annotations(self) -> None:
+        self.assertTrue(files("vncdotool").joinpath("py.typed").is_file())
 
 
 class TestConnectAddress(unittest.TestCase):
