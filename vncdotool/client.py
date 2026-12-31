@@ -19,7 +19,7 @@ from typing import IO, Any, Callable, Generator, Iterable, NoReturn, Sequence, T
 
 from PIL import Image, PngImagePlugin
 from twisted.internet import reactor
-from twisted.internet.defer import Deferred, inlineCallbacks, returnValue, succeed
+from twisted.internet.defer import Deferred, inlineCallbacks, succeed
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
 from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport, ITransport
 from twisted.internet.protocol import connectionDone
@@ -34,6 +34,7 @@ from .keys import KEYMAP  # noqa: F401
 from .keys import TYPED_KEY_NAMES, Keyboard, MacKeyboard
 from .security import SecurityError
 
+T = TypeVar("T")
 TClient = TypeVar("TClient", bound="VNCDoToolClient")
 TFile = Union[str, Path, IO[bytes]]
 SCALE_FACTOR_STAMP = "vncdotool-scale-factor="
@@ -102,10 +103,10 @@ class _StableWatch:
         self.render = render
         self.baseline: Image.Image | None = None
         self.before_baseline: Image.Image | None = None
-        self.settled: Deferred = Deferred(client._cancelRefresh)
+        self.settled: Deferred[VNCDoToolClient] = Deferred(client._cancelRefresh)
         self.timer: Any = None
 
-    def start(self) -> Deferred:
+    def start(self) -> Deferred[VNCDoToolClient]:
         if self.client.screen is not None:
             self.baseline = self.render()
             self._request(incremental=True)
@@ -224,9 +225,9 @@ class _FullScreenReceived:
 
 class _PendingRefresh:
     def __init__(
-        self, received: _FullScreenReceived, canceller: Callable[[Deferred], None]
+        self, received: _FullScreenReceived, canceller: Callable[[Deferred[VNCDoToolClient]], None]
     ) -> None:
-        self.deferred: Deferred = Deferred(canceller)
+        self.deferred: Deferred[VNCDoToolClient] = Deferred(canceller)
         self.received = received
 
 
@@ -237,8 +238,10 @@ class _PendingResize:
     marks whether a repeated server-reason advertisement needs a resend.
     """
 
-    def __init__(self, target: tuple[int, int], canceller: Callable[[Deferred], None]) -> None:
-        self.deferred: Deferred = Deferred(canceller)
+    def __init__(
+        self, target: tuple[int, int], canceller: Callable[[Deferred[VNCDoToolClient]], None]
+    ) -> None:
+        self.deferred: Deferred[VNCDoToolClient] = Deferred(canceller)
         self.target: tuple[int, int] | None = target
 
 
@@ -296,7 +299,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def __init__(self) -> None:
         super().__init__()
-        self.handshake: Deferred = Deferred(lambda _: self.transport.loseConnection())
+        self.handshake: Deferred[None] = Deferred(lambda _: self.transport.loseConnection())
 
     def connectionMade(self) -> None:
         super().connectionMade()
@@ -351,12 +354,12 @@ class VNCDoToolClient(rfb.RFBClient):
             math.ceil((y + h) * scale_factor),
         )
 
-    def pause(self, duration: float) -> Deferred:
-        d: Deferred = Deferred()
+    def pause(self, duration: float) -> Deferred[VNCDoToolClient]:
+        d: Deferred[VNCDoToolClient] = Deferred()
         reactor.callLater(duration, d.callback, self)
         return d
 
-    def keyPress(self, key: str) -> Deferred:
+    def keyPress(self, key: str) -> Deferred[VNCDoToolClient]:
         """Send a key press to the server
 
         :param key: a character, a name from :const:`KEY_NAMES`, or several joined by - or +.
@@ -372,7 +375,7 @@ class VNCDoToolClient(rfb.RFBClient):
         for k in reversed(keys):
             self.keyEvent(k, down=False)
 
-    def typeSecret(self, text: str, delay: float = 0.0) -> Deferred:
+    def typeSecret(self, text: str, delay: float = 0.0) -> Deferred[VNCDoToolClient]:
         presses = [
             self._keyboard.decode(self._forceCaps(TYPED_KEY_NAMES.get(char, char)))
             for char in text
@@ -382,14 +385,14 @@ class VNCDoToolClient(rfb.RFBClient):
             for keys in presses:
                 self._press(keys)
             return succeed(self)
-        typed: Deferred = succeed(None)
+        typed: Deferred[None] = succeed(None)
         for index, keys in enumerate(presses):
             if index:
                 typed.addCallback(lambda _: self.pause(delay))
             typed.addCallback(lambda _, pressed: self._press(pressed), keys)
         return typed.addCallback(lambda _: self)
 
-    def keyDown(self, key: str) -> Deferred:
+    def keyDown(self, key: str) -> Deferred[VNCDoToolClient]:
         keys = self._keyboard.hold(self._forceCaps(key))
         log.debug("keyDown %s", keys)
         for k in keys:
@@ -397,7 +400,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return succeed(self)
 
-    def keyUp(self, key: str) -> Deferred:
+    def keyUp(self, key: str) -> Deferred[VNCDoToolClient]:
         keys = self._keyboard.release(self._forceCaps(key))
         log.debug("keyUp %s", keys)
         for k in keys:
@@ -405,7 +408,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return succeed(self)
 
-    def mousePress(self, button: int) -> Deferred:
+    def mousePress(self, button: int) -> Deferred[VNCDoToolClient]:
         """Send a mouse click at the pointer's position
 
         :param button: [1-n]
@@ -413,7 +416,7 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("mousePress %s", button)
         return self.mouseDown(button).addCallback(lambda _: self.mouseUp(button))
 
-    def mouseScroll(self, direction: str, amount: int = 1) -> Deferred:
+    def mouseScroll(self, direction: str, amount: int = 1) -> Deferred[VNCDoToolClient]:
         log.debug("mouseScroll %s %d", direction, amount)
         button = SCROLL_BUTTONS[direction]
         scrolled = succeed(self)
@@ -421,7 +424,7 @@ class VNCDoToolClient(rfb.RFBClient):
             scrolled.addCallback(lambda _: self.mousePress(button))
         return scrolled
 
-    def mouseDown(self, button: int) -> Deferred:
+    def mouseDown(self, button: int) -> Deferred[VNCDoToolClient]:
         """Send a mouse button down at the pointer's position
 
         :param button: [1-n]
@@ -430,7 +433,7 @@ class VNCDoToolClient(rfb.RFBClient):
         mask = self._buttonMask(button)
         return self._waitForPointer().addCallback(self._setButtons, mask, True)
 
-    def mouseUp(self, button: int) -> Deferred:
+    def mouseUp(self, button: int) -> Deferred[VNCDoToolClient]:
         """Send mouse button released at the pointer's position
 
         :param button: [1-n]
@@ -439,7 +442,7 @@ class VNCDoToolClient(rfb.RFBClient):
         mask = self._buttonMask(button)
         return self._waitForPointer().addCallback(self._setButtons, mask, False)
 
-    def _waitForPointer(self) -> Deferred:
+    def _waitForPointer(self) -> Deferred[VNCDoToolClient]:
         if (
             self._moved_at is not None
             or self.screen is not None
@@ -451,8 +454,8 @@ class VNCDoToolClient(rfb.RFBClient):
         )
 
     def _withServerTimeout(
-        self, d: Deferred, timeout: float | None, step: str, window: float = 0
-    ) -> Deferred:
+        self, d: Deferred[VNCDoToolClient], timeout: float | None, step: str, window: float = 0
+    ) -> Deferred[VNCDoToolClient]:
         if timeout is None:
             timeout = self.factory.server_timeout
         return _with_timeout(d, None if timeout is None else window + timeout, step)
@@ -477,7 +480,7 @@ class VNCDoToolClient(rfb.RFBClient):
         incremental: bool = False,
         format: str | None = None,
         timeout: float | None = None,
-    ) -> Deferred:
+    ) -> Deferred[VNCDoToolClient]:
         """Capture and save the current VNC screen display to a file.
 
         :param incremental: if True, only wait for regions that have changed
@@ -501,7 +504,7 @@ class VNCDoToolClient(rfb.RFBClient):
         h: int,
         incremental: bool = False,
         timeout: float | None = None,
-    ) -> Deferred:
+    ) -> Deferred[VNCDoToolClient]:
         """Save a region of the current display to filename"""
         log.debug("captureRegion %s", fp)
         region = (x, y, w, h)
@@ -509,7 +512,7 @@ class VNCDoToolClient(rfb.RFBClient):
         d = self._capture(fp, incremental, region)
         return self._withServerTimeout(d, timeout, f"rcapture {fp}: no screen update")
 
-    def refreshScreen(self, incremental: bool = False) -> Deferred:
+    def refreshScreen(self, incremental: bool = False) -> Deferred[VNCDoToolClient]:
         if incremental:
             received = _FullScreenReceived.satisfied()
         else:
@@ -518,7 +521,7 @@ class VNCDoToolClient(rfb.RFBClient):
         refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
         return refresh.deferred
 
-    def _abandonRefresh(self, d: Deferred) -> None:
+    def _abandonRefresh(self, d: Deferred[VNCDoToolClient]) -> None:
         if self._refresh is not None and self._refresh.deferred is d:
             self._refresh = None
 
@@ -528,7 +531,7 @@ class VNCDoToolClient(rfb.RFBClient):
         incremental: bool,
         region: tuple[int, int, int, int] | None = None,
         format: str | None = None,
-    ) -> Deferred:
+    ) -> Deferred[VNCDoToolClient]:
         d = self.refreshScreen(incremental)
         d.addCallback(self._captureSave, fp, region, format=format)
         return d
@@ -647,7 +650,7 @@ class VNCDoToolClient(rfb.RFBClient):
         fuzz: int | None = None,
         blur: int | None = None,
         timeout: float | None = None,
-    ) -> Deferred:
+    ) -> Deferred[VNCDoToolClient]:
         """Wait until the display matches a target image
 
         :param filename: an image file to read and compare against.
@@ -672,7 +675,7 @@ class VNCDoToolClient(rfb.RFBClient):
         fuzz: int | None = None,
         blur: int | None = None,
         timeout: float | None = None,
-    ) -> Deferred:
+    ) -> Deferred[VNCDoToolClient]:
         """Wait until a portion of the screen matches the target image
 
         The region compared is defined by the box
@@ -697,7 +700,7 @@ class VNCDoToolClient(rfb.RFBClient):
         fuzz: int | None = None,
         blur: int | None = None,
         timeout: float | None = None,
-    ) -> Deferred:
+    ) -> Deferred[VNCDoToolClient]:
         """Wait until the display stops changing
 
         A blinking text cursor does not count as change.
@@ -730,7 +733,7 @@ class VNCDoToolClient(rfb.RFBClient):
         fuzz: int | None = None,
         blur: int | None = None,
         timeout: float | None = None,
-    ) -> Deferred:
+    ) -> Deferred[VNCDoToolClient]:
         """Wait until a region of the display stops changing"""
         log.debug("stableRegion %f (%s, %s)", seconds, x, y)
         left, top, right, bottom = box = self._nativeBox((x, y, w, h), self.scale_factor)
@@ -748,20 +751,21 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def _expectFramebuffer(
         self, filename: str, x: int, y: int, fuzz: int | None, blur: int | None
-    ) -> Deferred:
+    ) -> Deferred[VNCDoToolClient]:
         with Image.open(filename) as image:
             scale_factor = self._referenceScaleFactor(image)
             region = (x, y, *image.size)
             self.expected_image = image.convert("RGB")
 
         self._requireOnScreen(self._nativeBox(region, scale_factor))
-        matched: Deferred = Deferred(self._cancelRefresh)
-        succeed(None).addCallback(
+        matched: Deferred[VNCDoToolClient] = Deferred(self._cancelRefresh)
+        compared: Deferred[VNCDoToolClient] = succeed(None).addCallback(
             self._expectCompare, region, self._fuzz(fuzz), self._blur(blur), scale_factor
-        ).chainDeferred(matched)
+        )
+        compared.chainDeferred(matched)
         return matched
 
-    def _cancelRefresh(self, _: Deferred) -> None:
+    def _cancelRefresh(self, _: Deferred[VNCDoToolClient]) -> None:
         if self._refresh is not None:
             self._refresh.deferred.cancel()
 
@@ -791,7 +795,7 @@ class VNCDoToolClient(rfb.RFBClient):
         fuzz: int,
         blur: int,
         scale_factor: Fraction = Fraction(1),
-    ) -> Deferred | VNCDoToolClient:
+    ) -> Deferred[VNCDoToolClient] | VNCDoToolClient:
         incremental = False
         if self.screen:
             incremental = True
@@ -809,7 +813,7 @@ class VNCDoToolClient(rfb.RFBClient):
         scale_factor = self.scale_factor
         return (2 * self.x + 1) // (2 * scale_factor), (2 * self.y + 1) // (2 * scale_factor)
 
-    def mouseMove(self, x: int, y: int) -> Deferred:
+    def mouseMove(self, x: int, y: int) -> Deferred[VNCDoToolClient]:
         """Move the mouse pointer to position (x, y)"""
         log.debug("mouseMove %d,%d", x, y)
         self._movePointer(*self.toNative(x, y))
@@ -827,7 +831,9 @@ class VNCDoToolClient(rfb.RFBClient):
             raise ValueError(f"pointer position {x},{y}: RFB coordinates are 0 to 65535")
 
     @inlineCallbacks
-    def mouseDrag(self, x: int, y: int, step: int = DRAG_STEPS) -> Generator[Deferred, Any, None]:
+    def mouseDrag(
+        self, x: int, y: int, step: int = DRAG_STEPS
+    ) -> Generator[Deferred[VNCDoToolClient], Any, VNCDoToolClient]:
         """Move the mouse point to position (x, y) in `step` moves, whatever the distance"""
         log.debug("mouseDrag %d,%d", x, y)
         x, y = self.toNative(x, y)
@@ -841,9 +847,11 @@ class VNCDoToolClient(rfb.RFBClient):
             self._movePointer(ox + dx * s // step, oy + dy * s // step)
             yield self.pause(DRAG_STEP_PAUSE)
 
-        returnValue(self)
+        return self
 
-    def resizeScreen(self, width: int, height: int, timeout: float | None = None) -> Deferred:
+    def resizeScreen(
+        self, width: int, height: int, timeout: float | None = None
+    ) -> Deferred[VNCDoToolClient]:
         """Ask the server to change its desktop to `width` x `height`."""
         log.debug("resize %dx%d", width, height)
         if (
@@ -865,7 +873,7 @@ class VNCDoToolClient(rfb.RFBClient):
             pending.deferred, timeout, f"resize {width} {height}: no answer"
         )
 
-    def _abandonResize(self, _: Deferred) -> None:
+    def _abandonResize(self, _: Deferred[VNCDoToolClient]) -> None:
         self._resize = None
         self.transport.loseConnection()
 
@@ -1003,7 +1011,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def copy_text(self, text: str) -> None:
         log.info(f"clipboard copy {text!r}")
 
-    def paste(self, message: str) -> Deferred:
+    def paste(self, message: str) -> Deferred[VNCDoToolClient]:
         self.clientCutText(message)
         return succeed(self)
 
@@ -1199,11 +1207,13 @@ class VNCDoToolFactory(rfb.RFBFactory):
     server_timeout: float | None = None
 
     def __init__(self) -> None:
-        self.deferred: Deferred = Deferred()
+        self.deferred: Deferred[VNCDoToolClient] = Deferred()
         self.deferred.addCallback(self._waitForAppleInput)
-        self.disconnected: Deferred = Deferred()
+        self.disconnected: Deferred[None] = Deferred()
 
-    def _waitForAppleInput(self, protocol: VNCDoToolClient) -> VNCDoToolClient | Deferred:
+    def _waitForAppleInput(
+        self, protocol: VNCDoToolClient
+    ) -> VNCDoToolClient | Deferred[VNCDoToolClient]:
         if protocol._version_server != APPLE_SCREEN_SHARING_VERSION or self.apple_input_wait <= 0:
             return protocol
         log.info(
@@ -1250,7 +1260,7 @@ class VMWareFactory(VNCDoToolFactory):
     protocol = VMWareClient
 
 
-def _with_timeout(d: Deferred, timeout: float | None, step: str) -> Deferred:
+def _with_timeout(d: Deferred[T], timeout: float | None, step: str) -> Deferred[T]:
     if timeout is None:
         return d
 
