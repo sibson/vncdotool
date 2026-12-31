@@ -1,4 +1,5 @@
 """specs/security-handler-architecture.md is the design."""
+
 from __future__ import annotations
 
 from struct import unpack

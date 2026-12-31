@@ -6,6 +6,7 @@ from enum import IntEnum
 
 class Key(IntEnum):
     """keycodes for KeyEvent()."""
+
     BackSpace = 0xFF08
     Tab = 0xFF09
     Return = 0xFF0D
@@ -153,7 +154,7 @@ KEYMAP = {
     "kp8": Key.KP_8,
     "kp9": Key.KP_9,
     "kpenter": Key.KP_Enter,
-    "minus": ord('-'),
+    "minus": ord("-"),
 }
 
 UNICODE_KEYSYM_OFFSET = 0x01000000
@@ -185,7 +186,7 @@ KEY_NAMES: dict[str, int] = {
     **X_KEY_NAMES,
     **MAC_KEY_NAMES,
     **KEYMAP,
-    "plus": ord('+'),
+    "plus": ord("+"),
 }
 
 COMBO_SEPARATOR = re.compile(r"(?<=.)[-+](?=.)")
@@ -229,7 +230,6 @@ MAC_US_OPTION_CHARACTERS = {
 
 
 class Keyboard:
-
     def decode(self, combo: str) -> list[int]:
         keysyms = []
         for part in COMBO_SEPARATOR.split(combo):
@@ -253,7 +253,6 @@ class Keyboard:
 
 
 class MacKeyboard(Keyboard):
-
     def __init__(self) -> None:
         self.held: dict[int, int] = {}
 
@@ -265,7 +264,9 @@ class MacKeyboard(Keyboard):
         if not option or command or not ord("!") <= key <= ord("~"):
             return keysyms
         if key not in MAC_US_OPTION_CHARACTERS or not SHIFT_KEYS.isdisjoint(modifiers):
-            raise UnsupportedKeyError(f"macOS Screen Sharing cannot receive {combo}: it drops Option from that key")
+            raise UnsupportedKeyError(
+                f"macOS Screen Sharing cannot receive {combo}: it drops Option from that key"
+            )
         return [*modifiers, MAC_US_OPTION_CHARACTERS[key]]
 
     def hold(self, combo: str) -> list[int]:

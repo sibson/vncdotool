@@ -88,9 +88,7 @@ def _policy(client: SecurityClient) -> vencrypt.TLSPolicy:
 
 
 def _credentials(client: SecurityClient) -> vencrypt.Credentials:
-    return vencrypt.Credentials(
-        username=client.factory.username, password=client.factory.password
-    )
+    return vencrypt.Credentials(username=client.factory.username, password=client.factory.password)
 
 
 def _send_plain(client: SecurityClient) -> None:

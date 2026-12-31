@@ -1,4 +1,5 @@
 """Cursor pseudo-encoding. rfbproto."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar, Generator

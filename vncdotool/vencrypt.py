@@ -36,9 +36,7 @@ X509_SUBTYPES = frozenset(
 
 TLS_SUBTYPES = ANONYMOUS_SUBTYPES | X509_SUBTYPES
 
-VNC_AUTH_SUBTYPES = frozenset(
-    {VeNCryptSubtypes.TLS_VNC, VeNCryptSubtypes.X509_VNC}
-)
+VNC_AUTH_SUBTYPES = frozenset({VeNCryptSubtypes.TLS_VNC, VeNCryptSubtypes.X509_VNC})
 
 PLAIN_AUTH_SUBTYPES = frozenset(
     {
@@ -78,24 +76,16 @@ class Credentials(NamedTuple):
     password: str | None = None
 
 
-def unusable(
-    subtype: int, policy: TLSPolicy, credentials: Credentials
-) -> str | None:
+def unusable(subtype: int, policy: TLSPolicy, credentials: Credentials) -> str | None:
     """Why this client will not speak `subtype`, or None if it will."""
     if subtype == VeNCryptSubtypes.PLAIN:
         return "sends the password in the clear over an unencrypted socket"
     if subtype not in set(PREFERENCE):
         return "not implemented"
     if subtype in ANONYMOUS_SUBTYPES and not policy.allow_unverified:
-        return (
-            f"anonymous TLS carries no certificate to verify, so it needs "
-            f"{INSECURE_FLAG}"
-        )
+        return f"anonymous TLS carries no certificate to verify, so it needs {INSECURE_FLAG}"
     if subtype in X509_SUBTYPES and not policy.allow_unverified and not policy.hostname:
-        return (
-            f"no hostname to check the certificate against, so it needs "
-            f"{INSECURE_FLAG}"
-        )
+        return f"no hostname to check the certificate against, so it needs {INSECURE_FLAG}"
     if subtype in VNC_AUTH_SUBTYPES and credentials.password is None:
         return "no password given"
     if subtype in PLAIN_AUTH_SUBTYPES and (
@@ -124,12 +114,9 @@ def name(subtype: int) -> str:
     return str(VeNCryptSubtypes.lookup(subtype))
 
 
-def refusal(
-    offered: Sequence[int], policy: TLSPolicy, credentials: Credentials
-) -> str:
+def refusal(offered: Sequence[int], policy: TLSPolicy, credentials: Credentials) -> str:
     reasons = "".join(
-        f"\n  {name(subtype)}: {unusable(subtype, policy, credentials)}"
-        for subtype in offered
+        f"\n  {name(subtype)}: {unusable(subtype, policy, credentials)}" for subtype in offered
     )
     return f"no usable VeNCrypt subtype, of the {len(offered)} offered:{reasons}"
 
@@ -152,10 +139,7 @@ def _verified_options(hostname: str, ca_certs: str | None) -> Any:
         trust_root = platformTrust()
     else:
         pem = Path(ca_certs).read_bytes()
-        certificates = [
-            Certificate.loadPEM(block + _PEM_END)
-            for block in pem.split(_PEM_END)[:-1]
-        ]
+        certificates = [Certificate.loadPEM(block + _PEM_END) for block in pem.split(_PEM_END)[:-1]]
         if not certificates:
             raise ValueError(f"no PEM certificate in {ca_certs}")
         trust_root = trustRootFromCertificates(certificates)

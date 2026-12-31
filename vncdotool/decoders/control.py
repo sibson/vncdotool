@@ -1,4 +1,5 @@
 """Pseudo-encoding decoders for out-of-band control messages. rfbproto."""
+
 from __future__ import annotations
 
 from struct import unpack_from
@@ -17,18 +18,14 @@ SCREEN_LEN = 16
 class DesktopSizeDecoder(ControlDecoder):
     ENCODING: ClassVar[Encoding] = Encoding.PSEUDO_DESKTOP_SIZE
 
-    def decodeForControl(
-        self, client: RFBClient, x: int, y: int, width: int, height: int
-    ) -> None:
+    def decodeForControl(self, client: RFBClient, x: int, y: int, width: int, height: int) -> None:
         client.updateDesktopSize(width, height)
 
 
 class PointerPosDecoder(ControlDecoder):
     ENCODING: ClassVar[Encoding] = Encoding.PSEUDO_POINTER_POS
 
-    def decodeForControl(
-        self, client: RFBClient, x: int, y: int, width: int, height: int
-    ) -> None:
+    def decodeForControl(self, client: RFBClient, x: int, y: int, width: int, height: int) -> None:
         client.updatePointerPos(x, y)
 
 
@@ -54,7 +51,5 @@ class ExtendedDesktopSizeDecoder(Decoder):
 class QemuExtendedKeyDecoder(ControlDecoder):
     ENCODING: ClassVar[Encoding] = Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT
 
-    def decodeForControl(
-        self, client: RFBClient, x: int, y: int, width: int, height: int
-    ) -> None:
+    def decodeForControl(self, client: RFBClient, x: int, y: int, width: int, height: int) -> None:
         client.negotiated_encodings.add(Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT)

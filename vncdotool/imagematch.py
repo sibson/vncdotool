@@ -1,4 +1,5 @@
 """How near two screenshots have to be to count as the same screen."""
+
 from __future__ import annotations
 
 import math
@@ -25,9 +26,7 @@ Box = Tuple[int, int, int, int]
 def _bands(image: Image.Image) -> tuple[Image.Image, Image.Image, Image.Image]:
     red, green, blue = (band.convert("F") for band in image.convert("RGB").split())
     return tuple(  # type: ignore[return-value]
-        ImageMath.unsafe_eval(
-            "cr*r + cg*g + cb*b", r=red, g=green, b=blue, cr=cr, cg=cg, cb=cb
-        )
+        ImageMath.unsafe_eval("cr*r + cg*g + cb*b", r=red, g=green, b=blue, cr=cr, cg=cg, cb=cb)
         for cr, cg, cb in (_Y, _I, _Q)
     )
 
@@ -52,8 +51,16 @@ def _scored(actual: Image.Image, expected: Image.Image, blur: int) -> Image.Imag
     y2, i2, q2 = _bands(right)
     return ImageMath.unsafe_eval(
         "255.0 * ((wy*(y1-y2)**2 + wi*(i1-i2)**2 + wq*(q1-q2)**2) / m) ** 0.5",
-        y1=y1, i1=i1, q1=q1, y2=y2, i2=i2, q2=q2, m=MAX_DELTA,
-        wy=_WEIGHTS[0], wi=_WEIGHTS[1], wq=_WEIGHTS[2],
+        y1=y1,
+        i1=i1,
+        q1=q1,
+        y2=y2,
+        i2=i2,
+        q2=q2,
+        m=MAX_DELTA,
+        wy=_WEIGHTS[0],
+        wi=_WEIGHTS[1],
+        wq=_WEIGHTS[2],
     )
 
 
@@ -98,7 +105,12 @@ def changed_box(actual: Image.Image, expected: Image.Image, fuzz: int, blur: int
         return None
     margin = 2 * blur
     left, top = max(0, differs[0] - margin), max(0, differs[1] - margin)
-    area = (left, top, min(actual.width, differs[2] + margin), min(actual.height, differs[3] + margin))
+    area = (
+        left,
+        top,
+        min(actual.width, differs[2] + margin),
+        min(actual.height, differs[3] + margin),
+    )
     scored = _scored(actual.crop(area), expected.crop(area), blur)
     box = ImageMath.unsafe_eval("scored > fuzz", scored=scored, fuzz=fuzz).getbbox()
     if box is None:

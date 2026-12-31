@@ -256,7 +256,9 @@ class ReplayProtocol(Protocol):
         log.warning(
             "timed out after %ss waiting for the client to send %d bytes (got %d) -- "
             "client may have stalled",
-            self.factory.client_timeout, nbytes, len(self.buffer),
+            self.factory.client_timeout,
+            nbytes,
+            len(self.buffer),
         )
 
 
