@@ -1,4 +1,5 @@
 """specs/decoder-architecture.md is the design this package mirrors."""
+
 from __future__ import annotations
 
 from typing import ClassVar, Generator, Protocol

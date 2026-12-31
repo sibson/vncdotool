@@ -1,6 +1,7 @@
 """RRE is RFC 6143 section 7.7.3. CoRRE is not in RFC 6143; rfbproto has it,
 and it is RRE with U8 subrectangle coordinates, which is why it inherits.
 """
+
 from __future__ import annotations
 
 from struct import Struct, unpack
@@ -40,7 +41,7 @@ class RREDecoder(PixelDecoder):
         data = yield nbytes * count
         for pos in range(0, len(data), nbytes):
             x, y, width, height = self.COORDS.unpack_from(data, pos + bypp)
-            target.fill(x, y, width, height, data[pos:pos + bypp])
+            target.fill(x, y, width, height, data[pos : pos + bypp])
 
 
 class CoRREDecoder(RREDecoder):

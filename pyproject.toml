@@ -101,36 +101,7 @@ max-line-length = 127
 
 [tool.ruff.format]
 exclude = [
-    "vncdotool/api.py",
-    "vncdotool/capture.py",
-    "vncdotool/client.py",
-    "vncdotool/command.py",
-    "vncdotool/const.py",
-    "vncdotool/cursor.py",
-    "vncdotool/decoders/base.py",
-    "vncdotool/decoders/buffer.py",
-    "vncdotool/decoders/control.py",
-    "vncdotool/decoders/copyrect.py",
-    "vncdotool/decoders/cursor.py",
-    "vncdotool/decoders/hextile.py",
-    "vncdotool/decoders/raw.py",
-    "vncdotool/decoders/rre.py",
-    "vncdotool/decoders/tight.py",
-    "vncdotool/decoders/zrle.py",
-    "vncdotool/imagematch.py",
-    "vncdotool/keys.py",
-    "vncdotool/loggingproxy.py",
-    "vncdotool/mcp.py",
-    "vncdotool/messages/base.py",
-    "vncdotool/messages/colourmap.py",
-    "vncdotool/pixelformat.py",
-    "vncdotool/replay.py",
     "vncdotool/rfb.py",
-    "vncdotool/secret.py",
-    "vncdotool/security/ard.py",
-    "vncdotool/security/base.py",
-    "vncdotool/security/vencrypt.py",
-    "vncdotool/vencrypt.py",
 ]
 
 [tool.mypy]

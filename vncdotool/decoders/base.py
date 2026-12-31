@@ -1,4 +1,5 @@
 """specs/decoder-architecture.md is the design."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar, Generator, NamedTuple, Optional, Tuple
@@ -89,9 +90,7 @@ class WholeRectDecoder(Decoder):
         self, client: RFBClient, rect: Rect, pixel_format: PixelFormat
     ) -> Generator[int, bytes, Outcome]:
         client.requireFits(rect[2], rect[3])
-        pixels, output_format = yield from self.decodeRect(
-            rect[2], rect[3], pixel_format
-        )
+        pixels, output_format = yield from self.decodeRect(rect[2], rect[3], pixel_format)
         return Outcome(True, Paste(pixels, output_format))
 
     def decodeRect(
@@ -127,7 +126,5 @@ class ControlDecoder(Decoder):
         self.decodeForControl(client, *rect)
         return NOTHING
 
-    def decodeForControl(
-        self, client: RFBClient, x: int, y: int, width: int, height: int
-    ) -> None:
+    def decodeForControl(self, client: RFBClient, x: int, y: int, width: int, height: int) -> None:
         raise NotImplementedError

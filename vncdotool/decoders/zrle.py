@@ -1,4 +1,5 @@
 """ZRLE. RFC 6143 section 7.7.6."""
+
 from __future__ import annotations
 
 import zlib
@@ -21,7 +22,7 @@ def _expand_cpixels(raw: bytes, count: int, cbytes: int, bypp: int, coffset: int
         return raw
     out = bytearray(count * bypp)
     for i in range(cbytes):
-        out[coffset + i::bypp] = raw[i::cbytes]
+        out[coffset + i :: bypp] = raw[i::cbytes]
     return bytes(out)
 
 
@@ -117,12 +118,10 @@ class ZRLEDecoder(PixelDecoder):
                     if pos + need > end:
                         raise short(tx, ty)
                     flat = _expand_cpixels(
-                        data[pos:pos + need], palette_size, cbytes, bypp, coffset
+                        data[pos : pos + need], palette_size, cbytes, bypp, coffset
                     )
                     pos += need
-                    palette = tuple(
-                        flat[i * bypp:(i + 1) * bypp] for i in range(palette_size)
-                    )
+                    palette = tuple(flat[i * bypp : (i + 1) * bypp] for i in range(palette_size))
 
                 if subencoding & 0x80:
                     pixel_data = bytearray()
@@ -132,7 +131,7 @@ class ZRLEDecoder(PixelDecoder):
                             if pos + cbytes > end:
                                 raise short(tx, ty)
                             pixel = _expand_cpixels(
-                                data[pos:pos + cbytes], 1, cbytes, bypp, coffset
+                                data[pos : pos + cbytes], 1, cbytes, bypp, coffset
                             )
                             pos += cbytes
                         else:
@@ -180,9 +179,15 @@ class ZRLEDecoder(PixelDecoder):
                     need = pixels_in_tile * cbytes
                     if pos + need > end:
                         raise short(tx, ty)
-                    target.blit(tx, ty, tw, th, _expand_cpixels(
-                        data[pos:pos + need], pixels_in_tile, cbytes, bypp, coffset
-                    ))
+                    target.blit(
+                        tx,
+                        ty,
+                        tw,
+                        th,
+                        _expand_cpixels(
+                            data[pos : pos + need], pixels_in_tile, cbytes, bypp, coffset
+                        ),
+                    )
                     pos += need
                 elif palette_size == 1:
                     target.fill(tx, ty, tw, th, palette[0])
@@ -201,7 +206,7 @@ class ZRLEDecoder(PixelDecoder):
 
                     rows = []
                     for _ in range(th):
-                        packed = data[pos:pos + row_size]
+                        packed = data[pos : pos + row_size]
                         pos += row_size
                         if undefined is not None and any(
                             b"".join(map(undefined.__getitem__, packed))[:tw]

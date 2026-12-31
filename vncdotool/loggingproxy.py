@@ -118,7 +118,9 @@ class RFBServer(Protocol):
         elif ptype == MsgC2S.CLIENT_FENCE:
             (flags,) = unpack_from("!xxxI", block)
             self.handle_clientFence(flags, block[8:])
-        elif ptype == MsgC2S.QEMU_CLIENT_MESSAGE and block[0] == QemuClientMessage.EXTENDED_KEY_EVENT:
+        elif (
+            ptype == MsgC2S.QEMU_CLIENT_MESSAGE and block[0] == QemuClientMessage.EXTENDED_KEY_EVENT
+        ):
             down_flag, keysym, keycode = unpack("!xHII", block)
             self.handle_keyEventExtended(keysym, down_flag, keycode)
         return True
@@ -129,9 +131,7 @@ class RFBServer(Protocol):
     def handle_setEncodings(self, encodings: Sequence[int]) -> None:
         pass
 
-    def handle_framebufferUpdate(
-        self, x: int, y: int, w: int, h: int, incremental: bool
-    ) -> None:
+    def handle_framebufferUpdate(self, x: int, y: int, w: int, h: int, incremental: bool) -> None:
         pass
 
     def handle_keyEvent(self, key: int, down: bool) -> None:
@@ -237,7 +237,8 @@ class VNCLoggingClientProxy(portforward.ProxyClient):
             except Exception:
                 log.warning(
                     "vnclog client failed to parse %d server bytes; forwarding continues",
-                    len(data), exc_info=True,
+                    len(data),
+                    exc_info=True,
                 )
         # Forwarding is not wrapped: if bytes cannot reach the client, the
         # session has to fail like it always did rather than hang.
@@ -334,7 +335,9 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
                 if self.capture is not None:
                     self._writeCapture()
             except Exception:
-                log.error("--capture-raw: could not write %s", self.factory.capture_path, exc_info=True)
+                log.error(
+                    "--capture-raw: could not write %s", self.factory.capture_path, exc_info=True
+                )
                 self.factory.capture_failed = True
             finally:
                 # Even a failed write has to end a --one-shot run: the
@@ -397,7 +400,8 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
         except Exception:
             log.warning(
                 "RFBServer failed to parse %d client bytes; forwarding continues",
-                len(data), exc_info=True,
+                len(data),
+                exc_info=True,
             )
         super().dataReceived(data)
 
@@ -420,9 +424,7 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
         observer = self.vnclog_client
         if observer is not None:
             named = (Encoding.lookup(e) for e in encodings)
-            observer.encodingsOffered(
-                frozenset(e for e in named if isinstance(e, Encoding))
-            )
+            observer.encodingsOffered(frozenset(e for e in named if isinstance(e, Encoding)))
 
     def handle_keyEvent(self, key: int, down: bool) -> None:
         now = time.time()

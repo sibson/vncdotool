@@ -27,9 +27,7 @@ class DiffieHellmanHandler(SecurityHandler):
 
         client.requestCredentials(username=True)
 
-        client.transport.write(
-            _encrypt(client, generator, key_len, modulus, server_key)
-        )
+        client.transport.write(_encrypt(client, generator, key_len, modulus, server_key))
         return (yield from security_result(client))
 
 

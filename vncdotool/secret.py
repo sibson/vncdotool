@@ -19,7 +19,9 @@ class SecretError(ValueError):
 def parse_declaration(text: str) -> tuple[str, str]:
     name, equals, source = text.partition("=")
     if not equals or not NAME.match(name):
-        raise SecretError("--secret takes NAME=SOURCE, a NAME of letters, digits and _, not starting with a digit")
+        raise SecretError(
+            "--secret takes NAME=SOURCE, a NAME of letters, digits and _, not starting with a digit"
+        )
     scheme, _, rest = source.partition(":")
     service, _, account = rest.rpartition("/")
     if scheme not in SOURCES or not rest or (scheme == "keychain" and not (service and account)):
@@ -57,13 +59,17 @@ def read_keychain(entry: str) -> str:
     try:
         import keyring
     except ImportError:
-        raise SecretError("keychain needs the keyring package: pip install 'vncdotool[keyring]'") from None
+        raise SecretError(
+            "keychain needs the keyring package: pip install 'vncdotool[keyring]'"
+        ) from None
     try:
         value = keyring.get_password(service, account)
     except Exception as exc:
         raise SecretError(f"the credential store failed: {type(exc).__name__}") from None
     if value is None:
-        raise SecretError(f"the credential store has no entry for service {service!r}, account {account!r}")
+        raise SecretError(
+            f"the credential store has no entry for service {service!r}, account {account!r}"
+        )
     return value
 
 
@@ -86,17 +92,21 @@ def read_command(command: str) -> str:
 
 
 class Secrets:
-    def __init__(self, sources: Mapping[str, str] | None = None, values: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self, sources: Mapping[str, str] | None = None, values: Mapping[str, str] | None = None
+    ) -> None:
         self.sources = dict(sources or {})
         self.values = dict(values or {})
 
     @classmethod
-    def declared(cls, declarations: Iterable[str], environ: Mapping[str, str] | None = None) -> Secrets:
+    def declared(
+        cls, declarations: Iterable[str], environ: Mapping[str, str] | None = None
+    ) -> Secrets:
         environ = os.environ if environ is None else environ
         values = {
-            name[len(ENV_PREFIX):]: value
+            name[len(ENV_PREFIX) :]: value
             for name, value in environ.items()
-            if name.startswith(ENV_PREFIX) and NAME.match(name[len(ENV_PREFIX):])
+            if name.startswith(ENV_PREFIX) and NAME.match(name[len(ENV_PREFIX) :])
         }
         sources = dict(parse_declaration(text) for text in declarations)
         for name in sources:

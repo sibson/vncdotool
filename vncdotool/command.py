@@ -150,11 +150,16 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         self.error(reason, ExitStatus.CONNECTION_LOST)
 
     def clientConnectionFailed(self, connector: IConnector | None, reason: Failure) -> None:
-        message = None if self.server is None else connect_failure_message(self.server, reason.value)
+        message = (
+            None if self.server is None else connect_failure_message(self.server, reason.value)
+        )
         self.error(reason, ExitStatus.CONNECTION_FAILED, message)
 
     def error(
-        self, reason: Failure, default: ExitStatus = ExitStatus.COMMAND_FAILED, message: str | None = None
+        self,
+        reason: Failure,
+        default: ExitStatus = ExitStatus.COMMAND_FAILED,
+        message: str | None = None,
     ) -> None:
         if self.exit_status is not None:
             return
@@ -240,13 +245,15 @@ class JSONReport(Report):
             }
             x, y = client.pointer
             pointer = {"x": x, "y": y}
-        return json.dumps({
-            "exit_status": int(status),
-            "desktop": desktop,
-            "pointer": pointer,
-            "captures": self.captures,
-            "error": self.error,
-        })
+        return json.dumps(
+            {
+                "exit_status": int(status),
+                "desktop": desktop,
+                "pointer": pointer,
+                "captures": self.captures,
+                "error": self.error,
+            }
+        )
 
     def emit(self, status: ExitStatus) -> None:
         print(self.render(status), flush=True)
@@ -525,7 +532,9 @@ def build_command_list(
             y = int(args.pop(0))
             w = int(args.pop(0))
             h = int(args.pop(0))
-            factory.deferred.addCallback(client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd))
+            factory.deferred.addCallback(
+                client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd)
+            )
         elif cmd in ("pause", "sleep"):
             duration = float(args.pop(0)) / warp
             factory.deferred.addCallback(client.pause, duration)
@@ -545,9 +554,7 @@ def build_command_list(
             raise CommandParseError(f'unknown cmd "{cmd}": options go before the commands')
         elif typed_text is not None:
             quoted = f"{typed_text} {cmd}".replace("\\", "\\\\").replace('"', '\\"')
-            raise CommandParseError(
-                f'unknown cmd "{cmd}". Did you mean type "{quoted}"'
-            )
+            raise CommandParseError(f'unknown cmd "{cmd}". Did you mean type "{quoted}"')
         else:
             raise CommandParseError('unknown cmd "%s"' % cmd)
         typed_text = unparsed[1] if cmd == "type" else None
@@ -629,7 +636,9 @@ def listen(
         parser.error(f"cannot listen on {where}: {exc.socketError.strerror}")
 
 
-def build_proxy(options: argparse.Namespace, parser: argparse.ArgumentParser) -> VNCLoggingServerFactory:
+def build_proxy(
+    options: argparse.Namespace, parser: argparse.ArgumentParser
+) -> VNCLoggingServerFactory:
     factory = VNCLoggingServerFactory(options.host, int(options.port))
     factory.server_address = options.server
     factory.address_family = options.address_family
@@ -728,7 +737,9 @@ def parse_downscale(text: str) -> tuple[int, int] | None:
     width, x, height = text.partition("x")
     if x and width.isdigit() and height.isdigit() and int(width) >= 1 and int(height) >= 1:
         return int(width), int(height)
-    raise argparse.ArgumentTypeError(f"takes a size WIDTHxHEIGHT such as 1280x800, or off, not {text!r}")
+    raise argparse.ArgumentTypeError(
+        f"takes a size WIDTHxHEIGHT such as 1280x800, or off, not {text!r}"
+    )
 
 
 def check_timeout(parser: argparse.ArgumentParser, options: argparse.Namespace) -> None:
@@ -820,7 +831,7 @@ def connect_failure_message(server: str, error: BaseException) -> str:
         and server.endswith(f":{display}")
         and not server.endswith(f"::{display}")
     ):
-        message += f" Did you mean port {display}? If so use {server[:-len(display)]}:{display}."
+        message += f" Did you mean port {display}? If so use {server[: -len(display)]}:{display}."
     return message
 
 
@@ -897,10 +908,14 @@ def vnclog() -> None:
     output = ""
     # The error names only --one-shot; --capture-raw implies it.
     if (options.one_shot or options.capture_raw) and options.file_per_client:
-        parser.error("--file-per-client records several clients, so it cannot be combined with --one-shot")
+        parser.error(
+            "--file-per-client records several clients, so it cannot be combined with --one-shot"
+        )
     if options.capture_raw:
         if args:
-            parser.error("OUTPUT is implied by --capture-raw (session.vdo in the archive); do not also pass OUTPUT")
+            parser.error(
+                "OUTPUT is implied by --capture-raw (session.vdo in the archive); do not also pass OUTPUT"
+            )
         try:
             check_capture_target(options.capture_raw)
         except ValueError as exc:
@@ -1115,7 +1130,9 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     check_timeout(parser, options)
     if options.quirk_apple_input_wait < 0:
-        parser.error(f"--quirk-apple-input-wait takes 0 or more seconds, not {options.quirk_apple_input_wait:g}")
+        parser.error(
+            f"--quirk-apple-input-wait takes 0 or more seconds, not {options.quirk_apple_input_wait:g}"
+        )
     if not options.warp > 0:
         parser.error(f"--warp takes a factor greater than 0, not {options.warp:g}")
 
@@ -1140,11 +1157,12 @@ def vncdo(argv: list[str] | None = None) -> None:
     if options.encodings:
         try:
             factory.encodings = [
-                decoders.ENCODING_NAMES[name.strip()]
-                for name in options.encodings.split(",")
+                decoders.ENCODING_NAMES[name.strip()] for name in options.encodings.split(",")
             ]
         except KeyError as exc:
-            parser.error(f"unknown encoding {exc.args[0]!r}; known: {', '.join(decoders.ENCODING_NAMES)}")
+            parser.error(
+                f"unknown encoding {exc.args[0]!r}; known: {', '.join(decoders.ENCODING_NAMES)}"
+            )
 
     if options.pixel_format:
         factory.pixel_format = pixelformat.PIXEL_FORMATS[options.pixel_format]
@@ -1163,10 +1181,7 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     if options.fuzz is not None:
         if not 0 <= options.fuzz <= 255:
-            parser.error(
-                f"--fuzz takes a bound from 0 (exact) to 255, not "
-                f"{options.fuzz}"
-            )
+            parser.error(f"--fuzz takes a bound from 0 (exact) to 255, not {options.fuzz}")
         factory.fuzz = options.fuzz
 
     if options.blur is None:
