@@ -1293,7 +1293,7 @@ def factory_connect(
     else:
         raise ValueError(family)
 
-    conn.addCallback(lambda client: client.handshake)
+    conn.addCallback(lambda client: cast(VNCDoToolClient, client).handshake)
     where = format_address(host, port, family)
     _with_timeout(conn, factory.server_timeout, f"connect to {where}: no handshake")
     # conn.addCallback(factory.clientConnectionMade) already called by VNCDoToolClient.vncConnectionMade()

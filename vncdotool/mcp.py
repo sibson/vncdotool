@@ -25,6 +25,7 @@ from . import api, websocket
 from .client import (
     ConnectionLostError,
     RegionError,
+    VNCDoToolClient,
     VNCDoToolFactory,
     apply_dialect,
 )
@@ -246,7 +247,7 @@ def on_reactor(fn: Callable[..., Any], *args: Any) -> None:
 
 
 class SessionClient(RecorderClient):
-    def runCommands(self, commands: Deferred) -> Deferred:
+    def runCommands(self, commands: Deferred[VNCDoToolClient]) -> Deferred[VNCDoToolClient]:
         commands.callback(self)
         return commands
 
