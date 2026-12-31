@@ -14,7 +14,7 @@ def unpacked_type(ctx: FunctionContext) -> Type:
         return ctx.default_return_type
     try:
         sample = struct.unpack(fmt.value, bytes(struct.calcsize(fmt.value)))
-    except struct.error as exc:
+    except Exception as exc:
         ctx.api.fail(f"struct format {fmt.value!r}: {exc}", ctx.context)
         return ctx.default_return_type
     items: list[Type] = [
