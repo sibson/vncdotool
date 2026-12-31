@@ -215,7 +215,7 @@ macOS Screen Sharing differs from the others:
 - About 2 in 100 connections log in and then get no ServerInit until another
   client connects. The ClientInit sits unread: `screensharingd` appears to wake
   its main loop before it registers the socket. So when a server that announced
-  003.889 stays silent for `APPLE_WAKE_SECONDS` after the login, the client opens
+  003.889 stays silent for `screensharing.WAKE_SECONDS` after the login, the client opens
   and closes a second TCP connection to it. Through a WebSocket proxy or a Unix
   socket that connection does not reach the Mac.
 - Input sent in the ~2 s after Screen Sharing starts monitoring the screen

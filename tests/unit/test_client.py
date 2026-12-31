@@ -21,10 +21,9 @@ from twisted.internet.testing import MemoryReactorClock, StringTransport
 from twisted.python.failure import Failure
 
 from tests.unit.utils import handshake, make_client
-from vncdotool import decoders, keys, pixelformat, rfb
+from vncdotool import decoders, keys, pixelformat, rfb, screensharing
 from vncdotool.client import (
     APPLE_INPUT_WAIT_SECONDS,
-    APPLE_WAKE_SECONDS,
     AuthenticationError,
     ConnectionLostError,
     DesktopResizeError,
@@ -1615,6 +1614,7 @@ class TestScreenSharingWakeUp(TestCase):
     def setUp(self) -> None:
         self.reactor = MemoryReactorClock()
         self.enterContext(mock.patch("vncdotool.client.reactor", self.reactor))
+        self.enterContext(mock.patch("vncdotool.screensharing.reactor", self.reactor))
 
     def logIn(self, version: bytes = b"003.889", peer: object = PEER) -> VNCDoToolClient:
         client = VNCDoToolFactory().buildProtocol(None)
@@ -1626,8 +1626,10 @@ class TestScreenSharingWakeUp(TestCase):
     def test_a_silent_server_is_sent_a_second_connection_that_closes(self) -> None:
         self.logIn()
 
-        with mock.patch("vncdotool.client.HostnameEndpoint", wraps=HostnameEndpoint) as endpoint:
-            self.reactor.advance(APPLE_WAKE_SECONDS)
+        with mock.patch(
+            "vncdotool.screensharing.HostnameEndpoint", wraps=HostnameEndpoint
+        ) as endpoint:
+            self.reactor.advance(screensharing.WAKE_SECONDS)
 
         endpoint.assert_called_once_with(self.reactor, "10.0.0.5", 5901)
         ((_, _, factory, _, _),) = self.reactor.tcpClients
@@ -1639,7 +1641,7 @@ class TestScreenSharingWakeUp(TestCase):
         client = self.logIn()
         client.dataReceived(TestVNCDoToolClient.MSG_INIT)
 
-        self.reactor.advance(APPLE_WAKE_SECONDS)
+        self.reactor.advance(screensharing.WAKE_SECONDS)
 
         assert not self.reactor.tcpClients
 
@@ -1648,13 +1650,13 @@ class TestScreenSharingWakeUp(TestCase):
         client.factory.deferred.addErrback(lambda _: None)
         client.connectionLost(Failure(ConnectionDone()))
 
-        self.reactor.advance(APPLE_WAKE_SECONDS)
+        self.reactor.advance(screensharing.WAKE_SECONDS)
 
         assert not self.reactor.tcpClients
 
     def test_a_refused_second_connection_leaves_the_first_waiting(self) -> None:
         client = self.logIn()
-        self.reactor.advance(APPLE_WAKE_SECONDS)
+        self.reactor.advance(screensharing.WAKE_SECONDS)
 
         ((_, _, factory, _, _),) = self.reactor.tcpClients
         factory.clientConnectionFailed(None, Failure(ConnectionRefusedError()))
@@ -1665,14 +1667,14 @@ class TestScreenSharingWakeUp(TestCase):
     def test_other_servers_are_left_alone(self) -> None:
         self.logIn(version=b"003.008")
 
-        self.reactor.advance(APPLE_WAKE_SECONDS)
+        self.reactor.advance(screensharing.WAKE_SECONDS)
 
         assert not self.reactor.tcpClients
 
     def test_a_unix_socket_is_left_alone(self) -> None:
         self.logIn(peer=UNIXAddress(b"/tmp/vnc"))
 
-        self.reactor.advance(APPLE_WAKE_SECONDS)
+        self.reactor.advance(screensharing.WAKE_SECONDS)
 
         assert not self.reactor.tcpClients
 

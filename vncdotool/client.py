@@ -19,15 +19,14 @@ from typing import IO, Any, Callable, Generator, Iterable, NoReturn, Sequence, T
 
 from PIL import Image, PngImagePlugin
 from twisted.internet import reactor
-from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.defer import CancelledError, Deferred, inlineCallbacks, succeed
-from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint, connectProtocol
+from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
 from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport, ITransport
-from twisted.internet.protocol import Protocol, connectionDone
+from twisted.internet.protocol import connectionDone
 from twisted.python.failure import Failure
 from zope.interface import implementer
 
-from . import decoders, imagematch, pixelformat, rfb, websocket
+from . import decoders, imagematch, pixelformat, rfb, screensharing, websocket
 from .address import format_address
 from .const import (
     JPEG_QUALITY_ENCODINGS,
@@ -55,9 +54,7 @@ SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
 DRAG_STEPS = 10
 DRAG_STEP_PAUSE = 0.02
 
-APPLE_SCREEN_SHARING_VERSION = (3, 889)
 APPLE_INPUT_WAIT_SECONDS = 3.0
-APPLE_WAKE_SECONDS = 2.0
 
 
 class VNCDoException(Exception):
@@ -320,25 +317,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def _doClientInitialization(self) -> None:
         super()._doClientInitialization()
-        if self._version_server == APPLE_SCREEN_SHARING_VERSION:
-            self.pause(APPLE_WAKE_SECONDS).addCallback(VNCDoToolClient._wakeScreenSharing)
-
-    def _wakeScreenSharing(self) -> None:
-        peer = self.transport.getPeer()
-        if self.handshake.called or not isinstance(peer, (IPv4Address, IPv6Address)):
-            return
-        log.info(
-            "macOS Screen Sharing has not answered for %gs since the login; "
-            "opening a second connection to wake it",
-            APPLE_WAKE_SECONDS,
-        )
-        second: Deferred[Any] = connectProtocol(
-            HostnameEndpoint(reactor, peer.host, peer.port), Protocol()
-        )
-        second.addCallbacks(
-            lambda protocol: protocol.transport.loseConnection(),
-            lambda reason: log.debug("wake-up connection failed: %s", reason.getErrorMessage()),
-        )
+        screensharing.wake_if_stalled(self)
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
@@ -1013,7 +992,7 @@ class VNCDoToolClient(rfb.RFBClient):
         self.factory.clientConnectionFailed(None, Failure(ProtocolError(reason)))
 
     def vncConnectionMade(self) -> None:
-        if self._version_server == APPLE_SCREEN_SHARING_VERSION:
+        if self._version_server == screensharing.VERSION:
             self._keyboard = MacKeyboard()
         try:
             self.setImageMode()
@@ -1250,7 +1229,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
     def _waitForAppleInput(
         self, protocol: VNCDoToolClient
     ) -> VNCDoToolClient | Deferred[VNCDoToolClient]:
-        if protocol._version_server != APPLE_SCREEN_SHARING_VERSION or self.apple_input_wait <= 0:
+        if protocol._version_server != screensharing.VERSION or self.apple_input_wait <= 0:
             return protocol
         log.info(
             "macOS Screen Sharing drops input as it starts sending the screen; waiting %gs",

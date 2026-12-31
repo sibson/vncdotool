@@ -23,10 +23,9 @@ from twisted.internet.error import (
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
-from vncdotool import command, pixelformat
+from vncdotool import command, pixelformat, screensharing
 from vncdotool.client import (
     APPLE_INPUT_WAIT_SECONDS,
-    APPLE_SCREEN_SHARING_VERSION,
     AuthenticationError,
     ConnectionLostError,
     ProtocolError,
@@ -2230,7 +2229,7 @@ class TestHandshakeTimeout(unittest.TestCase):
         self.options.timeout = 2
         factory = command.build_tool(self.options, [])
         client = self.connected(factory)
-        client._version_server = APPLE_SCREEN_SHARING_VERSION
+        client._version_server = screensharing.VERSION
 
         client.vncConnectionMade()
         self.reactor.advance(2.5)

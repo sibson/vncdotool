@@ -24,6 +24,7 @@ flowchart TD
     MCP --> REC
     REC --> CL
     CL --> ADDR[address.py]
+    CL --> SS[screensharing.py]
     ADDR --> WS[websocket.py]
     RFB --> DEC[decoders/]
     RFB --> MSG[messages/]
@@ -46,6 +47,7 @@ flowchart TD
 | `rfb.py` | `RFBClient`: the protocol state machine and the hooks subclasses override. Vendored. |
 | `client.py` | `VNCDoToolClient` and its factory: framebuffer, commands, waits, scaling, dialects, errors. |
 | `imagematch.py` | Whether two images are the same screen, and where they differ. |
+| `screensharing.py` | What macOS Screen Sharing needs from a client beyond the protocol. |
 | `recorder.py` | `RecorderClient`: a client that records its screen to a WebM video, asking the server for updates while it does. |
 | `webm.py` | Writes images to a WebM file as VP8 key frames. No Twisted. |
 | `api.py` | Blocking facade over the reactor for non-Twisted callers. |
