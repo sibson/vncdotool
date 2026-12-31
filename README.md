@@ -67,7 +67,11 @@ pull request: [TigerVNC](https://tigervnc.org),
 [x11vnc](https://github.com/LibVNC/x11vnc),
 [wayvnc](https://github.com/any1/wayvnc),
 [LibVNCServer](https://libvnc.github.io), [QEMU](https://qemu.org)'s built-in
-server, [Selenoid](https://aerokube.com/selenoid/).
+server, [Selenoid](https://aerokube.com/selenoid/), and
+[KasmVNC](https://kasmweb.com/kasmvnc) with
+[`--dialect kasmvnc`](https://vncdotool.readthedocs.io/en/latest/vncdo/#-dialect).
+KasmVNC has left the RFB standard: without the option, the session ends after
+the first pointer action, or when another client joins or leaves.
 
 **Supported on their own OS** — the same journey, but only on the pull
 requests that touch code able to affect it, since these servers need a
@@ -77,17 +81,8 @@ input for a few seconds after it starts sending the screen, so `vncdo` asks
 for the screen at connect and waits `--quirk-apple-input-wait` seconds (3; 0
 skips it) before running any command.
 
-**Supported with an option** — the same basic function, also regression tested
-on every pull request: [KasmVNC](https://kasmweb.com/kasmvnc), with
-[`--dialect kasmvnc`](https://vncdotool.readthedocs.io/en/latest/vncdo/#-dialect).
-Without the option, keys and capture work, but the session ends after the first
-pointer action, or when another client joins or leaves. KasmVNC has left the RFB
-standard and does not support VNC clients, so a new release of it may break this.
-
 **Compatible** — a user reported it working, or we ran the compatibility suite
 against it once. Not tracked by CI, so it ages. Nothing listed yet.
-
-**Broken** — we tried it and it does not work. Nothing listed.
 
 **TBD** — no data gathered: RealVNC, TurboVNC, PiKVM, and everything
 else. It should work; we make no claim. A report either way is welcome, and is
