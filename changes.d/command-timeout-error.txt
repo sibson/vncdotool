@@ -1,2 +1,2 @@
-[BREAKING] `vncdotool.command.TimeoutError` is gone, replaced by the builtin
-`TimeoutError`; see Upgrading (@sibson)
+`vncdotool.command.TimeoutError` is replaced by the builtin `TimeoutError`,
+which is not a `RuntimeError` (@sibson)
