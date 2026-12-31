@@ -50,10 +50,10 @@ class TestPackage(unittest.TestCase):
 
 
 class TestConnectAddress(unittest.TestCase):
-    def connect(self, *args, **kwargs) -> mock.Mock:
+    def connect(self, server: str, **kwargs: Any) -> mock.Mock:
         proxy = mock.Mock()
         with mock.patch.object(api, "reactor", mock.Mock(running=True)):
-            api.connect(*args, proxy=proxy, **kwargs)
+            api.connect(server, proxy=proxy, **kwargs)
         proxy.return_value.connect.assert_called_once_with(
             "127.0.0.1", port=5901, family=socket.AF_INET
         )
