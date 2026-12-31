@@ -45,6 +45,7 @@ class RecordsAScreen(unittest.TestCase):
 
     def connect(self) -> RecorderClient:
         client = make_client(self.client_class)
+        assert isinstance(client, RecorderClient)
         client.factory.deferred.addErrback(lambda _: None)
         client.width, client.height = 160, 120
         return client

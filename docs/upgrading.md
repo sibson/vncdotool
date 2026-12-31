@@ -116,12 +116,6 @@ raises `AttributeError`.
   `requireCredentials(*, username)` on a `VNCDoToolFactory`: set
   `self.username` and `self.password`, or raise `AuthenticationError`.
 
-### vncdotool.command.TimeoutError is the builtin
-
-Catch the builtin `TimeoutError` instead of importing one from
-`vncdotool.command`. The old class was a `RuntimeError`, and the builtin is
-not, so an `except RuntimeError` no longer catches it.
-
 ### meta with a character reaches a Mac as Option
 
 macOS Screen Sharing used to drop Option from `meta-x` and type a plain `x`.

@@ -94,7 +94,7 @@ jobs:
         run: make docs
 
   mypy:
-    name: Type check (advisory)
+    name: Type check
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -107,35 +107,10 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync
+        run: uv sync --locked
 
       - name: Run mypy
-        run: |
-          set +e
-          make typecheck | tee mypy.log
-          echo "MYPY_EXIT_CODE=${PIPESTATUS[0]}" >> "$GITHUB_ENV"
-          exit 0
-
-      - name: Summarize mypy results
-        if: always()
-        run: |
-          {
-            echo "## mypy (advisory, does not fail CI)"
-            echo
-            if [ "$MYPY_EXIT_CODE" = "0" ]; then
-              echo "No errors."
-            else
-              tail -n 1 mypy.log
-            fi
-            echo
-            echo "<details><summary>Full output</summary>"
-            echo
-            echo '```'
-            cat mypy.log
-            echo '```'
-            echo
-            echo "</details>"
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: make typecheck
 
   servers:
     name: Test server functional tests
