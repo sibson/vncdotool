@@ -99,11 +99,6 @@ select = ["E", "F", "W"]
 [tool.ruff.lint.pycodestyle]
 max-line-length = 127
 
-[tool.ruff.format]
-exclude = [
-    "vncdotool/rfb.py",
-]
-
 [tool.mypy]
 plugins = ["mypy_zope:plugin"]
 
