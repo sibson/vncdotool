@@ -741,7 +741,9 @@ if not TYPE_CHECKING:
         _, sep, key = name.partition("KEY_")
         if sep:
             warnings.warn(
-                f"Deprecated use of {name}; use Keys.key.{key}", DeprecationWarning, stacklevel=2
+                f"Deprecated use of {name}; use vncdotool.keys.Key.{key}",
+                DeprecationWarning,
+                stacklevel=2,
             )
             return getattr(Key, key)
         raise AttributeError(f"module {__name__} has no attribute {name}")
