@@ -955,13 +955,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
         # Resolved before the request goes out: failing afterwards would
         # leave the server sending pixels in a format we cannot read.
-        try:
-            image_mode = pixelformat.raw_mode(pixel_format)
-        except pixelformat.UnsupportedPixelFormat as exc:
-            self.vncProtocolError(f"cannot decode the requested pixel format: {exc}")
-            self.transport.loseConnection()
-            return
-
+        image_mode = pixelformat.raw_mode(pixel_format)
         self.setPixelFormat(pixel_format)
         self._image_mode = image_mode
 
@@ -990,7 +984,11 @@ class VNCDoToolClient(rfb.RFBClient):
     def vncConnectionMade(self) -> None:
         if self._version_server == APPLE_SCREEN_SHARING_VERSION:
             self._keyboard = MacKeyboard()
-        self.setImageMode()
+        try:
+            self.setImageMode()
+        except pixelformat.UnsupportedPixelFormat as exc:
+            self.abortConnection(f"cannot decode the requested pixel format: {exc}")
+            return
         encodings = list(self.requested_encodings or decoders.DEFAULT_ENCODINGS)
         # A server that paints the pointer into the framebuffer stops once a
         # client asks for Cursor, so `none` offers it too, and discards it.

@@ -339,7 +339,7 @@ a new decoder to use it than `zlib` does.
 vncdotool/pixelformat.py         PixelFormat, its Pillow raw mode, CPIXEL/TPIXEL widths
 vncdotool/decoders/__init__.py   DECODERS, ENCODING_NAMES, DEFAULT_ENCODINGS, for_connection
 vncdotool/decoders/base.py       Decoder and its four base classes, Outcome, Paste
-vncdotool/decoders/buffer.py     RectBuffer
+vncdotool/decoders/buffer.py     RectBuffer, packed_index_tables
 vncdotool/decoders/errors.py     DecodeError
 vncdotool/decoders/{raw,rre,hextile,zrle,tight,copyrect,cursor}.py
 vncdotool/decoders/control.py    DesktopSize, ExtendedDesktopSize, PointerPos, QEMU extended key

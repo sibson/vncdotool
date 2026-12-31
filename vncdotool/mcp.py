@@ -30,7 +30,6 @@ from .client import (
     apply_dialect,
 )
 from .command import (
-    EXIT_STATUS_FOR_ERROR,
     CommandParseError,
     ExitStatus,
     add_server_options,
@@ -39,6 +38,7 @@ from .command import (
     check_timeout,
     connect_failure_message,
     declared_secrets,
+    exit_status_for,
     parse_downscale,
     resolve_server,
 )
@@ -65,14 +65,6 @@ ACTION_GAP = 0.05
 # Without it, Claude Code hides the tool until the model searches for it.
 ALWAYS_LOAD = {"anthropic/alwaysLoad": True}
 PROXY_MARGIN = 5.0
-RECONNECT_AFTER = frozenset(
-    {
-        ExitStatus.CONNECTION_FAILED,
-        ExitStatus.CONNECTION_LOST,
-        ExitStatus.AUTHENTICATION_FAILED,
-        ExitStatus.PROTOCOL_ERROR,
-    }
-)
 
 # Claude Code runs each call of a turn as the model finishes writing it, about
 # 200 ms apart. A client that sends the calls together leaves only ACTION_GAP
@@ -190,12 +182,7 @@ class Config:
 def error_kind(exc: BaseException) -> ExitStatus:
     if isinstance(exc, (CommandParseError, RegionError)):
         return ExitStatus.USAGE
-    if isinstance(exc, TimeoutError):
-        return ExitStatus.TIMEOUT
-    for error_type, status in EXIT_STATUS_FOR_ERROR.items():
-        if isinstance(exc, error_type):
-            return status
-    return ExitStatus.COMMAND_FAILED
+    return exit_status_for(exc)
 
 
 SHOWN_ARGUMENTS = {
@@ -558,7 +545,8 @@ def build_server(session: Session) -> Server:
             try:
                 return fn()
             except Exception as exc:
-                if error_kind(exc) in RECONNECT_AFTER or isinstance(exc, api.ProxyTimeoutError):
+                kind = error_kind(exc)
+                if kind is ExitStatus.CONNECTION_LOST or isinstance(exc, api.ProxyTimeoutError):
                     session.forget()
                 raise
 
