@@ -1329,6 +1329,17 @@ class TestKasmVNCUserMessages(TestCase):
         client.bell.assert_called_once_with()
         client.transport.loseConnection.assert_not_called()
 
+    def test_the_dialect_logs_who_joined_and_left(self) -> None:
+        client = self.connect(KasmVNCClient)
+
+        with self.assertLogs("vncdotool.messages.simple", "INFO") as logs:
+            client.dataReceived(self.JOINED + self.LEFT)
+
+        self.assertEqual(
+            [record.getMessage() for record in logs.records],
+            ["user 'vncdotool' joined", "user 'vncdotool' left"],
+        )
+
     def test_an_oversized_user_name_ends_the_session_before_it_is_read(self) -> None:
         client = self.connect(KasmVNCClient)
 

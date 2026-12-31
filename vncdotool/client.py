@@ -1132,11 +1132,11 @@ class KasmVNCDialect(rfb.RFBClient):
         super().__init__()
         # KasmVNC sends these unasked to the other authenticated clients. Each is a
         # U32 length, then that many bytes of username.
-        handler = KasmVNCUserHandler()
+
         # 253, a user joined. rfbproto gives the number to gii.
-        self._messages[MsgS2C.GII_SERVER_MESSAGE] = handler
+        self._messages[MsgS2C.GII_SERVER_MESSAGE] = KasmVNCUserHandler("joined")
         # 254, a user left. rfbproto gives the number to VMware.
-        self._messages[MsgS2C.VMWARE_254] = handler
+        self._messages[MsgS2C.VMWARE_254] = KasmVNCUserHandler("left")
 
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
         # KasmVNC reads a U16 button mask and a trailing pair of scroll deltas:
