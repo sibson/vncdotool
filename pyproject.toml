@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "vncdotool"
-version = "2.0.1.dev0"
+version = "2.1.0.dev0"
 description = "VNC client and CLI for automation, testing and AI computer-use agents"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -28,6 +28,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Multimedia :: Graphics :: Viewers",
     "Topic :: Software Development :: Testing",
+    "Typing :: Typed",
 ]
 dependencies = [
     # Twisted[tls] is what optionsForClientTLS needs to verify a wss://
@@ -66,9 +67,10 @@ vncdo-mcp = "vncdotool.mcp:main"
 dev = [
     "anthropic>=2.17.0",
     "coverage>=7.18.0",
-    "flake8",
     "mypy",
     "mypy-zope",  # understands zope.interface, which Twisted is built on
+    "ruff>=0.17.8",
+    "testtools>=2.9.2",
     "vncdotool[docs,keyring,mcp]",
 ]
 
@@ -88,8 +90,18 @@ include = [
     "/pyproject.toml",
 ]
 
+[tool.ruff]
+line-length = 100
+force-exclude = true
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+
+[tool.ruff.lint.pycodestyle]
+max-line-length = 127
+
 [tool.mypy]
-plugins = ["mypy_zope:plugin"]
+plugins = ["scripts/mypy_struct.py", "mypy_zope:plugin"]
 
 [[tool.mypy.overrides]]
 module = ["tests.*"]

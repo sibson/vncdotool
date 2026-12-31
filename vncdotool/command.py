@@ -19,11 +19,13 @@ import shlex
 import sys
 import tempfile
 from collections.abc import Callable
+from pathlib import Path
 from typing import NoReturn, cast
 from types import TracebackType
 
 from twisted.internet import protocol, reactor
 from twisted.internet.address import IPv4Address, IPv6Address
+from twisted.internet.defer import Deferred
 from twisted.internet.error import CannotListenError, ConnectError, ConnectionClosed, DNSLookupError
 from twisted.internet.interfaces import IConnector, IListeningPort
 from twisted.python.failure import Failure
@@ -31,11 +33,11 @@ from twisted.python.log import PythonLoggingObserver
 
 from . import decoders, pixelformat, websocket
 from .capture import check_capture_target
+from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
-from .address import format_address, parse_server
+from .address import format_address, parse_server, split_vnc_url
 from .client import (
     DIALECTS,
-    JPEG_QUALITY_ENCODINGS,
     APPLE_INPUT_WAIT_SECONDS,
     SCROLL_BUTTONS,
     AuthenticationError,
@@ -49,6 +51,7 @@ from .client import (
 )
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
 from .loggingproxy import VNCLoggingServerFactory
+from .recorder import Recorder, RecorderClient
 from .replay import DEFAULT_BIND, Capture
 from .secret import SecretError, Secrets
 
@@ -92,7 +95,9 @@ EXIT_STATUS_FOR_ERROR: dict[type[BaseException], ExitStatus] = {
 }
 
 
-def exit_status_for(exc: BaseException, default: ExitStatus = ExitStatus.COMMAND_FAILED) -> ExitStatus:
+def exit_status_for(
+    exc: BaseException, default: ExitStatus = ExitStatus.COMMAND_FAILED
+) -> ExitStatus:
     for error_type, status in EXIT_STATUS_FOR_ERROR.items():
         if isinstance(exc, error_type):
             return status
@@ -124,6 +129,7 @@ def has_terminal() -> bool:
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
+    recorder: Recorder | None = None
 
     def __init__(self) -> None:
         super().__init__()
@@ -147,18 +153,27 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         if self.password is None:
             self.password = getpass.getpass("VNC password:")
 
-    def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:
+    def clientConnectionLost(
+        self, connector: IConnector | VNCDoToolClient, reason: Failure
+    ) -> None:
         # losing the connection is never itself a success: the command chain
         # reports the outcome, and closing the transport is its last step, so
         # a close arriving first means the commands never finished
         self.error(reason, ExitStatus.CONNECTION_LOST)
 
-    def clientConnectionFailed(self, connector: IConnector | None, reason: Failure) -> None:
-        message = None if self.server is None else connect_failure_message(self.server, reason.value)
+    def clientConnectionFailed(
+        self, connector: IConnector | VNCDoToolClient | None, reason: Failure
+    ) -> None:
+        message = (
+            None if self.server is None else connect_failure_message(self.server, reason.value)
+        )
         self.error(reason, ExitStatus.CONNECTION_FAILED, message)
 
     def error(
-        self, reason: Failure, default: ExitStatus = ExitStatus.COMMAND_FAILED, message: str | None = None
+        self,
+        reason: Failure,
+        default: ExitStatus = ExitStatus.COMMAND_FAILED,
+        message: str | None = None,
     ) -> None:
         if self.exit_status is not None:
             return
@@ -237,13 +252,15 @@ class JSONReport(Report):
             }
             x, y = client.pointer
             pointer = {"x": x, "y": y}
-        return json.dumps({
-            "exit_status": int(status),
-            "desktop": desktop,
-            "pointer": pointer,
-            "captures": self.captures,
-            "error": self.error,
-        })
+        return json.dumps(
+            {
+                "exit_status": int(status),
+                "desktop": desktop,
+                "pointer": pointer,
+                "captures": self.captures,
+                "error": self.error,
+            }
+        )
 
     def emit(self, status: ExitStatus) -> None:
         print(self.render(status), flush=True)
@@ -395,7 +412,7 @@ KEY_ACTIONS: dict[str, Callable[..., object]] = {
 }
 
 
-def _type_text(factory: VNCDoCLIFactory, text: str, delay: float | None) -> None:
+def _type_text(factory: VNCDoToolFactory, text: str, delay: float | None) -> None:
     for char in text:
         if char == "\r":
             continue
@@ -406,7 +423,7 @@ def _type_text(factory: VNCDoCLIFactory, text: str, delay: float | None) -> None
 
 
 def build_command_list(
-    factory: VNCDoCLIFactory,
+    factory: VNCDoToolFactory,
     args: list[str],
     delay: float | None = None,
     warp: float = 1.0,
@@ -522,7 +539,9 @@ def build_command_list(
             y = int(args.pop(0))
             w = int(args.pop(0))
             h = int(args.pop(0))
-            factory.deferred.addCallback(client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd))
+            factory.deferred.addCallback(
+                client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd)
+            )
         elif cmd in ("pause", "sleep"):
             duration = float(args.pop(0)) / warp
             factory.deferred.addCallback(client.pause, duration)
@@ -542,9 +561,7 @@ def build_command_list(
             raise CommandParseError(f'unknown cmd "{cmd}": options go before the commands')
         elif typed_text is not None:
             quoted = f"{typed_text} {cmd}".replace("\\", "\\\\").replace('"', '\\"')
-            raise CommandParseError(
-                f'unknown cmd "{cmd}". Did you mean type "{quoted}"'
-            )
+            raise CommandParseError(f'unknown cmd "{cmd}". Did you mean type "{quoted}"')
         else:
             raise CommandParseError('unknown cmd "%s"' % cmd)
         typed_text = unparsed[1] if cmd == "type" else None
@@ -576,6 +593,17 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory.server = options.server
     factory.deferred.addCallback(factory.report.connected)
 
+    if options.video is not None:
+        video = Path(options.video)
+        if video.suffix.lower() != ".webm":
+            usage_exit(options.report, f"--video writes WebM; name it .webm, not {options.video!r}")
+        if not video.parent.is_dir():
+            usage_exit(options.report, f"--video {options.video}: no such directory")
+        factory.recorder = Recorder(video)
+        factory.protocol = RecorderClient
+        recording = cast("Deferred[RecorderClient]", factory.deferred)
+        recording.addCallback(RecorderClient.startVideo, factory.recorder)
+
     if args == ["-"]:
         lex = shlex.shlex(posix=True)
         lex.whitespace_split = True
@@ -594,6 +622,8 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
         usage_exit(factory.report, str(exc))
     except (IndexError, ValueError) as exc:
         usage_exit(factory.report, f"invalid command arguments: {exc}")
+    except OSError as exc:
+        usage_exit(factory.report, f"{exc.filename}: {exc.strerror}")
 
     factory_connect(factory, options.host, options.port, options.address_family)
 
@@ -614,7 +644,9 @@ def listen(
         parser.error(f"cannot listen on {where}: {exc.socketError.strerror}")
 
 
-def build_proxy(options: argparse.Namespace, parser: argparse.ArgumentParser) -> VNCLoggingServerFactory:
+def build_proxy(
+    options: argparse.Namespace, parser: argparse.ArgumentParser
+) -> VNCLoggingServerFactory:
     factory = VNCLoggingServerFactory(options.host, int(options.port))
     factory.server_address = options.server
     factory.address_family = options.address_family
@@ -629,13 +661,11 @@ def add_server_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "-p",
         "--password",
-        default=os.environ.get("VNCDOTOOL_PASSWORD"),
         help="use password to access server; prefer VNCDOTOOL_PASSWORD, which stays out of ps",
     )
     parser.add_argument(
         "-u",
         "--username",
-        default=os.environ.get("VNCDOTOOL_USERNAME"),
         help="use username to access server",
     )
     parser.add_argument(
@@ -643,8 +673,22 @@ def add_server_options(parser: argparse.ArgumentParser) -> None:
         "--server",
         default=os.environ.get("VNCDOTOOL_SERVER", "127.0.0.1"),
         help="connect to VNC server at ADDRESS[:DISPLAY|::PORT], a Unix socket "
-        "path, or a ws://HOST:PORT/PATH or wss:// URL [%(default)s]",
+        "path, or a vnc://HOST:PORT, ws://HOST:PORT/PATH or wss:// URL "
+        "[VNCDOTOOL_SERVER, else 127.0.0.1]",
     )
+
+
+def resolve_server(parser: argparse.ArgumentParser, options: argparse.Namespace) -> None:
+    """Parse --server, moving the credentials in a vnc:// URL into the options that carry them."""
+    try:
+        options.server, username, password = split_vnc_url(options.server)
+        options.address_family, options.host, options.port = parse_server(options.server)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if options.username is None:
+        options.username = username or os.environ.get("VNCDOTOOL_USERNAME")
+    if options.password is None:
+        options.password = password or os.environ.get("VNCDOTOOL_PASSWORD")
 
 
 def add_standard_options(parser: argparse.ArgumentParser) -> None:
@@ -701,7 +745,9 @@ def parse_downscale(text: str) -> tuple[int, int] | None:
     width, x, height = text.partition("x")
     if x and width.isdigit() and height.isdigit() and int(width) >= 1 and int(height) >= 1:
         return int(width), int(height)
-    raise argparse.ArgumentTypeError(f"takes a size WIDTHxHEIGHT such as 1280x800, or off, not {text!r}")
+    raise argparse.ArgumentTypeError(
+        f"takes a size WIDTHxHEIGHT such as 1280x800, or off, not {text!r}"
+    )
 
 
 def check_timeout(parser: argparse.ArgumentParser, options: argparse.Namespace) -> None:
@@ -793,7 +839,7 @@ def connect_failure_message(server: str, error: BaseException) -> str:
         and server.endswith(f":{display}")
         and not server.endswith(f"::{display}")
     ):
-        message += f" Did you mean port {display}? If so use {server[:-len(display)]}:{display}."
+        message += f" Did you mean port {display}? If so use {server[: -len(display)]}:{display}."
     return message
 
 
@@ -865,15 +911,19 @@ def vnclog() -> None:
 
     setup_logging(options)
 
-    options.address_family, options.host, options.port = parse_server(options.server)
+    resolve_server(parser, options)
 
     output = ""
     # The error names only --one-shot; --capture-raw implies it.
     if (options.one_shot or options.capture_raw) and options.file_per_client:
-        parser.error("--file-per-client records several clients, so it cannot be combined with --one-shot")
+        parser.error(
+            "--file-per-client records several clients, so it cannot be combined with --one-shot"
+        )
     if options.capture_raw:
         if args:
-            parser.error("OUTPUT is implied by --capture-raw (session.vdo in the archive); do not also pass OUTPUT")
+            parser.error(
+                "OUTPUT is implied by --capture-raw (session.vdo in the archive); do not also pass OUTPUT"
+            )
         try:
             check_capture_target(options.capture_raw)
         except ValueError as exc:
@@ -1059,6 +1109,11 @@ def vncdo(argv: list[str] | None = None) -> None:
         "paths are read and written there [current directory]",
     )
     parser.add_argument(
+        "--video",
+        metavar="FILE.webm",
+        help="record the screen to FILE.webm for the whole run, everything typed where the screen shows it included",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         default=False,
@@ -1079,11 +1134,13 @@ def vncdo(argv: list[str] | None = None) -> None:
         parser.error("no command provided")
 
     setup_logging(options)
-    options.address_family, options.host, options.port = parse_server(options.server)
+    resolve_server(parser, options)
 
     check_timeout(parser, options)
     if options.quirk_apple_input_wait < 0:
-        parser.error(f"--quirk-apple-input-wait takes 0 or more seconds, not {options.quirk_apple_input_wait:g}")
+        parser.error(
+            f"--quirk-apple-input-wait takes 0 or more seconds, not {options.quirk_apple_input_wait:g}"
+        )
     if not options.warp > 0:
         parser.error(f"--warp takes a factor greater than 0, not {options.warp:g}")
 
@@ -1108,11 +1165,12 @@ def vncdo(argv: list[str] | None = None) -> None:
     if options.encodings:
         try:
             factory.encodings = [
-                decoders.ENCODING_NAMES[name.strip()]
-                for name in options.encodings.split(",")
+                decoders.ENCODING_NAMES[name.strip()] for name in options.encodings.split(",")
             ]
         except KeyError as exc:
-            parser.error(f"unknown encoding {exc.args[0]!r}; known: {', '.join(decoders.ENCODING_NAMES)}")
+            parser.error(
+                f"unknown encoding {exc.args[0]!r}; known: {', '.join(decoders.ENCODING_NAMES)}"
+            )
 
     if options.pixel_format:
         factory.pixel_format = pixelformat.PIXEL_FORMATS[options.pixel_format]
@@ -1131,10 +1189,7 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     if options.fuzz is not None:
         if not 0 <= options.fuzz <= 255:
-            parser.error(
-                f"--fuzz takes a bound from 0 (exact) to 255, not "
-                f"{options.fuzz}"
-            )
+            parser.error(f"--fuzz takes a bound from 0 (exact) to 255, not {options.fuzz}")
         factory.fuzz = options.fuzz
 
     if options.blur is None:
@@ -1146,6 +1201,8 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     reactor.run()
 
+    if factory.recorder is not None:
+        factory.recorder.close()
     status = ExitStatus.ERROR if factory.exit_status is None else factory.exit_status
     factory.report.emit(status)
     sys.exit(status)

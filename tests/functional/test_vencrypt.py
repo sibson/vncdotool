@@ -33,8 +33,7 @@ class _VeNCryptTestMixin(TestCaseMixin):
         self.assertEqual(
             result.returncode,
             0,
-            f"{server.name}: vncdo exited {result.returncode}, "
-            f"stderr:\n{result.stderr}",
+            f"{server.name}: vncdo exited {result.returncode}, stderr:\n{result.stderr}",
         )
         data = png.read_bytes()
         self.assertEqual(data[:8], PNG_MAGIC, f"{server.name}: not a PNG")

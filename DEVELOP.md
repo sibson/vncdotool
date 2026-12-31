@@ -8,12 +8,16 @@ make test
 
 The functional tests exercise the real `vncdo` CLI via `subprocess.run`
 against the Docker Compose VNC test server fleet, which needs to be
-running:
+running. `ffmpeg` has to be installed too, to play recorded videos back:
 
 ```
 make servers-up
 make functional-test
 ```
+
+That tests four servers at a time; `FUNCTIONAL_JOBS=1 make functional-test`
+tests one at a time. `FUNCTIONAL_SERVER=x11vnc make functional-test` runs one
+server's tests.
 
 The console scripts are named by full path, taken from the directory of
 the interpreter running the tests, so the CLI exercised is always the one
@@ -98,6 +102,16 @@ one in the tree: check `tests/goldens` out of a recent ref at the top of
 the predicate, since only `vncdotool/` needs to be the commit under
 test.
 
+## Blame and reformatting commits
+
+`.git-blame-ignore-revs` lists the reformatting commits.
+GitHub's blame view reads it. For `git blame` in a checkout:
+
+    git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+With that set, `git blame` fails in a worktree or branch that does not have
+the file.
+
 ## Working with more than one checkout
 
 Do not symlink or reuse another checkout's `.venv`. An editable install
@@ -141,16 +155,27 @@ From an up-to-date, clean `main`:
 
 1. For each Python name, `vncdo` command or option the release removes or
    changes, see who uses it in `specs/downstream.md`, and repeat its search.
-1. `make release-point` for the version `main` is heading to, or
-   `make release-minor` or `make release-major` for a larger one. It opens a pull
-   request with two commits. The first sets the version in `pyproject.toml`
-   and folds `changes.d/` into `CHANGELOG.md` (preview with
-   `make release-preview`); the second moves on to the next `.dev0`. The pull
-   request lands as a merge commit once CI passes. Do not squash it: the first
-   commit is the one that gets tagged.
-1. `make release-tag` after that merge. It tags the release commit, and the
-   tag makes `publish.yml` upload to PyPI and create the GitHub release.
+1. `make release` releases the version `main` is heading to: `2.1.0.dev0`
+   becomes 2.1.0. It opens a pull request with two commits. The first sets
+   the version in `pyproject.toml` and folds `changes.d/` into `CHANGELOG.md`
+   (preview with `make release-preview`); the second moves on to the next
+   `.dev0`. The pull request lands as a merge commit once CI passes. Do not
+   squash it: the first commit is the one that gets tagged. The command waits
+   for the merge, then tags that commit, and the tag makes `publish.yml` upload
+   to PyPI and create the GitHub release. If the wait is interrupted or a
+   required check fails, run `make release-tag` once the pull request has
+   merged.
+1. Rename the `Next release` milestone to the version, close it, and create a
+   new `Next release`.
 1. blog post/twitter
 
 Between releases `main` carries `X.Y.Z.dev0`, where `X.Y.Z` is the lowest
-version the next release can have.
+version the next release can have. When a change calls for a larger one, move
+`main` there in a pull request, with `uv version --no-sync 2.1.0.dev0`, and
+`make release` still applies. `make release-minor` and `make release-major`
+bump past the version `main` carries: from `2.1.0.dev0` they release 2.2.0 and
+3.0.0.
+
+What must land first is in the
+[`Next release` milestone](https://github.com/sibson/vncdotool/milestones);
+`Later` holds what was decided against for that release.

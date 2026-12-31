@@ -7,6 +7,7 @@ from unittest import mock
 from vncdotool.const import Encoding, HextileEncoding
 
 from tests.unit.utils import (
+    GRID_4X4,
     _pixel,
     assert_pixels,
     framebuffer_update,
@@ -44,25 +45,16 @@ class TestHextile(unittest.TestCase):
     def setUp(self) -> None:
         self.client = make_client()
 
-    GRID_4X4 = [
-        (10, 20, 30), (40, 50, 60), (70, 80, 90), (100, 110, 120),
-        (130, 140, 150), (160, 170, 180), (190, 200, 210), (220, 230, 240),
-        (5, 15, 25), (35, 45, 55), (65, 75, 85), (95, 105, 115),
-        (125, 135, 145), (155, 165, 175), (185, 195, 205), (215, 225, 235),
-    ]
-
     def test_hextile_raw_tile_is_pixels_in_row_order(self) -> None:
         width = height = 4
         handshake(self.client, width, height)
 
-        raw_body = b"".join(_pixel(*p) for p in self.GRID_4X4)
+        raw_body = b"".join(_pixel(*p) for p in GRID_4X4)
         tile = hextile_tile(HextileEncoding.RAW, raw=raw_body)
-        self.client.dataReceived(
-            framebuffer_update([hextile_rect(0, 0, width, height, [tile])])
-        )
+        self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, [tile])]))
 
         self.assertIsNotNone(self.client.screen)
-        assert_pixels(self, self.client.screen, self.GRID_4X4)
+        assert_pixels(self, self.client.screen, GRID_4X4)
 
     def test_hextile_background_only_tile_fills_the_tile(self) -> None:
         width = height = 4
@@ -70,9 +62,7 @@ class TestHextile(unittest.TestCase):
 
         bg = (1, 2, 3)
         tile = hextile_tile(HextileEncoding.BACKGROUND_SPECIFIED, background=_pixel(*bg))
-        self.client.dataReceived(
-            framebuffer_update([hextile_rect(0, 0, width, height, [tile])])
-        )
+        self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, [tile])]))
 
         expected = [bg] * (width * height)
         self.assertIsNotNone(self.client.screen)
@@ -96,14 +86,10 @@ class TestHextile(unittest.TestCase):
             count=1,
             subrects=hextile_subrect(1, 2, 3, 2),
         )
-        self.client.dataReceived(
-            framebuffer_update([hextile_rect(0, 0, width, height, [tile])])
-        )
+        self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, [tile])]))
 
         expected = [
-            fg if (1 <= x < 4 and 2 <= y < 4) else bg
-            for y in range(height)
-            for x in range(width)
+            fg if (1 <= x < 4 and 2 <= y < 4) else bg for y in range(height) for x in range(width)
         ]
         self.assertIsNotNone(self.client.screen)
         assert_pixels(self, self.client.screen, expected)
@@ -121,8 +107,7 @@ class TestHextile(unittest.TestCase):
             | HextileEncoding.SUBRECTS_COLORED
         )
         subrects = (
-            _pixel(*fg1) + hextile_subrect(0, 0, 2, 2)
-            + _pixel(*fg2) + hextile_subrect(5, 5, 1, 1)
+            _pixel(*fg1) + hextile_subrect(0, 0, 2, 2) + _pixel(*fg2) + hextile_subrect(5, 5, 1, 1)
         )
         tile = hextile_tile(
             subencoding,
@@ -130,9 +115,7 @@ class TestHextile(unittest.TestCase):
             count=2,
             subrects=subrects,
         )
-        self.client.dataReceived(
-            framebuffer_update([hextile_rect(0, 0, width, height, [tile])])
-        )
+        self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, [tile])]))
 
         expected = [
             fg1 if (x < 2 and y < 2) else (fg2 if (x, y) == (5, 5) else bg)
@@ -194,11 +177,7 @@ class TestHextile(unittest.TestCase):
         ]
         self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, tiles)]))
 
-        expected = [
-            colours[(y // 16) * 3 + (x // 16)]
-            for y in range(height)
-            for x in range(width)
-        ]
+        expected = [colours[(y // 16) * 3 + (x // 16)] for y in range(height) for x in range(width)]
         assert_pixels(self, self.client.screen, expected)
 
     def test_hextile_colours_do_not_carry_across_a_raw_tile(self) -> None:
@@ -213,7 +192,8 @@ class TestHextile(unittest.TestCase):
         tiles = [
             hextile_tile(
                 HextileEncoding.BACKGROUND_SPECIFIED | HextileEncoding.FOREGROUND_SPECIFIED,
-                background=_pixel(0, 0, 90), foreground=_pixel(200, 0, 0),
+                background=_pixel(0, 0, 90),
+                foreground=_pixel(200, 0, 0),
             ),
             hextile_tile(HextileEncoding.RAW) + raw_pixels,
             hextile_tile(HextileEncoding(0)),
@@ -234,7 +214,8 @@ class TestHextile(unittest.TestCase):
         tiles = [
             hextile_tile(
                 HextileEncoding.BACKGROUND_SPECIFIED | HextileEncoding.ANY_SUBRECTS,
-                background=_pixel(*background), count=0,
+                background=_pixel(*background),
+                count=0,
             )
         ]
         self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, tiles)]))
@@ -257,9 +238,7 @@ class TestHextile(unittest.TestCase):
             hextile_tile(HextileEncoding.BACKGROUND_SPECIFIED, background=_pixel(*bottom_left)),
             hextile_tile(HextileEncoding.BACKGROUND_SPECIFIED, background=_pixel(*bottom_right)),
         ]
-        self.client.dataReceived(
-            framebuffer_update([hextile_rect(0, 0, width, height, tiles)])
-        )
+        self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, tiles)]))
 
         expected = []
         for y in range(height):
@@ -275,7 +254,9 @@ class TestHextile(unittest.TestCase):
         self.assertIsNotNone(self.client.screen)
         assert_pixels(self, self.client.screen, expected)
 
-    def test_hextile_rectangle_position_is_screen_relative_but_tiles_are_rectangle_local(self) -> None:
+    def test_hextile_rectangle_position_is_screen_relative_but_tiles_are_rectangle_local(
+        self,
+    ) -> None:
         screen_width = screen_height = 8
         handshake(self.client, screen_width, screen_height)
 
@@ -329,9 +310,7 @@ class TestHextile(unittest.TestCase):
             count=1,
             subrects=hextile_subrect(7, 0, 2, 1),
         )
-        self.client.dataReceived(
-            framebuffer_update([hextile_rect(0, 0, width, height, [tile])])
-        )
+        self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, [tile])]))
 
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
@@ -342,9 +321,7 @@ class TestHextile(unittest.TestCase):
         self.client.vncProtocolError = mock.Mock()
 
         tile = hextile_tile(HextileEncoding(0))
-        self.client.dataReceived(
-            framebuffer_update([hextile_rect(0, 0, width, height, [tile])])
-        )
+        self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, [tile])]))
 
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()

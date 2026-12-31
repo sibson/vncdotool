@@ -6,10 +6,10 @@ from twisted.internet.error import ConnectionDone
 from twisted.python.failure import Failure
 
 from vncdotool import rfb
+from vncdotool.keys import Key
 
 
 class TestRFB(TestCase):
-
     def setUp(self) -> None:
         self.client = rfb.RFBClient()
         self.client.transport = mock.Mock()
@@ -102,10 +102,12 @@ class TestRFB(TestCase):
         self.client.factory.shared = 0
         self.client._handler()
         assert self.client._version_server == (3, 3)
-        self.client.transport.write.assert_has_calls([
-            mock.call(b"RFB 003.003\n"),
-            mock.call(b"\x00"),  # shared
-        ])
+        self.client.transport.write.assert_has_calls(
+            [
+                mock.call(b"RFB 003.003\n"),
+                mock.call(b"\x00"),  # shared
+            ]
+        )
 
     def test_auth_none37(self):
         self.client._packet += (
@@ -116,11 +118,13 @@ class TestRFB(TestCase):
         self.client.factory.shared = 0
         self.client._handler()
         assert self.client._version_server == (3, 7)
-        self.client.transport.write.assert_has_calls([
-            mock.call(b"RFB 003.007\n"),
-            mock.call(b"\x01"),  # AuthTypes.NONE
-            mock.call(b"\x00"),  # shared
-        ])
+        self.client.transport.write.assert_has_calls(
+            [
+                mock.call(b"RFB 003.007\n"),
+                mock.call(b"\x01"),  # AuthTypes.NONE
+                mock.call(b"\x00"),  # shared
+            ]
+        )
 
     def test_server_fence_dispatches_from_handleConnection(self):
         self.client._handleConnection(b"\xf8")  # SERVER_FENCE
@@ -154,9 +158,7 @@ class TestRFB(TestCase):
 
     def test_setDesktopSize_with_no_screens(self):
         self.client.setDesktopSize(320, 240, [])
-        self.client.transport.write.assert_called_once_with(
-            b"\xfb\x00\x01\x40\x00\xf0\x00\x00"
-        )
+        self.client.transport.write.assert_called_once_with(b"\xfb\x00\x01\x40\x00\xf0\x00\x00")
 
     def test_updateExtendedDesktopSize_applies_a_granted_resize(self):
         self.client.updateDesktopSize = mock.Mock()
@@ -201,20 +203,20 @@ class TestRFB(TestCase):
         self.client.factory.shared = 0
         self.client._handler()
         assert self.client._version_server == (3, 8)
-        self.client.transport.write.assert_has_calls([
-            mock.call(b"RFB 003.008\n"),
-            mock.call(b"\x01"),  # AuthTypes.NONE
-            mock.call(b"\x00"),  # shared
-        ])
+        self.client.transport.write.assert_has_calls(
+            [
+                mock.call(b"RFB 003.008\n"),
+                mock.call(b"\x01"),  # AuthTypes.NONE
+                mock.call(b"\x00"),  # shared
+            ]
+        )
 
     def test_oversized_server_cut_text_length_is_a_diagnosed_disconnect(self):
         self.client.vncProtocolError = mock.Mock()
         self.client._handler = self.client._handleExpected
         self.client.expect(self.client._handleConnection, 1)
         oversized = self.client.MAX_MESSAGE_PAYLOAD + 1
-        self.client._packet += bytes([rfb.MsgS2C.SERVER_CUT_TEXT]) + pack(
-            "!xxxI", oversized
-        )
+        self.client._packet += bytes([rfb.MsgS2C.SERVER_CUT_TEXT]) + pack("!xxxI", oversized)
         self.client._handler()
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
@@ -243,12 +245,8 @@ class TestRFB(TestCase):
         self.client.factory.shared = 0
         pixel_format = rfb.PixelFormat(32, 24, False, True, 255, 255, 255, 16, 8, 0)
         oversized = self.client.MAX_MESSAGE_PAYLOAD + 1
-        self.client._packet += (
-            b"RFB 003.008\n"
-            b"\x01"
-            b"\x01"
-            b"\x00\x00\x00\x00"
-            + pack("!HH16sI", 640, 480, pixel_format.to_bytes(), oversized)
+        self.client._packet += b"RFB 003.008\n\x01\x01\x00\x00\x00\x00" + pack(
+            "!HH16sI", 640, 480, pixel_format.to_bytes(), oversized
         )
         self.client._handler()
         self.client.vncProtocolError.assert_called_once()
@@ -263,18 +261,20 @@ class TestRFB(TestCase):
             b"RFB 003.008\n"  # header
             b"\x01"  # num-auth-types
             b"\x02"  # AuthTypes.VNC_AUTHENTICATION
-            + challenge
-            + b"\x00\x00\x00\x00"  # OK
         )
+        self.client._packet += challenge
+        self.client._packet += b"\x00\x00\x00\x00"  # OK
         self.client.factory.password = "secret"
         self.client.factory.shared = 0
         self.client._handler()
-        self.client.transport.write.assert_has_calls([
-            mock.call(b"RFB 003.008\n"),
-            mock.call(b"\x02"),  # AuthTypes.VNC_AUTHENTICATION
-            mock.call(rfb.des_encrypt(rfb._vnc_des("secret"), challenge)),
-            mock.call(b"\x00"),  # shared
-        ])
+        self.client.transport.write.assert_has_calls(
+            [
+                mock.call(b"RFB 003.008\n"),
+                mock.call(b"\x02"),  # AuthTypes.VNC_AUTHENTICATION
+                mock.call(rfb.des_encrypt(rfb._vnc_des("secret"), challenge)),
+                mock.call(b"\x00"),  # shared
+            ]
+        )
 
     def test_password_sent_after_the_handshake_still_answers_the_challenge(self):
         challenge = bytes(range(16))
@@ -282,8 +282,8 @@ class TestRFB(TestCase):
             b"RFB 003.008\n"  # header
             b"\x01"  # num-auth-types
             b"\x02"  # AuthTypes.VNC_AUTHENTICATION
-            + challenge
         )
+        self.client._packet += challenge
         self.client.factory.password = None
         self.client._handler()
         self.client.sendPassword("secret")
@@ -352,15 +352,16 @@ class TestRFB(TestCase):
 
 
 class TestRFBClientSubclassWarning(TestCase):
-
     def test_overriding_updateRectangle_warns(self):
         with self.assertWarnsRegex(FutureWarning, r"updateRectangle changed in 2\.0.*issues/385"):
+
             class Sub(rfb.RFBClient):
                 def updateRectangle(self, x, y, width, height, data):
                     pass
 
     def test_overriding_fillRectangle_warns(self):
         with self.assertWarnsRegex(FutureWarning, r"fillRectangle changed in 2\.0.*issues/385"):
+
             class Sub(rfb.RFBClient):
                 def fillRectangle(self, x, y, width, height, color):
                     pass
@@ -391,8 +392,13 @@ class TestRFBClientSubclassWarning(TestCase):
             type("Sub", (rfb.RFBClient,), {"updateRectangle": updateRectangle})
 
 
-class TestDesEncrypt(TestCase):
+class TestDeprecatedKeyNames(TestCase):
+    def test_old_key_name_warns_and_still_resolves(self) -> None:
+        with self.assertWarnsRegex(DeprecationWarning, r"use vncdotool\.keys\.Key\.Return$"):
+            assert getattr(rfb, "KEY_Return") == Key.Return
 
+
+class TestDesEncrypt(TestCase):
     def test_matches_the_published_des_vector(self):
         """The FIPS SP 800-17 single-DES vector, so this checks against
         published DES rather than against whatever this implementation
@@ -447,9 +453,7 @@ class TestVeNCrypt(TestCase):
         self.client._handler()
 
     def written(self) -> bytes:
-        return b"".join(
-            call.args[0] for call in self.client.transport.write.call_args_list
-        )
+        return b"".join(call.args[0] for call in self.client.transport.write.call_args_list)
 
     def test_selects_x509_vnc_and_echoes_the_version_it_can_speak(self):
         self.feed(vencrypt_offer(261, 260, 258, 257))
@@ -469,9 +473,7 @@ class TestVeNCrypt(TestCase):
 
         self.feed(b"\x00" * 16)  # VNC authentication challenge
 
-        assert self.written().endswith(
-            rfb.des_encrypt(rfb._vnc_des("s3kr1t"), b"\x00" * 16)
-        )
+        assert self.written().endswith(rfb.des_encrypt(rfb._vnc_des("s3kr1t"), b"\x00" * 16))
         self.client.vncProtocolError.assert_not_called()
 
     def test_x509_none_finishes_at_the_security_result(self):

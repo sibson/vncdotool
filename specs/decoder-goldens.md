@@ -163,7 +163,7 @@ server may spread one scene over several. Every byte between two patches still
 belongs to the step, so what a fixture replays is what was recorded. Updates
 that arrive before any rectangle has painted belong to the first step: a
 server offered ExtendedDesktopSize opens with updates that carry only the
-desktop's size, for which the client allocates a black framebuffer.
+desktop's size, which leaves the client with no screen.
 
 The c2s key events cannot do the cutting: the archive stores the two
 directions as separate members with no interleaving, so a c2s offset locates
@@ -302,8 +302,9 @@ coordinates and both values, or for a lossy fixture the worst difference. When t
 source archive replays through `vncdo-replay --server`.
 
 `make goldens` (bring the fleet up, run vnclog, drive the script, distill,
-write fixtures) is a manual target. It never runs in CI; the committed
-fixtures do.
+write fixtures) is a manual target. CI replays the committed fixtures, and on
+every pull request also captures one TigerVNC and one x11vnc fixture and
+replays those, so a break in the capture path shows up there.
 
 ## The matrix
 

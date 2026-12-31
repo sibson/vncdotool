@@ -16,7 +16,8 @@ A change that breaks a script, a `.vdo` file or a Python caller starts with
 with no URL. The steps go under a heading in `docs/upgrading.md`, in its
 `## Unreleased` section (add the section if it is missing). `[WARNING]`
 marks a change users will notice that does not break what worked.
-`specs/docs-structure.md` has the rule.
+`specs/docs-structure.md` has the rule. Raising the minimum Python version is
+not breaking: pip keeps an older Python on a release that supports it.
 
 Wrap lines however you like; they are joined into one line and a leading `- `
 is added for you. `make release-preview` shows every fragment as the

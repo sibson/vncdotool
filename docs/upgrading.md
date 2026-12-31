@@ -8,6 +8,18 @@ read every section from the one after yours up to the one you are installing.
 
 ## Unreleased
 
+### Pixels the server never sent are green, not black
+
+A few servers leave part of the screen unsent, and vncdo logs a warning that
+counts the unpainted pixels when it captures one. Those pixels were black and
+are now `#008700`. A reference image holding such a gap no longer matches in
+`expect` or `rexpect`: capture it again, or use `rexpect` on a region the
+server does send.
+
+From Python, `client.screen` stays `None` after a desktop size with no
+pixels, where it was a black image. A script that reads it straight after
+`resizeScreen` on a new connection calls `refreshScreen` first.
+
 ### vncdo --incremental-refreshes is removed
 
 `vncdo -i` and `vncdo --incremental-refreshes` exit 2. An incremental
@@ -76,6 +88,22 @@ Chain them, or call `mouseMove` first.
 
 A subclass that overrides `mouseDown`, `mouseUp` or `mousePress` must return
 the Deferred too.
+
+### api.connect clients have only the commands they declare
+
+The client `api.connect()` returns used to pass any name on to the
+`VNCDoToolClient` behind it. It now has that class's commands, `renderScreen`,
+`renderRegion` and the attributes `name`, `width`, `height`, `x`, `y`, `buttons`,
+`pointer`, `screen`, `screens`, `scale_factor` and `captured_size`. Anything else
+raises `AttributeError`.
+
+- A command of your own client class, passed with `factory_class`: declare it on a
+  proxy with `api.blocking`, as [Embedding in Python Applications](library.md) shows.
+- A protocol method such as `keyEvent`: declare it the same way, with
+  `api.blocking(VNCDoToolClient.keyEvent)`.
+- Any other attribute, such as `fuzz`: read it from `client.protocol`.
+- A proxy class that overrides `__getattr__` no longer sees the commands. Override
+  the commands themselves.
 
 ### Missing credentials are asked for through the factory
 

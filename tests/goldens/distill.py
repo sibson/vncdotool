@@ -5,6 +5,7 @@ the boundary between two FramebufferUpdates is exactly where the client
 finished one and asked for the next, rather than somewhere a second parser
 of the wire believes it to be.
 """
+
 from __future__ import annotations
 
 import gzip
@@ -42,7 +43,6 @@ class _Recorder(client.VNCDoToolClient):
         self.update_ends: List[int] = []
         self.init_end: Optional[int] = None
         self.consumed = 0
-        self.painted = False
         self.abort_reason: Optional[str] = None
 
     def vncConnectionMade(self) -> None:
@@ -57,17 +57,13 @@ class _Recorder(client.VNCDoToolClient):
         super().commitUpdate(rectangles)
         self.update_ends.append(self.consumed)
 
-    def _paintRect(self, x: int, y: int, width: int, height: int) -> None:
-        super()._paintRect(x, y, width, height)
-        self.painted = True
-
     def split(self, s2c: bytes) -> Tuple[bytes, List[Step]]:
         screens: List[Optional[Image.Image]] = []
         for offset in range(len(s2c)):
             self.consumed = offset + 1
-            self.dataReceived(s2c[offset:offset + 1])
+            self.dataReceived(s2c[offset : offset + 1])
             if len(self.update_ends) > len(screens):
-                screens.append(self.screen.copy() if self.screen and self.painted else None)
+                screens.append(self.screen.copy() if self.screen else None)
 
         if self.abort_reason is not None:
             raise ValueError(
@@ -122,7 +118,9 @@ def render_conditions(conditions: Dict[str, Any]) -> str:
     return _NUMBER_ARRAY.sub(lambda m: "[" + " ".join(m.group(1).split()) + "]", indented) + "\n"
 
 
-def write_fixture(directory: Path, init: bytes, steps: List[Step], conditions: Dict[str, Any]) -> None:
+def write_fixture(
+    directory: Path, init: bytes, steps: List[Step], conditions: Dict[str, Any]
+) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "init.bin.gz").write_bytes(gzip.compress(init))
     for step in steps:

@@ -98,8 +98,10 @@ class TestLogin(LoginPair):
         key_len = 8
         self.assert_only_the_session_is_recorded(
             AuthTypes.DIFFIE_HELLMAN,
-            ("s2c", VERSION_38), ("c2s", VERSION_38),
-            ("s2c", bytes([1, AuthTypes.DIFFIE_HELLMAN])), ("c2s", bytes([AuthTypes.DIFFIE_HELLMAN])),
+            ("s2c", VERSION_38),
+            ("c2s", VERSION_38),
+            ("s2c", bytes([1, AuthTypes.DIFFIE_HELLMAN])),
+            ("c2s", bytes([AuthTypes.DIFFIE_HELLMAN])),
             ("s2c", pack("!HH", 2, key_len) + bytes(2 * key_len)),
             ("c2s", b"\x01" + KEY_S_DOWN * 16 + bytes(7)),
             ("s2c", AUTH_OK),
@@ -108,7 +110,8 @@ class TestLogin(LoginPair):
     def test_a_33_vnc_auth_response_needs_no_option(self) -> None:
         self.assert_only_the_session_is_recorded(
             AuthTypes.VNC_AUTHENTICATION,
-            ("s2c", VERSION_33), ("c2s", VERSION_33),
+            ("s2c", VERSION_33),
+            ("c2s", VERSION_33),
             ("s2c", pack("!I", AuthTypes.VNC_AUTHENTICATION) + bytes(16)),
             ("c2s", b"\x01" + KEY_S_DOWN + bytes(7)),
             ("s2c", AUTH_OK),
@@ -117,29 +120,38 @@ class TestLogin(LoginPair):
     def test_a_33_login_without_a_password_is_recorded(self) -> None:
         self.assert_only_the_session_is_recorded(
             AuthTypes.NONE,
-            ("s2c", VERSION_33), ("c2s", VERSION_33), ("s2c", pack("!I", AuthTypes.NONE)),
+            ("s2c", VERSION_33),
+            ("c2s", VERSION_33),
+            ("s2c", pack("!I", AuthTypes.NONE)),
         )
 
     def test_a_38_vnc_auth_login_is_recorded(self) -> None:
         self.assert_only_the_session_is_recorded(
             AuthTypes.VNC_AUTHENTICATION,
-            ("s2c", VERSION_38), ("c2s", VERSION_38),
+            ("s2c", VERSION_38),
+            ("c2s", VERSION_38),
             ("s2c", bytes([1, AuthTypes.VNC_AUTHENTICATION])),
             ("c2s", bytes([AuthTypes.VNC_AUTHENTICATION])),
-            ("s2c", bytes(16)), ("c2s", b"\x01" + KEY_S_DOWN + bytes(7)), ("s2c", AUTH_OK),
+            ("s2c", bytes(16)),
+            ("c2s", b"\x01" + KEY_S_DOWN + bytes(7)),
+            ("s2c", AUTH_OK),
         )
 
     def test_a_mac_viewer_version_is_followed(self) -> None:
         version = b"RFB 003.889\n"
         self.assert_only_the_session_is_recorded(
             AuthTypes.NONE,
-            ("s2c", version), ("c2s", version),
-            ("s2c", bytes([1, AuthTypes.NONE])), ("c2s", bytes([AuthTypes.NONE])), ("s2c", AUTH_OK),
+            ("s2c", version),
+            ("c2s", version),
+            ("s2c", bytes([1, AuthTypes.NONE])),
+            ("c2s", bytes([AuthTypes.NONE])),
+            ("s2c", AUTH_OK),
         )
 
     def test_both_streams_split_where_client_init_was_sent_early(self) -> None:
         self.exchange(
-            ("s2c", VERSION_38), ("c2s", VERSION_38 + bytes([AuthTypes.NONE]) + b"\x01" + KEY_A_DOWN),
+            ("s2c", VERSION_38),
+            ("c2s", VERSION_38 + bytes([AuthTypes.NONE]) + b"\x01" + KEY_A_DOWN),
             ("s2c", bytes([1, AuthTypes.NONE]) + AUTH_OK + SERVER_INIT),
         )
 
@@ -151,9 +163,13 @@ class TestLogin(LoginPair):
         response = b"\x01" + KEY_S_DOWN * 3
         with self.assertLogs("vncdotool.loggingproxy", level=logging.WARNING) as logged:
             self.exchange(
-                ("s2c", VERSION_38), ("c2s", VERSION_38),
-                ("s2c", bytes([1, AuthTypes.TIGHT])), ("c2s", bytes([AuthTypes.TIGHT])),
-                ("s2c", bytes(8)), ("c2s", response), ("c2s", KEY_A_DOWN),
+                ("s2c", VERSION_38),
+                ("c2s", VERSION_38),
+                ("s2c", bytes([1, AuthTypes.TIGHT])),
+                ("c2s", bytes([AuthTypes.TIGHT])),
+                ("s2c", bytes(8)),
+                ("c2s", response),
+                ("c2s", KEY_A_DOWN),
             )
 
         self.assertEqual(len(logged.records), 1)
@@ -186,7 +202,6 @@ class ProxyPair(LoginPair):
 
 
 class TestObserverPixelFormat(ProxyPair):
-
     def test_observer_starts_at_the_format_serverinit_announced(self) -> None:
         self.assertEqual(self.observer.pixel_format, NATIVE)
 
@@ -224,7 +239,6 @@ class TestObserverPixelFormat(ProxyPair):
 
 
 class TestObserverEncodingsOffered(ProxyPair):
-
     def setEncodings(self, *encodings: int) -> None:
         self.server_proxy.dataReceived(
             pack("!BxH", MsgC2S.SET_ENCODING, len(encodings))
@@ -250,13 +264,10 @@ class TestObserverEncodingsOffered(ProxyPair):
         """A client may offer a vendor encoding this enum has never heard of."""
         self.setEncodings(Encoding.RAW, 0x12345678)
 
-        self.observer.encodingsOffered.assert_called_once_with(
-            frozenset({Encoding.RAW})
-        )
+        self.observer.encodingsOffered.assert_called_once_with(frozenset({Encoding.RAW}))
 
 
 class TestObserverPerViewer(ProxyPair):
-
     def test_a_later_viewer_gets_an_observer_of_its_own(self) -> None:
         with self.assertNoLogs("vncdotool.loggingproxy", level=logging.WARNING):
             self.client_proxy.startLogging(self.server_proxy)
@@ -268,7 +279,6 @@ class TestObserverPerViewer(ProxyPair):
 
 
 class TestObserverFailureIsReported(ProxyPair):
-
     def test_an_unreadable_server_message_is_reported_not_raised(self) -> None:
         unknown_message = bytes([250])
 
@@ -289,9 +299,7 @@ class TestClientCutText(ProxyPair):
         self.server_proxy.handle_clientCutText = mock.Mock()
         text = b"hello clipboard"
 
-        self.server_proxy.dataReceived(
-            pack("!BxxxI", MsgC2S.CLIENT_CUT_TEXT, len(text)) + text
-        )
+        self.server_proxy.dataReceived(pack("!BxxxI", MsgC2S.CLIENT_CUT_TEXT, len(text)) + text)
 
         self.server_proxy.handle_clientCutText.assert_called_once_with(text)
         self.assertEqual(self.server_proxy.buffer, bytearray())
@@ -400,8 +408,10 @@ class TestOutboundConnectDispatch(TestCase):
         self.factory.address_family = socket.AF_UNIX
         self.factory.host = "/tmp/vnc.sock"
 
-        with mock.patch("vncdotool.loggingproxy.reactor") as mock_reactor, \
-                mock.patch("vncdotool.loggingproxy.UNIXClientEndpoint") as mock_endpoint:
+        with (
+            mock.patch("vncdotool.loggingproxy.reactor") as mock_reactor,
+            mock.patch("vncdotool.loggingproxy.UNIXClientEndpoint") as mock_endpoint,
+        ):
             self.server_proxy._connectOutbound()
 
         mock_reactor.connectTCP.assert_not_called()
@@ -414,8 +424,10 @@ class TestOutboundConnectDispatch(TestCase):
         self.factory.address_family = socket.AF_UNIX
         self.factory.host = "/tmp/vnc.sock"
 
-        with mock.patch("vncdotool.loggingproxy.reactor"), \
-                mock.patch("vncdotool.loggingproxy.UNIXClientEndpoint") as mock_endpoint:
+        with (
+            mock.patch("vncdotool.loggingproxy.reactor"),
+            mock.patch("vncdotool.loggingproxy.UNIXClientEndpoint") as mock_endpoint,
+        ):
             deferred: Deferred[None] = Deferred()
             mock_endpoint.return_value.connect.return_value = deferred
             self.server_proxy._connectOutbound()
@@ -431,8 +443,10 @@ class TestOutboundConnectDispatch(TestCase):
         self.factory.address_family = websocket.WEBSOCKET
         self.factory.host = "ws://example.com/vnc"
 
-        with mock.patch("vncdotool.loggingproxy.reactor") as mock_reactor, \
-                mock.patch("vncdotool.loggingproxy.websocket.connect") as mock_connect:
+        with (
+            mock.patch("vncdotool.loggingproxy.reactor") as mock_reactor,
+            mock.patch("vncdotool.loggingproxy.websocket.connect") as mock_connect,
+        ):
             self.server_proxy._connectOutbound()
 
         mock_reactor.connectTCP.assert_not_called()
@@ -442,12 +456,26 @@ class TestOutboundConnectDispatch(TestCase):
         self.assertEqual(url, "ws://example.com/vnc")
         self.assertIs(client.server, self.server_proxy)
 
+    def test_the_capture_hides_the_login_and_query_of_its_server(self) -> None:
+        self.factory.server_address = "ws://al:pw@h:1/x?password=y"
+        self.factory.capture_path = "capture.zip"
+
+        with mock.patch.object(self.server_proxy, "_connectOutbound"):
+            self.server_proxy.connectionMade()
+
+        assert self.server_proxy.capture is not None
+        self.assertEqual(
+            self.server_proxy.capture.meta("")["server"], "ws://<redacted>@h:1/x?<redacted>"
+        )
+
     def test_a_websocket_connect_failure_reaches_clientConnectionFailed(self) -> None:
         self.factory.address_family = websocket.WEBSOCKET
         self.factory.host = "ws://example.com/vnc"
 
-        with mock.patch("vncdotool.loggingproxy.reactor"), \
-                mock.patch("vncdotool.loggingproxy.websocket.connect") as mock_connect:
+        with (
+            mock.patch("vncdotool.loggingproxy.reactor"),
+            mock.patch("vncdotool.loggingproxy.websocket.connect") as mock_connect,
+        ):
             deferred: Deferred[None] = Deferred()
             mock_connect.return_value = deferred
             self.server_proxy._connectOutbound()

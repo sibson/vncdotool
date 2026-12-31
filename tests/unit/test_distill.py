@@ -1,4 +1,5 @@
 """Slicing a recorded server stream into labelled golden steps."""
+
 from __future__ import annotations
 
 import gzip
@@ -24,9 +25,12 @@ SIZE = (64, 64)
 
 def handshake_bytes(pixel_format: rfb.PixelFormat = PIXEL_FORMAT) -> bytes:
     """What vnclog records before the first framebuffer update."""
-    return b"RFB 003.003\n" + pack("!I", AuthTypes.NONE) + pack(
-        "!HH16sI", SIZE[0], SIZE[1], pixel_format.to_bytes(), len(b"golden")
-    ) + b"golden"
+    return (
+        b"RFB 003.003\n"
+        + pack("!I", AuthTypes.NONE)
+        + pack("!HH16sI", SIZE[0], SIZE[1], pixel_format.to_bytes(), len(b"golden"))
+        + b"golden"
+    )
 
 
 def raw_update(image: Image.Image) -> bytes:
@@ -64,7 +68,9 @@ def unknown_encoding_update() -> bytes:
 def desktop_size_update() -> bytes:
     cursor = rect(0, 0, 0, 0, Encoding.PSEUDO_CURSOR)
     size = pack("!BxxxIHHHHI", 1, 0, 0, 0, SIZE[0], SIZE[1], 0)
-    return framebuffer_update([cursor, rect(0, 0, SIZE[0], SIZE[1], Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE, size)])
+    return framebuffer_update(
+        [cursor, rect(0, 0, SIZE[0], SIZE[1], Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE, size)]
+    )
 
 
 def screen(key: str) -> Image.Image:
@@ -105,7 +111,9 @@ class TestSplit(unittest.TestCase):
         self.assertEqual([step.data for step in steps], [first, second])
 
     def test_an_unstamped_frame_has_no_key(self) -> None:
-        _, steps = distill.split(handshake_bytes() + raw_update(Image.new("RGB", SIZE, (1, 2, 3))), "rgbx8888")
+        _, steps = distill.split(
+            handshake_bytes() + raw_update(Image.new("RGB", SIZE, (1, 2, 3))), "rgbx8888"
+        )
         self.assertIsNone(steps[0].key)
 
     def test_updates_before_the_first_painted_one_join_its_step(self) -> None:

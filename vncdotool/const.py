@@ -180,9 +180,7 @@ class Encoding(IntEnumLookup):
 
 # The ten JPEG Quality Level pseudo-encodings, indexed by RFB level: 0 is low
 # at -32, 9 is high at -23 (specs/tight-wire.md section 8).
-JPEG_QUALITY_ENCODINGS = tuple(
-    Encoding(Encoding.JPEG_32 + level) for level in range(10)
-)
+JPEG_QUALITY_ENCODINGS = tuple(Encoding(Encoding.JPEG_32 + level) for level in range(10))
 
 
 class HextileEncoding(IntFlag):

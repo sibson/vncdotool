@@ -10,8 +10,9 @@ from struct import unpack
 from typing import Any, NamedTuple, Optional
 
 from twisted.internet import reactor
-from twisted.internet.interfaces import IDelayedCall, ITCPTransport
-from twisted.internet.protocol import Protocol, ServerFactory
+from twisted.internet.interfaces import IAddress, IDelayedCall, ITCPTransport
+from twisted.internet.protocol import Protocol, ServerFactory, connectionDone
+from twisted.python.failure import Failure
 
 from .capture import HandshakeScrubber
 from .const import MsgC2S, QemuClientMessage
@@ -32,7 +33,7 @@ class Capture(NamedTuple):
 
     s2c: bytes
     session_vdo: bytes
-    meta: Optional[dict]
+    meta: Optional[dict[str, Any]]
 
     @property
     def auth_preserved(self) -> bool:
@@ -141,6 +142,7 @@ class ReplayProtocol(Protocol):
     """Play a recorded ``s2c.bin`` back at whatever connects, paced through
     HandshakeScrubber's public contract: ``waiting()`` plus ``s2c.feed()``/``c2s.feed()``."""
 
+    factory: ReplayFactory
     transport: ITCPTransport
 
     def connectionMade(self) -> None:
@@ -165,7 +167,7 @@ class ReplayProtocol(Protocol):
         self._cancel_stall()
         self.advance()
 
-    def connectionLost(self, reason: Any = None) -> None:
+    def connectionLost(self, reason: Failure = connectionDone) -> None:
         self._cancel_stall()
         self.factory.connection_finished(self.served)
 
@@ -256,7 +258,9 @@ class ReplayProtocol(Protocol):
         log.warning(
             "timed out after %ss waiting for the client to send %d bytes (got %d) -- "
             "client may have stalled",
-            self.factory.client_timeout, nbytes, len(self.buffer),
+            self.factory.client_timeout,
+            nbytes,
+            len(self.buffer),
         )
 
 
@@ -271,7 +275,7 @@ class ReplayFactory(ServerFactory):
         self.client_timeout = client_timeout
         self.forever = forever
 
-    def buildProtocol(self, addr: Any) -> ReplayProtocol:
+    def buildProtocol(self, addr: IAddress | None) -> ReplayProtocol:  # type: ignore[override]
         log.info("client connected from %s", addr)
         protocol = ReplayProtocol()
         protocol.factory = self

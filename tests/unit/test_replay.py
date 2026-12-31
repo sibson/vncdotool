@@ -25,22 +25,28 @@ FRAMEBUFFER = b"THE-RECORDED-FRAMEBUFFER"
 UPDATE_REQUEST = pack("!BBHHHH", MsgC2S.FRAMEBUFFER_UPDATE_REQUEST, 0, 0, 0, 640, 480)
 
 # What a stripped capture holds: a none-auth handshake and then the session.
-NONE_38 = VERSION_38 + bytes([1, AuthTypes.NONE]) + pack("!I", 0) + SERVER_INIT_640x480 + FRAMEBUFFER
+NONE_38 = (
+    VERSION_38 + bytes([1, AuthTypes.NONE]) + pack("!I", 0) + SERVER_INIT_640x480 + FRAMEBUFFER
+)
 NONE_33 = VERSION_33 + pack("!I", AuthTypes.NONE) + SERVER_INIT_640x480 + FRAMEBUFFER
-NONE_38_NAMED = VERSION_38 + bytes([1, AuthTypes.NONE]) + pack("!I", 0) + SERVER_INIT_NAMED + FRAMEBUFFER
+NONE_38_NAMED = (
+    VERSION_38 + bytes([1, AuthTypes.NONE]) + pack("!I", 0) + SERVER_INIT_NAMED + FRAMEBUFFER
+)
 
 
 def written(protocol) -> bytes:
     return b"".join(call.args[0] for call in protocol.transport.write.call_args_list)
 
 
-def start(s2c: bytes, meta: dict | None = None, client_timeout: float | None = None, **kwargs) -> replay.ReplayProtocol:
+def start(
+    s2c: bytes, meta: dict | None = None, client_timeout: float | None = None, **kwargs
+) -> replay.ReplayProtocol:
     factory = replay.ReplayFactory(
         capture=replay.Capture(s2c=s2c, session_vdo=b"", meta=meta),
         client_timeout=client_timeout,
         **kwargs,
     )
-    protocol = factory.buildProtocol(("127.0.0.1", 0))
+    protocol = factory.buildProtocol(None)
     protocol.transport = mock.Mock()
     protocol.connectionMade()
     return protocol
@@ -110,7 +116,8 @@ class TestSawUpdateRequest(TestCase):
 
     def test_events_before_the_request_are_stepped_over(self) -> None:
         buffer = bytearray(
-            pack("!BxH", MsgC2S.SET_ENCODING, 2) + pack("!ii", 0, -223)
+            pack("!BxH", MsgC2S.SET_ENCODING, 2)
+            + pack("!ii", 0, -223)
             + pack("!BBxxI", MsgC2S.KEY_EVENT, 1, 0x61)
             + UPDATE_REQUEST
         )
@@ -271,7 +278,9 @@ class TestReplayProtocol(TestCase):
 
         self.assertIn(challenge, written(protocol))
 
-    def test_an_unfollowable_auth_type_cannot_be_paced_so_the_remainder_is_served_unpaced(self) -> None:
+    def test_an_unfollowable_auth_type_cannot_be_paced_so_the_remainder_is_served_unpaced(
+        self,
+    ) -> None:
         """A preserved archive whose auth type has no grammar can't be paced past the
         handshake; the remainder still goes out, with a warning, instead of hanging."""
         s2c = VERSION_38 + bytes([1, AuthTypes.TIGHT]) + b"UNPACED-REMAINDER"
@@ -329,7 +338,9 @@ class TestReplayProtocol(TestCase):
 
 
 class TestVersionMatch(TestCase):
-    def test_a_version_mismatch_between_the_live_client_and_the_capture_closes_the_connection(self) -> None:
+    def test_a_version_mismatch_between_the_live_client_and_the_capture_closes_the_connection(
+        self,
+    ) -> None:
         """The archive's shape is fixed to the version the ORIGINAL client negotiated;
         a live client replying with a different version would otherwise desync it."""
         protocol = start(NONE_38, meta={"negotiated_version": [3, 8]})

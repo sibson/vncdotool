@@ -1,4 +1,4 @@
-""" Helpers to allow vncdotool to be intergrated into other applications.
+"""Helpers to allow vncdotool to be intergrated into other applications.
 
 .. warning::
     EXPERIMENTAL.
@@ -7,13 +7,15 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import queue
 import socket
 import sys
 import threading
+from fractions import Fraction
 from types import TracebackType
-from typing import Any, TypeVar, overload
+from typing import Any, Callable, Concatenate, ParamSpec, TypeVar, overload
 
 from PIL import Image
 from twisted.internet import reactor
@@ -23,17 +25,18 @@ from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
 from . import websocket
-from .address import parse_server
+from .address import parse_server, split_vnc_url
 from .client import TClient, VNCDoToolClient, VNCDoToolFactory, factory_connect
+from .const import Screen
 from .cursor import CursorMode
 
 Image.preinit()
 Image.init()
 
-V = TypeVar("V")
+P = ParamSpec("P")
 TProxy = TypeVar("TProxy", bound="ThreadedVNCClientProxy")
 
-__all__ = ["shutdown", "connect", "ProxyTimeoutError"]
+__all__ = ["shutdown", "connect", "blocking", "ProxyTimeoutError"]
 
 log = logging.getLogger(__name__)
 
@@ -56,10 +59,95 @@ def shutdown() -> None:
         _THREAD = None
 
 
+def blocking(
+    command: Callable[Concatenate[Any, P], object],
+) -> Callable[Concatenate[ThreadedVNCClientProxy, P], None]:
+    @functools.wraps(command)
+    def call(self: ThreadedVNCClientProxy, /, *args: P.args, **kwargs: P.kwargs) -> None:
+        return self._call(command.__name__, *args, **kwargs)
+
+    return call
+
+
 class ThreadedVNCClientProxy:
-    def __init__(
-        self, factory: VNCDoToolFactory, timeout: float | None = 60 * 60
-    ) -> None:
+    pause = blocking(VNCDoToolClient.pause)
+    keyPress = blocking(VNCDoToolClient.keyPress)
+    keyDown = blocking(VNCDoToolClient.keyDown)
+    keyUp = blocking(VNCDoToolClient.keyUp)
+    typeSecret = blocking(VNCDoToolClient.typeSecret)
+    paste = blocking(VNCDoToolClient.paste)
+    mouseMove = blocking(VNCDoToolClient.mouseMove)
+    mouseDown = blocking(VNCDoToolClient.mouseDown)
+    mouseUp = blocking(VNCDoToolClient.mouseUp)
+    mousePress = blocking(VNCDoToolClient.mousePress)
+    mouseScroll = blocking(VNCDoToolClient.mouseScroll)
+    mouseDrag = blocking(VNCDoToolClient.mouseDrag)
+    refreshScreen = blocking(VNCDoToolClient.refreshScreen)
+    captureScreen = blocking(VNCDoToolClient.captureScreen)
+    captureRegion = blocking(VNCDoToolClient.captureRegion)
+    expectScreen = blocking(VNCDoToolClient.expectScreen)
+    expectRegion = blocking(VNCDoToolClient.expectRegion)
+    stableScreen = blocking(VNCDoToolClient.stableScreen)
+    stableRegion = blocking(VNCDoToolClient.stableRegion)
+    resizeScreen = blocking(VNCDoToolClient.resizeScreen)
+
+    @property
+    def _client(self) -> VNCDoToolClient:
+        if self.protocol is None:
+            raise AttributeError("not connected yet: pause(0) waits for the connection")
+        return self.protocol
+
+    @property
+    def name(self) -> bytes:
+        return self._client.name
+
+    @property
+    def width(self) -> int:
+        return self._client.width
+
+    @property
+    def height(self) -> int:
+        return self._client.height
+
+    @property
+    def x(self) -> int:
+        return self._client.x
+
+    @property
+    def y(self) -> int:
+        return self._client.y
+
+    @property
+    def buttons(self) -> int:
+        return self._client.buttons
+
+    @property
+    def pointer(self) -> tuple[int, int]:
+        return self._client.pointer
+
+    @property
+    def screen(self) -> Image.Image | None:
+        return self._client.screen
+
+    @property
+    def screens(self) -> tuple[Screen, ...]:
+        return self._client.screens
+
+    @property
+    def scale_factor(self) -> Fraction:
+        return self._client.scale_factor
+
+    @property
+    def captured_size(self) -> tuple[int, int] | None:
+        return self._client.captured_size
+
+    def renderScreen(self) -> Image.Image:
+        return self._call("renderScreen")
+
+    def renderRegion(self, x: int, y: int, w: int, h: int) -> Image.Image:
+        return self._call("renderRegion", x, y, w, h)
+
+    def __init__(self, factory: VNCDoToolFactory, timeout: float | None = 60 * 60) -> None:
         self.factory = factory
         self.timeout = timeout
         self.protocol: VNCDoToolClient | None = None
@@ -96,36 +184,29 @@ class ThreadedVNCClientProxy:
         IReactorThreads(reactor).callFromThread(self.factory.deferred.addBoth, disconnector)
         event.wait(timeout=self.timeout)
 
-    def __getattr__(self, attr: str) -> Any:
+    def _call(self, attr: str, /, *args: Any, **kwargs: Any) -> Any:
         method = getattr(self.factory.protocol, attr)
-        if not callable(method):
-            return getattr(self.protocol, attr)
+        results: queue.Queue[Any] = queue.Queue()
+        call: Deferred[Any] = Deferred()
+        call.addCallback(method, *args, **kwargs).addBoth(results.put)
 
-        def callable_threaded_proxy(*args: Any, **kwargs: Any) -> Any:
-            results: queue.Queue[Any] = queue.Queue()
-            call: Deferred = Deferred()
-            call.addCallback(method, *args, **kwargs).addBoth(results.put)
+        def run(connected: VNCDoToolClient | Failure) -> Deferred[Any]:
+            call.callback(connected)
+            return call.addCallback(lambda _: connected)
 
-            def run(connected: VNCDoToolClient | Failure) -> Deferred:
-                call.callback(connected)
-                return call.addCallback(lambda _: connected)
+        IReactorThreads(reactor).callFromThread(self.factory.deferred.addBoth, run)
+        try:
+            result = results.get(timeout=self.timeout)
+        except queue.Empty:
+            IReactorThreads(reactor).callFromThread(call.cancel)
+            raise ProxyTimeoutError(
+                f"{attr}: no response within {self.timeout:g}s; the call was cancelled"
+            )
 
-            IReactorThreads(reactor).callFromThread(self.factory.deferred.addBoth, run)
-            try:
-                result = results.get(timeout=self.timeout)
-            except queue.Empty:
-                IReactorThreads(reactor).callFromThread(call.cancel)
-                raise ProxyTimeoutError(f"{attr}: no response within {self.timeout:g}s; the call was cancelled")
+        if isinstance(result, Failure):
+            result.raiseException()
 
-            if isinstance(result, Failure):
-                result.raiseException()
-
-            return result
-
-        return callable_threaded_proxy
-
-    def __dir__(self) -> list[str]:
-        return dir(self.__class__) + dir(self.factory.protocol)
+        return result
 
 
 @overload
@@ -138,7 +219,7 @@ def connect(
     username: str | None = ...,
     cursor: CursorMode | str = ...,
 ) -> ThreadedVNCClientProxy: ...
-@overload  # noqa: E302
+@overload
 def connect(
     server: str,
     password: str | None = ...,
@@ -166,8 +247,8 @@ def connect(
     >>> with api.connect('host') as client
     >>>     client.keyPress('c')
 
-    You may then call any regular :py:class:`VNCDoToolClient` method on client from your
-    application code.
+    You may then call the commands of :py:class:`ThreadedVNCClientProxy` on client from
+    your application code.
 
     If you are using a GUI toolkit or other major async library please read
     `Choosing a Reactor and GUI Toolkit Integration
@@ -203,15 +284,21 @@ def connect(
 
     factory = factory_class()
 
+    server, url_username, url_password = split_vnc_url(server)
+    if username is None:
+        username = url_username
+    if password is None:
+        password = url_password
+
     if username is not None:
         factory.username = username
 
     if password is not None:
         factory.password = password
 
-    # ThreadedVNCClientProxy defines __getattr__ but no __setattr__, so
-    # setting this on the returned client assigns a dead attribute on the
-    # proxy and returns. It has to be set here or not at all.
+    # ThreadedVNCClientProxy has no `cursor`, so setting this on the returned
+    # client assigns a dead attribute on the proxy and returns. It has to be
+    # set here or not at all.
     #
     # CursorMode(cursor) is a no-op on an existing member and a lookup on a
     # plain string ('local', not just CursorMode.LOCAL). Without it, a bare

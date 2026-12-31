@@ -1,7 +1,11 @@
+import socket
 import threading
 import unittest
+from importlib.resources import files
+from typing import Any
 from unittest import mock
 
+from PIL import Image
 from twisted.internet.defer import Deferred, fail, succeed
 
 from vncdotool import api
@@ -9,8 +13,6 @@ from vncdotool.client import VNCDoToolClient, VNCDoToolFactory
 
 
 class _Protocol:
-    screen: object = None
-
     def __init__(self) -> None:
         self.pending: list[Deferred] = []
         self.started = threading.Event()
@@ -21,31 +23,88 @@ class _Protocol:
         self.started.set()
         return d
 
-    def fast(self) -> str:
-        return "fast"
+    def fast(self) -> Deferred:
+        return succeed("fast")
 
-    def whoami(self) -> "_Protocol":
-        return self
+    def whoami(self) -> Deferred:
+        return succeed(self)
 
-    def fail(self) -> None:
+    def fail(self) -> Deferred:
         raise ValueError("command failed")
 
 
 class _Factory:
     protocol = _Protocol
 
-    def __init__(self, protocol: _Protocol) -> None:
+    def __init__(self, protocol: _Protocol | VNCDoToolClient) -> None:
         self.deferred: Deferred = succeed(protocol)
+
+
+class _Proxy(api.ThreadedVNCClientProxy):
+    slow = api.blocking(_Protocol.slow)
+    fast = api.blocking(_Protocol.fast)
+    whoami = api.blocking(_Protocol.whoami)
+    fail = api.blocking(_Protocol.fail)
+
+
+class TestPackage(unittest.TestCase):
+    def test_type_checkers_may_read_its_annotations(self) -> None:
+        self.assertTrue(files("vncdotool").joinpath("py.typed").is_file())
+
+
+class TestConnectAddress(unittest.TestCase):
+    def connect(self, *args, **kwargs) -> mock.Mock:
+        proxy = mock.Mock()
+        with mock.patch.object(api, "reactor", mock.Mock(running=True)):
+            api.connect(*args, proxy=proxy, **kwargs)
+        proxy.return_value.connect.assert_called_once_with(
+            "127.0.0.1", port=5901, family=socket.AF_INET
+        )
+        return proxy.call_args.args[0]
+
+    def test_a_vnc_url_carries_its_credentials(self) -> None:
+        factory = self.connect("vnc://me:secret@127.0.0.1:5901")
+        self.assertEqual((factory.username, factory.password), ("me", "secret"))
+
+    def test_an_argument_beats_the_url(self) -> None:
+        factory = self.connect("vnc://me:secret@127.0.0.1:5901", password="other", username="you")
+        self.assertEqual((factory.username, factory.password), ("you", "other"))
 
 
 class TestThreadedVNCClientProxy(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = mock.patch.object(api.reactor, "callFromThread", lambda f, *args, **kwargs: f(*args, **kwargs))
+        patcher = mock.patch.object(
+            api.reactor, "callFromThread", lambda f, *args, **kwargs: f(*args, **kwargs)
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def proxy(self, factory: _Factory) -> api.ThreadedVNCClientProxy:
-        return api.ThreadedVNCClientProxy(factory, timeout=0.01)  # type: ignore[arg-type]
+    def proxy(self, factory: Any) -> Any:
+        return _Proxy(factory, timeout=0.01)
+
+    def test_a_command_reaches_the_override_on_the_factorys_client(self) -> None:
+        class Client(VNCDoToolClient):
+            captureRegion = mock.Mock()
+
+        factory = VNCDoToolFactory()
+        factory.protocol = Client
+        protocol = Client()
+        factory.deferred.callback(protocol)
+
+        self.proxy(factory).captureRegion("a.png", 1, 2, w=3, h=4)
+
+        Client.captureRegion.assert_called_once_with(protocol, "a.png", 1, 2, w=3, h=4)
+
+    def test_renderRegion_returns_the_region_asked_for(self) -> None:
+        factory = VNCDoToolFactory()
+        protocol = VNCDoToolClient()
+        protocol.factory = factory
+        protocol.screen = Image.radial_gradient("L").convert("RGB")
+        factory.deferred.callback(protocol)
+
+        region = self.proxy(factory).renderRegion(10, 20, 30, 40)
+
+        self.assertEqual(region.tobytes(), protocol.screen.crop((10, 20, 40, 60)).tobytes())
 
     def test_a_timed_out_call_does_not_answer_the_next_one(self) -> None:
         protocol = _Protocol()
@@ -60,7 +119,7 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
     def test_a_call_from_another_thread_waits_for_the_running_one(self) -> None:
         protocol = _Protocol()
         factory = _Factory(protocol)
-        patient = api.ThreadedVNCClientProxy(factory, timeout=5)  # type: ignore[arg-type]
+        patient = _Proxy(factory, timeout=5)  # type: ignore[arg-type]
         thread = threading.Thread(target=patient.slow)
         thread.start()
         self.assertTrue(protocol.started.wait(5))
@@ -89,7 +148,9 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
         self.assertIs(client.whoami(), protocol)
 
-    def test_a_timed_out_call_that_finishes_with_something_else_leaves_the_next_call_on_the_client(self) -> None:
+    def test_a_timed_out_call_that_finishes_with_something_else_leaves_the_next_call_on_the_client(
+        self,
+    ) -> None:
         protocol = _Protocol()
         client = self.proxy(_Factory(protocol))
 
@@ -154,11 +215,19 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
         self.assertTrue(wait.call_args.args[0].is_set())
 
-    def test_an_attribute_is_read_from_the_connected_client(self) -> None:
-        protocol = _Protocol()
-        protocol.screen = "screen"
+    def test_an_attribute_before_the_connection_says_so(self) -> None:
+        client = self.proxy(_Factory(_Protocol()))
+
+        with self.assertRaisesRegex(AttributeError, "not connected yet"):
+            client.screen
+
+    def test_attributes_are_read_from_the_connected_client(self) -> None:
+        protocol = VNCDoToolClient()
+        protocol.name, protocol.width, protocol.height = b"desktop", 800, 600
+        protocol.screen = Image.new("RGB", (800, 600))
         client = self.proxy(_Factory(protocol))
         with mock.patch.object(api, "factory_connect"):
             client.connect("vnchost")
 
-        self.assertEqual(client.screen, "screen")
+        self.assertEqual((client.name, client.width, client.height), (b"desktop", 800, 600))
+        self.assertIs(client.screen, protocol.screen)

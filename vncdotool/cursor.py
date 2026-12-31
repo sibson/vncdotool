@@ -1,4 +1,5 @@
 """What a capture does about the mouse pointer. specs/cursor.md is the design."""
+
 from __future__ import annotations
 
 from enum import Enum

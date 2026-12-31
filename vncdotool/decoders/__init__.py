@@ -68,7 +68,7 @@ DEFAULT_ENCODING_NAMES = ("tight", "zrle", "hextile", "raw")
 DEFAULT_ENCODINGS = [ENCODING_NAMES[name] for name in DEFAULT_ENCODING_NAMES]
 
 
-def for_connection() -> Dict[Encoding, Decoder]:
+def for_connection() -> Dict[int, Decoder]:
     return {encoding: cls() for encoding, cls in DECODERS.items()}
 
 

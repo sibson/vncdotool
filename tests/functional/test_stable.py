@@ -1,15 +1,14 @@
 """`stable` and `rstable` against a real server.
 
-The window and the timeout are what is actually asserted here. The repaint
-race that motivates the command -- test_scene_player.py captures behind a
-`pause 0.3` because the player repaints asynchronously to the key event
-reaching the X server -- does not reproduce against this fleet: a capture
-taken with no wait at all reads the right scene every time, because
-`capture` already blocks for a whole-screen update. So the two scene tests
-below are smoke over a live server, not proof that `stable` closes a race.
-Demonstrating that needs a fixture that animates and then stops, which the
-scene player is not.
+The window and the timeout are what is actually asserted here. The scene
+player repaints asynchronously to the key event, by more than half a second
+on a loaded machine, and `stable` cannot tell a repaint that has not started
+from one that has finished. So every test waits for its scene with `expect`
+first, and the two scene tests are smoke over a live server, not proof that
+`stable` closes a race. Demonstrating that needs a fixture that animates and
+then stops, which the scene player is not.
 """
+
 from __future__ import annotations
 
 import tempfile
@@ -20,19 +19,22 @@ from PIL import Image
 
 from tests.goldens import scenes
 
-from .utils import TIGERVNC, FleetTestCase, run_vncdo
+from .utils import TIGERVNC, FleetTestCase, awaiting, reset_to_scene_zero, run_vncdo
 
 
 class TestStable(FleetTestCase):
     server = TIGERVNC
+
+    def setUp(self) -> None:
+        super().setUp()
+        reset_to_scene_zero(self, self.server)
 
     def run_ok(self, *args: str, timeout: float | None = None):
         result = run_vncdo(self.server, *args, timeout=timeout)
         self.assertEqual(
             result.returncode,
             0,
-            f"`vncdo {' '.join(args)}` exited {result.returncode}, "
-            f"stderr:\n{result.stderr}",
+            f"`vncdo {' '.join(args)}` exited {result.returncode}, stderr:\n{result.stderr}",
         )
         return result
 
@@ -50,9 +52,7 @@ class TestStable(FleetTestCase):
         self.assertGreaterEqual(elapsed, 1.5)
 
     def test_a_capture_behind_stable_still_shows_the_scene(self) -> None:
-        self.run_ok("key", "0", "stable", "0.5", "0")
-
-        screen = self.capture("key", "s", "stable", "0.5", "0")
+        screen = self.capture("key", "s", *awaiting("s"), "stable", "0.5", "0")
 
         self.assertEqual(scenes.read_patch(screen), "s")
 
@@ -60,7 +60,7 @@ class TestStable(FleetTestCase):
         width, height = scenes.SIZE
 
         screen = self.capture(
-            "key", "d", "rstable", "0.5", "0", "0", str(width), str(height), "0"
+            "key", "d", *awaiting("d"), "rstable", "0.5", "0", "0", str(width), str(height), "0"
         )
 
         self.assertEqual(scenes.read_patch(screen), "d")
@@ -68,6 +68,4 @@ class TestStable(FleetTestCase):
     def test_a_window_longer_than_the_timeout_is_waited_out(self) -> None:
         result = run_vncdo(self.server, "--timeout", "1", "stable", "3", "0")
 
-        self.assertEqual(
-            result.returncode, 0, f"stderr:\n{result.stderr}"
-        )
+        self.assertEqual(result.returncode, 0, f"stderr:\n{result.stderr}")

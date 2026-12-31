@@ -57,14 +57,14 @@ Firefox reaches over the compose network, published only to look at by hand.
 ## 599x -- vnclog proxies the harness starts
 
 Not fleet services: a test that records a session starts its own `vnclog` on
-one of these and stops it again within the test, so two modules may share a
-number but two live proxies may not.
+one of these and stops it again within the test. `make functional-test` tests
+several servers at once, so tests of different servers may not share a number.
 
 | Host | Started by |
 |------|------------|
-| 5992, 5993, 5994, 5995 | `test_proxy.py` |
+| 5991 | `test_bandwidth.py` |
+| 5992, 5993, 5994, 5995, 5998 | `test_proxy.py` |
 | 5996, 5997 | `test_roundtrip.py` |
-| 5998 | `test_proxy.py` and `test_bandwidth.py`, never at once |
 | 5999 | `tests/goldens/capture.py` |
 
 ## Not in the fleet

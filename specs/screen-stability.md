@@ -136,6 +136,15 @@ On macOS 15, an idle TextEdit window changed 87 times in 12 s, always the same
 returned there. With it, `stable 1` replayed from 90 start times took 1.64 s at
 most.
 
+Through `vncdo-mcp`, which waits for `stable 0.5` after each action, the same 14
+actions in TextEdit on hosted macOS 15 Macs took 161 s and 225 s without the rule
+and 20 to 24 s with it, over five runs. Returning sooner also gives a slow
+application less time. In all five runs `stable` returned before Spotlight showed
+its match for a typed name, and in three the Enter that followed did not open the
+application. Enter failed in one of the two runs without the rule too, with the
+match already showing. When the next step needs something to appear, wait for it
+with `expect`.
+
 A spinner is not a cursor, even when it is one character of `/ | \ -`. It means
 work is still running, so ignoring it would let a script carry on too early,
 with no error. The rule cannot tell these from a cursor:
@@ -245,12 +254,12 @@ Functional, against the fleet (`tests/functional/test_stable.py`): the window
 is really waited out, including one longer than `--timeout`.
 
 What that suite cannot show is `stable` closing a race, because the fleet has
-no race to close. `test_scene_player.py` captures behind a `pause 0.3` for a
-repaint that is asynchronous to the key event, but a capture taken with no
-wait at all reads the right scene every time — `capture` already blocks for a
-whole-screen update. Proving the settling behaviour end to end needs a fixture
-that animates and then stops, which the scene player is not. The two scene
-tests in the suite are therefore smoke over a live server, and say so.
+no such race to offer. The scene player repaints asynchronously to the key
+event, but in one step: a window that starts before the repaint can end before
+it too, and one that starts after it has nothing to wait out. Proving the
+settling behaviour end to end needs a fixture that animates and then stops,
+which the scene player is not. The two scene tests in the suite are therefore
+smoke over a live server, and say so.
 
 ## Open questions
 

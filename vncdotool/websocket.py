@@ -6,17 +6,24 @@ identified by the path and query string as often as by the port.
 
 from __future__ import annotations
 
+import base64
 import enum
+import re
 import socket
 from functools import lru_cache
 from typing import Any, Union
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote_to_bytes, urlsplit, urlunsplit
 
 from twisted.internet.defer import Deferred
 from twisted.internet.endpoints import HostnameEndpoint, wrapClientTLS
 from twisted.internet.error import ConnectionDone, ConnectionLost
-from twisted.internet.interfaces import IReactorCore, IStreamClientEndpoint
-from twisted.internet.protocol import ClientFactory
+from twisted.internet.interfaces import (
+    IProtocol,
+    IReactorCore,
+    IStreamClientEndpoint,
+    ITCPTransport,
+)
+from twisted.internet.protocol import ClientFactory, Protocol
 from twisted.internet.ssl import optionsForClientTLS
 from twisted.python.failure import Failure
 
@@ -35,6 +42,11 @@ DEFAULT_PORTS = {"ws": 80, "wss": 443}
 
 REDACTED = "?<redacted>"
 
+# Matches any string, including the addresses urlsplit raises on.
+ADDRESS_PARTS = re.compile(
+    r"([a-z][a-z0-9+.-]*://)?([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?", re.IGNORECASE | re.DOTALL
+)
+
 # RFB is a byte stream, so the payload is always binary. Offering "base64"
 # alongside it, as autobahn does by default, is refused outright by servers
 # built on Go's x/net/websocket: its handshake rejects any client offering
@@ -49,21 +61,46 @@ def is_websocket_url(server: str) -> bool:
     return bool(sep) and scheme.lower() in DEFAULT_PORTS
 
 
+def bracket_ipv6(host: str) -> str:
+    """Restore the [] a URL needs around an IPv6 host, which urlsplit strips."""
+    return f"[{host}]" if ":" in host else host
+
+
 def parse_url(server: str) -> tuple[str, int]:
     """Split a ws:// or wss:// address into a normalised URL and its TCP port."""
-    parts = urlsplit(server)
+    # urllib quotes the piece it could not parse, which may be part of a password.
+    try:
+        parts = urlsplit(server)
+    except ValueError:
+        raise ValueError("malformed URL") from None
     scheme = parts.scheme.lower()
     if scheme not in DEFAULT_PORTS:
-        raise ValueError(server)
+        raise ValueError("not a ws:// or wss:// URL")
     if not parts.hostname:
-        raise ValueError(server)
+        raise ValueError("missing host")
+    try:
+        port = parts.port or DEFAULT_PORTS[scheme]
+    except ValueError:
+        raise ValueError("port is not a number from 0 to 65535") from None
 
-    port = parts.port or DEFAULT_PORTS[scheme]
-    netloc = f"{parts.hostname}:{port}"
+    login, at, _ = parts.netloc.rpartition("@")
+    netloc = f"{login}{at}{bracket_ipv6(parts.hostname)}:{port}"
     # websockify and noVNC serve the root as a session of its own, and an
     # empty path is not a legal request-URI.
     path = parts.path or "/"
     return urlunsplit((scheme, netloc, path, parts.query, "")), port
+
+
+def split_login(url: str) -> tuple[str, dict[str, str]]:
+    """Move the login out of `url` and into the HTTP header that carries it."""
+    parts = urlsplit(url)
+    url = urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
+    username, password = parts.username or "", parts.password or ""
+    if not username and not password:
+        return url, {}
+    # A non-UTF-8 byte in argv or the environment arrives as a lone surrogate.
+    credentials = unquote_to_bytes(f"{username}:{password}".encode("utf-8", "surrogateescape"))
+    return url, {"Authorization": "Basic " + base64.b64encode(credentials).decode("ascii")}
 
 
 def http_origin(url: str) -> str:
@@ -74,12 +111,18 @@ def http_origin(url: str) -> str:
 
 
 def redact(address: str) -> str:
-    """Hide anything a URL query string may carry, such as Selenoid's ?password=."""
-    if not is_websocket_url(address):
-        return address
-    parts = urlsplit(address)
-    query = REDACTED if parts.query else ""
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", "")) + query
+    """Hide a login, and a query string such as Selenoid's ?password=.
+
+    An unescaped / ? or # in a password ends the host part early, so an @ after
+    the host part hides the whole address: nothing says where the login ends.
+    """
+    match = ADDRESS_PARTS.fullmatch(address)
+    assert match is not None
+    scheme, authority, path, query, fragment = match.groups(default="")
+    if "@" in path + query + fragment:
+        return scheme + "<redacted>"
+    login, at, host = authority.rpartition("@")
+    return scheme + ("<redacted>@" if at else "") + host + path + (REDACTED if query else "")
 
 
 @lru_cache(maxsize=None)
@@ -96,9 +139,9 @@ def _wrapping_factory_class() -> type:
     # set_global_log_level, so nothing can raise this one back into a leak.
     handshake_log = txaio.make_logger("info")  # type: ignore[attr-defined]
 
-    class ClosingProtocol(WrappingWebSocketClientProtocol):  # type: ignore[misc,valid-type]
-        _proto: Any
-        transport: Any
+    class ClosingProtocol(WrappingWebSocketClientProtocol):
+        _proto: Protocol
+        transport: ITCPTransport
         log = handshake_log
 
         def loseConnection(self) -> None:
@@ -122,11 +165,12 @@ def _wrapping_factory_class() -> type:
             error = ConnectionDone() if wasClean else ConnectionLost(reason)
             self._proto.connectionLost(Failure(error))
 
-    class ClosingFactory(WrappingWebSocketClientFactory):  # type: ignore[misc,valid-type]
+    class ClosingFactory(WrappingWebSocketClientFactory):
         protocol = ClosingProtocol
         log = handshake_log
 
         def __init__(self, factory: ClientFactory[Any], url: str, **kwargs: Any) -> None:
+            url, headers = split_login(url)
             super().__init__(factory, url, **kwargs)
             # Go's x/net/websocket, which Selenoid is built on, refuses a
             # handshake offering two subprotocols and one carrying no Origin
@@ -134,8 +178,10 @@ def _wrapping_factory_class() -> type:
             # reaches these servers and a bare client does not.
             self._subprotocols = [BINARY_SUBPROTOCOL]
             self.setSessionParameters(
-                url=url, origin=http_origin(url), protocols=self._subprotocols
+                url=url, origin=http_origin(url), protocols=self._subprotocols, headers=headers
             )
+            # autobahn copies this into the Host header as it is.
+            self.host = bracket_ipv6(self.host)
 
         def buildProtocol(self, addr: object) -> ClosingProtocol:
             proto = ClosingProtocol()
@@ -147,7 +193,7 @@ def _wrapping_factory_class() -> type:
     return ClosingFactory
 
 
-def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Deferred:
+def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Deferred[IProtocol]:
     """Connect `factory` to `url`, tunnelling its byte stream over a WebSocket."""
     wrapping_factory = _wrapping_factory_class()
 
@@ -165,7 +211,7 @@ def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Def
 
     # A VNC stream is already compressed by its encoding, and permessage-deflate
     # is one more thing for a server to disagree about.
-    tunnelled: Deferred = endpoint.connect(
+    tunnelled: Deferred[Any] = endpoint.connect(
         wrapping_factory(factory, url, reactor=reactor, enableCompression=False)
     )
     return tunnelled.addCallback(lambda tunnel: tunnel._proto)

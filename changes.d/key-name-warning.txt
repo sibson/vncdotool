@@ -1,0 +1,2 @@
+The deprecation warning for `rfb.KEY_Return` and the other `rfb.KEY_*` names now gives a
+replacement that exists, `vncdotool.keys.Key.Return` (@sibson)

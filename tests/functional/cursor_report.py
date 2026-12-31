@@ -70,9 +70,7 @@ def measure(server: VNCServer) -> Row:
     shapes = []
     for log in sorted(shots.glob(f"{server.name}-cursor-*.wire.log")):
         shapes += [
-            f"{r.width}x{r.height}"
-            for r in parse_wire_log(log)
-            if r.encoding == "PSEUDO_CURSOR"
+            f"{r.width}x{r.height}" for r in parse_wire_log(log) if r.encoding == "PSEUDO_CURSOR"
         ]
     return Row(server.name, paints, sorted(set(shapes)))
 

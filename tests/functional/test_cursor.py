@@ -42,9 +42,7 @@ class CaptureHelper(TestCaseMixin):
 
     server: VNCServer
 
-    def at_each(
-        self, positions: Dict[str, Tuple[int, int]], *flags: str
-    ) -> Dict[str, Image.Image]:
+    def at_each(self, positions: Dict[str, Tuple[int, int]], *flags: str) -> Dict[str, Image.Image]:
         """Capture at every position over one connection, one image per tag.
 
         `flags` are vncdo's own options rather than commands, so they apply
@@ -61,7 +59,7 @@ class CaptureHelper(TestCaseMixin):
             result.returncode, 0,
             f"{self.server.name}: `vncdo {' '.join(args)}` exited "
             f"{result.returncode}, stderr:\n{result.stderr}",
-        )
+        )  # fmt: skip
 
         shots = {}
         for tag, png in pngs.items():
@@ -83,7 +81,8 @@ class CursorFreeCapture(CaptureHelper):
         with CursorPositionIndependent's OS-hosted servers.
         """
         assert_pointer_position_is_invisible(
-            self, self.server.name,
+            self,
+            self.server.name,
             self.at_each({"near": CURSOR_NEAR, "far": CURSOR_FAR}),
         )
 
