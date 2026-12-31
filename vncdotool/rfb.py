@@ -44,18 +44,18 @@ from twisted.python.failure import Failure
 
 from . import decoders, messages, security, vencrypt
 from .const import (
-    Encoding,
-    AuthTypes,
+    Encoding as Encoding,
+    AuthTypes as AuthTypes,
     DesktopSizeReason,
     DesktopSizeResult,
     FenceFlags,
     MsgC2S,
-    MsgS2C,
+    MsgS2C as MsgS2C,
     Screen,
     VeNCryptSubtypes,
 )
 from .keys import Key
-from .pixelformat import PixelFormat
+from .pixelformat import PixelFormat as PixelFormat
 
 Ver = Tuple[int, int]
 P = ParamSpec("P")

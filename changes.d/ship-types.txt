@@ -1,0 +1,3 @@
+[WARNING] The package ships its type annotations, so mypy, pyright and editors now check
+calls to vncdotool, and may report mistakes in your code that they could not see before,
+including any use of the deprecated `rfb.KEY_*` names (@sibson)

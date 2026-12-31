@@ -105,6 +105,7 @@ update arrives:
 
 ```python
 client.refreshScreen()
+assert client.screen is not None
 image = client.screen.copy()
 ```
 
@@ -193,6 +194,16 @@ client.disconnect()
 
 api.shutdown()
 ```
+
+## Type Checking
+
+vncdotool ships its type annotations, so mypy, pyright and your editor check the
+commands you call and their arguments.
+
+In your own client class, both report correct calls such as
+`self.transport.write(data)` as errors, as they do for any Twisted protocol. The
+[mypy-zope](https://github.com/Shoobx/mypy-zope) plugin fixes that for mypy;
+pyright has no equivalent.
 
 ## Incremental Refreshes
 
