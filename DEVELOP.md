@@ -104,7 +104,7 @@ test.
 
 ## Blame and reformatting commits
 
-`.git-blame-ignore-revs` lists the commits that only reformatted code.
+`.git-blame-ignore-revs` lists the reformatting commits.
 GitHub's blame view reads it. For `git blame` in a checkout:
 
     git config blame.ignoreRevsFile .git-blame-ignore-revs
