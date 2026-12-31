@@ -1310,6 +1310,42 @@ class TestKasmVNCDialect(TestCase):
         self.assertEqual(len(payload), 11)
 
 
+class TestKasmVNCUserMessages(TestCase):
+    JOINED = b"\xfd\x00\x00\x00\x09vncdotool"
+    LEFT = b"\xfe\x00\x00\x00\x09vncdotool"
+    BELL = b"\x02"
+
+    def connect(self, protocol: type[VNCDoToolClient]) -> VNCDoToolClient:
+        client = make_client(protocol)
+        client.bell = mock.Mock()
+        handshake(client, 8, 8)
+        return client
+
+    def test_the_dialect_reads_past_another_user_joining_and_leaving(self) -> None:
+        client = self.connect(KasmVNCClient)
+
+        client.dataReceived(self.JOINED + self.LEFT + self.BELL)
+
+        client.bell.assert_called_once_with()
+        client.transport.loseConnection.assert_not_called()
+
+    def test_a_user_message_split_across_reads_keeps_its_place(self) -> None:
+        client = self.connect(KasmVNCClient)
+
+        for byte in self.JOINED + self.BELL:
+            client.dataReceived(bytes([byte]))
+
+        client.bell.assert_called_once_with()
+
+    def test_without_the_dialect_a_user_message_ends_the_session(self) -> None:
+        for message in (self.JOINED, self.LEFT):
+            client = self.connect(VNCDoToolClient)
+            client.dataReceived(message + self.BELL)
+
+            client.bell.assert_not_called()
+            client.transport.loseConnection.assert_called_once_with()
+
+
 class TestApplyDialect(TestCase):
     def test_standard_leaves_the_client_class_alone(self) -> None:
         factory = VNCDoToolFactory()

@@ -1,11 +1,20 @@
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Tuple
 
 from vncdotool.command import ExitStatus
 
-from .utils import KASMVNC, FleetTestCase, run_vncdo
+from .utils import (
+    KASMVNC,
+    FleetTestCase,
+    awaiting,
+    reset_to_scene_zero,
+    run_vncdo,
+    terminate,
+    vncdo_argv,
+)
 
 
 class TestKasmVNCInput(FleetTestCase):
@@ -72,3 +81,31 @@ class TestKasmVNCInput(FleetTestCase):
             "KasmVNC served no framebuffer update after an eleven-byte "
             "PointerEvent, so --dialect kasmvnc no longer matches its reader",
         )
+
+
+class TestKasmVNCSharedSession(FleetTestCase):
+    server = KASMVNC
+    options = ("--timeout", "20", "--dialect", "kasmvnc")
+
+    def test_a_client_outlives_others_joining_and_leaving(self) -> None:
+        reset_to_scene_zero(self, self.server)
+        with tempfile.TemporaryDirectory() as tmp:
+            connected = Path(tmp) / "connected.png"
+            watcher = subprocess.Popen(
+                vncdo_argv(
+                    self.server, "capture", str(connected), *awaiting("d"), *awaiting("0"),
+                    options=self.options,
+                ),
+                stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+            )  # fmt: skip
+            self.addCleanup(watcher.stderr.close)
+            self.addCleanup(terminate, watcher)
+            while not connected.exists() and watcher.poll() is None:
+                time.sleep(0.1)
+
+            for key in ("d", "0"):
+                visitor = run_vncdo(self.server, "key", key, *awaiting(key), options=self.options)
+                self.assertEqual(visitor.returncode, 0, f"visitor: {visitor.stderr}")
+
+            _, stderr = watcher.communicate(timeout=30)
+        self.assertEqual(watcher.returncode, 0, f"watcher: {stderr}")

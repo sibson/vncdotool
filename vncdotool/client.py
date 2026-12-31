@@ -26,7 +26,7 @@ from twisted.internet.protocol import connectionDone
 from twisted.python.failure import Failure
 from zope.interface import implementer
 
-from . import decoders, imagematch, pixelformat, rfb, websocket
+from . import decoders, imagematch, messages, pixelformat, rfb, websocket
 from .address import format_address
 from .const import (
     JPEG_QUALITY_ENCODINGS,
@@ -1127,6 +1127,10 @@ class VNCDoToolClient(rfb.RFBClient):
 
 
 class KasmVNCDialect(rfb.RFBClient):
+    def __init__(self) -> None:
+        super().__init__()
+        self._messages.update(messages.for_connection(messages.KASMVNC_HANDLERS))
+
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
         # KasmVNC reads a U16 button mask and a trailing pair of scroll deltas:
         # eleven bytes where RFB 6143 defines six.

@@ -1,0 +1,3 @@
+Fix `--dialect kasmvnc` ending the session with exit status 20 when another
+client, a browser included, joins or leaves the same KasmVNC desktop. Without
+the dialect it still does (@sibson, #757)
