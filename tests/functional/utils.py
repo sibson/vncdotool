@@ -661,7 +661,7 @@ def wait_until_ready(
     Servers accept connections before they have anything to show, so
     readiness has to be a capture. The whole connection is retried because
     macOS Screen Sharing is socket-activated: the first connection starts
-    it and can stall indefinitely while the next succeeds at once.
+    it and can be slow to answer.
     """
     deadline = time.monotonic() + deadline_seconds
     attempt = 0

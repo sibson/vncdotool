@@ -14,6 +14,7 @@ from fractions import Fraction
 from PIL import Image, PngImagePlugin
 from twisted.internet.address import IPv4Address, UNIXAddress
 from twisted.internet.defer import Deferred, maybeDeferred, succeed
+from twisted.internet.endpoints import HostnameEndpoint
 from twisted.internet.error import ConnectionDone
 from twisted.internet.task import Clock
 from twisted.internet.testing import MemoryReactorClock, StringTransport
@@ -1625,10 +1626,11 @@ class TestScreenSharingWakeUp(TestCase):
     def test_a_silent_server_is_sent_a_second_connection_that_closes(self) -> None:
         self.logIn()
 
-        self.reactor.advance(APPLE_WAKE_SECONDS)
+        with mock.patch("vncdotool.client.HostnameEndpoint", wraps=HostnameEndpoint) as endpoint:
+            self.reactor.advance(APPLE_WAKE_SECONDS)
 
-        ((host, port, factory, _, _),) = self.reactor.tcpClients
-        assert (host, port) == ("10.0.0.5", 5901)
+        endpoint.assert_called_once_with(self.reactor, "10.0.0.5", 5901)
+        ((_, _, factory, _, _),) = self.reactor.tcpClients
         second = StringTransport()
         factory.buildProtocol(None).makeConnection(second)
         assert second.disconnecting
@@ -1646,17 +1648,33 @@ class TestScreenSharingWakeUp(TestCase):
         client.factory.deferred.addErrback(lambda _: None)
         client.connectionLost(Failure(ConnectionDone()))
 
-        assert not self.reactor.getDelayedCalls()
+        self.reactor.advance(APPLE_WAKE_SECONDS)
+
+        assert not self.reactor.tcpClients
+
+    def test_a_refused_second_connection_leaves_the_first_waiting(self) -> None:
+        client = self.logIn()
+        self.reactor.advance(APPLE_WAKE_SECONDS)
+
+        ((_, _, factory, _, _),) = self.reactor.tcpClients
+        factory.clientConnectionFailed(None, Failure(ConnectionRefusedError()))
+        client.dataReceived(TestVNCDoToolClient.MSG_INIT)
+
+        assert client.factory.deferred.called
 
     def test_other_servers_are_left_alone(self) -> None:
         self.logIn(version=b"003.008")
 
-        assert not self.reactor.getDelayedCalls()
+        self.reactor.advance(APPLE_WAKE_SECONDS)
+
+        assert not self.reactor.tcpClients
 
     def test_a_unix_socket_is_left_alone(self) -> None:
         self.logIn(peer=UNIXAddress(b"/tmp/vnc"))
 
-        assert not self.reactor.getDelayedCalls()
+        self.reactor.advance(APPLE_WAKE_SECONDS)
+
+        assert not self.reactor.tcpClients
 
 
 class ClockedClient(TestCase):

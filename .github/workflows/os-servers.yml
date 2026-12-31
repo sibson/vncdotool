@@ -100,8 +100,6 @@ jobs:
           os: ${{ matrix.os }}
           password: ${{ secrets.VNC_OS_SERVER_PASSWORD || 'vncspike1' }}
 
-      # An open port is not readiness: the first connection to macOS Screen
-      # Sharing is what starts it.
       - name: Wait for the server to serve a screen
         run: uv run python tests/functional/wait_for_servers.py os
 

@@ -23,7 +23,7 @@ from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.defer import CancelledError, Deferred, inlineCallbacks, succeed
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
 from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport, ITransport
-from twisted.internet.protocol import ClientFactory, Protocol, connectionDone
+from twisted.internet.protocol import Factory, Protocol, connectionDone
 from twisted.python.failure import Failure
 from zope.interface import implementer
 
@@ -271,13 +271,6 @@ class _ClosedTransport:
         return getattr(self._transport, name)
 
 
-class _WakeUp(Protocol):
-    transport: ITransport
-
-    def connectionMade(self) -> None:
-        self.transport.loseConnection()
-
-
 class VNCDoToolClient(rfb.RFBClient):
     factory: VNCDoToolFactory
 
@@ -327,29 +320,25 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def _doClientInitialization(self) -> None:
         super()._doClientInitialization()
+        if self._version_server == APPLE_SCREEN_SHARING_VERSION:
+            self.pause(APPLE_WAKE_SECONDS).addCallback(VNCDoToolClient._wakeScreenSharing)
+
+    def _wakeScreenSharing(self) -> None:
         peer = self.transport.getPeer()
-        if self._version_server != APPLE_SCREEN_SHARING_VERSION or not isinstance(
-            peer, (IPv4Address, IPv6Address)
-        ):
+        if self.handshake.called or not isinstance(peer, (IPv4Address, IPv6Address)):
             return
-        wake = reactor.callLater(APPLE_WAKE_SECONDS, self._wakeScreenSharing, peer)
-
-        def answered(result: T) -> T:
-            if wake.active():
-                wake.cancel()
-            return result
-
-        self.handshake.addBoth(answered)
-
-    def _wakeScreenSharing(self, peer: IPv4Address | IPv6Address) -> None:
         log.info(
             "macOS Screen Sharing has not answered for %gs since the login; "
             "opening a second connection to wake it",
             APPLE_WAKE_SECONDS,
         )
-        factory: ClientFactory[_WakeUp] = ClientFactory()
-        factory.protocol = _WakeUp
-        reactor.connectTCP(peer.host, peer.port, factory)
+        second: Deferred[Any] = HostnameEndpoint(reactor, peer.host, peer.port).connect(
+            Factory.forProtocol(Protocol)
+        )
+        second.addCallbacks(
+            lambda protocol: protocol.transport.loseConnection(),
+            lambda reason: log.debug("wake-up connection failed: %s", reason.getErrorMessage()),
+        )
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
