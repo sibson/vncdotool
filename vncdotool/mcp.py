@@ -545,9 +545,8 @@ def build_server(session: Session) -> Server:
             try:
                 return fn()
             except Exception as exc:
-                if error_kind(exc) is ExitStatus.CONNECTION_LOST or isinstance(
-                    exc, api.ProxyTimeoutError
-                ):
+                kind = error_kind(exc)
+                if kind is ExitStatus.CONNECTION_LOST or isinstance(exc, api.ProxyTimeoutError):
                     session.forget()
                 raise
 
