@@ -25,6 +25,7 @@ from types import TracebackType
 
 from twisted.internet import protocol, reactor
 from twisted.internet.address import IPv4Address, IPv6Address
+from twisted.internet.defer import Deferred
 from twisted.internet.error import CannotListenError, ConnectError, ConnectionClosed, DNSLookupError
 from twisted.internet.interfaces import IConnector, IListeningPort
 from twisted.python.failure import Failure
@@ -598,7 +599,8 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             usage_exit(options.report, f"--video {options.video}: no such directory")
         factory.recorder = Recorder(video)
         factory.protocol = RecorderClient
-        factory.deferred.addCallback(RecorderClient.startVideo, factory.recorder)
+        recording = cast("Deferred[RecorderClient]", factory.deferred)
+        recording.addCallback(RecorderClient.startVideo, factory.recorder)
 
     if args == ["-"]:
         lex = shlex.shlex(posix=True)
