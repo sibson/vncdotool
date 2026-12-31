@@ -26,7 +26,7 @@ from twisted.internet.protocol import connectionDone
 from twisted.python.failure import Failure
 from zope.interface import implementer
 
-from . import decoders, imagematch, pixelformat, rfb, websocket
+from . import decoders, imagematch, pixelformat, rfb, screensharing, websocket
 from .address import format_address
 from .const import (
     JPEG_QUALITY_ENCODINGS,
@@ -53,9 +53,6 @@ log = logging.getLogger(__name__)
 SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
 DRAG_STEPS = 10
 DRAG_STEP_PAUSE = 0.02
-
-APPLE_SCREEN_SHARING_VERSION = (3, 889)
-APPLE_INPUT_WAIT_SECONDS = 3.0
 
 
 class VNCDoException(Exception):
@@ -315,6 +312,10 @@ class VNCDoToolClient(rfb.RFBClient):
 
         if isinstance(self.transport, ITCPTransport):
             self.transport.setTcpNoDelay(True)
+
+    def _doClientInitialization(self) -> None:
+        super()._doClientInitialization()
+        screensharing.wake_if_stalled(self, self.handshake)
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
@@ -989,7 +990,7 @@ class VNCDoToolClient(rfb.RFBClient):
         self.factory.clientConnectionFailed(None, Failure(ProtocolError(reason)))
 
     def vncConnectionMade(self) -> None:
-        if self._version_server == APPLE_SCREEN_SHARING_VERSION:
+        if self._version_server == screensharing.VERSION:
             self._keyboard = MacKeyboard()
         try:
             self.setImageMode()
@@ -1215,25 +1216,15 @@ class VNCDoToolFactory(rfb.RFBFactory):
     fuzz: int | None = None
     blur: int = 0
     downscale: tuple[int, int] | None = None
-    apple_input_wait: float = APPLE_INPUT_WAIT_SECONDS
+    apple_input_wait: float = screensharing.INPUT_WAIT_SECONDS
     server_timeout: float | None = None
 
     def __init__(self) -> None:
         self.deferred: Deferred[VNCDoToolClient] = Deferred()
-        self.deferred.addCallback(self._waitForAppleInput)
-        self.disconnected: Deferred[None] = Deferred()
-
-    def _waitForAppleInput(
-        self, protocol: VNCDoToolClient
-    ) -> VNCDoToolClient | Deferred[VNCDoToolClient]:
-        if protocol._version_server != APPLE_SCREEN_SHARING_VERSION or self.apple_input_wait <= 0:
-            return protocol
-        log.info(
-            "macOS Screen Sharing drops input as it starts sending the screen; waiting %gs",
-            self.apple_input_wait,
+        self.deferred.addCallback(
+            lambda client: screensharing.wait_for_input(client, self.apple_input_wait)
         )
-        protocol.framebufferUpdateRequest(incremental=False)
-        return protocol.pause(self.apple_input_wait)
+        self.disconnected: Deferred[None] = Deferred()
 
     def buildProtocol(self, addr: IAddress | None) -> VNCDoToolClient:  # type: ignore[override]
         protocol = cast("VNCDoToolClient", super().buildProtocol(addr))

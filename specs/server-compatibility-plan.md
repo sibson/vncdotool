@@ -210,8 +210,14 @@ The setup each one needs is in its own README: `tests/servers/ultravnc/`,
 `tests/servers/tightvnc/`, `tests/servers/tigervnc-win/`,
 `tests/servers/screen-sharing/` and `tests/servers/qemu-kvm/`.
 
-macOS Screen Sharing differs from the others once connected:
+macOS Screen Sharing differs from the others:
 
+- About 2 in 100 connections log in and then get no ServerInit until another
+  client connects. The ClientInit sits unread: `screensharingd` appears to wake
+  its main loop before it registers the socket. So when a server that announced
+  003.889 stays silent for `screensharing.WAKE_SECONDS` after the login, the client opens
+  and closes a second TCP connection to it. Through a WebSocket proxy or a Unix
+  socket that connection does not reach the Mac.
 - Input sent in the ~2 s after Screen Sharing starts monitoring the screen
   for a connection is discarded inside ScreensharingAgent, with nothing on
   the wire to say when it ends (#593). Monitoring starts on the first
@@ -220,7 +226,9 @@ macOS Screen Sharing differs from the others once connected:
   and reports the connection made only after `--quirk-apple-input-wait`
   seconds (3 by default), so every session against it starts that much
   later, captures included. Fence is not
-  supported: a ClientFence makes it drop all later input.
+  supported: a ClientFence makes it drop all later input. A second connection
+  that does not log in leaves the discarding as long as it was, so the
+  wake-up above is no cure for it.
 - Super, Alt and Hyper arrive as Command, and Meta as Option. Mode_switch
   and ISO_Level3_Shift do nothing. A character is turned into the key and
   modifiers that type it on the Mac's layout, and the held Option and Shift
