@@ -1132,8 +1132,9 @@ class KasmVNCDialect(rfb.RFBClient):
         super().__init__()
         # KasmVNC sends every client, unasked, 253 when a user joins and 254 when
         # one leaves. MsgS2C names those numbers after rfbproto's gii and VMware.
-        for message in (MsgS2C.GII_SERVER_MESSAGE, MsgS2C.VMWARE_254):
-            self._messages[message] = KasmVNCUserHandler()
+        handler = KasmVNCUserHandler()
+        self._messages[MsgS2C.GII_SERVER_MESSAGE] = handler
+        self._messages[MsgS2C.VMWARE_254] = handler
 
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
         # KasmVNC reads a U16 button mask and a trailing pair of scroll deltas:

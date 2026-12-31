@@ -77,18 +77,17 @@ input for a few seconds after it starts sending the screen, so `vncdo` asks
 for the screen at connect and waits `--quirk-apple-input-wait` seconds (3; 0
 skips it) before running any command.
 
+**Supported with an option** — the same basic function, also regression tested
+on every pull request: [KasmVNC](https://kasmweb.com/kasmvnc), with
+[`--dialect kasmvnc`](https://vncdotool.readthedocs.io/en/latest/vncdo/#-dialect).
+Without the option, keys and capture work, but the session ends after the first
+pointer action, or when another client joins or leaves. KasmVNC has left the RFB
+standard and does not support VNC clients, so a new release of it may break this.
+
 **Compatible** — a user reported it working, or we ran the compatibility suite
 against it once. Not tracked by CI, so it ages. Nothing listed yet.
 
-**Broken** — we tried it and it does not work:
-[KasmVNC](https://kasmweb.com/kasmvnc). Connecting, key input and capture
-work; any pointer event stops the server answering, and it drops the
-connection twenty seconds later. Another client, a browser included, joining
-or leaving the same desktop also ends the session. KasmVNC states that it has
-left the RFB specification and does not support VNC client applications, so
-expect no fix. `vncdo --dialect kasmvnc` keeps the session alive through both,
-and moves the pointer; a button press reaches the X server, but has not been
-seen to reach an application.
+**Broken** — we tried it and it does not work. Nothing listed.
 
 **TBD** — no data gathered: RealVNC, TurboVNC, PiKVM, and everything
 else. It should work; we make no claim. A report either way is welcome, and is

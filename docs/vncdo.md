@@ -111,8 +111,7 @@ KasmVNC server needs `--dialect kasmvnc` before it answers any pointer
 command. It also tells every client when another joins or leaves, in
 messages vncdo reads only under that dialect; without it, vncdo exits 20 when
 one arrives. Nothing in KasmVNC's handshake identifies it, so vncdo cannot
-choose the dialect for you. README's server support section says how far the
-dialect gets.
+choose the dialect for you.
 
 ### `--quirk-apple-input-wait`
 

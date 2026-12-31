@@ -271,7 +271,7 @@ are for.
 |---|---|---|
 | encoding | `decoders.DECODERS` | `specs/decoder-architecture.md` |
 | security type | `security.HANDLERS` | `specs/security-handler-architecture.md` |
-| server message | `messages.HANDLERS`, or its dialect's `__init__` for one only that server sends | |
+| server message | `messages.HANDLERS` | |
 | server quirk | `client.DIALECTS`, hooks only (see Variants) | |
 | `vncdo` command | a `VNCDoToolClient` method and `build_command_list` | `docs/commands.md` |
 | MCP tool | a `Session` method, through `Session.run` if it sends input, and `build_server` | `specs/agent-friendly.md` |
