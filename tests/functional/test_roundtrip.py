@@ -67,19 +67,12 @@ class TestCaptureReplayRoundtrip(FleetTestCase):
             # No -p: tigervnc demanded a password, the capture of it does not.
             replayed = subprocess.run(
                 [
-                    VNCDO_REPLAY,
-                    "-s",
-                    f"{HOST}::{REPLAY_PORT}",
-                    str(self.capture),
-                    "capture",
-                    SCREENSHOT,
+                    VNCDO_REPLAY, "-s", f"{HOST}::{REPLAY_PORT}", str(self.capture),
+                    "capture", SCREENSHOT,
                 ],
-                capture_output=True,
-                text=True,
-                timeout=TIMEOUT,
-                stdin=subprocess.DEVNULL,
-                cwd=self.replayed,
-            )
+                capture_output=True, text=True, timeout=TIMEOUT,
+                stdin=subprocess.DEVNULL, cwd=self.replayed,
+            )  # fmt: skip
         finally:
             server.terminate()
             stdout, stderr = server.communicate(timeout=TIMEOUT)

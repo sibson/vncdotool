@@ -56,15 +56,8 @@ def capture(
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "screen.png"
         result = run_vncdo(
-            server,
-            "-v",
-            "-v",
-            "--encodings",
-            encodings,
-            *before,
-            "capture",
-            str(path),
-        )
+            server, "-v", "-v", "--encodings", encodings, *before, "capture", str(path),
+        )  # fmt: skip
         if result.returncode != 0:
             test.fail(
                 f"{server.name}: vncdo --encodings {encodings} failed "

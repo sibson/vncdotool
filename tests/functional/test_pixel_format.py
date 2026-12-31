@@ -44,16 +44,9 @@ def capture(
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "screen.png"
         result = run_vncdo(
-            server,
-            "-v",
-            "--pixel-format",
-            pixel_format,
-            "key",
-            key,
-            *awaiting(key),
-            "capture",
-            str(path),
-        )
+            server, "-v", "--pixel-format", pixel_format,
+            "key", key, *awaiting(key), "capture", str(path),
+        )  # fmt: skip
         if result.returncode != 0:
             test.fail(
                 f"{server.name}: vncdo --pixel-format {pixel_format} failed "

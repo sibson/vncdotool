@@ -26,15 +26,9 @@ class TestKasmVNCInput(FleetTestCase):
         self.addCleanup(tmp.cleanup)
         png = Path(tmp.name) / "after-input.png"
         result = run_vncdo(
-            self.server,
-            "--timeout",
-            self.timeout,
-            *args,
-            "pause",
-            "0.3",
-            "capture",
-            str(png),
-        )
+            self.server, "--timeout", self.timeout,
+            *args, "pause", "0.3", "capture", str(png),
+        )  # fmt: skip
         return result, png
 
     def test_a_key_event_leaves_the_session_answering(self) -> None:

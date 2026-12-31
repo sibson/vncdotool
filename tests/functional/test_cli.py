@@ -152,21 +152,9 @@ class TestJSON(FleetTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             whole, part = Path(tmp) / "whole.png", Path(tmp) / "part.png"
             result = run_vncdo(
-                TIGERVNC,
-                "move",
-                "12",
-                "34",
-                "capture",
-                str(whole),
-                "rcapture",
-                str(part),
-                "0",
-                "0",
-                "16",
-                "8",
-                "pointer",
-                options=("--json",),
-            )
+                TIGERVNC, "move", "12", "34", "capture", str(whole), "rcapture", str(part), "0", "0", "16", "8",
+                "pointer", options=("--json",),
+            )  # fmt: skip
             self.assertEqual(result.returncode, 0, result.stderr)
             report = json.loads(result.stdout)
             with Image.open(whole) as image:
@@ -188,17 +176,9 @@ class TestJSON(FleetTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             whole, part = Path(tmp) / "whole.png", Path(tmp) / "part.png"
             result = run_vncdo(
-                TIGERVNC,
-                "capture",
-                str(whole),
-                "rcapture",
-                str(part),
-                "8",
-                "8",
-                "32",
-                "16",
+                TIGERVNC, "capture", str(whole), "rcapture", str(part), "8", "8", "32", "16",
                 options=("--json", "--downscale", "160x160"),
-            )
+            )  # fmt: skip
             self.assertEqual(result.returncode, 0, result.stderr)
             with Image.open(whole) as image:
                 whole_size = image.size

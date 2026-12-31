@@ -125,20 +125,8 @@ class TestRawMode(TestCase):
 
         self.assertEqual(
             resolved,
-            {
-                "RGBX",
-                "BGRX",
-                "XRGB",
-                "XBGR",
-                "RGB",
-                "BGR",
-                "BGR;16",
-                "RGB;16",
-                "BGR;15",
-                "RGB;15",
-                "RGB;4B",
-            },
-        )
+            {"RGBX", "BGRX", "XRGB", "XBGR", "RGB", "BGR", "BGR;16", "RGB;16", "BGR;15", "RGB;15", "RGB;4B"},
+        )  # fmt: skip
 
     def test_rgb565_is_red_in_the_high_bits(self):
         """0x00F8 little-endian through BGR;16 is pure red."""

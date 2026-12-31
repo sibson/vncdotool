@@ -747,14 +747,9 @@ def run_vncdo(
     try:
         # stdin closed so an unexpected getpass() prompt fails instead of blocking.
         return subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=budget,
-            stdin=subprocess.DEVNULL,
-            env=child_env,
-            cwd=cwd,
-        )
+            argv, capture_output=True, text=True, timeout=budget,
+            stdin=subprocess.DEVNULL, env=child_env, cwd=cwd,
+        )  # fmt: skip
     except subprocess.TimeoutExpired as exc:
         raise AssertionError(
             f"{server.name}: `{' '.join(argv)}` did not finish within {budget}s"
@@ -769,19 +764,9 @@ class Capture(NamedTuple):
 def start_vnclog(server: VNCServer, port: int, *recorder_args: str) -> subprocess.Popen:
     assert_cli_installed()
     proxy = subprocess.Popen(
-        [
-            VNCLOG,
-            "-s",
-            server.address or f"{HOST}::{server.port}",
-            "--listen",
-            str(port),
-            *recorder_args,
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        stdin=subprocess.DEVNULL,
-        text=True,
-    )
+        [VNCLOG, "-s", server.address or f"{HOST}::{server.port}", "--listen", str(port), *recorder_args],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
+    )  # fmt: skip
     said = ""
     deadline = time.monotonic() + VNCLOG_STARTUP_DEADLINE
     while time.monotonic() < deadline and proxy.poll() is None:
@@ -993,15 +978,10 @@ class CursorShapeOffered(TestCaseMixin):
         png = screenshot_dir() / f"{self.server.name}-cursor-shape.png"
         result = run_vncdo(
             self.server,
-            "move",
-            str(CURSOR_NEAR[0]),
-            str(CURSOR_NEAR[1]),
-            "pause",
-            "0.5",
-            "capture",
-            str(png),
+            "move", str(CURSOR_NEAR[0]), str(CURSOR_NEAR[1]),
+            "pause", "0.5", "capture", str(png),
             options=("-v", "-v", "--logfile", str(log)),
-        )
+        )  # fmt: skip
         self.assertEqual(
             result.returncode,
             0,
@@ -1082,15 +1062,9 @@ class CursorPositionIndependent(TestCaseMixin):
         log = stem.with_suffix(".wire.log")
         log.unlink(missing_ok=True)
         self.run_vncdo_ok(
-            "move",
-            str(x),
-            str(y),
-            "pause",
-            "0.5",
-            "capture",
-            str(png),
+            "move", str(x), str(y), "pause", "0.5", "capture", str(png),
             options=("-v", "-v", "--logfile", str(log)),
-        )
+        )  # fmt: skip
         with Image.open(png) as image:
             return image.convert("RGB").copy()
 

@@ -34,14 +34,9 @@ class TestBandwidth(FleetTestCase):
             # A server sends pixels only when asked (RFC 6143 7.5.3), and of
             # vncdo's commands only capture and expect ask.
             recorded = capture_through_vnclog(
-                self,
-                TIGERVNC,
-                PROXY_PORT,
-                "--encodings",
-                encodings,
-                "capture",
-                str(Path(tmp) / "screen.png"),
-            )
+                self, TIGERVNC, PROXY_PORT,
+                "--encodings", encodings, "capture", str(Path(tmp) / "screen.png"),
+            )  # fmt: skip
         return len(recorded.s2c)
 
     def _assert_sends_less_than_raw(self, encoding: str, scene: str) -> None:

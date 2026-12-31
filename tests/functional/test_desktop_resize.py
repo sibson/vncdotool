@@ -32,21 +32,14 @@ class TestDesktopResize(FleetTestCase):
 
         result = run_vncdo(
             LIBVNCSERVER_EXAMPLE,
-            "key",
-            "down",
-            "key",
-            "down",
-            "pause",
-            "0.5",
-            "capture",
-            str(floor_png),
-            "key",
-            "up",
-            "pause",
-            "0.5",
-            "capture",
-            str(resized_png),
-        )
+            "key", "down",
+            "key", "down",
+            "pause", "0.5",
+            "capture", str(floor_png),
+            "key", "up",
+            "pause", "0.5",
+            "capture", str(resized_png),
+        )  # fmt: skip
         self.assertEqual(
             result.returncode,
             0,
