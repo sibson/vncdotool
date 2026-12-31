@@ -56,11 +56,10 @@ class CaptureHelper(TestCaseMixin):
             args += ["move", str(x), str(y), "pause", str(CURSOR_SETTLE), "capture", str(pngs[tag])]
         result = run_vncdo(self.server, *args)
         self.assertEqual(
-            result.returncode,
-            0,
+            result.returncode, 0,
             f"{self.server.name}: `vncdo {' '.join(args)}` exited "
             f"{result.returncode}, stderr:\n{result.stderr}",
-        )
+        )  # fmt: skip
 
         shots = {}
         for tag, png in pngs.items():
