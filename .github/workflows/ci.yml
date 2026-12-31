@@ -72,10 +72,10 @@ jobs:
         run: uv sync --locked
 
       - name: Run ruff check
-        run: uv run ruff check vncdotool tests
+        run: uv run ruff check vncdotool tests scripts
 
       - name: Check formatting
-        run: uv run ruff format --check vncdotool tests
+        run: uv run ruff format --check vncdotool tests scripts
 
   docs:
     name: Docs
