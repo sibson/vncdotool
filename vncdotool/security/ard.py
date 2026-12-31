@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import warnings
 from struct import unpack
-from typing import Any, Generator
+from typing import TYPE_CHECKING, Generator
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import dh
@@ -14,13 +14,16 @@ from ..const import AuthTypes
 from .base import SecurityHandler, security_result
 from .errors import SecurityError
 
+if TYPE_CHECKING:
+    from ..rfb import RFBClient
+
 CREDENTIAL_LEN = 64
 
 
 class DiffieHellmanHandler(SecurityHandler):
     SECURITY_TYPE = AuthTypes.DIFFIE_HELLMAN
 
-    def handle(self, client: Any) -> Generator[int, bytes, bool]:
+    def handle(self, client: RFBClient) -> Generator[int, bytes, bool]:
         generator, key_len = unpack("!HH", (yield 4))
         modulus = yield key_len
         server_key = yield key_len
@@ -46,7 +49,7 @@ def _credential(name: str, value: str) -> bytes:
 
 
 def _encrypt(
-    client: Any, generator: int, key_len: int, modulus: bytes, server_key: bytes
+    client: RFBClient, generator: int, key_len: int, modulus: bytes, server_key: bytes
 ) -> bytes:
     userStruct = _credential("username", client.factory.username) + _credential(
         "password", client.factory.password

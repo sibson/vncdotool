@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 from struct import unpack
-from typing import Any, ClassVar, Generator
+from typing import TYPE_CHECKING, ClassVar, Generator
 
 from twisted.python import log
 
 from ..const import AuthTypes
+
+if TYPE_CHECKING:
+    from ..rfb import RFBClient
 
 
 class SecurityHandler:
@@ -14,7 +17,7 @@ class SecurityHandler:
 
     SECURITY_TYPE: ClassVar[AuthTypes]
 
-    def handle(self, client: Any) -> Generator[int, bytes, bool]:
+    def handle(self, client: RFBClient) -> Generator[int, bytes, bool]:
         """Yield the byte counts this security type needs, each satisfied in
         full, and return whether the connection proceeds to initialisation.
         The security type is already settled: written by the client on 3.7+,
@@ -23,7 +26,7 @@ class SecurityHandler:
         raise NotImplementedError
 
 
-def security_result(client: Any) -> Generator[int, bytes, bool]:
+def security_result(client: RFBClient) -> Generator[int, bytes, bool]:
     """RFC 6143 section 7.1.3, and the reason string 3.8 adds on failure."""
     (result,) = unpack("!I", (yield 4))
     if result == 0:  # OK
