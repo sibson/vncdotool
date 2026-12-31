@@ -1,3 +1,2 @@
-[BREAKING] `VNCDoCLIFactory.status_for` is gone, replaced by
-`vncdotool.command.exit_status_for`, which takes the exception; see Upgrading
-(@sibson)
+Replace `VNCDoCLIFactory.status_for` with `vncdotool.command.exit_status_for`,
+which takes the exception (@sibson)
