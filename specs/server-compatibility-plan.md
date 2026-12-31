@@ -210,8 +210,14 @@ The setup each one needs is in its own README: `tests/servers/ultravnc/`,
 `tests/servers/tightvnc/`, `tests/servers/tigervnc-win/`,
 `tests/servers/screen-sharing/` and `tests/servers/qemu-kvm/`.
 
-macOS Screen Sharing differs from the others once connected:
+macOS Screen Sharing differs from the others:
 
+- About 2 in 100 connections log in and then get no ServerInit until another
+  client connects. The ClientInit sits unread: `screensharingd` appears to wake
+  its main loop before it registers the socket. So when a server that announced
+  003.889 stays silent for `APPLE_WAKE_SECONDS` after the login, the client opens
+  and closes a second TCP connection to it. Through a WebSocket proxy or a Unix
+  socket that connection does not reach the Mac.
 - Input sent in the ~2 s after Screen Sharing starts monitoring the screen
   for a connection is discarded inside ScreensharingAgent, with nothing on
   the wire to say when it ends (#593). Monitoring starts on the first

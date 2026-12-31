@@ -1,0 +1,2 @@
+Fix about 2 in 100 connections to macOS Screen Sharing hanging after the login
+until `--timeout`; vncdo now wakes the server after 2 seconds (@sibson)

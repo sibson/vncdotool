@@ -12,15 +12,18 @@ import warnings
 from fractions import Fraction
 
 from PIL import Image, PngImagePlugin
+from twisted.internet.address import IPv4Address, UNIXAddress
 from twisted.internet.defer import Deferred, maybeDeferred, succeed
 from twisted.internet.error import ConnectionDone
 from twisted.internet.task import Clock
+from twisted.internet.testing import MemoryReactorClock, StringTransport
 from twisted.python.failure import Failure
 
 from tests.unit.utils import handshake, make_client
 from vncdotool import decoders, keys, pixelformat, rfb
 from vncdotool.client import (
     APPLE_INPUT_WAIT_SECONDS,
+    APPLE_WAKE_SECONDS,
     AuthenticationError,
     ConnectionLostError,
     DesktopResizeError,
@@ -1603,6 +1606,57 @@ class TestScreenSharingInputWait(TestCase):
 
         self.assertEqual(self.connected, [self.client])
         self.assertEqual(self.sent(), b"")
+
+
+class TestScreenSharingWakeUp(TestCase):
+    PEER = IPv4Address("TCP", "10.0.0.5", 5901)
+
+    def setUp(self) -> None:
+        self.reactor = MemoryReactorClock()
+        self.enterContext(mock.patch("vncdotool.client.reactor", self.reactor))
+
+    def logIn(self, version: bytes = b"003.889", peer: object = PEER) -> VNCDoToolClient:
+        client = VNCDoToolFactory().buildProtocol(None)
+        client.makeConnection(StringTransport(peerAddress=peer))
+        client.dataReceived(b"RFB " + version + b"\n" + b"\x01\x01" + bytes(4))
+        assert client.transport.value().endswith(b"\x01\x01")
+        return client
+
+    def test_a_silent_server_is_sent_a_second_connection_that_closes(self) -> None:
+        self.logIn()
+
+        self.reactor.advance(APPLE_WAKE_SECONDS)
+
+        ((host, port, factory, _, _),) = self.reactor.tcpClients
+        assert (host, port) == ("10.0.0.5", 5901)
+        second = StringTransport()
+        factory.buildProtocol(None).makeConnection(second)
+        assert second.disconnecting
+
+    def test_a_server_that_answers_is_left_alone(self) -> None:
+        client = self.logIn()
+        client.dataReceived(TestVNCDoToolClient.MSG_INIT)
+
+        self.reactor.advance(APPLE_WAKE_SECONDS)
+
+        assert not self.reactor.tcpClients
+
+    def test_a_lost_connection_ends_the_wait(self) -> None:
+        client = self.logIn()
+        client.factory.deferred.addErrback(lambda _: None)
+        client.connectionLost(Failure(ConnectionDone()))
+
+        assert not self.reactor.getDelayedCalls()
+
+    def test_other_servers_are_left_alone(self) -> None:
+        self.logIn(version=b"003.008")
+
+        assert not self.reactor.getDelayedCalls()
+
+    def test_a_unix_socket_is_left_alone(self) -> None:
+        self.logIn(peer=UNIXAddress(b"/tmp/vnc"))
+
+        assert not self.reactor.getDelayedCalls()
 
 
 class ClockedClient(TestCase):

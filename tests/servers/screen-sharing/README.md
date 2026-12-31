@@ -80,15 +80,15 @@ server mid-run and fails, rather than the machine staying open.
 
 An open RFB port is not readiness here, and neither is a per-request
 timeout. Screen Sharing is socket-activated, so the first connection is
-what starts the server -- and that connection sometimes never finishes its
-handshake, while the very next one succeeds in seconds. A test that opened
-the first connection failed with a timeout after two minutes, and the
-screenshot step immediately afterwards captured fine.
+what starts the server, and it can be slow to answer.
 
 So the setup waits for the port, and CI then runs
 `tests/functional/wait_for_servers.py os`, which retries whole connections
-until one completes an RFB round trip. Only then do the tests run, and a
-timeout inside a test means something real.
+until one completes an RFB round trip. Only then do the tests run.
+
+Any connection, not only the first, can stall between the login and
+ServerInit. The client wakes the server when that happens; see
+`specs/server-compatibility-plan.md`.
 
 ## What it proves, and what it doesn't
 

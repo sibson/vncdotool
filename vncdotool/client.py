@@ -19,10 +19,11 @@ from typing import IO, Any, Callable, Generator, Iterable, NoReturn, Sequence, T
 
 from PIL import Image, PngImagePlugin
 from twisted.internet import reactor
+from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.defer import CancelledError, Deferred, inlineCallbacks, succeed
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
 from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport, ITransport
-from twisted.internet.protocol import connectionDone
+from twisted.internet.protocol import ClientFactory, Protocol, connectionDone
 from twisted.python.failure import Failure
 from zope.interface import implementer
 
@@ -56,6 +57,7 @@ DRAG_STEP_PAUSE = 0.02
 
 APPLE_SCREEN_SHARING_VERSION = (3, 889)
 APPLE_INPUT_WAIT_SECONDS = 3.0
+APPLE_WAKE_SECONDS = 2.0
 
 
 class VNCDoException(Exception):
@@ -269,6 +271,13 @@ class _ClosedTransport:
         return getattr(self._transport, name)
 
 
+class _WakeUp(Protocol):
+    transport: ITransport
+
+    def connectionMade(self) -> None:
+        self.transport.loseConnection()
+
+
 class VNCDoToolClient(rfb.RFBClient):
     factory: VNCDoToolFactory
 
@@ -315,6 +324,32 @@ class VNCDoToolClient(rfb.RFBClient):
 
         if isinstance(self.transport, ITCPTransport):
             self.transport.setTcpNoDelay(True)
+
+    def _doClientInitialization(self) -> None:
+        super()._doClientInitialization()
+        peer = self.transport.getPeer()
+        if self._version_server != APPLE_SCREEN_SHARING_VERSION or not isinstance(
+            peer, (IPv4Address, IPv6Address)
+        ):
+            return
+        wake = reactor.callLater(APPLE_WAKE_SECONDS, self._wakeScreenSharing, peer)
+
+        def answered(result: T) -> T:
+            if wake.active():
+                wake.cancel()
+            return result
+
+        self.handshake.addBoth(answered)
+
+    def _wakeScreenSharing(self, peer: IPv4Address | IPv6Address) -> None:
+        log.info(
+            "macOS Screen Sharing has not answered for %gs since the login; "
+            "opening a second connection to wake it",
+            APPLE_WAKE_SECONDS,
+        )
+        factory: ClientFactory[_WakeUp] = ClientFactory()
+        factory.protocol = _WakeUp
+        reactor.connectTCP(peer.host, peer.port, factory)
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
