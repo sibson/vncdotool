@@ -9,7 +9,7 @@ endif
 help:
 	@echo "test:		run unit tests"
 	@echo "functional-test:	run functional tests"
-	@echo "typecheck:	run mypy over vncdotool and tests"
+	@echo "typecheck:	run mypy over vncdotool, tests and scripts"
 	@echo "servers-up:	start the docker VNC test servers"
 	@echo "servers-down:	stop the docker VNC test servers"
 	@echo "test-servers:	smoke test the docker VNC test server fleet"
@@ -80,7 +80,7 @@ functional-test:
 
 .PHONY: typecheck
 typecheck:
-	uv run mypy vncdotool tests
+	uv run mypy vncdotool tests scripts
 
 .PHONY: prose-lint
 prose-lint:

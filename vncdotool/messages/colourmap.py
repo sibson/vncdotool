@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from struct import unpack, unpack_from
-from typing import Generator, List, Tuple, cast
+from typing import Generator
 
 from ..const import MsgS2C
 from .base import MessageClient, MessageHandler
@@ -18,4 +18,4 @@ class SetColourMapEntriesHandler(MessageHandler):
         client.requirePayload(payload_len)
         block = yield payload_len
         colors = [unpack_from("!HHH", block, offset) for offset in range(0, len(block), 6)]
-        client.set_color_map(first_color, cast(List[Tuple[int, int, int]], colors))
+        client.set_color_map(first_color, colors)

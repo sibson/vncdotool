@@ -80,8 +80,8 @@ without asking:
 rendered page a section at a time.
 
 Ruff lints and formats, configured in `pyproject.toml`. CI runs
-`uv run ruff check vncdotool tests` and
-`uv run ruff format --check vncdotool tests`, so run both before pushing.
+`uv run ruff check vncdotool tests scripts` and
+`uv run ruff format --check vncdotool tests scripts`, so run both before pushing.
 Where ruff would put a command word list or a data table one item per line,
 end the statement with `# fmt: skip`; let other splits stand. No isort.
 

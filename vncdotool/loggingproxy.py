@@ -105,10 +105,10 @@ class RFBServer(Protocol):
                 log.debug(f"Client announces {Encoding.lookup(encoding)}")
             self.handle_setEncodings(encodings)
         elif ptype == MsgC2S.FRAMEBUFFER_UPDATE_REQUEST:
-            inc, x, y, w, h = unpack("!BHHHH", block)
+            inc, x, y, w, h = unpack("!?HHHH", block)
             self.handle_framebufferUpdate(x, y, w, h, inc)
         elif ptype == MsgC2S.KEY_EVENT:
-            down, key = unpack("!BxxI", block)
+            down, key = unpack("!?xxI", block)
             self.handle_keyEvent(key, down)
         elif ptype == MsgC2S.POINTER_EVENT:
             buttonmask, x, y = unpack("!BHH", block)
@@ -122,7 +122,7 @@ class RFBServer(Protocol):
             ptype == MsgC2S.QEMU_CLIENT_MESSAGE and block[0] == QemuClientMessage.EXTENDED_KEY_EVENT
         ):
             down_flag, keysym, keycode = unpack("!xHII", block)
-            self.handle_keyEventExtended(keysym, down_flag, keycode)
+            self.handle_keyEventExtended(keysym, bool(down_flag), keycode)
         return True
 
     def handle_setPixelFormat(self, pixel_format: PixelFormat) -> None:

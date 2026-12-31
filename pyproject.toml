@@ -100,7 +100,7 @@ select = ["E", "F", "W"]
 max-line-length = 127
 
 [tool.mypy]
-plugins = ["mypy_zope:plugin"]
+plugins = ["scripts/mypy_struct.py", "mypy_zope:plugin"]
 
 [[tool.mypy.overrides]]
 module = ["tests.*"]

@@ -20,7 +20,7 @@ HANDLERS: Dict[MsgS2C, Type[MessageHandler]] = {
 }
 
 
-def for_connection() -> Dict[MsgS2C, MessageHandler]:
+def for_connection() -> Dict[int, MessageHandler]:
     return {message: cls() for message, cls in HANDLERS.items()}
 
 
