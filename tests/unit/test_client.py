@@ -23,7 +23,6 @@ from twisted.python.failure import Failure
 from tests.unit.utils import handshake, make_client
 from vncdotool import decoders, keys, pixelformat, rfb, screensharing
 from vncdotool.client import (
-    APPLE_INPUT_WAIT_SECONDS,
     AuthenticationError,
     ConnectionLostError,
     DesktopResizeError,
@@ -1565,7 +1564,7 @@ class TestScreenSharingInputWait(TestCase):
         self.connected: list = []
         self.client.factory.deferred.addCallback(self.connected.append)
         self.client.setEncodings = mock.Mock()
-        self.wait = APPLE_INPUT_WAIT_SECONDS
+        self.wait = screensharing.INPUT_WAIT_SECONDS
 
     def connect(self, handshake: bytes) -> None:
         self.client._packet = bytearray(handshake)

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 VERSION = (3, 889)
+INPUT_WAIT_SECONDS = 3.0
 WAKE_SECONDS = 2.0
 
 
@@ -39,3 +40,12 @@ def _wake(client: VNCDoToolClient) -> None:
         lambda protocol: protocol.transport.loseConnection(),
         lambda reason: log.debug("wake-up connection failed: %s", reason.getErrorMessage()),
     )
+
+
+def wait_for_input(client: VNCDoToolClient) -> VNCDoToolClient | Deferred[VNCDoToolClient]:
+    if client._version_server != VERSION or client.factory.apple_input_wait <= 0:
+        return client
+    wait = client.factory.apple_input_wait
+    log.info("macOS Screen Sharing drops input as it starts sending the screen; waiting %gs", wait)
+    client.framebufferUpdateRequest(incremental=False)
+    return client.pause(wait)

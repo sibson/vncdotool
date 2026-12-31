@@ -32,14 +32,13 @@ from twisted.internet.interfaces import IConnector, IListeningPort
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
-from . import decoders, pixelformat, websocket
+from . import decoders, pixelformat, screensharing, websocket
 from .capture import check_capture_target
 from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
 from .address import format_address, parse_server, split_vnc_url
 from .client import (
     DIALECTS,
-    APPLE_INPUT_WAIT_SECONDS,
     SCROLL_BUTTONS,
     AuthenticationError,
     ConnectionLostError,
@@ -1057,7 +1056,7 @@ def vncdo(argv: list[str] | None = None) -> None:
         "--quirk-apple-input-wait",
         type=float,
         metavar="SECONDS",
-        default=APPLE_INPUT_WAIT_SECONDS,
+        default=screensharing.INPUT_WAIT_SECONDS,
         help="against macOS Screen Sharing, wait SECONDS after connecting before "
         "running any command, since it drops input while it starts sending the "
         "screen; 0 runs at once [%(default)ss]",
