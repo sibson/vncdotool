@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from unittest import TestSuite
 
-from PIL import Image
+from PIL import Image, ImageOps, PngImagePlugin
 
 from tests import TestCaseMixin
 from vncdotool.command import ExitStatus
@@ -147,6 +147,35 @@ class TestJSON(FleetTestCase):
         self.assertEqual(report["exit_status"], ExitStatus.TIMEOUT)
         self.assertEqual(report["error"]["kind"], "TIMEOUT")
         self.assertEqual(report["error"]["command"], f"expect {target} 0")
+        self.assertEqual(report["captures"], [])
+
+    def test_a_failed_rexpect_saves_an_image_that_matches_the_screen_it_saw(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            options = ("--json", "--timeout", "2", "-C", tmp)
+            captured = run_vncdo(
+                TIGERVNC, "move", "0", "0", "rcapture", "ref.png", "20", "30", "40", "24",
+                options=("--downscale", "160x160", "-C", tmp),
+            )  # fmt: skip
+            self.assertEqual(captured.returncode, 0, captured.stderr)
+            with Image.open(Path(tmp, "ref.png")) as image:
+                pnginfo = PngImagePlugin.PngInfo()
+                pnginfo.add_text("comment", image.info["comment"])
+                ImageOps.invert(image.convert("RGB")).save(Path(tmp, "ref.png"), pnginfo=pnginfo)
+
+            failed = run_vncdo(
+                TIGERVNC, "move", "0", "0", "rexpect", "ref.png", "20", "30", options=options
+            )
+            report = json.loads(failed.stdout)
+            matched = run_vncdo(
+                TIGERVNC, "move", "0", "0", "rexpect", "ref-actual.png", "20", "30",
+                options=options,
+            )  # fmt: skip
+
+        self.assertEqual(report["error"]["kind"], "TIMEOUT")
+        self.assertEqual(
+            report["captures"], [{"path": "ref-actual.png", "width": 40, "height": 24}]
+        )
+        self.assertEqual(matched.returncode, 0, matched.stderr)
 
     def test_a_successful_run_reports_desktop_pointer_and_captures(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

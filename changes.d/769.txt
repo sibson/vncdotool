@@ -1,0 +1,3 @@
+With `vncdo -C DIR`, an `expect` or `rexpect` that times out saves the last screen it
+compared as `DIR/NAME-actual.png`, ready to compare with the reference, and `--json`
+lists it in `captures` (@sibson, #769)

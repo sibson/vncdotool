@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import NoReturn, cast
 from types import TracebackType
 
+from PIL import Image
 from twisted.internet import protocol, reactor
 from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.defer import Deferred
@@ -44,6 +45,7 @@ from .client import (
     ConnectionLostError,
     ProtocolError,
     TClient,
+    TFile,
     VNCDoToolClient,
     VNCDoToolFactory,
     apply_dialect,
@@ -130,6 +132,7 @@ class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
     recorder: Recorder | None = None
+    save_unmatched = False
 
     def __init__(self) -> None:
         super().__init__()
@@ -168,6 +171,18 @@ class VNCDoCLIFactory(VNCDoToolFactory):
             None if self.server is None else connect_failure_message(self.server, reason.value)
         )
         self.error(reason, ExitStatus.CONNECTION_FAILED, message)
+
+    def expectCancelled(
+        self, client: VNCDoToolClient, reference: TFile, actual: Image.Image
+    ) -> None:
+        if not self.save_unmatched:
+            return
+        path = f"{Path(str(reference)).stem}-actual.png"
+        try:
+            client.saveImage(actual, path)
+            self.report.captured(client, path)
+        except OSError as exc:
+            log.warning("cannot save %s: %s", path, exc)
 
     def error(
         self,
@@ -588,6 +603,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             os.chdir(options.workdir)
         except OSError as exc:
             usage_exit(options.report, f"--workdir {options.workdir}: {exc.strerror}")
+        factory.save_unmatched = True
     factory.downscale = options.downscale
     factory.report = options.report
     factory.server = options.server
@@ -1106,7 +1122,8 @@ def vncdo(argv: list[str] | None = None) -> None:
         "--workdir",
         metavar="DIR",
         help="run from DIR, which must exist: relative script, capture and expect "
-        "paths are read and written there [current directory]",
+        "paths are read and written there, and an expect or rexpect that times out "
+        "saves the screen it saw as NAME-actual.png [current directory]",
     )
     parser.add_argument(
         "--video",

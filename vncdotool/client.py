@@ -19,7 +19,7 @@ from typing import IO, Any, Callable, Generator, Iterable, NoReturn, Sequence, T
 
 from PIL import Image, PngImagePlugin
 from twisted.internet import reactor
-from twisted.internet.defer import Deferred, inlineCallbacks, succeed
+from twisted.internet.defer import CancelledError, Deferred, inlineCallbacks, succeed
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
 from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport, ITransport
 from twisted.internet.protocol import connectionDone
@@ -596,17 +596,17 @@ class VNCDoToolClient(rfb.RFBClient):
         format: str | None = None,
     ) -> TClient:
         log.debug("captureSave %s", fp)
-        scale_factor = self.scale_factor
-        image = self._renderDownscaled(region, scale_factor)
-        comment = pnginfo = None
-        if scale_factor != 1:
-            comment = f"{SCALE_FACTOR_STAMP}{scale_factor}"
+        self.saveImage(self._renderDownscaled(region, self.scale_factor), fp, format)
+        return self
+
+    def saveImage(self, image: Image.Image, fp: TFile, format: str | None = None) -> None:
+        comment = image.info.get("comment")
+        pnginfo = None
+        if comment is not None:
             pnginfo = PngImagePlugin.PngInfo()
             pnginfo.add_text("comment", comment)
         image.save(fp, format=format, pnginfo=pnginfo, comment=comment)
         self.captured_size = image.size
-
-        return self
 
     def _renderDownscaled(
         self, region: tuple[int, int, int, int] | None, scale_factor: Fraction
@@ -631,7 +631,9 @@ class VNCDoToolClient(rfb.RFBClient):
             float((x + w) * scale_factor - box[0]),
             float((y + h) * scale_factor - box[1]),
         )
-        return image.resize((w, h), Image.Resampling.BOX, box=edges)
+        image = image.resize((w, h), Image.Resampling.BOX, box=edges)
+        image.info["comment"] = f"{SCALE_FACTOR_STAMP}{scale_factor}"
+        return image
 
     def _referenceScaleFactor(self, image: Image.Image) -> Fraction:
         comment = image.info.get("comment", "")
@@ -769,7 +771,7 @@ class VNCDoToolClient(rfb.RFBClient):
         self._requireOnScreen(self._nativeBox(region, scale_factor))
         matched: Deferred[VNCDoToolClient] = Deferred(self._cancelRefresh)
         compared: Deferred[VNCDoToolClient] = succeed(None).addCallback(
-            self._expectCompare, region, self._fuzz(fuzz), self._blur(blur), scale_factor
+            self._expectCompare, region, self._fuzz(fuzz), self._blur(blur), scale_factor, filename
         )
         compared.chainDeferred(matched)
         return matched
@@ -804,18 +806,23 @@ class VNCDoToolClient(rfb.RFBClient):
         fuzz: int,
         blur: int,
         scale_factor: Fraction = Fraction(1),
+        reference: TFile = "",
     ) -> Deferred[VNCDoToolClient] | VNCDoToolClient:
-        incremental = False
         if self.screen:
-            incremental = True
-            if imagematch.matches(
-                self._renderDownscaled(region, scale_factor), self.expected_image, fuzz, blur
-            ):
+            actual = self._renderDownscaled(region, scale_factor)
+            if imagematch.matches(actual, self.expected_image, fuzz, blur):
                 return self
-
-        d = self.refreshScreen(incremental)
-        d.addCallback(self._expectCompare, region, fuzz, blur, scale_factor)
+            d = self.refreshScreen(incremental=True)
+            d.addErrback(self._expectFailed, reference, actual)
+        else:
+            d = self.refreshScreen(incremental=False)
+        d.addCallback(self._expectCompare, region, fuzz, blur, scale_factor, reference)
         return d
+
+    def _expectFailed(self, reason: Failure, reference: TFile, actual: Image.Image) -> Failure:
+        if reason.check(CancelledError):
+            self.factory.expectCancelled(self, reference, actual)
+        return reason
 
     @property
     def pointer(self) -> tuple[int, int]:
@@ -1255,6 +1262,11 @@ class VNCDoToolFactory(rfb.RFBFactory):
 
     def clientConnectionMade(self, protocol: VNCDoToolClient) -> None:
         self.deferred.callback(protocol)
+
+    def expectCancelled(
+        self, client: VNCDoToolClient, reference: TFile, actual: Image.Image
+    ) -> None:
+        pass
 
 
 class KasmVNCFactory(VNCDoToolFactory):

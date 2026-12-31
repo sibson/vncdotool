@@ -391,7 +391,8 @@ script needs no pruning.
   references stay scaled.
 - `-C DIR` (`--workdir`) runs `vncdo` from an existing DIR, so a script
   and the references it names bare (`expect ok.png`) are read there:
-  `vncdo -C outputs test.vdo`.
+  `vncdo -C outputs test.vdo`, and a timed-out `expect` saves the screen it
+  saw there (`docs/vncdo.md`).
 - Agent think-time is not a `pause`: the agent appends a `stable` after an
   action whose effect a later line depends on.
 - Over MCP the server writes the lines (`docs/mcp.md`, Leaving a Script

@@ -419,6 +419,14 @@ relative paths of `capture`, `rcapture`, `expect` and `rexpect` are read
 and written there, so `vncdo -C outputs test.vdo` replays a script whose
 lines name references bare. A DIR that does not exist exits 2.
 
+With `-C`, an `expect` or `rexpect` that times out saves the last screen it
+compared: `expect dialog.png` leaves `dialog-actual.png` in DIR, whatever
+directory the reference is in, over any file of that name. It has the
+reference's size and scale factor, and for `rexpect` its region, so the two
+images compare pixel for pixel. Nothing is saved if the server sent no
+screen, or without `-C`; `-C .` asks for it in the current directory.
+[`--json`](#-json) lists the file in `captures`.
+
 The MCP server takes `-C` too, with a different meaning: there it is the
 directory a `screenshot` or a `video` may save into ([`vncdo-mcp`](mcp.md#leaving-a-script-behind)).
 
