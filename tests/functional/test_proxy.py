@@ -143,7 +143,13 @@ class TestVNCLOGCapture(FleetTestCase):
             f"c2s.bin did not start with the client's version reply: {c2s[:16]!r}",
         )
 
-        for key in ("server", "vncdotool_version", "capture_timestamp", "protocol_version", "security_types"):  # fmt: skip
+        for key in (
+            "server",
+            "vncdotool_version",
+            "capture_timestamp",
+            "protocol_version",
+            "security_types",
+        ):
             self.assertIn(key, meta)
 
         # Recorded off the decoded stream, so this is what the server chose,

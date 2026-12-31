@@ -7,6 +7,7 @@ from unittest import mock
 from vncdotool.const import Encoding, HextileEncoding
 
 from tests.unit.utils import (
+    GRID_4X4,
     _pixel,
     assert_pixels,
     framebuffer_update,
@@ -44,23 +45,16 @@ class TestHextile(unittest.TestCase):
     def setUp(self) -> None:
         self.client = make_client()
 
-    GRID_4X4 = [
-        (10, 20, 30), (40, 50, 60), (70, 80, 90), (100, 110, 120),
-        (130, 140, 150), (160, 170, 180), (190, 200, 210), (220, 230, 240),
-        (5, 15, 25), (35, 45, 55), (65, 75, 85), (95, 105, 115),
-        (125, 135, 145), (155, 165, 175), (185, 195, 205), (215, 225, 235),
-    ]  # fmt: skip
-
     def test_hextile_raw_tile_is_pixels_in_row_order(self) -> None:
         width = height = 4
         handshake(self.client, width, height)
 
-        raw_body = b"".join(_pixel(*p) for p in self.GRID_4X4)
+        raw_body = b"".join(_pixel(*p) for p in GRID_4X4)
         tile = hextile_tile(HextileEncoding.RAW, raw=raw_body)
         self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, [tile])]))
 
         self.assertIsNotNone(self.client.screen)
-        assert_pixels(self, self.client.screen, self.GRID_4X4)
+        assert_pixels(self, self.client.screen, GRID_4X4)
 
     def test_hextile_background_only_tile_fills_the_tile(self) -> None:
         width = height = 4

@@ -112,7 +112,12 @@ class TestMatches(unittest.TestCase):
         """`matches` may answer from an RGB bound without scoring; where it
         does, it has to give the same answer scoring would."""
         base = solid((30, 30, 30))
-        for other in (base.copy(), solid((31, 30, 30)), solid((30, 30, 45)), patched(base, (255, 0, 0))):  # fmt: skip
+        for other in (
+            base.copy(),
+            solid((31, 30, 30)),
+            solid((30, 30, 45)),
+            patched(base, (255, 0, 0)),
+        ):
             for fuzz in (0, 1, 4, 16, 64, 255):
                 with self.subTest(fuzz=fuzz, colour=other.getpixel((0, 0))):
                     self.assertEqual(

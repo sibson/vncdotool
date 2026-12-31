@@ -22,8 +22,14 @@ from PIL import Image, ImageFile
 from vncdotool.const import Encoding
 from vncdotool.decoders import DecodeError
 from vncdotool.decoders.tight import (
-    FILL, FILTER_COPY, FILTER_GRADIENT, FILTER_PALETTE, JPEG, MIN_TO_COMPRESS, TightDecoder,
-)  # fmt: skip
+    FILL,
+    FILTER_COPY,
+    FILTER_GRADIENT,
+    FILTER_PALETTE,
+    JPEG,
+    MIN_TO_COMPRESS,
+    TightDecoder,
+)
 from vncdotool.pixelformat import PIXEL_FORMATS, TPIXEL_FORMAT, PixelFormat, tpixel_bytes
 
 PIXEL_FORMAT = PIXEL_FORMATS["bgrx8888"]
@@ -379,10 +385,15 @@ def jpeg_rect(payload: bytes, reset: int = 0) -> bytes:
 
 def gradient_image(width: int, height: int) -> Image.Image:
     return Image.frombytes(
-        "RGB", (width, height),
-        bytes(v for y in range(height) for x in range(width)
-              for v in (x * 8 % 256, y * 8 % 256, (x + y) * 4 % 256)),
-    )  # fmt: skip
+        "RGB",
+        (width, height),
+        bytes(
+            v
+            for y in range(height)
+            for x in range(width)
+            for v in (x * 8 % 256, y * 8 % 256, (x + y) * 4 % 256)
+        ),
+    )
 
 
 def offering_jpeg(decoder: Optional[TightDecoder] = None) -> TightDecoder:
@@ -467,9 +478,17 @@ class TestJpeg(unittest.TestCase):
 
         decode_rect(jpeg_rect(self.payload, reset=0x04), self.WIDTH, self.HEIGHT, decoder)
         again, _ = decode(
-            basic(payload, stream=2, filter_id=FILTER_PALETTE, palette=palette,
-                  compressor=zlib.compressobj()),
-            12, 1, decoder)  # fmt: skip
+            basic(
+                payload,
+                stream=2,
+                filter_id=FILTER_PALETTE,
+                palette=palette,
+                compressor=zlib.compressobj(),
+            ),
+            12,
+            1,
+            decoder,
+        )
 
         self.assertEqual(again, expected)
 

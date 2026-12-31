@@ -227,8 +227,13 @@ class TestVNCEVSink(FleetTestCase):
 
     def test_typesecret_seen_by_vncev_and_not_logged(self) -> None:
         offset = len(_compose_logs("vncev"))
-        result = run_vncdo(VNCEV, "typesecret", "CI_LOGIN", options=("-vv",),
-                           env={"VNCDOTOOL_SECRET_CI_LOGIN": "aZ-"})  # fmt: skip
+        result = run_vncdo(
+            VNCEV,
+            "typesecret",
+            "CI_LOGIN",
+            options=("-vv",),
+            env={"VNCDOTOOL_SECRET_CI_LOGIN": "aZ-"},
+        )
         self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
 
         events = [rf"{edge}:.*\({k}\)" for k in ("0x61", "0x5a", "0x2d") for edge in ("down", "up")]

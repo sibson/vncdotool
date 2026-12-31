@@ -747,9 +747,14 @@ def run_vncdo(
     try:
         # stdin closed so an unexpected getpass() prompt fails instead of blocking.
         return subprocess.run(
-            argv, capture_output=True, text=True, timeout=budget,
-            stdin=subprocess.DEVNULL, env=child_env, cwd=cwd,
-        )  # fmt: skip
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=budget,
+            stdin=subprocess.DEVNULL,
+            env=child_env,
+            cwd=cwd,
+        )
     except subprocess.TimeoutExpired as exc:
         raise AssertionError(
             f"{server.name}: `{' '.join(argv)}` did not finish within {budget}s"

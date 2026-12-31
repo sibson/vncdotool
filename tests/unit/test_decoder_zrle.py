@@ -10,6 +10,7 @@ from vncdotool import rfb
 from vncdotool.const import Encoding
 
 from tests.unit.utils import (
+    GRID_4X4,
     assert_pixels,
     framebuffer_update,
     handshake,
@@ -82,21 +83,14 @@ class TestZRLE(unittest.TestCase):
     def setUp(self) -> None:
         self.client = make_client()
 
-    GRID_4X4 = [
-        (10, 20, 30), (40, 50, 60), (70, 80, 90), (100, 110, 120),
-        (130, 140, 150), (160, 170, 180), (190, 200, 210), (220, 230, 240),
-        (5, 15, 25), (35, 45, 55), (65, 75, 85), (95, 105, 115),
-        (125, 135, 145), (155, 165, 175), (185, 195, 205), (215, 225, 235),
-    ]  # fmt: skip
-
     def test_zrle_raw_tile_is_pixels_in_row_order(self) -> None:
         width = height = 4
         handshake(self.client, width, height)
 
-        raw_body = pack("!B", 0) + b"".join(_cpixel(*p) for p in self.GRID_4X4)
+        raw_body = pack("!B", 0) + b"".join(_cpixel(*p) for p in GRID_4X4)
         self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, raw_body)]))
 
-        assert_pixels(self, self.client.screen, self.GRID_4X4)
+        assert_pixels(self, self.client.screen, GRID_4X4)
 
     def test_zrle_leftover_bytes_after_a_tile_is_a_protocol_error(self) -> None:
         """A server actually sending wider PIXELs than cpixel_bytes assumed

@@ -111,9 +111,13 @@ class TestMultiYieldDecoders(TestCase):
             def decodePixels(self, target, pixel_format):
                 seen.append((yield 2))
                 seen.append((yield 3))
-                # fmt: off
-                target.blit(0, 0, target.width, target.height, b"\x01" * (target.width * target.height * target.bypp))
-                # fmt: on
+                target.blit(
+                    0,
+                    0,
+                    target.width,
+                    target.height,
+                    b"\x01" * (target.width * target.height * target.bypp),
+                )
 
         pump(client, TwoStep(), 0, 0, 1, 1)
         client.dataReceived(b"ab")
