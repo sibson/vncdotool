@@ -1130,10 +1130,12 @@ class VNCDoToolClient(rfb.RFBClient):
 class KasmVNCDialect(rfb.RFBClient):
     def __init__(self) -> None:
         super().__init__()
-        # KasmVNC sends every client, unasked, 253 when a user joins and 254 when
-        # one leaves. MsgS2C names those numbers after rfbproto's gii and VMware.
+        # KasmVNC sends these unasked to the other authenticated clients. Each is a
+        # U32 length, then that many bytes of username.
         handler = KasmVNCUserHandler()
+        # 253, a user joined. rfbproto gives the number to gii.
         self._messages[MsgS2C.GII_SERVER_MESSAGE] = handler
+        # 254, a user left. rfbproto gives the number to VMware.
         self._messages[MsgS2C.VMWARE_254] = handler
 
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
