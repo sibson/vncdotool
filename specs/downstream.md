@@ -187,11 +187,11 @@ command from variables are undercounted.
 | Change | Release | Reaches |
 |---|---|---|
 | `expectScreen` and `expectRegion` take `fuzz=`, and `maxrms=` raises `TypeError` | 2.0.0 | attackmate, weblogin-mac-sso-extension and Python-ESXi-Utilities pass `maxrms=` |
-| `mouseDrag`'s `step` counts moves instead of pixels | unreleased | getedgehq/skills passes `step=20` and guibot `step=30`; both still drag, in that many moves |
-| `vncdo -i` is removed and exits 2 | unreleased | one repository found passing it |
-| Key, mouse and `paste` methods return a Deferred instead of the client | unreleased | none found: no file of 182 chains a call on the result |
-| `api.connect()` clients pass on only declared names | unreleased | antoinefink/meguri, Pranjal2041/sandweave and hailinzeng/vnc-typer call commands of their own client class, and so does univention/vnc-automate, which univention-corporate-server's tests use; trycua/cua and Milix-M/ai-desktop-agent override the proxy's `__getattr__` |
-| Type checkers read the package's annotations | unreleased | mypy finds errors it could not see before in files of eight projects: the removed `maxrms=`, commands of their own client class, and values that may be `None`. hailinzeng/vnc-typer and Milix-M/ai-desktop-agent use `transport`, which mypy accepts only with mypy-zope. pyright and `mypy --strict` reject the 11 projects' `from vncdotool.client import KEYMAP`, which still runs |
+| `mouseDrag`'s `step` counts moves instead of pixels | 2.1.0 | getedgehq/skills passes `step=20` and guibot `step=30`; both still drag, in that many moves |
+| `vncdo -i` is removed and exits 2 | 2.1.0 | one repository found passing it |
+| Key, mouse and `paste` methods return a Deferred instead of the client | 2.1.0 | none found: no file of 182 chains a call on the result |
+| `api.connect()` clients pass on only declared names | 2.1.0 | antoinefink/meguri, Pranjal2041/sandweave and hailinzeng/vnc-typer call commands of their own client class, and so does univention/vnc-automate, which univention-corporate-server's tests use; trycua/cua and Milix-M/ai-desktop-agent override the proxy's `__getattr__` |
+| Type checkers read the package's annotations | 2.1.0 | mypy finds errors it could not see before in files of eight projects: the removed `maxrms=`, commands of their own client class, and values that may be `None`. hailinzeng/vnc-typer and Milix-M/ai-desktop-agent use `transport`, which mypy accepts only with mypy-zope. pyright and `mypy --strict` reject the 11 projects' `from vncdotool.client import KEYMAP`, which still runs |
 
 ## Repeating the survey
 
