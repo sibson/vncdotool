@@ -103,7 +103,7 @@ kasmvnc` against TigerVNC loses the connection.
 | `--dialect` | for | what changes |
 |---|---|---|
 | `standard` (default) | every other server | nothing |
-| `kasmvnc` | KasmVNC | pointer events in KasmVNC's own format; its messages about other users joining and leaving are read and ignored |
+| `kasmvnc` | KasmVNC | pointer events and user join and leave messages in KasmVNC's own format |
 | `vmware` | VMware consoles | handles a quirk in how VMware sends screen updates |
 
 KasmVNC stops answering after the first standard pointer event, so a

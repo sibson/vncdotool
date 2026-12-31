@@ -83,15 +83,12 @@ against it once. Not tracked by CI, so it ages. Nothing listed yet.
 **Broken** — we tried it and it does not work:
 [KasmVNC](https://kasmweb.com/kasmvnc). Connecting, key input and capture
 work; any pointer event stops the server answering, and it drops the
-connection twenty seconds later. Another client joining or leaving a shared
-session, a browser included, ends a running `vncdo` with exit status 20.
-KasmVNC states that it has left the RFB
-specification and does not support VNC client applications, so expect no
-fix. `vncdo --dialect kasmvnc` keeps the session alive through both: it
-reads past the join and leave messages, and sends the eleven-byte pointer
-event its server reads instead of RFB's six, which moves the pointer; a
-button press reaches the X server, but has not been seen to reach an
-application.
+connection twenty seconds later. Another client, a browser included, joining
+or leaving the same desktop also ends the session. KasmVNC states that it has
+left the RFB specification and does not support VNC client applications, so
+expect no fix. `vncdo --dialect kasmvnc` keeps the session alive through both,
+and moves the pointer; a button press reaches the X server, but has not been
+seen to reach an application.
 
 **TBD** — no data gathered: RealVNC, TurboVNC, PiKVM, and everything
 else. It should work; we make no claim. A report either way is welcome, and is

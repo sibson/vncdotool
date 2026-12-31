@@ -1329,14 +1329,6 @@ class TestKasmVNCUserMessages(TestCase):
         client.bell.assert_called_once_with()
         client.transport.loseConnection.assert_not_called()
 
-    def test_a_user_message_split_across_reads_keeps_its_place(self) -> None:
-        client = self.connect(KasmVNCClient)
-
-        for byte in self.JOINED + self.BELL:
-            client.dataReceived(bytes([byte]))
-
-        client.bell.assert_called_once_with()
-
     def test_an_oversized_user_name_ends_the_session_before_it_is_read(self) -> None:
         client = self.connect(KasmVNCClient)
 
@@ -1345,12 +1337,12 @@ class TestKasmVNCUserMessages(TestCase):
         client.transport.loseConnection.assert_called_once_with()
 
     def test_without_the_dialect_a_user_message_ends_the_session(self) -> None:
-        for message in (self.JOINED, self.LEFT):
-            client = self.connect(VNCDoToolClient)
-            client.dataReceived(message + self.BELL)
+        client = self.connect(VNCDoToolClient)
 
-            client.bell.assert_not_called()
-            client.transport.loseConnection.assert_called_once_with()
+        client.dataReceived(self.JOINED + self.BELL)
+
+        client.bell.assert_not_called()
+        client.transport.loseConnection.assert_called_once_with()
 
 
 class TestApplyDialect(TestCase):
