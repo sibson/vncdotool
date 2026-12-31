@@ -315,7 +315,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def _doClientInitialization(self) -> None:
         super()._doClientInitialization()
-        screensharing.wake_if_stalled(self)
+        screensharing.wake_if_stalled(self, self.handshake)
 
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
@@ -1221,7 +1221,9 @@ class VNCDoToolFactory(rfb.RFBFactory):
 
     def __init__(self) -> None:
         self.deferred: Deferred[VNCDoToolClient] = Deferred()
-        self.deferred.addCallback(screensharing.wait_for_input)
+        self.deferred.addCallback(
+            lambda client: screensharing.wait_for_input(client, self.apple_input_wait)
+        )
         self.disconnected: Deferred[None] = Deferred()
 
     def buildProtocol(self, addr: IAddress | None) -> VNCDoToolClient:  # type: ignore[override]

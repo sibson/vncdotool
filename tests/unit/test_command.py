@@ -2114,8 +2114,8 @@ class TestScreenSharingInputWait(unittest.TestCase):
 
     def setUp(self) -> None:
         self.reactor = ClockReactor()
-        for target in ("vncdotool.command.reactor", "vncdotool.client.reactor"):
-            patcher = mock.patch(target, self.reactor)
+        for module in ("command", "client", "screensharing"):
+            patcher = mock.patch(f"vncdotool.{module}.reactor", self.reactor)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.options = mock.Mock(
@@ -2173,6 +2173,7 @@ class TestHandshakeTimeout(unittest.TestCase):
     def setUp(self) -> None:
         self.reactor = ClockReactor()
         self.enterContext(mock.patch("vncdotool.client.reactor", self.reactor))
+        self.enterContext(mock.patch("vncdotool.screensharing.reactor", self.reactor))
         endpoint = self.enterContext(mock.patch("vncdotool.client.HostnameEndpoint"))
         self.attempt = endpoint.return_value.connect.return_value = Deferred()
         self.options = mock.Mock(

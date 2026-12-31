@@ -1550,7 +1550,7 @@ class TestScreenSharingInputWait(TestCase):
 
     def setUp(self) -> None:
         self.clock = Clock()
-        patcher = mock.patch("vncdotool.client.reactor", self.clock)
+        patcher = mock.patch("vncdotool.screensharing.reactor", self.clock)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -1612,7 +1612,6 @@ class TestScreenSharingWakeUp(TestCase):
 
     def setUp(self) -> None:
         self.reactor = MemoryReactorClock()
-        self.enterContext(mock.patch("vncdotool.client.reactor", self.reactor))
         self.enterContext(mock.patch("vncdotool.screensharing.reactor", self.reactor))
 
     def logIn(self, version: bytes = b"003.889", peer: object = PEER) -> VNCDoToolClient:

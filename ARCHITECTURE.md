@@ -25,6 +25,7 @@ flowchart TD
     REC --> CL
     CL --> ADDR[address.py]
     CL --> SS[screensharing.py]
+    SS --> RFB
     ADDR --> WS[websocket.py]
     RFB --> DEC[decoders/]
     RFB --> MSG[messages/]

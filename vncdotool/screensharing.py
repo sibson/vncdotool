@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import Any, TypeVar
 
 from twisted.internet import reactor
 from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.defer import Deferred
 from twisted.internet.endpoints import HostnameEndpoint, connectProtocol
 from twisted.internet.protocol import Protocol
+from twisted.internet.task import deferLater
 
-if TYPE_CHECKING:
-    from .client import VNCDoToolClient
+from .rfb import RFBClient
+
+TClient = TypeVar("TClient", bound=RFBClient)
 
 log = logging.getLogger(__name__)
 
@@ -19,14 +21,14 @@ INPUT_WAIT_SECONDS = 3.0
 WAKE_SECONDS = 2.0
 
 
-def wake_if_stalled(client: VNCDoToolClient) -> None:
+def wake_if_stalled(client: RFBClient, handshake: Deferred[None]) -> None:
     if client._version_server == VERSION:
-        client.pause(WAKE_SECONDS).addCallback(_wake)
+        reactor.callLater(WAKE_SECONDS, _wake, client, handshake)
 
 
-def _wake(client: VNCDoToolClient) -> None:
+def _wake(client: RFBClient, handshake: Deferred[None]) -> None:
     peer = client.transport.getPeer()
-    if client.handshake.called or not isinstance(peer, (IPv4Address, IPv6Address)):
+    if handshake.called or not isinstance(peer, (IPv4Address, IPv6Address)):
         return
     log.info(
         "macOS Screen Sharing has not answered for %gs since the login; "
@@ -42,10 +44,11 @@ def _wake(client: VNCDoToolClient) -> None:
     )
 
 
-def wait_for_input(client: VNCDoToolClient) -> VNCDoToolClient | Deferred[VNCDoToolClient]:
-    if client._version_server != VERSION or client.factory.apple_input_wait <= 0:
+def wait_for_input(client: TClient, seconds: float) -> TClient | Deferred[TClient]:
+    if client._version_server != VERSION or seconds <= 0:
         return client
-    wait = client.factory.apple_input_wait
-    log.info("macOS Screen Sharing drops input as it starts sending the screen; waiting %gs", wait)
+    log.info(
+        "macOS Screen Sharing drops input as it starts sending the screen; waiting %gs", seconds
+    )
     client.framebufferUpdateRequest(incremental=False)
-    return client.pause(wait)
+    return deferLater(reactor, seconds, lambda: client)
