@@ -1340,6 +1340,15 @@ class TestKasmVNCUserMessages(TestCase):
             ["user 'vncdotool' joined", "user 'vncdotool' left"],
         )
 
+    def test_an_unprintable_user_name_is_logged_on_one_line(self) -> None:
+        client = self.connect(KasmVNCClient)
+
+        with self.assertLogs("vncdotool.messages.simple", "INFO") as logs:
+            client.dataReceived(b"\xfd\x00\x00\x00\x03a\n\xff" + self.BELL)
+
+        self.assertEqual(logs.records[0].getMessage(), "user 'a\\n\ufffd' joined")
+        client.bell.assert_called_once_with()
+
     def test_an_oversized_user_name_ends_the_session_before_it_is_read(self) -> None:
         client = self.connect(KasmVNCClient)
 
