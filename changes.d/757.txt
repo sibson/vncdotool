@@ -1,4 +1,4 @@
 Fix `--dialect kasmvnc` ending the session with exit status 20 when another
 client, a browser included, joins or leaves the same KasmVNC desktop. Without
-the dialect it still does. ``vncdo -v --dialect kasmvnc`` logs who joined or left. KasmVNC is now listed as supported with that option
-(@sibson, #757)
+the dialect it still does. With `-v`, vncdo logs who joined or left. KasmVNC is
+now listed as supported with the dialect (@sibson, #757)
