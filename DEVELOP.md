@@ -102,6 +102,16 @@ one in the tree: check `tests/goldens` out of a recent ref at the top of
 the predicate, since only `vncdotool/` needs to be the commit under
 test.
 
+## Blame and reformatting commits
+
+`.git-blame-ignore-revs` lists the reformatting commits.
+GitHub's blame view reads it. For `git blame` in a checkout:
+
+    git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+With that set, `git blame` fails in a worktree or branch that does not have
+the file.
+
 ## Working with more than one checkout
 
 Do not symlink or reuse another checkout's `.venv`. An editable install
