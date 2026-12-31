@@ -1,4 +1,5 @@
 import socket
+import threading
 import unittest
 from importlib.resources import files
 from typing import Any
@@ -127,19 +128,27 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
         self.assertEqual(client.fast(), "fast")
 
-    def test_a_call_that_timed_out_behind_another_never_runs(self) -> None:
+    def test_a_call_from_another_thread_waits_for_the_running_one(self) -> None:
         protocol = _Protocol()
         factory = _Factory(protocol)
-        running: Deferred = Deferred()
-        factory.deferred.addCallback(lambda _: running)
-        client = self.proxy(factory)
+        running = threading.Event()
 
-        with self.assertRaises(TimeoutError):
-            client.slow()
-        running.callback(protocol)
+        def callFromThread(f: Any, *args: Any) -> None:
+            f(*args)
+            running.set()
 
-        self.assertEqual(protocol.pending, [])
-        self.assertEqual(client.fast(), "fast")
+        with mock.patch.object(api.reactor, "callFromThread", callFromThread):
+            thread = threading.Thread(target=_Proxy(factory, timeout=5).slow)  # type: ignore[arg-type]
+            thread.start()
+            self.assertTrue(running.wait(5))
+
+            with self.assertRaises(TimeoutError):
+                self.proxy(factory).fast()
+
+            protocol.pending[0].callback(protocol)
+            thread.join(5)
+
+        self.assertEqual(self.proxy(factory).fast(), "fast")
 
     def test_an_async_command_returns_its_result(self) -> None:
         client = self.proxy(_Factory(_Protocol()))
