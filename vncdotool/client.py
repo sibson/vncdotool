@@ -40,6 +40,7 @@ from .const import (
 from .cursor import CursorMode
 from .keys import KEYMAP  # noqa: F401
 from .keys import TYPED_KEY_NAMES, Keyboard, MacKeyboard
+from .messages.simple import KasmVNCUserHandler
 from .pixelformat import PixelFormat
 from .security import SecurityError
 
@@ -1128,6 +1129,16 @@ class VNCDoToolClient(rfb.RFBClient):
 
 
 class KasmVNCDialect(rfb.RFBClient):
+    def __init__(self) -> None:
+        super().__init__()
+        # KasmVNC sends these unasked to the other authenticated clients. Each is a
+        # U32 length, then that many bytes of username.
+
+        # 253, a user joined. rfbproto gives the number to gii.
+        self._messages[MsgS2C.GII_SERVER_MESSAGE] = KasmVNCUserHandler("joined")
+        # 254, a user left. rfbproto gives the number to VMware.
+        self._messages[MsgS2C.VMWARE_254] = KasmVNCUserHandler("left")
+
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
         # KasmVNC reads a U16 button mask and a trailing pair of scroll deltas:
         # eleven bytes where RFB 6143 defines six.

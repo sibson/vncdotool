@@ -263,10 +263,8 @@ dead.
   writes the script's lines itself.
 - The functional scenario (`tests/functional/test_mcp.py`) drives
   `vncdo-mcp` over stdio against every scene server at scale factor 1.6 and
-  compares each screenshot with the scene's oracle shrunk to match. It opens
-  no second connection while the session is up: the fleet's KasmVNC
-  refuses one, exiting 20, and drops the first. A second scenario moves
-  the pointer on KasmVNC under `--dialect kasmvnc` and takes a
+  compares each screenshot with the scene's oracle shrunk to match. A second
+  scenario moves the pointer on KasmVNC under `--dialect kasmvnc` and takes a
   screenshot, since a key-only scene passes there with no dialect at all.
 - `publish.yml`'s `publish-to-mcp-registry` job publishes `server.json`
   from the repository root. The

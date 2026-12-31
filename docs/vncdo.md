@@ -103,12 +103,15 @@ kasmvnc` against TigerVNC loses the connection.
 | `--dialect` | for | what changes |
 |---|---|---|
 | `standard` (default) | every other server | nothing |
-| `kasmvnc` | KasmVNC | pointer events in KasmVNC's own format |
+| `kasmvnc` | KasmVNC | pointer events and user join and leave messages in KasmVNC's own format |
 | `vmware` | VMware consoles | handles a quirk in how VMware sends screen updates |
 
 KasmVNC stops answering after the first standard pointer event, so a
 KasmVNC server needs `--dialect kasmvnc` before it answers any pointer
-command. README's server support section says how far that gets.
+command. It also tells the other clients when one joins or leaves, in
+messages vncdo reads only under that dialect; without it, vncdo exits 20 when
+one arrives. Nothing in KasmVNC's handshake identifies it, so vncdo cannot
+choose the dialect for you.
 
 ### `--quirk-apple-input-wait`
 

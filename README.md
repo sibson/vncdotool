@@ -67,7 +67,11 @@ pull request: [TigerVNC](https://tigervnc.org),
 [x11vnc](https://github.com/LibVNC/x11vnc),
 [wayvnc](https://github.com/any1/wayvnc),
 [LibVNCServer](https://libvnc.github.io), [QEMU](https://qemu.org)'s built-in
-server, [Selenoid](https://aerokube.com/selenoid/).
+server, [Selenoid](https://aerokube.com/selenoid/), and
+[KasmVNC](https://kasmweb.com/kasmvnc) with
+[`--dialect kasmvnc`](https://vncdotool.readthedocs.io/en/latest/vncdo/#-dialect).
+KasmVNC has left the RFB standard: without the option, the session ends after
+the first pointer action, or when another client joins or leaves.
 
 **Supported on their own OS** — the same journey, but only on the pull
 requests that touch code able to affect it, since these servers need a
@@ -79,16 +83,6 @@ skips it) before running any command.
 
 **Compatible** — a user reported it working, or we ran the compatibility suite
 against it once. Not tracked by CI, so it ages. Nothing listed yet.
-
-**Broken** — we tried it and it does not work:
-[KasmVNC](https://kasmweb.com/kasmvnc). Connecting, key input and capture
-work; any pointer event stops the server answering, and it drops the
-connection twenty seconds later. KasmVNC states that it has left the RFB
-specification and does not support VNC client applications, so expect no
-fix. `vncdo --dialect kasmvnc` sends the eleven-byte pointer event its
-server reads instead of RFB's six, which keeps the session alive and moves
-the pointer; a button press reaches the X server, but has not been seen to
-reach an application.
 
 **TBD** — no data gathered: RealVNC, TurboVNC, PiKVM, and everything
 else. It should work; we make no claim. A report either way is welcome, and is
