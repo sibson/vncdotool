@@ -46,7 +46,7 @@ def start(
         client_timeout=client_timeout,
         **kwargs,
     )
-    protocol = factory.buildProtocol(("127.0.0.1", 0))
+    protocol = factory.buildProtocol(None)
     protocol.transport = mock.Mock()
     protocol.connectionMade()
     return protocol

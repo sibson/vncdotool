@@ -203,7 +203,7 @@ class VNCLoggingClientProxy(portforward.ProxyClient):
     """
 
     vnclog: VNCLoggingClient | None = None
-    peer: VNCLoggingServerProxy
+    peer: VNCLoggingServerProxy | None
 
     def startLogging(self, peer: VNCLoggingServerProxy) -> None:
         self.vnclog = VNCLoggingClient()
@@ -260,7 +260,7 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
 
     clientProtocolFactory = VNCLoggingClientFactory
     factory: VNCLoggingServerFactory  # type: ignore[assignment]
-    peer: VNCLoggingClientProxy
+    peer: VNCLoggingClientProxy | None
 
     server: str | None = None
     buttons = 0
@@ -376,8 +376,7 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
 
     @property
     def vnclog_client(self) -> VNCLoggingClient | None:
-        peer = getattr(self, "peer", None)
-        return getattr(peer, "vnclog", None) if peer is not None else None
+        return self.peer.vnclog if self.peer is not None else None
 
     def dataReceived(self, data: bytes) -> None:
         if self.refused:
@@ -407,6 +406,7 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
 
     def _handle_clientInit(self) -> None:
         RFBServer._handle_clientInit(self)
+        assert self.peer is not None
         self.peer.startLogging(self)
 
     def handle_setPixelFormat(self, pixel_format: PixelFormat) -> None:

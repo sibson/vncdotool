@@ -25,10 +25,13 @@ from typing import (
     Any,
     Callable,
     Collection,
+    Concatenate,
     Generator,
     Iterable,
+    ParamSpec,
     Sequence,
     Tuple,
+    TypeVar,
 )
 
 from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES
@@ -55,6 +58,8 @@ from .keys import Key
 from .pixelformat import PixelFormat
 
 Ver = Tuple[int, int]
+P = ParamSpec("P")
+T = TypeVar("T")
 
 _DECODE_ERRORS = (decoders.DecodeError, StructError, MemoryError, zlib.error)
 _SECURITY_ERRORS = (security.SecurityError, StructError)
@@ -101,6 +106,7 @@ class RFBClient(Protocol):
     transport: ITransport
 
     _challenge: bytes
+    rectangles: int
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -405,8 +411,8 @@ class RFBClient(Protocol):
     def _pump(
         self,
         block: bytes | None,
-        generator: Generator[int, Any, Any],
-        on_done: Callable[[Any], None],
+        generator: Generator[int, Any, T],
+        on_done: Callable[[T], None],
         describe: str,
         errors: tuple[type[BaseException], ...] = _DECODE_ERRORS,
         verb: str = "decode",
@@ -481,7 +487,13 @@ class RFBClient(Protocol):
         self.vncProtocolError(reason)
         self.transport.loseConnection()
 
-    def expect(self, handler: Callable[..., None], size: int, *args: Any, **kwargs: Any) -> None:
+    def expect(
+        self,
+        handler: Callable[Concatenate[bytes, P], None],
+        size: int,
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> None:
         # ~ log.msg(f"expect({handler.__name__!r}, {size!r}, {args!r}, {kwargs!r})")
         self._expected_handler = handler
         self._expected_len = size

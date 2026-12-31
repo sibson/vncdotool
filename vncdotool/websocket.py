@@ -17,8 +17,13 @@ from urllib.parse import unquote_to_bytes, urlsplit, urlunsplit
 from twisted.internet.defer import Deferred
 from twisted.internet.endpoints import HostnameEndpoint, wrapClientTLS
 from twisted.internet.error import ConnectionDone, ConnectionLost
-from twisted.internet.interfaces import IProtocol, IReactorCore, IStreamClientEndpoint
-from twisted.internet.protocol import ClientFactory
+from twisted.internet.interfaces import (
+    IProtocol,
+    IReactorCore,
+    IStreamClientEndpoint,
+    ITCPTransport,
+)
+from twisted.internet.protocol import ClientFactory, Protocol
 from twisted.internet.ssl import optionsForClientTLS
 from twisted.python.failure import Failure
 
@@ -134,9 +139,9 @@ def _wrapping_factory_class() -> type:
     # set_global_log_level, so nothing can raise this one back into a leak.
     handshake_log = txaio.make_logger("info")  # type: ignore[attr-defined]
 
-    class ClosingProtocol(WrappingWebSocketClientProtocol):  # type: ignore[misc,valid-type]
-        _proto: Any
-        transport: Any
+    class ClosingProtocol(WrappingWebSocketClientProtocol):
+        _proto: Protocol
+        transport: ITCPTransport
         log = handshake_log
 
         def loseConnection(self) -> None:
@@ -160,7 +165,7 @@ def _wrapping_factory_class() -> type:
             error = ConnectionDone() if wasClean else ConnectionLost(reason)
             self._proto.connectionLost(Failure(error))
 
-    class ClosingFactory(WrappingWebSocketClientFactory):  # type: ignore[misc,valid-type]
+    class ClosingFactory(WrappingWebSocketClientFactory):
         protocol = ClosingProtocol
         log = handshake_log
 
