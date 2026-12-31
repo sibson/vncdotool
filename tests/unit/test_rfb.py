@@ -394,7 +394,7 @@ class TestRFBClientSubclassWarning(TestCase):
 
 class TestDeprecatedKeyNames(TestCase):
     def test_old_key_name_warns_and_still_resolves(self) -> None:
-        with self.assertWarns(DeprecationWarning):
+        with self.assertWarnsRegex(DeprecationWarning, r"use vncdotool\.keys\.Key\.Return$"):
             assert getattr(rfb, "KEY_Return") == Key.Return
 
 
