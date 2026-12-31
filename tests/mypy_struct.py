@@ -5,7 +5,7 @@ from typing import Callable, assert_type
 
 from mypy.nodes import StrExpr
 from mypy.plugin import FunctionContext, Plugin
-from mypy.types import AnyType, TupleType, Type, TypeOfAny
+from mypy.types import Instance, TupleType, Type
 
 
 def unpacked_type(ctx: FunctionContext) -> Type:
@@ -17,9 +17,11 @@ def unpacked_type(ctx: FunctionContext) -> Type:
     except struct.error as exc:
         ctx.api.fail(f"struct format {fmt.value!r}: {exc}", ctx.context)
         return ctx.default_return_type
-    items = [ctx.api.named_generic_type(f"builtins.{type(v).__name__}", []) for v in sample]
-    fallback = ctx.api.named_generic_type("builtins.tuple", [AnyType(TypeOfAny.special_form)])
-    return TupleType(list(items), fallback)
+    items: list[Type] = [
+        ctx.api.named_generic_type(f"builtins.{type(v).__name__}", []) for v in sample
+    ]
+    assert isinstance(ctx.default_return_type, Instance)
+    return TupleType(items, ctx.default_return_type)
 
 
 class StructPlugin(Plugin):
