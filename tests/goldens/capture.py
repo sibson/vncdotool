@@ -2,6 +2,7 @@
 
 `make goldens` writes the committed fixtures with this.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,9 +39,7 @@ SCENE_DEADLINE = 30.0
 JPEG_FUZZ = 64
 JPEG_FUZZ_MARGIN = 4
 
-PROXYABLE = {
-    server.name: server for server in SCENE_SERVERS if vnclog_can_reach(server)
-}
+PROXYABLE = {server.name: server for server in SCENE_SERVERS if vnclog_can_reach(server)}
 
 
 def _measured_fuzz(steps: list[distill.Step]) -> int:
@@ -92,6 +91,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         default=FIXTURE_ROOT,
         help="write the fixture directory under here [%(default)s]",
     )
+    parser.add_argument(
+        "--proxy-port",
+        type=int,
+        default=PROXY_PORT,
+        help="port the recording vnclog listens on [%(default)s]",
+    )
     args = parser.parse_args(argv)
     lossy = args.jpeg_quality is not None
     server = PROXYABLE[args.server]
@@ -99,7 +104,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "capture.zip"
-        proxy = start_vnclog(server, PROXY_PORT, "--capture-raw", str(archive))
+        proxy = start_vnclog(server, args.proxy_port, "--capture-raw", str(archive))
 
         # scene.vdo waits on `expect scenes/<key>.png`, named relative to
         # itself, so the driver runs from the directory holding both.
@@ -115,9 +120,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         ] if lossy else []
                     )
                     + list(server.extra_args)
-                    + ["-s", f"{HOST}::{PROXY_PORT}", SCENE_VDO.name],
+                    + ["-s", f"{HOST}::{args.proxy_port}", SCENE_VDO.name],
                     check=True, timeout=CAPTURE_DEADLINE, cwd=SCENE_VDO.parent,
-                )
+                )  # fmt: skip
                 proxy.wait(timeout=CAPTURE_DEADLINE)
         finally:
             terminate(proxy)

@@ -2,11 +2,38 @@
 from __future__ import annotations
 
 from struct import unpack
-from typing import Any, ClassVar, Generator
+from typing import ClassVar, Generator, Protocol
 
+from twisted.internet.interfaces import ITransport
 from twisted.python import log
 
-from ..const import AuthTypes
+from ..const import AuthTypes, VeNCryptSubtypes
+
+
+class SecurityFactory(Protocol):
+    username: str | None
+    password: str | None
+    tls_hostname: str | None
+    tls_ca_certs: str | None
+    tls_allow_unverified: bool
+
+
+class SecurityClient(Protocol):
+    factory: SecurityFactory
+    transport: ITransport
+    _version: tuple[int, int]
+    _packet: bytearray
+    _challenge: bytes
+    _vencrypt_subtype: VeNCryptSubtypes
+    _tls_handshake_pending: bool
+
+    def requirePayload(self, length: int) -> None: ...
+
+    def requestCredentials(self, *, username: bool) -> None: ...
+
+    def vncRequestPassword(self) -> None: ...
+
+    def vncAuthFailed(self, reason: bytes | str) -> None: ...
 
 
 class SecurityHandler:
@@ -14,7 +41,7 @@ class SecurityHandler:
 
     SECURITY_TYPE: ClassVar[AuthTypes]
 
-    def handle(self, client: Any) -> Generator[int, bytes, bool]:
+    def handle(self, client: SecurityClient) -> Generator[int, bytes, bool]:
         """Yield the byte counts this security type needs, each satisfied in
         full, and return whether the connection proceeds to initialisation.
         The security type is already settled: written by the client on 3.7+,
@@ -23,7 +50,7 @@ class SecurityHandler:
         raise NotImplementedError
 
 
-def security_result(client: Any) -> Generator[int, bytes, bool]:
+def security_result(client: SecurityClient) -> Generator[int, bytes, bool]:
     """RFC 6143 section 7.1.3, and the reason string 3.8 adds on failure."""
     (result,) = unpack("!I", (yield 4))
     if result == 0:  # OK

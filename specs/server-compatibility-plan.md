@@ -86,7 +86,7 @@ no desktop session for a VNC server to share, so a screen-sharing server
 has nothing to serve), and they only run on Windows hosts anyway (no help
 for local dev on Linux/macOS, and no such thing as a macOS container at
 all). So these two stay on full GitHub-hosted `windows-latest` /
-`macos-latest` VMs, which are free for public repositories, but they are
+`macos-26-intel` VMs, which are free for public repositories, but they are
 only spun up when something relevant changes.
 
 **QEMU/KVM joins this tier too, but for a different reason.** It's not a
@@ -100,7 +100,7 @@ this server (a cloud provider's VM console, `virt-manager`, a bare `qemu`
 invocation) more closely than a Dockerized one would. Same rationale as
 Windows/macOS being untouched by a Python display driver: the server under
 test should look like what a user's server actually looks like. It runs on
-`ubuntu-latest` rather than `windows-latest`/`macos-latest`, so it's cheaper
+`ubuntu-latest` rather than `windows-latest`/`macos-26-intel`, so it's cheaper
 than the other two Tier 2 jobs, but it follows the same trigger policy.
 
 For all three jobs, each is only spun up when something relevant changes:
@@ -160,15 +160,28 @@ Decoder goldens come from the Tier 1 fleet instead; see
 The `servers` job in `ci.yml` pulls the fleet from GHCR, tagged by
 `tests/servers/fleet-tag.sh`, instead of rebuilding it. A miss, as on a PR
 that edits the fleet, falls back to building.
-The suite runs as three matrix shards (`FUNCTIONAL_SHARD=i/3`), each
-with its own fleet, so on a miss each shard builds. A `main` push whose
-tag is missing from the registry rebuilds and publishes it in
-`publish-fleet`, which waits on every shard. Publishing stays in this
+A `main` push whose tag is missing from the registry rebuilds and publishes it
+in `publish-fleet`, which waits on the suite. Publishing stays in this
 workflow because a separate one would race it: on a push with a new tag
 both start together, and CI pulls a tag its publisher has not yet
 written. The packages have to be public for the anonymous pull to work; a private package fails the pull and silently
 costs a build every run. A tag also maps to one set of apt packages
 forever, so Debian updates only arrive when that tree changes.
+
+Unpacking the base layer, which every image shares, is most of the pull.
+Three things keep the fetch short:
+
+- `publish-fleet` compresses layers with zstd. `docker compose push` only
+  writes gzip, so it builds and pushes with `docker buildx bake`. Bake
+  resolves the build contexts against the current directory rather than the
+  compose file, so it runs in `tests/servers`.
+- The `base` stage deletes LLVM, Z3 and Mesa's drivers in the `RUN` that
+  installs them. `x11-utils` and the X servers depend on them through
+  `libgl1`, but no server in the fleet renders with OpenGL. With
+  zstd, that takes the whole fleet from 213 MB compressed to 146 MB.
+- The health checks set `--start-interval`, which needs Docker Engine 25 or
+  newer. At the default, the first check runs after 5 s, and `up --wait`
+  waits for it.
 
 Rejected: `type=gha` layer caching. Measured on this fleet, every
 configuration came out slower than the plain `docker compose --build`

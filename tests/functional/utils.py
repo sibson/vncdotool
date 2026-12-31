@@ -158,21 +158,33 @@ TIGERVNC = VNCServer("tigervnc", 5931, size=(256, 192))
 TIGERVNC_AUTH = VNCServer("tigervnc-auth", 5932, password="vncdotool")
 X11VNC = VNCServer("x11vnc", 5933, size=(256, 192), has_pointer=True)
 TIGERVNC_VENCRYPT = VNCServer(
-    "tigervnc-vencrypt", 5941, password="vncdotool", size=(256, 192),
+    "tigervnc-vencrypt",
+    5941,
+    password="vncdotool",
+    size=(256, 192),
     extra_args=("--tls-ca-cert", str(VENCRYPT_CA_CERT)),
 )
 TIGERVNC_VENCRYPT_ANON = VNCServer(
-    "tigervnc-vencrypt-anon", 5951, password="vncdotool", size=(256, 192),
+    "tigervnc-vencrypt-anon",
+    5951,
+    password="vncdotool",
+    size=(256, 192),
     extra_args=("--tls-insecure-skip-verify",),
 )
 WAYVNC = VNCServer(
-    "wayvnc", 5952, username="vncdotool", password="vncdotool", size=(256, 192),
+    "wayvnc",
+    5952,
+    username="vncdotool",
+    password="vncdotool",
+    size=(256, 192),
     extra_args=("--tls-ca-cert", str(WAYVNC_CA_CERT)),
 )
 # 800x600 is the size the demo starts at; it takes no -geometry option, and
 # any client's arrow keys resize it for every later client.
 LIBVNCSERVER_EXAMPLE = VNCServer(
-    "libvncserver-example", 5935, size=(800, 600),
+    "libvncserver-example",
+    5935,
+    size=(800, 600),
     normalize_size_keys=("up", "up", "down"),
     has_pointer=True,
 )
@@ -240,7 +252,10 @@ def fetch_fleet_cert(server: VNCServer) -> None:
 # 1280x800 is the mode OVMF's UEFI shell settles in.
 QEMU = VNCServer("qemu", 5944, size=(1280, 800), address="ws://127.0.0.1:5944/")
 QEMU_TLS = VNCServer(
-    "qemu-tls", 5945, size=(1280, 800), address="wss://localhost:5945/",
+    "qemu-tls",
+    5945,
+    size=(1280, 800),
+    address="wss://localhost:5945/",
     tls_ca=QEMU_TLS_CA,
 )
 
@@ -277,14 +292,18 @@ def selenoid_session() -> Iterator[None]:
 # while a WebDriver session with this id is open.
 SELENOID_SESSION_ID = "c2ec57a377e94f515b35b2a57caad26e"
 SELENOID = VNCServer(
-    "selenoid", 5946, size=(256, 192),
+    "selenoid",
+    5946,
+    size=(256, 192),
     address=f"ws://127.0.0.1:5946/vnc/{SELENOID_SESSION_ID}?password=vncdotool",
     session=selenoid_session,
 )
 
 KASMVNC = VNCServer(
-    "kasmvnc", 5947, size=(256, 192),
-    address="ws://127.0.0.1:5947/?password=vncdotool",
+    "kasmvnc",
+    5947,
+    size=(256, 192),
+    address="ws://vncdotool:p%40ss%2Fw@127.0.0.1:5947/?password=vncdotool",
     skip_pointer_tests=True,
 )
 
@@ -408,7 +427,9 @@ def select_servers(group: str) -> List[VNCServer]:
     if group == "all":
         return [server for servers in groups.values() for server in servers]
     if group not in groups:
-        raise ValueError(f"unknown server group {group!r}, expected one of {sorted(groups)} or 'all'")
+        raise ValueError(
+            f"unknown server group {group!r}, expected one of {sorted(groups)} or 'all'"
+        )
     return groups[group]
 
 
@@ -508,6 +529,11 @@ def port_open(host: str, port: int, timeout: float = PORT_PROBE_TIMEOUT) -> bool
 SCENES_DIR = Path(__file__).resolve().parents[1] / "goldens" / "scenes"
 
 
+def reset_to_scene_zero(test: TestCase, server: VNCServer) -> None:
+    reset = run_vncdo(server, "key", "0", *awaiting("0"))
+    test.assertEqual(reset.returncode, 0, f"{server.name}: {reset.stderr}")
+
+
 def awaiting(key: str) -> Tuple[str, ...]:
     """`vncdo` arguments that block until the scene `key` selects is on screen.
 
@@ -596,8 +622,7 @@ def capture_screenshot(server: VNCServer, path: Path, timeout: Optional[float] =
     result = run_vncdo(server, "capture", str(path), timeout=timeout)
     if result.returncode != 0:
         raise AssertionError(
-            f"{server.name}: vncdo capture exited {result.returncode}, "
-            f"stderr:\n{result.stderr}"
+            f"{server.name}: vncdo capture exited {result.returncode}, stderr:\n{result.stderr}"
         )
     return path
 
@@ -662,7 +687,9 @@ def wait_until_ready(
             time.sleep(RETRY_DELAY)
             continue
         if server.size is not None and size != server.size:
-            print(f"{server.name}: not ready yet (attempt {attempt}: serving {size}, expected {server.size})")
+            print(
+                f"{server.name}: not ready yet (attempt {attempt}: serving {size}, expected {server.size})"
+            )
             time.sleep(RETRY_DELAY)
             continue
         print(f"{server.name}: ready after {attempt} attempt(s)")
@@ -686,7 +713,8 @@ def vncdo_argv(server: VNCServer, *args: str, options: Sequence[str] = ()) -> Li
     assert_cli_installed()
     argv = [VNCDO, "-s", server.address or f"{HOST}::{server.port}"]
     if server.password is not None:
-        argv += ["-p", server.password]
+        # The macOS runner's own password is random and can start with a dash.
+        argv.append(f"--password={server.password}")
     if server.username is not None:
         argv += ["-u", server.username]
     argv.extend(options)
@@ -719,8 +747,13 @@ def run_vncdo(
     try:
         # stdin closed so an unexpected getpass() prompt fails instead of blocking.
         return subprocess.run(
-            argv, capture_output=True, text=True, timeout=budget,
-            stdin=subprocess.DEVNULL, env=child_env, cwd=cwd,
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=budget,
+            stdin=subprocess.DEVNULL,
+            env=child_env,
+            cwd=cwd,
         )
     except subprocess.TimeoutExpired as exc:
         raise AssertionError(
@@ -738,7 +771,7 @@ def start_vnclog(server: VNCServer, port: int, *recorder_args: str) -> subproces
     proxy = subprocess.Popen(
         [VNCLOG, "-s", server.address or f"{HOST}::{server.port}", "--listen", str(port), *recorder_args],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
-    )
+    )  # fmt: skip
     said = ""
     deadline = time.monotonic() + VNCLOG_STARTUP_DEADLINE
     while time.monotonic() < deadline and proxy.poll() is None:
@@ -751,12 +784,12 @@ def start_vnclog(server: VNCServer, port: int, *recorder_args: str) -> subproces
     proxy.kill()
     with proxy.stdout, proxy.stderr:
         proxy.wait(timeout=VNCLOG_STARTUP_DEADLINE)
-        raise AssertionError(f"vnclog never listened on {port}; stderr:\n{said}{proxy.stderr.read()}")
+        raise AssertionError(
+            f"vnclog never listened on {port}; stderr:\n{said}{proxy.stderr.read()}"
+        )
 
 
-def capture_through_vnclog(
-    testcase: TestCase, server: VNCServer, port: int, *args: str
-) -> Capture:
+def capture_through_vnclog(testcase: TestCase, server: VNCServer, port: int, *args: str) -> Capture:
     """Run `vncdo *args` against `server` through a vnclog proxy on `port`."""
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "capture.zip"
@@ -806,7 +839,9 @@ def start_replay_server(
     deadline_at = time.monotonic() + deadline
     while time.monotonic() < deadline_at:
         if server.poll() is not None:
-            testcase.fail(f"vncdo-replay --server exited before listening; stderr:\n{server.stderr.read()}")
+            testcase.fail(
+                f"vncdo-replay --server exited before listening; stderr:\n{server.stderr.read()}"
+            )
         if port_open(HOST, port):
             return server
         time.sleep(0.2)
@@ -895,8 +930,7 @@ class _VNCServerTestMixin(TestCaseMixin):
 
         self.assertTrue(
             has_expected_content(self.server, distinct),
-            f"{self.server.name}: capture is a single flat colour, "
-            "no screen content was decoded",
+            f"{self.server.name}: capture is a single flat colour, no screen content was decoded",
         )
 
 
@@ -924,8 +958,10 @@ def parse_wire_log(path: Path) -> List[Rectangle]:
     return [
         Rectangle(
             encoding=match["name"],
-            width=int(match["w"]), height=int(match["h"]),
-            x=int(match["x"]), y=int(match["y"]),
+            width=int(match["w"]),
+            height=int(match["h"]),
+            x=int(match["x"]),
+            y=int(match["y"]),
         )
         for match in _RECTANGLE_LOG.finditer(path.read_text(errors="replace"))
     ]
@@ -950,9 +986,10 @@ class CursorShapeOffered(TestCaseMixin):
             "move", str(CURSOR_NEAR[0]), str(CURSOR_NEAR[1]),
             "pause", "0.5", "capture", str(png),
             options=("-v", "-v", "--logfile", str(log)),
-        )
+        )  # fmt: skip
         self.assertEqual(
-            result.returncode, 0,
+            result.returncode,
+            0,
             f"{self.server.name}: the wire probe exited {result.returncode}, "
             f"stderr:\n{result.stderr}",
         )
@@ -975,8 +1012,10 @@ def cursor_box(position: Tuple[int, int], size: Tuple[int, int]) -> Tuple[int, i
     x, y = position
     width, height = size
     return (
-        max(0, x - CURSOR_EXTENT), max(0, y - CURSOR_EXTENT),
-        min(width, x + CURSOR_EXTENT), min(height, y + CURSOR_EXTENT),
+        max(0, x - CURSOR_EXTENT),
+        max(0, y - CURSOR_EXTENT),
+        min(width, x + CURSOR_EXTENT),
+        min(height, y + CURSOR_EXTENT),
     )
 
 
@@ -1030,7 +1069,7 @@ class CursorPositionIndependent(TestCaseMixin):
         self.run_vncdo_ok(
             "move", str(x), str(y), "pause", "0.5", "capture", str(png),
             options=("-v", "-v", "--logfile", str(log)),
-        )
+        )  # fmt: skip
         with Image.open(png) as image:
             return image.convert("RGB").copy()
 

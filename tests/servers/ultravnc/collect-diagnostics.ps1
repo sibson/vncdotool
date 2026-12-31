@@ -22,12 +22,16 @@ $ErrorActionPreference = 'Continue'
 
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 
-Copy-Item (Join-Path $InstallDir 'ultravnc.ini') (Join-Path $Destination 'ultravnc.ini.installdir') -ErrorAction SilentlyContinue
+Get-Content (Join-Path $InstallDir 'ultravnc.ini') -ErrorAction SilentlyContinue |
+    Where-Object { $_ -notmatch '^passwd' } |
+    Set-Content (Join-Path $Destination 'ultravnc.ini.installdir')
 Get-ChildItem $InstallDir -Filter *.log -ErrorAction SilentlyContinue |
     Copy-Item -Destination $Destination -ErrorAction SilentlyContinue
 
 # See the $ProgramDataDir comment in setup.ps1.
-Copy-Item (Join-Path $ProgramDataDir 'ultravnc.ini') (Join-Path $Destination 'ultravnc.ini.programdata') -ErrorAction SilentlyContinue
+Get-Content (Join-Path $ProgramDataDir 'ultravnc.ini') -ErrorAction SilentlyContinue |
+    Where-Object { $_ -notmatch '^passwd' } |
+    Set-Content (Join-Path $Destination 'ultravnc.ini.programdata')
 
 Get-Service -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -match 'uvnc|winvnc' -or $_.DisplayName -match 'UltraVNC' } |

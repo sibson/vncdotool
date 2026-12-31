@@ -41,9 +41,8 @@ class TestRRE(unittest.TestCase):
         bg = (0, 0, 255)
         fg = (255, 0, 0)
         fg2 = (0, 255, 0)
-        subrects = (
-            pack("!4sHHHH", _pixel(*fg), 1, 1, 1, 1)
-            + pack("!4sHHHH", _pixel(*fg2), 3, 3, 1, 1)
+        subrects = pack("!4sHHHH", _pixel(*fg), 1, 1, 1, 1) + pack(
+            "!4sHHHH", _pixel(*fg2), 3, 3, 1, 1
         )
         body = pack("!I", 2) + _pixel(*bg) + subrects
         self.client.dataReceived(
@@ -91,9 +90,8 @@ class TestRRE(unittest.TestCase):
         bg = (0, 0, 255)
         first = (255, 0, 0)
         second = (0, 255, 0)
-        subrects = (
-            pack("!4sHHHH", _pixel(*first), 0, 0, 3, 3)
-            + pack("!4sHHHH", _pixel(*second), 1, 1, 3, 3)
+        subrects = pack("!4sHHHH", _pixel(*first), 0, 0, 3, 3) + pack(
+            "!4sHHHH", _pixel(*second), 1, 1, 3, 3
         )
         body = pack("!I", 2) + _pixel(*bg) + subrects
         self.client.dataReceived(
@@ -151,7 +149,9 @@ class TestCoRRE(unittest.TestCase):
         fg = (255, 0, 0)
         fg2 = (0, 255, 0)
         # CoRRE subrects are (4 + bypp) bytes: color, then x, y, w, h as u8.
-        subrects = pack("!4sBBBB", _pixel(*fg), 1, 1, 2, 2) + pack("!4sBBBB", _pixel(*fg2), 0, 3, 4, 1)
+        subrects = pack("!4sBBBB", _pixel(*fg), 1, 1, 2, 2) + pack(
+            "!4sBBBB", _pixel(*fg2), 0, 3, 4, 1
+        )
         body = pack("!I", 2) + _pixel(*bg) + subrects
         self.client.dataReceived(
             framebuffer_update([rect(0, 0, width, height, Encoding.CORRE, body)])

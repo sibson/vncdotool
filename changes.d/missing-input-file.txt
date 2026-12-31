@@ -1,0 +1,3 @@
+`typefile`, `pastefile` or a script naming a file vncdo cannot read exits 2 with
+a one-line message, and prints the `--json` object, instead of a traceback and
+exit 1 (@sibson)

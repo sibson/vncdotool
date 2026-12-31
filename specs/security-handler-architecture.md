@@ -34,7 +34,7 @@ The security type is settled before a handler runs:
 class SecurityHandler:
     SECURITY_TYPE: ClassVar[AuthTypes]
 
-    def handle(self, client: Any) -> Generator[int, bytes, bool]: ...
+    def handle(self, client: SecurityClient) -> Generator[int, bytes, bool]: ...
 ```
 
 **What it yields.** A byte count; `_pump` resumes the generator with exactly

@@ -29,18 +29,18 @@ help:
 	@echo "docs:		build documentation"
 	@echo "prose-lint:	check docs, README, ARCHITECTURE and specs with vale"
 	@echo "release-preview:	show the CHANGELOG entries the next release will write"
-	@echo "release-point:	open the PR for a point release, X.Y.Z+1"
-	@echo "release-minor:	open the PR for a minor release, X.Y+1.0"
-	@echo "release-major:	open the PR for a major release, X+1.0.0"
-	@echo "release-tag:	tag the merged release, which publishes it"
+	@echo "release:	publish the version main is heading to, X.Y.Z.dev0 to X.Y.Z"
+	@echo "release-minor:	publish the minor release after that, X.Y+1.0"
+	@echo "release-major:	publish the next major release, X+1.0.0"
+	@echo "release-tag:	finish a release whose make release was interrupted"
 
 .PHONY: release-preview
 release-preview:
 	@scripts/release-notes.sh
 
-.PHONY: release-point release-minor release-major
-release-point:
-	scripts/release.sh point
+.PHONY: release release-minor release-major
+release:
+	scripts/release.sh stable
 release-minor:
 	scripts/release.sh minor
 release-major:
@@ -72,9 +72,11 @@ bench-record:
 bench-report:
 	uv run python -m tests.goldens.report $(ARGS)
 
+FUNCTIONAL_JOBS?=4
+
 .PHONY: functional-test
 functional-test:
-	uv run python -m unittest discover -s tests/functional -t .
+	FUNCTIONAL_JOBS=$(FUNCTIONAL_JOBS) uv run python -m unittest discover -s tests/functional -t . $(ARGS)
 
 .PHONY: typecheck
 typecheck:
@@ -111,7 +113,7 @@ coverage-unit:
 	uv run coverage run --parallel-mode -m unittest discover tests/unit
 
 coverage-func:
-	uv run coverage run --parallel-mode -m unittest discover -s tests/functional -t .
+	FUNCTIONAL_JOBS=$(FUNCTIONAL_JOBS) uv run coverage run --parallel-mode -m unittest discover -s tests/functional -t .
 
 coverage-report:
 	uv run coverage combine

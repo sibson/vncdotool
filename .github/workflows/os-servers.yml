@@ -66,7 +66,7 @@ jobs:
             server: windows
             diagnostics: pwsh tests/servers/windows-diagnostics.ps1
           - name: macOS - Screen Sharing
-            runner: macos-latest
+            runner: macos-26-intel
             shell: bash
             os: macos
             server: screen-sharing

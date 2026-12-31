@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 from struct import unpack
-from typing import Any, Generator
+from typing import Generator
 
 from ..const import MsgS2C
-from .base import MessageHandler
+from .base import MessageClient, MessageHandler
 
 
 class ServerCutTextHandler(MessageHandler):
     MESSAGE = MsgS2C.SERVER_CUT_TEXT
 
-    def handle(self, client: Any) -> Generator[int, bytes, None]:
+    def handle(self, client: MessageClient) -> Generator[int, bytes, None]:
         # RFC 6143 7.6.4: 3 bytes padding, U32 length, then length bytes.
         (length,) = unpack("!xxxI", (yield 7))
         client.requirePayload(length)

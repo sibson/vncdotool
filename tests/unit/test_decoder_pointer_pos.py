@@ -112,9 +112,7 @@ class TestPointerPos(unittest.TestCase):
         self.client.captureScreen(fp, incremental=True, format="PNG")
         # One update moving the pointer and repainting a rectangle that does
         # not cover where it was.
-        self.client.dataReceived(
-            framebuffer_update([MOVED_POINTER_POS, BLACK_PIXEL_AT_ORIGIN])
-        )
+        self.client.dataReceived(framebuffer_update([MOVED_POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
 
         expected = Image.new("RGB", (400, 400))
         for i, pixel in enumerate(IMAGE_2X2):
@@ -240,7 +238,9 @@ class TestFirstClick(unittest.TestCase):
     def clicks(self) -> list[tuple[int, int]]:
         return [c.args for c in self.client.pointerEvent.call_args_list if c.kwargs["buttonmask"]]
 
-    def test_a_server_that_reports_no_position_is_waited_on_once_and_clicked_at_the_origin(self) -> None:
+    def test_a_server_that_reports_no_position_is_waited_on_once_and_clicked_at_the_origin(
+        self,
+    ) -> None:
         self.client.mousePress(1)
         self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
 
@@ -248,6 +248,18 @@ class TestFirstClick(unittest.TestCase):
 
         self.assertEqual(self.clicks(), [(0, 0), (0, 0)])
         self.client.framebufferUpdateRequest.assert_called_once()
+
+    def test_a_desktop_size_alone_does_not_stop_a_click_waiting_for_the_position(self) -> None:
+        self.client.dataReceived(
+            framebuffer_update([rect(0, 0, 200, 200, Encoding.PSEUDO_DESKTOP_SIZE)])
+        )
+        self.client.mousePress(1)
+        self.assertEqual(self.clicks(), [])
+
+        whole_screen = rect(0, 0, 200, 200, Encoding.RAW, _pixel(0, 0, 0) * (200 * 200))
+        self.client.dataReceived(framebuffer_update([POINTER_POS, whole_screen]))
+
+        self.assertEqual(self.clicks(), [(150, 120)])
 
     def test_a_click_after_a_move_does_not_wait(self) -> None:
         self.client.mouseMove(10, 20)
@@ -280,8 +292,11 @@ def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(tests)
     for command, args, first_event in POSITIONLESS_COMMANDS:
-        case = type(f"TestPositionless_{command}", (PositionlessCommand, unittest.TestCase),
-                    {"command": command, "args": args, "first_event": first_event})
+        case = type(
+            f"TestPositionless_{command}",
+            (PositionlessCommand, unittest.TestCase),
+            {"command": command, "args": args, "first_event": first_event},
+        )
         suite.addTests(loader.loadTestsFromTestCase(case))
     return suite
 

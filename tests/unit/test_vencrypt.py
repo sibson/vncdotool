@@ -35,7 +35,6 @@ def self_signed_pem() -> bytes:
 
 
 class TestSubtypeChoice(TestCase):
-
     def test_a_verified_tunnel_beats_an_anonymous_one(self):
         chosen = vencrypt.choose(
             [
@@ -74,9 +73,7 @@ class TestSubtypeChoice(TestCase):
                 assert vencrypt.INSECURE_FLAG in reason
 
     def test_an_x509_subtype_needs_a_hostname_to_check_against(self):
-        reason = vencrypt.unusable(
-            VeNCryptSubtypes.X509_VNC, vencrypt.TLSPolicy(), CREDENTIALS
-        )
+        reason = vencrypt.unusable(VeNCryptSubtypes.X509_VNC, vencrypt.TLSPolicy(), CREDENTIALS)
 
         assert reason is not None and vencrypt.INSECURE_FLAG in reason
 
@@ -95,7 +92,6 @@ class TestSubtypeChoice(TestCase):
 
 
 class TestClientOptions(TestCase):
-
     def test_x509_verifies_the_certificate_chain_by_default(self):
         options = vencrypt.client_options(VeNCryptSubtypes.X509_VNC, VERIFYING)
 

@@ -1,6 +1,7 @@
 """The pump is designed in specs/decoder-architecture.md, under "Decoders are
 generators", "One paste per rectangle" and "Errors, not hangs".
 """
+
 from __future__ import annotations
 
 import gzip
@@ -15,10 +16,7 @@ from vncdotool.client import VNCDoToolClient
 from vncdotool.const import Encoding
 from vncdotool.pixelformat import TPIXEL_FORMAT
 
-FIXTURE = (
-    Path(__file__).resolve().parent
-    / "fixtures" / "goldens" / "tigervnc-raw-bgrx8888"
-)
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "goldens" / "tigervnc-raw-bgrx8888"
 
 
 def pump(client: rfb.RFBClient, decoder, x: int, y: int, width: int, height: int) -> None:
@@ -74,7 +72,7 @@ class TestSegmentation(TestCase):
         trickled = make_client()
         trickled.dataReceived(init)
         for i in range(len(step)):
-            trickled.dataReceived(step[i:i + 1])
+            trickled.dataReceived(step[i : i + 1])
 
         assert whole.screen is not None
         assert trickled.screen is not None
@@ -113,7 +111,13 @@ class TestMultiYieldDecoders(TestCase):
             def decodePixels(self, target, pixel_format):
                 seen.append((yield 2))
                 seen.append((yield 3))
-                target.blit(0, 0, target.width, target.height, b"\x01" * (target.width * target.height * target.bypp))
+                target.blit(
+                    0,
+                    0,
+                    target.width,
+                    target.height,
+                    b"\x01" * (target.width * target.height * target.bypp),
+                )
 
         pump(client, TwoStep(), 0, 0, 1, 1)
         client.dataReceived(b"ab")
@@ -355,9 +359,7 @@ class TestDecodersThatSkipTheBuffer(TestCase):
         pump(client, Ordinary(), 0, 0, 2, 2)
         client.dataReceived(pixels)
 
-        client.updateRectangle.assert_called_once_with(
-            0, 0, 2, 2, pixels, client.pixel_format
-        )
+        client.updateRectangle.assert_called_once_with(0, 0, 2, 2, pixels, client.pixel_format)
         self.assertNotEqual(client._rect_backing, bytearray())
 
     def test_raw_allocates_no_buffer(self) -> None:
@@ -371,9 +373,7 @@ class TestDecodersThatSkipTheBuffer(TestCase):
         pump(client, client._decoders[Encoding.RAW], 0, 0, 2, 2)
         client.dataReceived(pixels)
 
-        client.updateRectangle.assert_called_once_with(
-            0, 0, 2, 2, pixels, client.pixel_format
-        )
+        client.updateRectangle.assert_called_once_with(0, 0, 2, 2, pixels, client.pixel_format)
         self.assertEqual(client._rect_backing, bytearray())
 
     def test_a_rectangle_larger_than_the_framebuffer_is_refused(self) -> None:
@@ -472,9 +472,7 @@ class TestWholeRectPump(TestCase):
         client.dataReceived(b"\x10\x20\x30")
 
         client.vncProtocolError.assert_called_once()
-        self.assertIn(
-            "unknown compression control byte", client.vncProtocolError.call_args.args[0]
-        )
+        self.assertIn("unknown compression control byte", client.vncProtocolError.call_args.args[0])
         client.transport.loseConnection.assert_called_once()
         client.updateRectangle.assert_not_called()
 
@@ -551,11 +549,9 @@ class TestWholeRectSegmentation(TestCase):
 
         trickled = self._client()
         for i in range(len(update)):
-            trickled.dataReceived(update[i:i + 1])
+            trickled.dataReceived(update[i : i + 1])
 
         assert whole.screen is not None
         assert trickled.screen is not None
-        self.assertEqual(
-            whole.screen.convert("RGB").getpixel((0, 0)), (0xDE, 0xAD, 0xBE)
-        )
+        self.assertEqual(whole.screen.convert("RGB").getpixel((0, 0)), (0xDE, 0xAD, 0xBE))
         self.assertEqual(trickled.screen.tobytes(), whole.screen.tobytes())

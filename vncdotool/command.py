@@ -19,6 +19,7 @@ import shlex
 import sys
 import tempfile
 from collections.abc import Callable
+from pathlib import Path
 from typing import NoReturn, cast
 from types import TracebackType
 
@@ -32,7 +33,7 @@ from twisted.python.log import PythonLoggingObserver
 from . import decoders, pixelformat, websocket
 from .capture import check_capture_target
 from .cursor import CursorMode
-from .address import format_address, parse_server
+from .address import format_address, parse_server, split_vnc_url
 from .client import (
     DIALECTS,
     JPEG_QUALITY_ENCODINGS,
@@ -49,6 +50,7 @@ from .client import (
 )
 from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
 from .loggingproxy import VNCLoggingServerFactory
+from .recorder import Recorder, RecorderClient
 from .replay import DEFAULT_BIND, Capture
 from .secret import SecretError, Secrets
 
@@ -117,6 +119,7 @@ def has_terminal() -> bool:
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
+    recorder: Recorder | None = None
 
     def __init__(self) -> None:
         super().__init__()
@@ -395,7 +398,7 @@ KEY_ACTIONS: dict[str, Callable[..., object]] = {
 }
 
 
-def _type_text(factory: VNCDoCLIFactory, text: str, delay: float | None) -> None:
+def _type_text(factory: VNCDoToolFactory, text: str, delay: float | None) -> None:
     for char in text:
         if char == "\r":
             continue
@@ -406,7 +409,7 @@ def _type_text(factory: VNCDoCLIFactory, text: str, delay: float | None) -> None
 
 
 def build_command_list(
-    factory: VNCDoCLIFactory,
+    factory: VNCDoToolFactory,
     args: list[str],
     delay: float | None = None,
     warp: float = 1.0,
@@ -576,6 +579,16 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory.server = options.server
     factory.deferred.addCallback(factory.report.connected)
 
+    if options.video is not None:
+        video = Path(options.video)
+        if video.suffix.lower() != ".webm":
+            usage_exit(options.report, f"--video writes WebM; name it .webm, not {options.video!r}")
+        if not video.parent.is_dir():
+            usage_exit(options.report, f"--video {options.video}: no such directory")
+        factory.recorder = Recorder(video)
+        factory.protocol = RecorderClient
+        factory.deferred.addCallback(RecorderClient.startVideo, factory.recorder)
+
     if args == ["-"]:
         lex = shlex.shlex(posix=True)
         lex.whitespace_split = True
@@ -594,6 +607,8 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
         usage_exit(factory.report, str(exc))
     except (IndexError, ValueError) as exc:
         usage_exit(factory.report, f"invalid command arguments: {exc}")
+    except OSError as exc:
+        usage_exit(factory.report, f"{exc.filename}: {exc.strerror}")
 
     factory_connect(factory, options.host, options.port, options.address_family)
 
@@ -629,13 +644,11 @@ def add_server_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "-p",
         "--password",
-        default=os.environ.get("VNCDOTOOL_PASSWORD"),
         help="use password to access server; prefer VNCDOTOOL_PASSWORD, which stays out of ps",
     )
     parser.add_argument(
         "-u",
         "--username",
-        default=os.environ.get("VNCDOTOOL_USERNAME"),
         help="use username to access server",
     )
     parser.add_argument(
@@ -643,8 +656,22 @@ def add_server_options(parser: argparse.ArgumentParser) -> None:
         "--server",
         default=os.environ.get("VNCDOTOOL_SERVER", "127.0.0.1"),
         help="connect to VNC server at ADDRESS[:DISPLAY|::PORT], a Unix socket "
-        "path, or a ws://HOST:PORT/PATH or wss:// URL [%(default)s]",
+        "path, or a vnc://HOST:PORT, ws://HOST:PORT/PATH or wss:// URL "
+        "[VNCDOTOOL_SERVER, else 127.0.0.1]",
     )
+
+
+def resolve_server(parser: argparse.ArgumentParser, options: argparse.Namespace) -> None:
+    """Parse --server, moving the credentials in a vnc:// URL into the options that carry them."""
+    try:
+        options.server, username, password = split_vnc_url(options.server)
+        options.address_family, options.host, options.port = parse_server(options.server)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if options.username is None:
+        options.username = username or os.environ.get("VNCDOTOOL_USERNAME")
+    if options.password is None:
+        options.password = password or os.environ.get("VNCDOTOOL_PASSWORD")
 
 
 def add_standard_options(parser: argparse.ArgumentParser) -> None:
@@ -865,7 +892,7 @@ def vnclog() -> None:
 
     setup_logging(options)
 
-    options.address_family, options.host, options.port = parse_server(options.server)
+    resolve_server(parser, options)
 
     output = ""
     # The error names only --one-shot; --capture-raw implies it.
@@ -1059,6 +1086,11 @@ def vncdo(argv: list[str] | None = None) -> None:
         "paths are read and written there [current directory]",
     )
     parser.add_argument(
+        "--video",
+        metavar="FILE.webm",
+        help="record the screen to FILE.webm for the whole run, everything typed where the screen shows it included",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         default=False,
@@ -1079,7 +1111,7 @@ def vncdo(argv: list[str] | None = None) -> None:
         parser.error("no command provided")
 
     setup_logging(options)
-    options.address_family, options.host, options.port = parse_server(options.server)
+    resolve_server(parser, options)
 
     check_timeout(parser, options)
     if options.quirk_apple_input_wait < 0:
@@ -1146,6 +1178,8 @@ def vncdo(argv: list[str] | None = None) -> None:
 
     reactor.run()
 
+    if factory.recorder is not None:
+        factory.recorder.close()
     status = ExitStatus.ERROR if factory.exit_status is None else factory.exit_status
     factory.report.emit(status)
     sys.exit(status)

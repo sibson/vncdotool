@@ -17,6 +17,7 @@ this host has set up per tests/servers/*/README.md:
 Drives the Twisted reactor (via vncdotool.api), so it must run as its own
 process, never inside a test.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -42,25 +43,32 @@ def main() -> int:
     parser.add_argument("--server", choices=sorted(SERVERS_BY_NAME), required=True)
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
-        "--pixel-format", choices=sorted(PIXEL_FORMATS), default="rgbx8888",
+        "--pixel-format",
+        choices=sorted(PIXEL_FORMATS),
+        default="rgbx8888",
         help="named format to request, before any --depth override [rgbx8888]",
     )
     group.add_argument(
-        "--native", action="store_true",
+        "--native",
+        action="store_true",
         help="send no SetPixelFormat; decode at whatever the server's own ServerInit announced",
     )
     parser.add_argument(
-        "--depth", type=int,
+        "--depth",
+        type=int,
         help="override --pixel-format's depth field only, to probe a server's real "
         "narrowing behaviour independent of what it declares",
     )
     parser.add_argument(
-        "--encoding", choices=sorted(decoders.ENCODING_NAMES), default="zrle",
+        "--encoding",
+        choices=sorted(decoders.ENCODING_NAMES),
+        default="zrle",
         help="encoding to offer the server, forcing it off Raw [zrle]",
     )
     parser.add_argument("--out", default="probe.png", help="screenshot path [probe.png]")
     parser.add_argument(
-        "--timeout", type=float,
+        "--timeout",
+        type=float,
         help="seconds [the server's own default; an OS-hosted one is slower than a container]",
     )
     args = parser.parse_args()
@@ -78,8 +86,10 @@ def main() -> int:
 
     print(f"requesting {requested if requested else '(native)'}")
     client = api.connect(
-        f"{HOST}::{server.port}", server.password,
-        factory_class=ProbeFactory, username=server.username,
+        f"{HOST}::{server.port}",
+        server.password,
+        factory_class=ProbeFactory,
+        username=server.username,
     )
     try:
         client.timeout = args.timeout if args.timeout is not None else server.timeout

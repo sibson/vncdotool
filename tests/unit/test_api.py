@@ -1,3 +1,4 @@
+import socket
 import unittest
 from unittest import mock
 
@@ -35,9 +36,30 @@ class _Factory:
         self.deferred: Deferred = succeed(protocol)
 
 
+class TestConnectAddress(unittest.TestCase):
+    def connect(self, *args, **kwargs) -> mock.Mock:
+        proxy = mock.Mock()
+        with mock.patch.object(api, "reactor", mock.Mock(running=True)):
+            api.connect(*args, proxy=proxy, **kwargs)
+        proxy.return_value.connect.assert_called_once_with(
+            "127.0.0.1", port=5901, family=socket.AF_INET
+        )
+        return proxy.call_args.args[0]
+
+    def test_a_vnc_url_carries_its_credentials(self) -> None:
+        factory = self.connect("vnc://me:secret@127.0.0.1:5901")
+        self.assertEqual((factory.username, factory.password), ("me", "secret"))
+
+    def test_an_argument_beats_the_url(self) -> None:
+        factory = self.connect("vnc://me:secret@127.0.0.1:5901", password="other", username="you")
+        self.assertEqual((factory.username, factory.password), ("you", "other"))
+
+
 class TestThreadedVNCClientProxy(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = mock.patch.object(api.reactor, "callFromThread", lambda f, *args, **kwargs: f(*args, **kwargs))
+        patcher = mock.patch.object(
+            api.reactor, "callFromThread", lambda f, *args, **kwargs: f(*args, **kwargs)
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -71,7 +93,9 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
         self.assertIs(client.whoami(), protocol)
 
-    def test_a_timed_out_call_that_finishes_with_something_else_leaves_the_next_call_on_the_client(self) -> None:
+    def test_a_timed_out_call_that_finishes_with_something_else_leaves_the_next_call_on_the_client(
+        self,
+    ) -> None:
         protocol = _Protocol()
         client = self.proxy(_Factory(protocol))
 

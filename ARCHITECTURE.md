@@ -20,6 +20,9 @@ flowchart TD
     REP --> CAP[capture.py]
     CL --> RFB[rfb.py]
     CL --> IM[imagematch.py]
+    CMD --> REC[recorder.py]
+    MCP --> REC
+    REC --> CL
     CL --> ADDR[address.py]
     ADDR --> WS[websocket.py]
     RFB --> DEC[decoders/]
@@ -43,6 +46,8 @@ flowchart TD
 | `rfb.py` | `RFBClient`: the protocol state machine and the hooks subclasses override. Vendored. |
 | `client.py` | `VNCDoToolClient` and its factory: framebuffer, commands, waits, scaling, dialects, errors. |
 | `imagematch.py` | Whether two images are the same screen, and where they differ. |
+| `recorder.py` | `RecorderClient`: a client that records its screen to a WebM video, asking the server for updates while it does. |
+| `webm.py` | Writes images to a WebM file as VP8 key frames. No Twisted. |
 | `api.py` | Blocking facade over the reactor for non-Twisted callers. |
 | `secret.py` | Where a declared secret's value comes from: environment, file, keychain or command. |
 | `capture.py` | Capture archives. No Twisted. |
@@ -135,7 +140,8 @@ flowchart TD
 ## The client
 
 `VNCDoToolClient` overrides the `RFBClient` hooks and adds everything a
-caller uses. Updates are pulled, never free-running. There is one pending
+caller uses. Updates are pulled, never free-running, except while a
+`RecorderClient` records: it asks again after each update, up to five times a second. There is one pending
 refresh and one pending resize at a time: a second `refreshScreen`
 overwrites the slot rather than queueing. A pointer action waiting for a
 position holds the slot too, so a caller that does not chain can lose it.
@@ -164,7 +170,9 @@ What a dialect can override depends on when the front end looks the method up:
   may override hooks only.
 - Commands in `KEY_ACTIONS`, `BUTTON_ACTIONS` and `type` bind
   `VNCDoToolClient` methods directly and see no override at all.
-- `api` and MCP look methods up at call time, so a dialect reaches them.
+- `api` looks methods up at call time, so a dialect reaches them.
+- MCP mixes the dialect in before it runs `build_command_list`, and takes
+  every other method through the `api` proxy.
 
 ## Settings
 
@@ -185,7 +193,7 @@ so callbacks run in order, each waiting for the last.
 flowchart LR
     V["vncdo:<br/>build_command_list"] --> D[factory.deferred]
     A["api: each proxy call"] --> D
-    M["vncdo-mcp: tool → proxy call"] --> A
+    M["vncdo-mcp: tool → its vdo line,<br/>build_command_list"] --> A
     C[vncConnectionMade] -- fires --> D
     D --> C1[command] --> C2[command] --> Z["disconnect, done<br/>(vncdo)"]
 ```
@@ -247,6 +255,10 @@ scrubber paces the recorded server bytes against the live client. Because all
 three share it, a grammar change alters the script, the archive written and
 how a replay is paced.
 
+A `Recorder` is unrelated: it writes what the screen showed, not the wire. `RecorderClient`
+is the client that feeds it, in place of `VNCDoToolClient` under `vncdo --video` and always
+under `vncdo-mcp`. `specs/session-video.md` owns it.
+
 `docs/capture.md` and `docs/vncdo-replay.md` own the archive and the
 user-visible behaviour; `specs/testing-framework.md` owns what captures
 are for.
@@ -260,7 +272,7 @@ are for.
 | server message | `messages.HANDLERS` | |
 | server quirk | `client.DIALECTS`, hooks only (see Variants) | |
 | `vncdo` command | a `VNCDoToolClient` method and `build_command_list` | `docs/commands.md` |
-| MCP tool | a `Session` method and `build_server` | `specs/agent-friendly.md` |
+| MCP tool | a `Session` method, through `Session.run` if it sends input, and `build_server` | `specs/agent-friendly.md` |
 | connection option | `add_session_options`, which `vncdo` and `vncdo-mcp` share, or `add_server_options`, which `vnclog` takes too; then Settings, above | |
 | exit status | `EXIT_STATUS_FOR_ERROR` | `docs/vncdo.md` |
 
@@ -269,5 +281,4 @@ change to one silently misses the other:
 
 - the command list in `VNCDoToolArgumentParser.format_help` and the
   branches of `build_command_list`;
-- each MCP `*_script` function and its `Session` method;
 - a `DECODERS` entry, its `const.Encoding` member and `ENCODING_NAMES`.

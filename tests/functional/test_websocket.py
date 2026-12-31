@@ -5,6 +5,7 @@ unverifiable wss:// certificate, and keeping a password out of the log when
 the address carries one. The per-server grid in test_server_compat_docker.py
 already drives input and captures against every product here.
 """
+
 from __future__ import annotations
 
 import tempfile
@@ -37,7 +38,8 @@ class WebSocketTests(TestCaseMixin):
     def run_ok(self, *args: str) -> str:
         result = run_vncdo(self.server, *args)
         self.assertEqual(
-            result.returncode, 0,
+            result.returncode,
+            0,
             f"{self.server.name}: vncdo exited {result.returncode}, stderr:\n{result.stderr}",
         )
         return result.stdout + result.stderr
@@ -59,26 +61,24 @@ class BasicWebSocketTests(WebSocketTests):
 
         self.assertEqual(captured.size, self.server.size)
         self.assertNotEqual(
-            distinct_colours(captured), 1,
+            distinct_colours(captured),
+            1,
             f"{self.server.name}: captured a blank screen",
         )
 
 
 class PointerWebSocketTests(WebSocketTests):
-
     def test_a_pointer_event_is_accepted(self) -> None:
         self.assert_survives("move", "10", "10")
 
 
 class QueryStringTests(WebSocketTests):
-
     def test_verbose_logging_hides_the_query_string(self) -> None:
         """A query string is where Selenoid puts the password."""
         self.assertNotIn("password=vncdotool", self.run_ok("-v", "-v", "pause", "0"))
 
 
 class TLSWebSocketTests(WebSocketTests):
-
     def test_untrusted_certificate_is_refused(self) -> None:
         result = run_vncdo(self.server._replace(tls_ca=None), "pause", "0")
         self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -100,7 +100,9 @@ def _bases(server: VNCServer) -> tuple:
     return tuple(bases)
 
 
-def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object) -> unittest.TestSuite:
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object
+) -> unittest.TestSuite:
     suite = unittest.TestSuite()
     for server in WEBSOCKET_SERVERS:
         name = f"TestWebSocket_{server.name.replace('-', '_')}"

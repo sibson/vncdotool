@@ -47,6 +47,8 @@ def _free_port() -> int:
 
 
 class TestReplayEndToEnd(TestCase):
+    server = None
+
     def setUp(self) -> None:
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.archive = self.tmp / "capture.zip"
@@ -70,7 +72,7 @@ class TestReplayEndToEnd(TestCase):
                     "capture", str(out_png),
                 ],
                 capture_output=True, text=True, timeout=CLIENT_TIMEOUT, stdin=subprocess.DEVNULL,
-            )
+            )  # fmt: skip
         finally:
             server.terminate()
             server.communicate(timeout=EXIT_TIMEOUT)
@@ -90,7 +92,10 @@ class TestReplayEndToEnd(TestCase):
         try:
             result = subprocess.run(
                 [VNCDO, "-s", f"127.0.0.1::{self.port}", "capture", str(out_png)],
-                capture_output=True, text=True, timeout=CLIENT_TIMEOUT, stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=CLIENT_TIMEOUT,
+                stdin=subprocess.DEVNULL,
             )
         finally:
             server.terminate()

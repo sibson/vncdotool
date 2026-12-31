@@ -8,6 +8,18 @@ read every section from the one after yours up to the one you are installing.
 
 ## Unreleased
 
+### Pixels the server never sent are green, not black
+
+A few servers leave part of the screen unsent, and vncdo logs a warning that
+counts the unpainted pixels when it captures one. Those pixels were black and
+are now `#008700`. A reference image holding such a gap no longer matches in
+`expect` or `rexpect`: capture it again, or use `rexpect` on a region the
+server does send.
+
+From Python, `client.screen` stays `None` after a desktop size with no
+pixels, where it was a black image. A script that reads it straight after
+`resizeScreen` on a new connection calls `refreshScreen` first.
+
 ### vncdo --incremental-refreshes is removed
 
 `vncdo -i` and `vncdo --incremental-refreshes` exit 2. An incremental

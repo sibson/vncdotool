@@ -10,6 +10,7 @@ from vncdotool import rfb
 from vncdotool.const import Encoding
 
 from tests.unit.utils import (
+    GRID_4X4,
     assert_pixels,
     framebuffer_update,
     handshake,
@@ -45,9 +46,9 @@ def zrle_pack_indices(indices: list[int], width: int, bits: int) -> bytes:
     per_byte = 8 // bits
     out = bytearray()
     for row_start in range(0, len(indices), width):
-        row = indices[row_start:row_start + width]
+        row = indices[row_start : row_start + width]
         for i in range(0, len(row), per_byte):
-            group = row[i:i + per_byte]
+            group = row[i : i + per_byte]
             byte = 0
             for j, value in enumerate(group):
                 byte |= value << (8 - bits - j * bits)
@@ -65,11 +66,15 @@ class ZRLEStream:
         self._compressor = zlib.compressobj(6, zlib.DEFLATED, 15)
 
     def rect_body(self, tile_bytes: bytes) -> bytes:
-        compressed = self._compressor.compress(tile_bytes) + self._compressor.flush(zlib.Z_SYNC_FLUSH)
+        compressed = self._compressor.compress(tile_bytes) + self._compressor.flush(
+            zlib.Z_SYNC_FLUSH
+        )
         return pack("!L", len(compressed)) + compressed
 
 
-def zrle_rect(x: int, y: int, w: int, h: int, tile_bytes: bytes, stream: ZRLEStream | None = None) -> bytes:
+def zrle_rect(
+    x: int, y: int, w: int, h: int, tile_bytes: bytes, stream: ZRLEStream | None = None
+) -> bytes:
     stream = stream or ZRLEStream()
     return rect(x, y, w, h, Encoding.ZRLE, stream.rect_body(tile_bytes))
 
@@ -78,23 +83,14 @@ class TestZRLE(unittest.TestCase):
     def setUp(self) -> None:
         self.client = make_client()
 
-    GRID_4X4 = [
-        (10, 20, 30), (40, 50, 60), (70, 80, 90), (100, 110, 120),
-        (130, 140, 150), (160, 170, 180), (190, 200, 210), (220, 230, 240),
-        (5, 15, 25), (35, 45, 55), (65, 75, 85), (95, 105, 115),
-        (125, 135, 145), (155, 165, 175), (185, 195, 205), (215, 225, 235),
-    ]
-
     def test_zrle_raw_tile_is_pixels_in_row_order(self) -> None:
         width = height = 4
         handshake(self.client, width, height)
 
-        raw_body = pack("!B", 0) + b"".join(_cpixel(*p) for p in self.GRID_4X4)
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, raw_body)])
-        )
+        raw_body = pack("!B", 0) + b"".join(_cpixel(*p) for p in GRID_4X4)
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, raw_body)]))
 
-        assert_pixels(self, self.client.screen, self.GRID_4X4)
+        assert_pixels(self, self.client.screen, GRID_4X4)
 
     def test_zrle_leftover_bytes_after_a_tile_is_a_protocol_error(self) -> None:
         """A server actually sending wider PIXELs than cpixel_bytes assumed
@@ -110,9 +106,7 @@ class TestZRLE(unittest.TestCase):
         # the usual 3: the low 3 bytes of each pixel look like valid CPIXELs,
         # leaving one whole pixel's worth of bytes over at the end.
         body = pack("!B", 0) + bytes(range(width * height * 4))
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
@@ -123,9 +117,7 @@ class TestZRLE(unittest.TestCase):
 
         colour = (1, 2, 3)
         body = pack("!B", 1) + _cpixel(*colour)
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         assert_pixels(self, self.client.screen, [colour] * (width * height))
 
@@ -140,9 +132,7 @@ class TestZRLE(unittest.TestCase):
             + b"".join(_cpixel(*c) for c in palette)
             + zrle_pack_indices(indices, width, bits=1)
         )
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         assert_pixels(self, self.client.screen, [palette[i] for i in indices])
 
@@ -157,9 +147,7 @@ class TestZRLE(unittest.TestCase):
             + b"".join(_cpixel(*c) for c in palette)
             + zrle_pack_indices(indices, width, bits=2)
         )
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         assert_pixels(self, self.client.screen, [palette[i] for i in indices])
 
@@ -174,9 +162,7 @@ class TestZRLE(unittest.TestCase):
             + b"".join(_cpixel(*c) for c in palette)
             + zrle_pack_indices(indices, width, bits=4)
         )
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         assert_pixels(self, self.client.screen, [palette[i] for i in indices])
 
@@ -194,15 +180,13 @@ class TestZRLE(unittest.TestCase):
             1, 0, 0, 1, 0,
             0, 1, 1, 0, 0,
             0, 0, 0, 0, 1,
-        ]
+        ]  # fmt: skip
         body = (
             pack("!B", 2)
             + b"".join(_cpixel(*c) for c in palette)
             + zrle_pack_indices(indices, width, bits=1)
         )
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         assert_pixels(self, self.client.screen, [palette[i] for i in indices])
 
@@ -214,9 +198,7 @@ class TestZRLE(unittest.TestCase):
 
         colour = (9, 9, 9)
         body = pack("!B", 0x80) + zrle_run(_cpixel(*colour), width * height)
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         assert_pixels(self, self.client.screen, [colour] * (width * height))
 
@@ -233,9 +215,7 @@ class TestZRLE(unittest.TestCase):
             + bytes((0x00,))
             + bytes((0x80 | 1, 4))
         )
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         expected = [palette[0]] + [palette[1]] * 5
         assert_pixels(self, self.client.screen, expected)
@@ -254,11 +234,7 @@ class TestZRLE(unittest.TestCase):
             framebuffer_update([zrle_rect(0, 0, width, height, tiles_body, stream)])
         )
 
-        expected = [
-            colours[(y // 64) * 3 + (x // 64)]
-            for y in range(height)
-            for x in range(width)
-        ]
+        expected = [colours[(y // 64) * 3 + (x // 64)] for y in range(height) for x in range(width)]
         assert_pixels(self, self.client.screen, expected)
 
     def test_zrle_rectangle_not_a_multiple_of_64_has_partial_edge_tiles(self) -> None:
@@ -268,12 +244,9 @@ class TestZRLE(unittest.TestCase):
         top_left, top_right = (10, 20, 30), (40, 50, 60)
         bottom_left, bottom_right = (70, 80, 90), (100, 110, 120)
         body = b"".join(
-            pack("!B", 1) + _cpixel(*c)
-            for c in (top_left, top_right, bottom_left, bottom_right)
+            pack("!B", 1) + _cpixel(*c) for c in (top_left, top_right, bottom_left, bottom_right)
         )
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         expected = []
         for y in range(height):
@@ -322,9 +295,7 @@ class TestZRLE(unittest.TestCase):
 
         colour = (5, 6, 7)
         body = pack("!B", 1) + _cpixel(*colour)
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         assert_pixels(self, self.client.screen, [colour] * (width * height))
 
@@ -342,9 +313,7 @@ class TestZRLE(unittest.TestCase):
 
         colour = (11, 22, 33)
         body = pack("!B", 1) + _cpixel(*colour)
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         assert_pixels(self, self.client.screen, [colour] * (width * height))
 
@@ -361,9 +330,7 @@ class TestZRLE(unittest.TestCase):
             + b"".join(_cpixel(*c) for c in palette)
             + bytes(range(20))  # each index once, top bit clear: 20 single pixels
         )
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         assert_pixels(self, self.client.screen, palette)
 
@@ -377,14 +344,8 @@ class TestZRLE(unittest.TestCase):
         palette = [(i * 10, 0, 0) for i in range(5)]
         # 3 nibbles of indices in 2 bytes; the fourth nibble is padding, set
         # to 0xF, which this 5-colour palette does not define.
-        body = (
-            pack("!B", 5)
-            + b"".join(_cpixel(*c) for c in palette)
-            + bytes((0x01, 0x2F))
-        )
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        body = pack("!B", 5) + b"".join(_cpixel(*c) for c in palette) + bytes((0x01, 0x2F))
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         assert_pixels(self, self.client.screen, [palette[0], palette[1], palette[2]])
 
@@ -396,14 +357,8 @@ class TestZRLE(unittest.TestCase):
         palette = [(i * 10, 0, 0) for i in range(5)]
         # The third nibble is a pixel, not padding, and index 9 is past a
         # 5-colour palette.
-        body = (
-            pack("!B", 5)
-            + b"".join(_cpixel(*c) for c in palette)
-            + bytes((0x01, 0x9F))
-        )
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        body = pack("!B", 5) + b"".join(_cpixel(*c) for c in palette) + bytes((0x01, 0x9F))
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
@@ -419,9 +374,7 @@ class TestZRLE(unittest.TestCase):
             + b"".join(_cpixel(*c) for c in palette)
             + bytes((0x80 | 5, 3))  # index 5 into a 2-colour palette
         )
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
@@ -432,9 +385,7 @@ class TestZRLE(unittest.TestCase):
         self.client.vncProtocolError = mock.Mock()
 
         body = pack("!B", 17)
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
@@ -447,9 +398,7 @@ class TestZRLE(unittest.TestCase):
         # Declares a raw tile but the compressed payload has nothing after
         # the subencoding byte.
         body = pack("!B", 0)
-        self.client.dataReceived(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.client.dataReceived(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
@@ -489,7 +438,9 @@ class TestZRLEBounds(unittest.TestCase):
         self.assertLess(len(compressed), self.BUDGET)
 
         self.receive_within_budget(
-            framebuffer_update([rect(0, 0, width, height, Encoding.ZRLE, pack("!L", len(compressed)) + compressed)])
+            framebuffer_update(
+                [rect(0, 0, width, height, Encoding.ZRLE, pack("!L", len(compressed)) + compressed)]
+            )
         )
 
         self.client.vncProtocolError.assert_called_once()
@@ -499,9 +450,7 @@ class TestZRLEBounds(unittest.TestCase):
         handshake(self.client, width, height)
         body = pack("!B", 0x80) + _cpixel(1, 2, 3) + b"\xff" * 16000 + b"\x00"
 
-        self.receive_within_budget(
-            framebuffer_update([zrle_rect(0, 0, width, height, body)])
-        )
+        self.receive_within_budget(framebuffer_update([zrle_rect(0, 0, width, height, body)]))
 
         self.client.vncProtocolError.assert_called_once()
 
