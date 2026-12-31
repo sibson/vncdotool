@@ -33,11 +33,11 @@ from twisted.python.log import PythonLoggingObserver
 
 from . import decoders, pixelformat, websocket
 from .capture import check_capture_target
+from .const import JPEG_QUALITY_ENCODINGS
 from .cursor import CursorMode
 from .address import format_address, parse_server, split_vnc_url
 from .client import (
     DIALECTS,
-    JPEG_QUALITY_ENCODINGS,
     APPLE_INPUT_WAIT_SECONDS,
     SCROLL_BUTTONS,
     AuthenticationError,
