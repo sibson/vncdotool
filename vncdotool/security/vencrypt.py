@@ -1,18 +1,15 @@
 from __future__ import annotations
 
 from struct import pack, unpack
-from typing import TYPE_CHECKING, Generator, cast
+from typing import Generator, cast
 
 from twisted.internet.interfaces import ITLSTransport
 from twisted.python import log
 
 from .. import vencrypt
 from ..const import AuthTypes
-from .base import SecurityHandler, security_result
+from .base import SecurityClient, SecurityHandler, security_result
 from .errors import SecurityError
-
-if TYPE_CHECKING:
-    from ..rfb import RFBClient
 
 
 _ASKABLE = vencrypt.Credentials(username="", password="")
@@ -23,7 +20,7 @@ class VeNCryptHandler(SecurityHandler):
 
     MAX_VERSION = (0, 2)
 
-    def handle(self, client: RFBClient) -> Generator[int, bytes, bool]:
+    def handle(self, client: SecurityClient) -> Generator[int, bytes, bool]:
         version = unpack("!BB", (yield 2))
         log.msg("Server offers VeNCrypt %d.%d" % version)
         if version < (0, 2):
@@ -82,7 +79,7 @@ class VeNCryptHandler(SecurityHandler):
         return (yield from security_result(client))
 
 
-def _policy(client: RFBClient) -> vencrypt.TLSPolicy:
+def _policy(client: SecurityClient) -> vencrypt.TLSPolicy:
     return vencrypt.TLSPolicy(
         hostname=client.factory.tls_hostname,
         ca_certs=client.factory.tls_ca_certs,
@@ -90,14 +87,14 @@ def _policy(client: RFBClient) -> vencrypt.TLSPolicy:
     )
 
 
-def _credentials(client: RFBClient) -> vencrypt.Credentials:
+def _credentials(client: SecurityClient) -> vencrypt.Credentials:
     return vencrypt.Credentials(
         username=client.factory.username, password=client.factory.password
     )
 
 
-def _send_plain(client: RFBClient) -> None:
-    username = client.factory.username.encode("utf-8")
-    password = client.factory.password.encode("utf-8")
+def _send_plain(client: SecurityClient) -> None:
+    username = cast(str, client.factory.username).encode("utf-8")
+    password = cast(str, client.factory.password).encode("utf-8")
     client.transport.write(pack("!II", len(username), len(password)))
     client.transport.write(username + password)

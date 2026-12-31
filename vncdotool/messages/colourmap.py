@@ -1,19 +1,16 @@
 from __future__ import annotations
 
 from struct import unpack, unpack_from
-from typing import TYPE_CHECKING, Generator, List, Tuple, cast
+from typing import Generator, List, Tuple, cast
 
 from ..const import MsgS2C
-from .base import MessageHandler
-
-if TYPE_CHECKING:
-    from ..rfb import RFBClient
+from .base import MessageClient, MessageHandler
 
 
 class SetColourMapEntriesHandler(MessageHandler):
     MESSAGE = MsgS2C.SET_COLOUR_MAP_ENTRIES
 
-    def handle(self, client: RFBClient) -> Generator[int, bytes, None]:
+    def handle(self, client: MessageClient) -> Generator[int, bytes, None]:
         # RFC 6143 7.6.2: 1 byte padding, U16 first-colour, U16
         # number-of-colours, then 6 bytes (R, G, B, each U16) per colour.
         (first_color, number_of_colors) = unpack("!xHH", (yield 5))
