@@ -40,9 +40,8 @@ The first argument passed to the `api.connect` method is the VNC server to conne
 client = api.connect('myvncserver.com::5902', password=None)
 ```
 
-You can then call any of the methods available on
-`vncdotool.client.VNCDoToolClient` and they will block until completion.
-For example:
+You can then call the commands of `vncdotool.client.VNCDoToolClient` and they
+will block until completion. For example:
 
 ```python
 client.captureScreen('screenshot.png')
@@ -63,7 +62,30 @@ client = api.connect('vncserver', cursor=CursorMode.LOCAL)
 
 After connecting, `client.name` holds the desktop name the server declared
 during the handshake, as `bytes` -- decode it yourself, e.g.
-`client.name.decode()`.
+`client.name.decode()`. `client.width` and `client.height` hold the size of
+the server's screen in pixels. `api.connect` returns before it has connected,
+and reading any of these too early raises `AttributeError`; `client.pause(0)`
+waits for the connection.
+
+To call a command of your own `VNCDoToolClient` subclass, declare it on a proxy
+with `api.blocking`:
+
+```python
+from vncdotool.client import VNCDoToolClient, VNCDoToolFactory
+
+class Client(VNCDoToolClient):
+    def doubleClick(self, button):
+        return self.mousePress(button).addCallback(lambda _: self.mousePress(button))
+
+class Factory(VNCDoToolFactory):
+    protocol = Client
+
+class Proxy(api.ThreadedVNCClientProxy):
+    doubleClick = api.blocking(Client.doubleClick)
+
+client = api.connect('vncserver', factory_class=Factory, proxy=Proxy)
+client.doubleClick(1)
+```
 
 A capture can stay in memory. `captureScreen` writes to a file object as
 well as a filename, and since an `io.BytesIO` has no file name for Pillow to

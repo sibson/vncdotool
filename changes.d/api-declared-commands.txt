@@ -1,0 +1,3 @@
+[BREAKING] The client `api.connect()` returns has only the commands and attributes it
+declares; `api.blocking` declares a command of your own. `client.name`, `client.width` and
+`client.height` now work; see Upgrading (@sibson, #711)
