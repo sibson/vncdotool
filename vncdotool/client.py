@@ -38,7 +38,7 @@ from .const import (
     Screen,
 )
 from .cursor import CursorMode
-from .keys import KEYMAP as KEYMAP
+from .keys import KEYMAP  # noqa: F401
 from .keys import TYPED_KEY_NAMES, Keyboard, MacKeyboard
 from .pixelformat import PixelFormat
 from .security import SecurityError
