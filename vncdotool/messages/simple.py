@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from struct import unpack
 from typing import Generator
 
 from ..const import MsgS2C
@@ -13,3 +14,10 @@ class BellHandler(MessageHandler):
         client.bell()
         return
         yield  # pragma: no cover -- unreachable; keeps this a generator function
+
+
+class KasmVNCUserHandler(MessageHandler):
+    def handle(self, client: MessageClient) -> Generator[int, bytes, None]:
+        (length,) = unpack("!I", (yield 4))
+        client.requirePayload(length)
+        yield length

@@ -7,7 +7,6 @@ from .base import MessageHandler
 from .clipboard import ServerCutTextHandler
 from .colourmap import SetColourMapEntriesHandler
 from .fence import ServerFenceHandler
-from .kasmvnc import UserJoinedHandler, UserLeftHandler
 from .simple import BellHandler
 
 HANDLERS: Dict[MsgS2C, Type[MessageHandler]] = {
@@ -20,20 +19,13 @@ HANDLERS: Dict[MsgS2C, Type[MessageHandler]] = {
     )
 }
 
-KASMVNC_HANDLERS: Dict[MsgS2C, Type[MessageHandler]] = {
-    cls.MESSAGE: cls for cls in (UserJoinedHandler, UserLeftHandler)
-}
 
-
-def for_connection(
-    handlers: Dict[MsgS2C, Type[MessageHandler]] = HANDLERS,
-) -> Dict[int, MessageHandler]:
-    return {message: cls() for message, cls in handlers.items()}
+def for_connection() -> Dict[int, MessageHandler]:
+    return {message: cls() for message, cls in HANDLERS.items()}
 
 
 __all__ = [
     "HANDLERS",
-    "KASMVNC_HANDLERS",
     "MessageHandler",
     "for_connection",
 ]

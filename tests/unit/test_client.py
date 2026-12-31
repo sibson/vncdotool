@@ -1337,6 +1337,13 @@ class TestKasmVNCUserMessages(TestCase):
 
         client.bell.assert_called_once_with()
 
+    def test_an_oversized_user_name_ends_the_session_before_it_is_read(self) -> None:
+        client = self.connect(KasmVNCClient)
+
+        client.dataReceived(b"\xfd" + struct.pack("!I", 1 << 30))
+
+        client.transport.loseConnection.assert_called_once_with()
+
     def test_without_the_dialect_a_user_message_ends_the_session(self) -> None:
         for message in (self.JOINED, self.LEFT):
             client = self.connect(VNCDoToolClient)

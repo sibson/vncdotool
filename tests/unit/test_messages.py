@@ -80,16 +80,6 @@ class TestServerCutTextHandler(TestCase):
         client.copy_text.assert_not_called()
 
 
-class TestKasmVNCUserHandlers(TestCase):
-    def test_oversized_name_is_bounded_before_reading_it(self):
-        client = mock.Mock()
-        client.requirePayload.side_effect = DecodeError("too big")
-        generator = messages.KASMVNC_HANDLERS[MsgS2C.GII_SERVER_MESSAGE]().handle(client)
-        generator.send(None)
-        with self.assertRaises(DecodeError):
-            generator.send(pack("!I", 1 << 30))
-
-
 class TestServerFenceHandler(TestCase):
     def test_request_gets_a_response_with_request_cleared(self):
         client = mock.Mock()

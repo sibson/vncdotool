@@ -26,7 +26,7 @@ from twisted.internet.protocol import connectionDone
 from twisted.python.failure import Failure
 from zope.interface import implementer
 
-from . import decoders, imagematch, messages, pixelformat, rfb, websocket
+from . import decoders, imagematch, pixelformat, rfb, websocket
 from .address import format_address
 from .const import (
     JPEG_QUALITY_ENCODINGS,
@@ -40,6 +40,7 @@ from .const import (
 from .cursor import CursorMode
 from .keys import KEYMAP  # noqa: F401
 from .keys import TYPED_KEY_NAMES, Keyboard, MacKeyboard
+from .messages.simple import KasmVNCUserHandler
 from .pixelformat import PixelFormat
 from .security import SecurityError
 
@@ -1129,7 +1130,10 @@ class VNCDoToolClient(rfb.RFBClient):
 class KasmVNCDialect(rfb.RFBClient):
     def __init__(self) -> None:
         super().__init__()
-        self._messages.update(messages.for_connection(messages.KASMVNC_HANDLERS))
+        # KasmVNC sends every client, unasked, 253 when a user joins and 254 when
+        # one leaves. MsgS2C names those numbers after rfbproto's gii and VMware.
+        for message in (MsgS2C.GII_SERVER_MESSAGE, MsgS2C.VMWARE_254):
+            self._messages[message] = KasmVNCUserHandler()
 
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
         # KasmVNC reads a U16 button mask and a trailing pair of scroll deltas:
