@@ -3,6 +3,7 @@ import contextlib
 import dataclasses
 import errno
 import io
+import itertools
 import json
 import logging
 import os
@@ -128,8 +129,11 @@ class FakeClient:
         return lambda *args, **kwargs: self.calls.append((name, *args, *kwargs.values()))
 
 
-def session_for(fake: FakeClient, **config: Any) -> Session:
-    return Session(Config(**config), connect=lambda *args, **kwargs: fake)
+def session_for(*connections: FakeClient | Exception, **config: Any) -> Session:
+    session = Session(Config(**config))
+    too_many = itertools.repeat(AssertionError("connected more often than the test allows"))
+    session.connect = mock.Mock(side_effect=itertools.chain(connections, too_many))
+    return session
 
 
 class TestSession(unittest.TestCase):
@@ -224,11 +228,10 @@ class TestSession(unittest.TestCase):
         self.assertEqual(self.fake.typed, [ord(char) for char in "hunter2"])
 
     def test_an_undeclared_secret_connects_to_nothing(self) -> None:
-        connect = mock.Mock()
-        session = Session(Config(secrets=Secrets(values={"DB": "x"})), connect=connect)
+        session = session_for(secrets=Secrets(values={"DB": "x"}))
         with self.assertRaisesRegex(CommandParseError, "no secret 'LOGIN' was declared"):
             session.type_secret("LOGIN")
-        connect.assert_not_called()
+        session.connect.assert_not_called()
 
     def test_a_region_shot_is_scaled_back(self) -> None:
         _, summary = self.session.shot([0, 0, 10, 8])
@@ -378,13 +381,7 @@ class TestVideo(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.videos = watch_videos(self)
         self.fakes = [self.fake(), self.fake()]
-        self.connected: list[Any] = []
-
-        def connect(server: str, password: str | None, factory: Any, **kwargs: Any) -> FakeClient:
-            self.connected.append(factory)
-            return self.fakes[len(self.connected) - 1]
-
-        self.session = Session(Config(workdir=str(self.root)), connect=connect)
+        self.session = session_for(*self.fakes, workdir=str(self.root))
         self.addCleanup(self.session.close)
 
     def fake(self) -> FakeClient:
@@ -488,13 +485,13 @@ class TestVideo(unittest.TestCase):
     def test_stopping_with_nothing_recording_is_a_usage_error(self) -> None:
         (answer,) = self.answers(("video", {}))
         self.assertEqual(answer["kind"], "USAGE")
-        self.assertEqual(self.connected, [])
+        self.session.connect.assert_not_called()
 
     def test_a_name_outside_the_workdir_or_not_webm_is_a_usage_error(self) -> None:
         for name in ("../run.webm", "run.mp4", "run"):
             with self.subTest(name=name), self.assertRaises(CommandParseError):
                 self.session.video(name)
-        self.assertEqual(self.connected, [])
+        self.session.connect.assert_not_called()
 
     def test_a_file_that_cannot_be_written_fails_the_call_that_starts_it(self) -> None:
         (self.root / "run.webm").mkdir()
@@ -852,28 +849,14 @@ class TestServer(unittest.TestCase):
         self.assertEqual(fake.calls, [])
 
     def test_a_failed_connection_is_retried_on_the_next_call(self) -> None:
-        fake = FakeClient()
-        attempts: list[Exception | FakeClient] = [ConnectionRefusedError(), fake]
-
-        def connect(*args: Any, **kwargs: Any) -> FakeClient:
-            outcome = attempts.pop(0)
-            if isinstance(outcome, Exception):
-                raise outcome
-            return outcome
-
-        _, failed, worked = call_tools(
-            Session(Config(), connect=connect), ("key", {"combo": "a"}), ("key", {"combo": "a"})
-        )
+        session = session_for(ConnectionRefusedError(), FakeClient())
+        _, failed, worked = call_tools(session, ("key", {"combo": "a"}), ("key", {"combo": "a"}))
         self.assertEqual(json.loads(failed.content[0].text)["kind"], "CONNECTION_FAILED")
         self.assertFalse(worked.is_error)
 
     def test_a_failed_connection_names_the_server(self) -> None:
-        def connect(*args: Any, **kwargs: Any) -> FakeClient:
-            raise ConnectionRefusedError(61, "Connection refused")
-
-        _, failed = call_tools(
-            Session(Config(server="127.0.0.1:5933"), connect=connect), ("screenshot", {})
-        )
+        refused = ConnectionRefusedError(61, "Connection refused")
+        _, failed = call_tools(session_for(refused, server="127.0.0.1:5933"), ("screenshot", {}))
         self.assertEqual(
             json.loads(failed.content[0].text)["message"],
             "cannot connect to 127.0.0.1:11833: Connection was refused by other side."
@@ -883,10 +866,9 @@ class TestServer(unittest.TestCase):
     def test_a_lost_connection_is_closed_before_the_next_one_opens(self) -> None:
         first, second = FakeClient(), FakeClient()
         first.protocol.keyEvent = mock.Mock(side_effect=ConnectionLostError("gone"))
-        clients = [first, second]
         with mock.patch("vncdotool.mcp.drop") as drop:
             _, lost, worked = call_tools(
-                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)),
+                session_for(first, second),
                 ("key", {"combo": "a"}),
                 ("screenshot", {}),
             )
@@ -897,23 +879,18 @@ class TestServer(unittest.TestCase):
     def test_a_lost_connection_is_forgotten_on_the_worker_before_the_next_call_runs(self) -> None:
         first = FakeClient()
         first.protocol.keyEvent = mock.Mock(side_effect=ConnectionLostError("gone"))
-        clients = [first, FakeClient()]
         threads: list[str] = []
         with mock.patch(
             "vncdotool.mcp.drop",
             side_effect=lambda proxy: threads.append(threading.current_thread().name),
         ):
-            call_tools(
-                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)),
-                ("key", {"combo": "a"}),
-            )
+            call_tools(session_for(first), ("key", {"combo": "a"}))
         self.assertEqual(len(threads), 1)
         self.assertTrue(threads[0].startswith("vncdo-mcp"), threads)
 
     def test_a_connection_the_server_closed_while_idle_is_reopened_before_acting(self) -> None:
         first, second = FakeClient(), FakeClient()
-        clients = [first, second]
-        session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
+        session = session_for(first, second)
         session.client()
         first.factory.disconnected.callback(None)
         with mock.patch("vncdotool.mcp.drop") as drop:
@@ -923,8 +900,7 @@ class TestServer(unittest.TestCase):
 
     def test_a_connection_lost_after_an_action_nobody_waited_for_is_reported_once(self) -> None:
         first, second = FakeClient(), FakeClient()
-        clients = [first, second]
-        session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
+        session = session_for(first, second)
         session.act(lambda: session.key("a", 1))
         first.factory.disconnected.callback(None)
         with mock.patch("vncdotool.mcp.drop") as drop:
@@ -961,8 +937,7 @@ class TestServer(unittest.TestCase):
 
     def test_a_resize_does_not_vouch_for_the_action_before_it(self) -> None:
         first, second = FakeClient(), FakeClient()
-        clients = [first, second]
-        session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
+        session = session_for(first, second)
         session.act(lambda: session.key("a", 1))
         session.resize(256, 192)
         first.factory.disconnected.callback(None)
@@ -970,9 +945,8 @@ class TestServer(unittest.TestCase):
             session.act(lambda: session.key("b", 1))
 
     def test_a_forgotten_session_leaves_nothing_unconfirmed_for_the_next(self) -> None:
-        clients = [FakeClient(), FakeClient(), FakeClient()]
-        first, second, third = clients
-        session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
+        first, second, third = FakeClient(), FakeClient(), FakeClient()
+        session = session_for(first, second, third)
         session.act(lambda: session.key("a", 1))
         with mock.patch("vncdotool.mcp.drop"):
             session.forget()
@@ -983,8 +957,7 @@ class TestServer(unittest.TestCase):
 
     def test_a_connection_lost_after_a_screenshot_is_reopened_without_an_error(self) -> None:
         first, second = FakeClient(), FakeClient()
-        clients = [first, second]
-        session = Session(Config(), connect=lambda *args, **kwargs: clients.pop(0))
+        session = session_for(first, second)
         session.act(lambda: session.key("a", 1))
         session.shot()
         first.factory.disconnected.callback(None)
@@ -995,10 +968,9 @@ class TestServer(unittest.TestCase):
     def test_a_call_the_proxy_gave_up_on_reconnects(self) -> None:
         first, second = FakeClient(), FakeClient()
         first.protocol.keyEvent = mock.Mock(side_effect=proxy_timeout())
-        clients = [first, second]
         with mock.patch("vncdotool.mcp.drop") as drop:
             _, timed_out, worked = call_tools(
-                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)),
+                session_for(first, second),
                 ("key", {"combo": "a"}),
                 ("screenshot", {}),
             )
@@ -1043,9 +1015,8 @@ class TestConnecting(unittest.TestCase):
         first.pause = mock.Mock(
             side_effect=TimeoutError("connect to vnchost:5900: no handshake within 60s")
         )
-        clients = [first, second]
         _, timed_out, worked = call_tools(
-            Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)),
+            session_for(first, second),
             ("key", {"combo": "a"}),
             ("screenshot", {}),
         )
@@ -1060,11 +1031,10 @@ class TestSessionLog(unittest.TestCase):
         self.path = Path(root.name) / "calls.jsonl"
 
     def session(self, *clients: FakeClient, **config: Any) -> Session:
-        waiting = list(clients)
         launched = dataclasses.replace(parse_args(["--session-log", str(self.path)]), **config)
         assert launched.session_log is not None
         self.addCleanup(launched.session_log.file.close)
-        return Session(launched, connect=lambda *args, **kwargs: waiting.pop(0))
+        return session_for(*clients, **vars(launched))
 
     def session_with_a_full_disk(self, fake: FakeClient) -> Session:
         session = self.session(fake)

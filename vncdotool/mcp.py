@@ -127,7 +127,7 @@ class SessionLog:
         self.seqno = 0
         self.file = open(path, "ab", buffering=0, opener=open_private)
 
-    def connected(self, server: str, proxy: Any) -> None:
+    def connected(self, server: str, proxy: SessionProxy) -> None:
         self.write(
             {
                 "time": timestamp(),
@@ -237,13 +237,13 @@ def vdo_line(*commands: list[Any]) -> str:
     )
 
 
-def drop(proxy: Any) -> None:
+def drop(proxy: SessionProxy) -> None:
     IReactorThreads(reactor).callFromThread(proxy.protocol.stopVideo)
     IReactorThreads(reactor).callFromThread(proxy.protocol.transport.loseConnection)
 
 
-def on_reactor(fn: Callable[..., Any], *args: Any) -> None:
-    blockingCallFromThread(IReactorThreads(reactor), fn, *args)
+def on_reactor(fn: Callable[[], object]) -> None:
+    blockingCallFromThread(IReactorThreads(reactor), fn)
 
 
 class SessionClient(RecorderClient):
@@ -255,13 +255,13 @@ class SessionClient(RecorderClient):
 class SessionProxy(api.ThreadedVNCClientProxy):
     runCommands = api.blocking(SessionClient.runCommands)
     startVideo = api.blocking(SessionClient.startVideo)
+    protocol: SessionClient
 
 
 class Session:
-    def __init__(self, config: Config, connect: Callable[..., Any] = api.connect) -> None:
+    def __init__(self, config: Config) -> None:
         self.config = config
-        self._connect = connect
-        self.proxy: Any = None
+        self.proxy: SessionProxy | None = None
         self.unconfirmed = False
         self.recorder: Recorder | None = None
 
@@ -282,7 +282,18 @@ class Session:
         apply_dialect(factory, config.dialect)
         return factory
 
-    def client(self) -> Any:
+    def connect(self) -> SessionProxy:
+        return api.connect(
+            self.config.server,
+            self.config.password,
+            self.factory_class(),
+            proxy=SessionProxy,
+            timeout=self.proxy_timeout(0),
+            username=self.config.username,
+            cursor=CursorMode.OMIT,
+        )
+
+    def client(self) -> SessionProxy:
         if self.proxy is not None and self.proxy.factory.disconnected.called:
             unconfirmed = self.unconfirmed
             self.forget()
@@ -292,15 +303,7 @@ class Session:
                     "the next call connects again"
                 )
         if self.proxy is None:
-            proxy = self._connect(
-                self.config.server,
-                self.config.password,
-                self.factory_class(),
-                proxy=SessionProxy,
-                timeout=self.proxy_timeout(0),
-                username=self.config.username,
-                cursor=CursorMode.OMIT,
-            )
+            proxy = self.connect()
             proxy.pause(0)
             self.proxy = proxy
             if self.recorder is not None and not self.recorder.closed:
@@ -356,12 +359,18 @@ class Session:
         out = io.BytesIO()
         out.name = "screenshot.png"
         if region:
-            client.captureRegion(out, *region)
+            x, y, w, h = region
+            client.captureRegion(out, x, y, w, h)
         else:
             client.captureScreen(out)
         self.unconfirmed = False
+        assert client.captured_size is not None
         width, height = client.captured_size
-        summary = {"width": width, "height": height, "scale_factor": float(client.scale_factor)}
+        summary: dict[str, Any] = {
+            "width": width,
+            "height": height,
+            "scale_factor": float(client.scale_factor),
+        }
         png = out.getvalue()
         if save is not None and path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -398,7 +407,7 @@ class Session:
             vdo += " " + vdo_line(["stable", stable])
         return png, {**summary, "vdo": vdo}
 
-    def on_screen(self, client: Any, *points: tuple[int, int]) -> None:
+    def on_screen(self, client: SessionProxy, *points: tuple[int, int]) -> None:
         scale_factor = client.scale_factor
         width = int(client.protocol.width / scale_factor)
         height = int(client.protocol.height / scale_factor)
@@ -540,7 +549,7 @@ class Server(MCPServer):
             return failure(error_kind(cause), message, name, arguments)
 
 
-def build_server(session: Session) -> Any:
+def build_server(session: Session) -> Server:
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vncdo-mcp")
     server = Server(session)
 
