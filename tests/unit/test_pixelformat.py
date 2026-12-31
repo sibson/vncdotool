@@ -69,7 +69,6 @@ def pack(pixel_format: rfb.PixelFormat, red: int, green: int, blue: int) -> byte
 
 
 class TestRawMode(TestCase):
-
     def test_resolves_every_format_pillow_can_read(self):
         """raw_mode picks the Pillow mode string for each covered layout."""
         cases = {
@@ -127,7 +126,7 @@ class TestRawMode(TestCase):
         self.assertEqual(
             resolved,
             {"RGBX", "BGRX", "XRGB", "XBGR", "RGB", "BGR", "BGR;16", "RGB;16", "BGR;15", "RGB;15", "RGB;4B"},
-        )
+        )  # fmt: skip
 
     def test_rgb565_is_red_in_the_high_bits(self):
         """0x00F8 little-endian through BGR;16 is pure red."""
@@ -158,7 +157,6 @@ class TestRawMode(TestCase):
 
 
 class TestCPixel(TestCase):
-
     def test_low_placement(self):
         """bgrx8888's colour bits fit the low three bytes."""
         self.assertEqual(cpixel_bytes(BGRX8888), 3)
@@ -201,7 +199,7 @@ class TestCPixel(TestCase):
                 )
                 offset = cpixel_offset(pixel_format)
 
-                outside = pixel[:offset] + pixel[offset + 3:]
+                outside = pixel[:offset] + pixel[offset + 3 :]
 
                 self.assertEqual(outside, bytes(len(outside)))
 
@@ -229,7 +227,6 @@ class TestCPixel(TestCase):
 
 
 class TestTPixel(TestCase):
-
     def test_truecolor_32bpp_depth_24_with_8_bit_channels_is_three_bytes(self):
         self.assertEqual(tpixel_bytes(BGRX8888), 3)
         self.assertEqual(tpixel_bytes(RGBX8888), 3)
@@ -265,7 +262,9 @@ class TestTPixel(TestCase):
         self.assertEqual(raw_mode(TPIXEL_FORMAT), "RGB")
 
     def test_the_three_bytes_decode_as_red_green_blue(self):
-        image = Image.frombytes("RGB", (1, 1), bytes([0x20, 0x40, 0x60]), "raw", raw_mode(TPIXEL_FORMAT))
+        image = Image.frombytes(
+            "RGB", (1, 1), bytes([0x20, 0x40, 0x60]), "raw", raw_mode(TPIXEL_FORMAT)
+        )
         self.assertEqual(image.getpixel((0, 0)), (0x20, 0x40, 0x60))
 
 
@@ -300,10 +299,14 @@ class TestChannelTolerance(TestCase):
         these, so no 8-bit value can be further away than the tolerance.
         """
         for pixel_format, channel in ((BGR565, 0), (BGR565, 1), (BGR555, 2)):
-            shift = (pixel_format.redshift, pixel_format.greenshift, pixel_format.blueshift)[channel]
+            shift = (pixel_format.redshift, pixel_format.greenshift, pixel_format.blueshift)[
+                channel
+            ]
             maximum = (pixel_format.redmax, pixel_format.greenmax, pixel_format.bluemax)[channel]
             words = b"".join((value << shift).to_bytes(2, "little") for value in range(maximum + 1))
-            unpacked = Image.frombytes("RGB", (maximum + 1, 1), words, "raw", raw_mode(pixel_format))
+            unpacked = Image.frombytes(
+                "RGB", (maximum + 1, 1), words, "raw", raw_mode(pixel_format)
+            )
             grid = {unpacked.getpixel((value, 0))[channel] for value in range(maximum + 1)}
             worst = max(min(abs(value - near) for near in grid) for value in range(256))
             with self.subTest(pixel_format=pixel_format, channel=channel):

@@ -8,6 +8,7 @@ first, and the two scene tests are smoke over a live server, not proof that
 `stable` closes a race. Demonstrating that needs a fixture that animates and
 then stops, which the scene player is not.
 """
+
 from __future__ import annotations
 
 import tempfile
@@ -33,8 +34,7 @@ class TestStable(FleetTestCase):
         self.assertEqual(
             result.returncode,
             0,
-            f"`vncdo {' '.join(args)}` exited {result.returncode}, "
-            f"stderr:\n{result.stderr}",
+            f"`vncdo {' '.join(args)}` exited {result.returncode}, stderr:\n{result.stderr}",
         )
         return result
 
@@ -68,6 +68,4 @@ class TestStable(FleetTestCase):
     def test_a_window_longer_than_the_timeout_is_waited_out(self) -> None:
         result = run_vncdo(self.server, "--timeout", "1", "stable", "3", "0")
 
-        self.assertEqual(
-            result.returncode, 0, f"stderr:\n{result.stderr}"
-        )
+        self.assertEqual(result.returncode, 0, f"stderr:\n{result.stderr}")

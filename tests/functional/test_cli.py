@@ -74,9 +74,13 @@ class TestExpect(FleetTestCase):
     server = TIGERVNC
 
     def test_exact_match_exits_success(self) -> None:
-        result = run_vncdo(TIGERVNC, "key", "0", *awaiting("0"), "expect", str(SCENES_DIR / "0.png"), "0")
+        result = run_vncdo(
+            TIGERVNC, "key", "0", *awaiting("0"), "expect", str(SCENES_DIR / "0.png"), "0"
+        )
         self.assertEqual(
-            result.returncode, ExitStatus.SUCCESS, f"expect with fuzz 0 exited {result.returncode}:\n{result.stderr}"
+            result.returncode,
+            ExitStatus.SUCCESS,
+            f"expect with fuzz 0 exited {result.returncode}:\n{result.stderr}",
         )
 
     def test_mismatch_exits_timeout(self) -> None:
@@ -86,7 +90,9 @@ class TestExpect(FleetTestCase):
             noise.save(target)
             result = run_vncdo(TIGERVNC, "expect", str(target), "0", options=("--timeout", "1"))
         self.assertEqual(
-            result.returncode, ExitStatus.TIMEOUT, f"mismatched expect exited {result.returncode}:\n{result.stderr}"
+            result.returncode,
+            ExitStatus.TIMEOUT,
+            f"mismatched expect exited {result.returncode}:\n{result.stderr}",
         )
 
 
@@ -99,7 +105,9 @@ class PositionlessClick(TestCaseMixin):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip()
 
-    def test_a_click_from_a_new_connection_leaves_the_pointer_where_the_server_said_it_was(self) -> None:
+    def test_a_click_from_a_new_connection_leaves_the_pointer_where_the_server_said_it_was(
+        self,
+    ) -> None:
         self.assertEqual(self.pointer_after("move", "35", "46"), "35 46")
         self.assertEqual(self.pointer_after("click", "1"), self.lands_at)
         self.assertEqual(self.pointer_after("click", "1"), self.lands_at)
@@ -117,7 +125,9 @@ def load_tests(loader, tests, pattern):
     suite.addTests(tests)
     for server, lands_at in POSITIONLESS_CLICKS:
         name = f"TestPositionlessClick_{server.name.replace('-', '_')}"
-        case = type(name, (PositionlessClick, FleetTestCase), {"server": server, "lands_at": lands_at})
+        case = type(
+            name, (PositionlessClick, FleetTestCase), {"server": server, "lands_at": lands_at}
+        )
         suite.addTests(loader.loadTestsFromTestCase(case))
     return suite
 
@@ -130,7 +140,9 @@ class TestJSON(FleetTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "noise.png"
             noise.save(target)
-            result = run_vncdo(TIGERVNC, "expect", str(target), "0", options=("--json", "--timeout", "1"))
+            result = run_vncdo(
+                TIGERVNC, "expect", str(target), "0", options=("--json", "--timeout", "1")
+            )
         report = json.loads(result.stdout)
         self.assertEqual(report["exit_status"], ExitStatus.TIMEOUT)
         self.assertEqual(report["error"]["kind"], "TIMEOUT")
@@ -142,7 +154,7 @@ class TestJSON(FleetTestCase):
             result = run_vncdo(
                 TIGERVNC, "move", "12", "34", "capture", str(whole), "rcapture", str(part), "0", "0", "16", "8",
                 "pointer", options=("--json",),
-            )
+            )  # fmt: skip
             self.assertEqual(result.returncode, 0, result.stderr)
             report = json.loads(result.stdout)
             with Image.open(whole) as image:
@@ -152,10 +164,13 @@ class TestJSON(FleetTestCase):
         self.assertEqual(report["pointer"], {"x": 12, "y": 34})
         self.assertEqual((report["desktop"]["width"], report["desktop"]["height"]), (width, height))
         self.assertEqual(report["desktop"]["scale_factor"], 1)
-        self.assertEqual(report["captures"], [
-            {"path": str(whole), "width": width, "height": height},
-            {"path": str(part), "width": 16, "height": 8},
-        ])
+        self.assertEqual(
+            report["captures"],
+            [
+                {"path": str(whole), "width": width, "height": height},
+                {"path": str(part), "width": 16, "height": 8},
+            ],
+        )
 
     def test_scale_shrinks_captures_and_reports_the_scale(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -163,7 +178,7 @@ class TestJSON(FleetTestCase):
             result = run_vncdo(
                 TIGERVNC, "capture", str(whole), "rcapture", str(part), "8", "8", "32", "16",
                 options=("--json", "--downscale", "160x160"),
-            )
+            )  # fmt: skip
             self.assertEqual(result.returncode, 0, result.stderr)
             with Image.open(whole) as image:
                 whole_size = image.size
@@ -180,7 +195,9 @@ class TestJSON(FleetTestCase):
 
     def test_a_scaled_script_replays_with_no_flag(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            capture = run_vncdo(TIGERVNC, "capture", "ref.png", options=("--downscale", "160x160", "-C", tmp))
+            capture = run_vncdo(
+                TIGERVNC, "capture", "ref.png", options=("--downscale", "160x160", "-C", tmp)
+            )
             self.assertEqual(capture.returncode, 0, capture.stderr)
             Path(tmp, "test.vdo").write_text("downscale 160x160\nexpect ref.png 10\n")
             replay = run_vncdo(TIGERVNC, "test.vdo", options=("-C", tmp))

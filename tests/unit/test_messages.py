@@ -20,7 +20,6 @@ def drive(handler, client, *blocks):
 
 
 class TestHandlerRegistry(TestCase):
-
     def test_registry_keys_match_their_own_class(self):
         for message, cls in messages.HANDLERS.items():
             assert cls.MESSAGE == message
@@ -33,7 +32,6 @@ class TestHandlerRegistry(TestCase):
 
 
 class TestBellHandler(TestCase):
-
     def test_bell(self):
         client = mock.Mock()
         handler = messages.HANDLERS[MsgS2C.BELL]()
@@ -42,14 +40,11 @@ class TestBellHandler(TestCase):
 
 
 class TestSetColourMapEntriesHandler(TestCase):
-
     def test_set_color_map(self):
         client = mock.Mock()
         handler = messages.HANDLERS[MsgS2C.SET_COLOUR_MAP_ENTRIES]()
         colors = [(1, 2, 3), (0xFFFF, 0, 0x1234)]
-        payload = pack("!xHH", 5, len(colors)) + b"".join(
-            pack("!HHH", *color) for color in colors
-        )
+        payload = pack("!xHH", 5, len(colors)) + b"".join(pack("!HHH", *color) for color in colors)
         drive(handler, client, payload[:5], payload[5:])
         client.requirePayload.assert_called_once_with(6 * len(colors))
         client.set_color_map.assert_called_once_with(5, colors)
@@ -65,7 +60,6 @@ class TestSetColourMapEntriesHandler(TestCase):
 
 
 class TestServerCutTextHandler(TestCase):
-
     def test_copy_text(self):
         client = mock.Mock()
         handler = messages.HANDLERS[MsgS2C.SERVER_CUT_TEXT]()
@@ -87,7 +81,6 @@ class TestServerCutTextHandler(TestCase):
 
 
 class TestServerFenceHandler(TestCase):
-
     def test_request_gets_a_response_with_request_cleared(self):
         client = mock.Mock()
         handler = messages.HANDLERS[MsgS2C.SERVER_FENCE]()

@@ -12,7 +12,6 @@ from vncdotool.const import (
 
 
 class TestNamedValues(TestCase):
-
     def test_a_member_renders_as_its_name_and_number(self):
         assert str(MsgS2C.FILE_TRANSFER) == "FILE_TRANSFER (7)"
 
@@ -40,7 +39,6 @@ class TestNamedValues(TestCase):
 
 
 class TestLookup(TestCase):
-
     def test_a_known_value_looks_up_to_its_member(self):
         assert AuthTypes.lookup(19) is AuthTypes.VENCRYPT
 

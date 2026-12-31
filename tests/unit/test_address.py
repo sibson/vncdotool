@@ -7,35 +7,34 @@ from vncdotool.address import format_address, parse_server, split_vnc_url
 
 
 class TestParseServer(unittest.TestCase):
-
     def test_default(self) -> None:
-        family, host, port = parse_server('')
+        family, host, port = parse_server("")
         assert family == socket.AF_INET
-        assert host == '127.0.0.1'
+        assert host == "127.0.0.1"
         assert port == 5900
 
     def test_host_display(self) -> None:
-        family, host, port = parse_server('10.11.12.13:10')
+        family, host, port = parse_server("10.11.12.13:10")
         assert family == socket.AF_INET
-        assert host == '10.11.12.13'
+        assert host == "10.11.12.13"
         assert port == 5910
 
     def test_host_port(self) -> None:
-        family, host, port = parse_server('10.11.12.13::4444')
+        family, host, port = parse_server("10.11.12.13::4444")
         assert family == socket.AF_INET
-        assert host == '10.11.12.13'
+        assert host == "10.11.12.13"
         assert port == 4444
 
     def test_just_host(self) -> None:
-        family, host, port = parse_server('10.11.12.13')
+        family, host, port = parse_server("10.11.12.13")
         assert family == socket.AF_INET
-        assert host == '10.11.12.13'
+        assert host == "10.11.12.13"
         assert port == 5900
 
     def test_just_display(self) -> None:
-        family, host, port = parse_server(':10')
+        family, host, port = parse_server(":10")
         assert family == socket.AF_INET
-        assert host == '127.0.0.1'
+        assert host == "127.0.0.1"
         assert port == 5910
 
     def test_missing_display(self) -> None:
@@ -67,27 +66,27 @@ class TestParseServer(unittest.TestCase):
             assert address in str(raised.exception), address
 
     def test_just_port(self) -> None:
-        family, host, port = parse_server('::1111')
+        family, host, port = parse_server("::1111")
         assert family == socket.AF_INET
-        assert host == '127.0.0.1'
+        assert host == "127.0.0.1"
         assert port == 1111
 
     def test_ipv6_host_display(self) -> None:
-        family, host, port = parse_server('[::1]:10')
+        family, host, port = parse_server("[::1]:10")
         assert family == socket.AF_INET6
-        assert host == '::1'
+        assert host == "::1"
         assert port == 5910
 
     def test_ipv6_host_port(self) -> None:
-        family, host, port = parse_server('[::1]::4444')
+        family, host, port = parse_server("[::1]::4444")
         assert family == socket.AF_INET6
-        assert host == '::1'
+        assert host == "::1"
         assert port == 4444
 
     def test_ipv6_just_host(self) -> None:
-        family, host, port = parse_server('[::1]')
+        family, host, port = parse_server("[::1]")
         assert family == socket.AF_INET6
-        assert host == '::1'
+        assert host == "::1"
         assert port == 5900
 
     def test_ipv6_broken(self) -> None:
@@ -103,21 +102,19 @@ class TestParseServer(unittest.TestCase):
     @mock.patch("os.path.exists")
     def test_unix_socket(self, exists) -> None:
         exists.return_value = True
-        family, host, port = parse_server('/some/path/unix.skt')
+        family, host, port = parse_server("/some/path/unix.skt")
         assert family == socket.AF_UNIX
-        assert host == '/some/path/unix.skt'
+        assert host == "/some/path/unix.skt"
         assert port == 5900
 
     def test_dns_name(self) -> None:
-        family, host, port = parse_server('localhost')
+        family, host, port = parse_server("localhost")
         assert family == socket.AF_UNSPEC
-        assert host == 'localhost'
+        assert host == "localhost"
         assert port == 5900
 
     def test_websocket_url_keeps_path_and_query(self) -> None:
-        family, host, port = parse_server(
-            "ws://localhost:4444/vnc/c2ec57a?password=selenoid"
-        )
+        family, host, port = parse_server("ws://localhost:4444/vnc/c2ec57a?password=selenoid")
         assert family == websocket.WEBSOCKET
         assert host == "ws://localhost:4444/vnc/c2ec57a?password=selenoid"
         assert port == 4444
@@ -168,7 +165,6 @@ class TestParseServer(unittest.TestCase):
 
 
 class TestSplitVncUrl(unittest.TestCase):
-
     def test_password_alone(self) -> None:
         assert split_vnc_url("vnc://:secret@127.0.0.1:5901") == ("127.0.0.1::5901", None, "secret")
 
@@ -184,7 +180,6 @@ class TestSplitVncUrl(unittest.TestCase):
 
 
 class ErrorHidesLogin:
-
     address: str
 
     def test_error_hides_the_login(self) -> None:
@@ -224,13 +219,16 @@ def load_tests(
     loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: "str | None"
 ) -> unittest.TestSuite:
     for name, address in ADDRESSES_WITH_A_LOGIN.items():
-        case = type(f"TestErrorHidesLogin_{name}", (ErrorHidesLogin, unittest.TestCase), {"address": address})
+        case = type(
+            f"TestErrorHidesLogin_{name}",
+            (ErrorHidesLogin, unittest.TestCase),
+            {"address": address},
+        )
         tests.addTests(loader.loadTestsFromTestCase(case))
     return tests
 
 
 class TestFormatAddress(unittest.TestCase):
-
     def test_host_and_port(self) -> None:
         assert format_address("10.11.12.13", 5900) == "10.11.12.13:5900"
 
@@ -243,4 +241,6 @@ class TestFormatAddress(unittest.TestCase):
         assert format_address("::1", 5933, socket.AF_INET6) == "[::1]:5933"
 
     def test_unix_socket_is_its_path(self) -> None:
-        assert format_address("/tmp/vnc.skt", 5900, getattr(socket, "AF_UNIX", None)) == "/tmp/vnc.skt"
+        assert (
+            format_address("/tmp/vnc.skt", 5900, getattr(socket, "AF_UNIX", None)) == "/tmp/vnc.skt"
+        )

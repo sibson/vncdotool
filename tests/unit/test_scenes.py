@@ -15,6 +15,7 @@ def quantize(image: Image.Image, pixel_format: pixelformat.PixelFormat) -> Image
     The server keeps a channel's top bits and Pillow's unpacker replicates
     them back up to eight, so a value's low bits come from its own high ones.
     """
+
     def channel(value: int, maximum: int) -> int:
         bits = maximum.bit_length()
         kept = value >> (8 - bits)
@@ -124,7 +125,9 @@ class JpegRoundTrip:
 
     def test_the_patch_names_its_own_scene(self) -> None:
         buffer = io.BytesIO()
-        scenes.apply(self.key, scenes.base()).save(buffer, "JPEG", quality=self.quality, subsampling=2)
+        scenes.apply(self.key, scenes.base()).save(
+            buffer, "JPEG", quality=self.quality, subsampling=2
+        )
         buffer.seek(0)
         self.assertEqual(scenes.read_patch(Image.open(buffer)), self.key)
 
@@ -139,7 +142,9 @@ class PatchRoundTrip:
         self.assertEqual(scenes.read_patch(rebuilt), self.key)
 
 
-def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object) -> unittest.TestSuite:
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object
+) -> unittest.TestSuite:
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(TestScenes))
     suite.addTests(loader.loadTestsFromTestCase(TestClickTargets))

@@ -1,4 +1,5 @@
 """Functional test helpers and fixtures."""
+
 import os
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -17,7 +18,9 @@ def load_tests(loader: TestLoader, standard_tests: TestSuite, pattern: Optional[
     assert_cli_installed()
     here = Path(__file__).resolve().parent
     standard_tests.addTests(
-        loader.discover(start_dir=str(here), pattern=pattern or "test*.py", top_level_dir=str(here.parents[1]))
+        loader.discover(
+            start_dir=str(here), pattern=pattern or "test*.py", top_level_dir=str(here.parents[1])
+        )
     )
     suite = select_server(standard_tests)
     jobs = int(os.environ.get(JOBS_ENV, "1"))
@@ -37,7 +40,9 @@ def server_name(test: TestCase) -> str:
     if type(test).__module__ == "unittest.loader":
         return NO_SERVER
     if not hasattr(test, "server"):
-        raise TypeError(f"{test.id()}: set `server` on the class, to None if it drives no fleet server")
+        raise TypeError(
+            f"{test.id()}: set `server` on the class, to None if it drives no fleet server"
+        )
     return test.server.name if test.server else NO_SERVER
 
 

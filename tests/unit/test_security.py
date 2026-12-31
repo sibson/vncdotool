@@ -95,9 +95,7 @@ def ard_exchange(client):
     ciphertext, client_public = sent[:128], sent[128:]
     with ffdh():
         shared = server_private.exchange(
-            dh.DHPublicNumbers(
-                int.from_bytes(client_public, "big"), params
-            ).public_key()
+            dh.DHPublicNumbers(int.from_bytes(client_public, "big"), params).public_key()
         )
     digest = hashes.Hash(hashes.MD5())
     digest.update(shared)
@@ -106,7 +104,6 @@ def ard_exchange(client):
 
 
 class TestHandlerRegistry(TestCase):
-
     def test_registry_keys_match_their_own_class(self):
         for sec_type, cls in security.HANDLERS.items():
             assert cls.SECURITY_TYPE == sec_type
@@ -123,7 +120,6 @@ class TestHandlerRegistry(TestCase):
 
 
 class TestNoneHandler(TestCase):
-
     def setUp(self):
         self.handler = security.HANDLERS[AuthTypes.NONE]()
         self.client = mock.Mock()
@@ -138,15 +134,12 @@ class TestNoneHandler(TestCase):
 
     def test_failure_from_38_does_not_proceed(self):
         self.client._version = (3, 8)
-        outcome = drive(
-            self.handler, self.client, SECURITY_FAILED, pack("!I", 4), b"nope"
-        )
+        outcome = drive(self.handler, self.client, SECURITY_FAILED, pack("!I", 4), b"nope")
         assert outcome is False
         self.client.vncAuthFailed.assert_called_once_with(b"nope")
 
 
 class TestSecurityResult(TestCase):
-
     def setUp(self):
         self.client = mock.Mock()
 
@@ -178,9 +171,7 @@ class TestSecurityResult(TestCase):
     def test_too_many_from_38_reads_the_servers_reason(self):
         self.client._version = (3, 8)
         reason = b"too many security failures"
-        outcome = self.drive_result(
-            SECURITY_TOO_MANY, pack("!I", len(reason)), reason
-        )
+        outcome = self.drive_result(SECURITY_TOO_MANY, pack("!I", len(reason)), reason)
         assert outcome is False
         self.client.vncAuthFailed.assert_called_once_with(reason)
         self.client.transport.loseConnection.assert_called_once()
@@ -209,7 +200,6 @@ class TestSecurityResult(TestCase):
 
 
 class TestVNCAuthenticationHandler(TestCase):
-
     def setUp(self):
         self.handler = security.HANDLERS[AuthTypes.VNC_AUTHENTICATION]()
         self.client = mock.Mock()
@@ -228,7 +218,6 @@ class TestVNCAuthenticationHandler(TestCase):
 
 
 class TestDiffieHellmanHandler(TestCase):
-
     def setUp(self):
         self.handler = security.HANDLERS[AuthTypes.DIFFIE_HELLMAN]()
         self.client = ard_client("alice", "secret")
@@ -309,7 +298,9 @@ class ArdCredentialsDoNotFit:
         client.transport.write.assert_not_called()
 
 
-def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object) -> unittest.TestSuite:
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object
+) -> unittest.TestSuite:
     suite = unittest.TestSuite()
     suite.addTests(tests)
     for name, username, password in CREDENTIALS_THAT_FIT:

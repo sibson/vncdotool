@@ -28,15 +28,15 @@ class TestKasmVNCInput(FleetTestCase):
         result = run_vncdo(
             self.server, "--timeout", self.timeout,
             *args, "pause", "0.3", "capture", str(png),
-        )
+        )  # fmt: skip
         return result, png
 
     def test_a_key_event_leaves_the_session_answering(self) -> None:
         result, png = self.capture_after("key", "x")
         self.assertEqual(
-            result.returncode, 0,
-            f"KasmVNC: vncdo exited {result.returncode} after a KeyEvent, "
-            f"stderr:\n{result.stderr}",
+            result.returncode,
+            0,
+            f"KasmVNC: vncdo exited {result.returncode} after a KeyEvent, stderr:\n{result.stderr}",
         )
         self.assertTrue(
             png.exists(),
@@ -53,7 +53,8 @@ class TestKasmVNCInput(FleetTestCase):
             "and its README.md Broken entry are both wrong",
         )
         self.assertEqual(
-            result.returncode, ExitStatus.TIMEOUT,
+            result.returncode,
+            ExitStatus.TIMEOUT,
             f"KasmVNC: capture after a PointerEvent produced no PNG, but vncdo "
             f"exited {result.returncode} rather than timing out, stderr:\n"
             f"{result.stderr}",
@@ -62,9 +63,9 @@ class TestKasmVNCInput(FleetTestCase):
     def test_the_kasmvnc_dialect_keeps_the_session_answering(self) -> None:
         result, png = self.capture_after("--dialect", "kasmvnc", "move", "10", "10")
         self.assertEqual(
-            result.returncode, 0,
-            f"KasmVNC: --dialect kasmvnc exited {result.returncode}, stderr:\n"
-            f"{result.stderr}",
+            result.returncode,
+            0,
+            f"KasmVNC: --dialect kasmvnc exited {result.returncode}, stderr:\n{result.stderr}",
         )
         self.assertTrue(
             png.exists(),

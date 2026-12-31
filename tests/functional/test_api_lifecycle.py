@@ -194,13 +194,20 @@ class TestApiLifecycle(unittest.TestCase):
         self.assertIsInstance(outcome["exception"], ConnectError)
 
     def test_process_exits_without_shutdown(self) -> None:
-        script = f"from vncdotool import api\nwith api.connect('{HOST}::{_closed_port()}'):\n    pass\n"
+        script = (
+            f"from vncdotool import api\nwith api.connect('{HOST}::{_closed_port()}'):\n    pass\n"
+        )
         try:
             result = subprocess.run(
-                [sys.executable, "-c", script], capture_output=True, text=True, timeout=HANG_GUARD_TIMEOUT
+                [sys.executable, "-c", script],
+                capture_output=True,
+                text=True,
+                timeout=HANG_GUARD_TIMEOUT,
             )
         except subprocess.TimeoutExpired:
-            self.fail(f"a process that skipped api.shutdown() did not exit within {HANG_GUARD_TIMEOUT}s")
+            self.fail(
+                f"a process that skipped api.shutdown() did not exit within {HANG_GUARD_TIMEOUT}s"
+            )
         self.assertEqual(result.returncode, 0, result.stderr)
 
 

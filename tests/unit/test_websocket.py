@@ -1,4 +1,5 @@
 """The ws:// and wss:// transport, without a reactor or a server."""
+
 import base64
 import unittest
 from unittest import mock
@@ -10,7 +11,6 @@ from vncdotool import client, websocket
 
 
 class TestParseUrl(unittest.TestCase):
-
     def test_path_and_query_survive(self) -> None:
         url, port = websocket.parse_url("ws://localhost:4444/vnc/c2ec57a?password=selenoid")
         assert url == "ws://localhost:4444/vnc/c2ec57a?password=selenoid"
@@ -55,7 +55,6 @@ class TestParseUrl(unittest.TestCase):
 
 
 class TestSplitLogin(unittest.TestCase):
-
     def assert_login(self, url: str, credentials: str) -> None:
         stripped, headers = websocket.split_login(url)
         assert stripped == "ws://h:1/p?q=1"
@@ -85,7 +84,6 @@ class TestSplitLogin(unittest.TestCase):
 
 
 class TestIsWebsocketUrl(unittest.TestCase):
-
     def test_schemes(self) -> None:
         assert websocket.is_websocket_url("ws://h/x")
         assert websocket.is_websocket_url("WSS://h/x")
@@ -95,7 +93,6 @@ class TestIsWebsocketUrl(unittest.TestCase):
 
 
 class TestRedact(unittest.TestCase):
-
     def test_query_is_replaced(self) -> None:
         assert websocket.redact("ws://h:1/vnc/s?password=x") == "ws://h:1/vnc/s?<redacted>"
 
@@ -121,9 +118,7 @@ class TestConnect(unittest.TestCase):
     """No reactor is started: both endpoint constructors are stand-ins."""
 
     def setUp(self) -> None:
-        patch = mock.patch.object(
-            websocket, "_wrapping_factory_class", return_value=mock.Mock()
-        )
+        patch = mock.patch.object(websocket, "_wrapping_factory_class", return_value=mock.Mock())
         self.wrapping_factory = patch.start()
         self.addCleanup(patch.stop)
 
@@ -156,7 +151,6 @@ class TestConnect(unittest.TestCase):
 
 
 class TestHttpOrigin(unittest.TestCase):
-
     def test_ws_becomes_http(self) -> None:
         assert websocket.http_origin("ws://h:5942/vnc/s?q=1") == "http://h:5942"
 
@@ -171,9 +165,7 @@ class TestHandshakeOffer(unittest.TestCase):
         self.factory_class = websocket._wrapping_factory_class()
 
     def build(self, url: str):
-        return self.factory_class(
-            mock.Mock(), url, reactor=mock.Mock(), enableCompression=False
-        )
+        return self.factory_class(mock.Mock(), url, reactor=mock.Mock(), enableCompression=False)
 
     def test_only_binary_is_offered(self) -> None:
         assert self.build("ws://h:5942/vnc/s").protocols == ["binary"]
@@ -199,7 +191,6 @@ class TestHandshakeOffer(unittest.TestCase):
 
 
 class TestTunnel(unittest.TestCase):
-
     def test_losing_the_connection_before_the_upgrade_drops_the_socket(self) -> None:
         tunnel = websocket._wrapping_factory_class()(
             mock.Mock(), "ws://h:5942/vnc/s", reactor=mock.Mock(), enableCompression=False
@@ -223,7 +214,6 @@ class TestTunnel(unittest.TestCase):
 
 
 class TestFactoryConnectDispatch(unittest.TestCase):
-
     @mock.patch.object(websocket, "connect")
     def test_websocket_family_hands_over_the_whole_url(self, connect) -> None:
         factory = mock.Mock()

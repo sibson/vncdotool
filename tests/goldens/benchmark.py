@@ -6,6 +6,7 @@ and the call counts, which are comparable against every line. That file is
 tracked, so recording has a target of its own: ``make bench`` measures and
 leaves the tree alone, ``make bench-record`` appends.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -176,11 +177,16 @@ def main() -> int:
     parser.add_argument("--repeat", type=int, default=300)
     parser.add_argument("--profile", type=int, metavar="RUNS", default=0)
     parser.add_argument(
-        "--record", nargs="?", const=str(RECORD_PATH), default=None, metavar="PATH",
+        "--record",
+        nargs="?",
+        const=str(RECORD_PATH),
+        default=None,
+        metavar="PATH",
         help=f"append one JSON line per run to PATH (default {RECORD_PATH.name})",
     )
     parser.add_argument(
-        "--counts", action="store_true",
+        "--counts",
+        action="store_true",
         help="print the call counts as JSON and exit, without timing anything",
     )
     args = parser.parse_args()
@@ -227,8 +233,10 @@ def main() -> int:
     if args.record:
         path = Path(args.record)
         if _dirty(path):
-            print(f"  not recorded: {path.name} takes measurements of a commit,"
-                  " and this tree has changes that are not in one")
+            print(
+                f"  not recorded: {path.name} takes measurements of a commit,"
+                " and this tree has changes that are not in one"
+            )
             return 0
         counts = call_counts(fixture)
         entry = {
