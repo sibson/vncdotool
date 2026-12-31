@@ -1,5 +1,4 @@
 import socket
-import threading
 import unittest
 from importlib.resources import files
 from typing import Any
@@ -15,12 +14,10 @@ from vncdotool.client import ConnectionLostError, VNCDoToolClient, VNCDoToolFact
 class _Protocol:
     def __init__(self) -> None:
         self.pending: list[Deferred] = []
-        self.started = threading.Event()
 
     def slow(self) -> Deferred:
         d: Deferred = Deferred()
         self.pending.append(d)
-        self.started.set()
         return d
 
     def fast(self) -> Deferred:
@@ -31,6 +28,9 @@ class _Protocol:
 
     def fail(self) -> Deferred:
         raise ValueError("command failed")
+
+    async def coroutine(self, callback: str) -> str:
+        return await succeed(callback)
 
 
 class _Factory:
@@ -45,6 +45,7 @@ class _Proxy(api.ThreadedVNCClientProxy):
     fast = api.blocking(_Protocol.fast)
     whoami = api.blocking(_Protocol.whoami)
     fail = api.blocking(_Protocol.fail)
+    coroutine = api.blocking(_Protocol.coroutine)
 
 
 class TestPackage(unittest.TestCase):
@@ -79,8 +80,8 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def proxy(self, factory: Any, timeout: float = 0.01) -> Any:
-        return _Proxy(factory, timeout=timeout)
+    def proxy(self, factory: Any) -> Any:
+        return _Proxy(factory, timeout=0.01)
 
     def connected(self) -> tuple[api.ThreadedVNCClientProxy, VNCDoToolClient]:
         protocol = VNCDoToolClient()
@@ -126,20 +127,24 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
         self.assertEqual(client.fast(), "fast")
 
-    def test_a_call_from_another_thread_waits_for_the_running_one(self) -> None:
+    def test_a_call_that_timed_out_behind_another_never_runs(self) -> None:
         protocol = _Protocol()
         factory = _Factory(protocol)
-        patient = self.proxy(factory, timeout=5)
-        thread = threading.Thread(target=patient.slow)
-        thread.start()
-        self.assertTrue(protocol.started.wait(5))
+        running: Deferred = Deferred()
+        factory.deferred.addCallback(lambda _: running)
+        client = self.proxy(factory)
 
         with self.assertRaises(TimeoutError):
-            self.proxy(factory).fast()
+            client.slow()
+        running.callback(protocol)
 
-        protocol.pending[0].callback(protocol)
-        thread.join(5)
-        self.assertEqual(patient.fast(), "fast")
+        self.assertEqual(protocol.pending, [])
+        self.assertEqual(client.fast(), "fast")
+
+    def test_an_async_command_returns_its_result(self) -> None:
+        client = self.proxy(_Factory(_Protocol()))
+
+        self.assertEqual(client.coroutine(callback="done"), "done")
 
     def test_a_call_returning_something_else_leaves_the_next_call_on_the_client(self) -> None:
         protocol = _Protocol()

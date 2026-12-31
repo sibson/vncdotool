@@ -19,7 +19,7 @@ from typing import Any, Callable, Concatenate, ParamSpec, TypeVar, overload
 
 from PIL import Image
 from twisted.internet import reactor
-from twisted.internet.defer import Deferred
+from twisted.internet.defer import Deferred, maybeDeferred
 from twisted.internet.interfaces import IReactorThreads
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
@@ -189,7 +189,8 @@ class ThreadedVNCClientProxy:
         method = getattr(self.factory.protocol, attr)
         results: queue.Queue[Any] = queue.Queue()
         call: Deferred[Any] = Deferred()
-        call.addCallback(method, *args, **kwargs).addBoth(results.put)
+        call.addCallback(lambda client: maybeDeferred(method, client, *args, **kwargs))
+        call.addBoth(results.put)
 
         def run(connected: VNCDoToolClient | Failure) -> Deferred[Any]:
             call.callback(connected)
