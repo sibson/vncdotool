@@ -1,3 +1,0 @@
-Changelog entries go in one file per change under `changes.d/`, which
-the release PR folds into `CHANGELOG.md`, so pull requests no longer conflict
-on it (@sibson)

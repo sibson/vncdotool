@@ -1,3 +1,0 @@
-Add `vncdo-mcp`, an MCP server that lets an AI agent see and drive one machine
-over a VNC session that stays open, in the `vncdotool[mcp]` extra:
-`uvx --from 'vncdotool[mcp]' vncdo-mcp -s HOST` (@sibson, #589, #651)

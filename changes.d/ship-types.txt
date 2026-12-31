@@ -1,6 +1,0 @@
-[WARNING] The package ships its type annotations, so mypy, pyright and editors now check
-calls to vncdotool, and may report mistakes in your code that they could not see before,
-including any use of the deprecated `rfb.KEY_*` names. pyright and `mypy --strict` also
-want each name imported from the module that defines it: `KEYMAP` from `vncdotool.keys`,
-`PixelFormat` from `vncdotool.pixelformat`, and `Encoding`, `AuthTypes` and `MsgS2C` from
-`vncdotool.const`. The old imports still run (@sibson)

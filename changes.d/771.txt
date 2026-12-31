@@ -1,3 +1,0 @@
-`vncdo-mcp --session-log FILE` appends each tool call to FILE as a line of JSON: when it
-came, its arguments, and its result or error. Text sent with `type` is in it in plain;
-a secret appears only by name (@sibson, #771)

@@ -1,2 +1,0 @@
-Require `cryptography` 51.0.1 or later, up from 43, so an upgrade no longer
-leaves an older release with known security advisories in place (@sibson, #654)

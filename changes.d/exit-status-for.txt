@@ -1,2 +1,0 @@
-Replace `VNCDoCLIFactory.status_for` with `vncdotool.command.exit_status_for`,
-which takes the exception (@sibson)

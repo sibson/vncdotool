@@ -1,2 +1,0 @@
-Fix `vnclog -s` with a Unix socket path, which was accepted at start but
-dialled over TCP and failed when the first viewer connected (@sibson, #643)

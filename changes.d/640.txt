@@ -1,1 +1,0 @@
-A `vncdo`, `vnclog` or `vncdo-mcp` `-s` address whose port or display is not a number is a usage error, exit 2, naming the address, instead of a traceback or, in `vncdo-mcp`, an error from every tool call. The message hides any login or query string in the address (@qixuancao, #640)
