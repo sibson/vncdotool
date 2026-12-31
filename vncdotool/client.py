@@ -21,9 +21,9 @@ from PIL import Image, PngImagePlugin
 from twisted.internet import reactor
 from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.defer import CancelledError, Deferred, inlineCallbacks, succeed
-from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
+from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint, connectProtocol
 from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport, ITransport
-from twisted.internet.protocol import Factory, Protocol, connectionDone
+from twisted.internet.protocol import Protocol, connectionDone
 from twisted.python.failure import Failure
 from zope.interface import implementer
 
@@ -332,8 +332,8 @@ class VNCDoToolClient(rfb.RFBClient):
             "opening a second connection to wake it",
             APPLE_WAKE_SECONDS,
         )
-        second: Deferred[Any] = HostnameEndpoint(reactor, peer.host, peer.port).connect(
-            Factory.forProtocol(Protocol)
+        second: Deferred[Any] = connectProtocol(
+            HostnameEndpoint(reactor, peer.host, peer.port), Protocol()
         )
         second.addCallbacks(
             lambda protocol: protocol.transport.loseConnection(),

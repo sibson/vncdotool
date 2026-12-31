@@ -86,9 +86,7 @@ So the setup waits for the port, and CI then runs
 `tests/functional/wait_for_servers.py os`, which retries whole connections
 until one completes an RFB round trip. Only then do the tests run.
 
-Any connection, not only the first, can stall between the login and
-ServerInit. The client wakes the server when that happens; see
-`specs/server-compatibility-plan.md`.
+For the stall after the login, see `specs/server-compatibility-plan.md`.
 
 ## What it proves, and what it doesn't
 
