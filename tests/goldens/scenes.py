@@ -3,6 +3,7 @@
 Distillation and the unit suite import this module directly, without an X
 display, so it must import nothing X-specific.
 """
+
 from __future__ import annotations
 
 import random
@@ -133,7 +134,9 @@ def _dense(screen: Image.Image) -> Image.Image:
     image = screen.copy()
     rng = _seeded("d")
     noise = Image.new("RGB", (192, 128))
-    noise.putdata([(rng.randrange(256), rng.randrange(256), rng.randrange(256)) for _ in range(192 * 128)])
+    noise.putdata(
+        [(rng.randrange(256), rng.randrange(256), rng.randrange(256)) for _ in range(192 * 128)]
+    )
     image.paste(noise, (32, 32))
     return image
 
@@ -145,7 +148,9 @@ def _scattered(screen: Image.Image) -> Image.Image:
     for _ in range(64):
         x = rng.randrange(SIZE[0] - 8)
         y = rng.randrange(SIZE[1] - 8)
-        draw.rectangle([x, y, x + 5, y + 5], fill=(rng.randrange(256), rng.randrange(256), rng.randrange(256)))
+        draw.rectangle(
+            [x, y, x + 5, y + 5], fill=(rng.randrange(256), rng.randrange(256), rng.randrange(256))
+        )
     return image
 
 
@@ -189,7 +194,9 @@ def _scroll(screen: Image.Image) -> Image.Image:
 
 def _full(screen: Image.Image) -> Image.Image:
     rng = _seeded("f")
-    return Image.new("RGB", SIZE, (rng.randrange(64, 256), rng.randrange(64, 256), rng.randrange(64, 256)))
+    return Image.new(
+        "RGB", SIZE, (rng.randrange(64, 256), rng.randrange(64, 256), rng.randrange(64, 256))
+    )
 
 
 SCENES: Dict[str, Callable[[Image.Image], Image.Image]] = {
@@ -218,7 +225,9 @@ def _glyph_origin(image: Image.Image) -> Tuple[int, int]:
 def stamp_patch(image: Image.Image, key: str) -> None:
     width, height = PATCH_SIZE
     if image.size[0] < width or image.size[1] < height:
-        raise ValueError(f"a {width}x{height} patch does not fit a {image.size[0]}x{image.size[1]} screen")
+        raise ValueError(
+            f"a {width}x{height} patch does not fit a {image.size[0]}x{image.size[1]} screen"
+        )
 
     x, y = _centre(image)
     draw = ImageDraw.Draw(image)
@@ -247,10 +256,12 @@ def read_patch(image: Image.Image) -> Optional[str]:
     columns, rows = GLYPH_SIZE
 
     def cell(column: int, row: int) -> str:
-        pixel = frame.getpixel((
-            left + column * GLYPH_CELL + GLYPH_CELL // 2,
-            top + row * GLYPH_CELL + GLYPH_CELL // 2,
-        ))
+        pixel = frame.getpixel(
+            (
+                left + column * GLYPH_CELL + GLYPH_CELL // 2,
+                top + row * GLYPH_CELL + GLYPH_CELL // 2,
+            )
+        )
         assert isinstance(pixel, tuple)
         return "#" if sum(pixel) < _INK_THRESHOLD else " "
 

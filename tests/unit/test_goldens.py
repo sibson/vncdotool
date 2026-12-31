@@ -2,6 +2,7 @@
 
 Capture these with `make goldens`; see specs/decoder-goldens.md.
 """
+
 from __future__ import annotations
 
 import gzip
@@ -93,7 +94,7 @@ def first_difference(
         raise AssertionError(f"decoded {actual.size}, expected {expected.size}")
     width, _ = actual.size
     for offset in range(0, len(left), 3):
-        got, want = left[offset:offset + 3], right[offset:offset + 3]
+        got, want = left[offset : offset + 3], right[offset : offset + 3]
         if any(abs(a - b) > bound for a, b, bound in zip(got, want, tolerance)):
             pixel = offset // 3
             return pixel % width, pixel // width, tuple(got), tuple(want)
@@ -102,7 +103,9 @@ def first_difference(
 
 class TestGoldens(unittest.TestCase):
     def test_at_least_one_fixture_is_committed(self) -> None:
-        self.assertTrue(fixtures(), f"no golden fixtures under {FIXTURE_ROOT}; capture one with `make goldens`")
+        self.assertTrue(
+            fixtures(), f"no golden fixtures under {FIXTURE_ROOT}; capture one with `make goldens`"
+        )
 
 
 class GoldenReplay:
@@ -111,7 +114,8 @@ class GoldenReplay:
     def test_says_which_kind_of_tolerance_it_carries(self) -> None:
         fixture = self.fixture
         self.assertIn(
-            fixture.tolerance_kind, TOLERANCE_KINDS,
+            fixture.tolerance_kind,
+            TOLERANCE_KINDS,
             "a fixture must say whether its tolerance bounds the format's "
             "quantization or a lossy encoding's error; the two are unrelated "
             "numbers and only one of them falls out of the pixel format",
@@ -141,7 +145,9 @@ class GoldenReplay:
                 self.fail(f"{fixture.name} {step.name}: {mismatch}")
 
 
-def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object) -> unittest.TestSuite:
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object
+) -> unittest.TestSuite:
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(TestGoldens))
     for fixture in fixtures():

@@ -1,4 +1,5 @@
 """The in-container scene player, exercised through a real server."""
+
 from __future__ import annotations
 
 import tempfile
@@ -28,7 +29,9 @@ class ShowsScenes(TestCaseMixin):
             path = Path(tmp) / "screen.png"
             result = run_vncdo(self.server, *action, *awaiting(scene), "capture", str(path))
             if result.returncode != 0:
-                self.fail(f"{self.server.name}: vncdo failed ({result.returncode}): {result.stderr}")
+                self.fail(
+                    f"{self.server.name}: vncdo failed ({result.returncode}): {result.stderr}"
+                )
             return Image.open(path).copy()
 
 
