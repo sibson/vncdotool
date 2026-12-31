@@ -25,7 +25,7 @@ from .capture import CaptureWriter, HandshakeScrubber, Tap
 from .const import AuthTypes, Encoding, MsgC2S, QemuClientMessage
 from .client import VNCDoToolClient, VNCDoToolFactory
 from .keys import KEYMAP, keysym_char
-from .pixelformat import PixelFormat
+from .pixelformat import PixelFormat, UnsupportedPixelFormat
 from .replay import NEED_MORE, UNKNOWN_MESSAGE, client_message_length
 
 log = logging.getLogger(__name__)
@@ -415,7 +415,10 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
         observer = self.vnclog_client
         if observer is not None:
             observer.requested_pixel_format = pixel_format
-            observer.setImageMode()
+            try:
+                observer.setImageMode()
+            except UnsupportedPixelFormat as exc:
+                observer.abortConnection(f"cannot decode the requested pixel format: {exc}")
 
     def handle_setEncodings(self, encodings: Sequence[int]) -> None:
         # SetEncodings is client-to-server too, and the observer refuses a
