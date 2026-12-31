@@ -1,2 +1,0 @@
-A call on an `api.connect()` client after `disconnect()` raises
-`ConnectionLostError` instead of `AttributeError` (@sibson)

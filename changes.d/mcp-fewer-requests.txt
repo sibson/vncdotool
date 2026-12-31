@@ -1,2 +1,0 @@
-In Claude Code, the `vncdo-mcp` tools load at session start, adding about 1,900
-tokens to its context, unless the server's entry sets `"alwaysLoad": false` (@sibson)

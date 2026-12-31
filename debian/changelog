@@ -1,3 +1,9 @@
+vncdotool (2.1.0-1) unstable; urgency=low
+
+  * New upstream release.
+
+ -- Marc Sibson <sibson+vncdotool@gmail.com>  Thu, 31 Dec 2026 17:09:31 -0500
+
 vncdotool (2.0.1~dev0-1) unstable; urgency=low
 
   * Rework packaging for Python 3: build with dh-python/pybuild against
