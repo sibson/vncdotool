@@ -19,6 +19,7 @@ import shlex
 import sys
 import tempfile
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import NoReturn, cast
 from types import TracebackType
@@ -420,6 +421,28 @@ def _type_text(factory: VNCDoToolFactory, text: str, delay: float | None) -> Non
             factory.deferred.addCallback(VNCDoToolClient.pause, delay)
 
 
+TExpect = Callable[..., "Deferred[VNCDoToolClient]"]
+
+
+def _expect_or_save(
+    expect: TExpect, report: Report, client: VNCDoToolClient, filename: str, *args: object
+) -> Deferred[VNCDoToolClient]:
+    actual = f"{Path(filename).stem}-actual.png"
+    return expect(client, filename, *args).addErrback(_save_unmatched, report, client, actual)
+
+
+def _save_unmatched(
+    reason: Failure, report: Report, client: VNCDoToolClient, actual: str
+) -> Failure:
+    reason.trap(TimeoutError)
+    try:
+        if client.saveUnmatched(actual):
+            report.captured(client, actual)
+    except OSError as exc:
+        log.warning("cannot save %s: %s", actual, exc)
+    return reason
+
+
 def build_command_list(
     factory: VNCDoToolFactory,
     args: list[str],
@@ -427,8 +450,14 @@ def build_command_list(
     warp: float = 1.0,
     report: Report = Report(),
     secrets: Secrets | None = None,
+    save_unmatched: bool = False,
 ) -> None:
     client = factory.protocol
+    expect_screen: TExpect = client.expectScreen
+    expect_region: TExpect = client.expectRegion
+    if save_unmatched:
+        expect_screen = partial(_expect_or_save, expect_screen, report)
+        expect_region = partial(_expect_or_save, expect_region, report)
     secrets = secrets or Secrets()
 
     if delay:
@@ -509,7 +538,7 @@ def build_command_list(
             factory.deferred.addCallback(report.captured, filename)
         elif cmd == "expect":
             filename = args.pop(0)
-            factory.deferred.addCallback(client.expectScreen, filename, _trailing_fuzz(args))
+            factory.deferred.addCallback(expect_screen, filename, _trailing_fuzz(args))
         elif cmd == "rcapture":
             filename = args.pop(0)
             x = int(args.pop(0))
@@ -527,7 +556,7 @@ def build_command_list(
             filename = args.pop(0)
             x = int(args.pop(0))
             y = int(args.pop(0))
-            factory.deferred.addCallback(client.expectRegion, filename, x, y, _trailing_fuzz(args))
+            factory.deferred.addCallback(expect_region, filename, x, y, _trailing_fuzz(args))
         elif cmd == "stable":
             seconds = float(args.pop(0))
             factory.deferred.addCallback(client.stableScreen, seconds, _trailing_fuzz(args, cmd))
@@ -615,6 +644,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
             options.warp,
             factory.report,
             getattr(options, "secrets", None),
+            save_unmatched=bool(options.workdir),
         )
     except CommandParseError as exc:
         usage_exit(factory.report, str(exc))
@@ -1104,7 +1134,8 @@ def vncdo(argv: list[str] | None = None) -> None:
         "--workdir",
         metavar="DIR",
         help="run from DIR, which must exist: relative script, capture and expect "
-        "paths are read and written there [current directory]",
+        "paths are read and written there, and an expect or rexpect that times out "
+        "saves the screen it saw as NAME-actual.png [current directory]",
     )
     parser.add_argument(
         "--video",

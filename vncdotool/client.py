@@ -290,6 +290,7 @@ class VNCDoToolClient(rfb.RFBClient):
     cmask: Image.Image | None = None
 
     captured_size: tuple[int, int] | None = None
+    unmatched: tuple[Image.Image, Fraction] | None = None
     downscale: tuple[int, int] | None = None
 
     screens: tuple[Screen, ...] = ()
@@ -597,7 +598,19 @@ class VNCDoToolClient(rfb.RFBClient):
     ) -> TClient:
         log.debug("captureSave %s", fp)
         scale_factor = self.scale_factor
-        image = self._renderDownscaled(region, scale_factor)
+        self._saveStamped(self._renderDownscaled(region, scale_factor), scale_factor, fp, format)
+        return self
+
+    def saveUnmatched(self, fp: TFile) -> bool:
+        log.debug("saveUnmatched %s", fp)
+        if self.unmatched is None:
+            return False
+        self._saveStamped(*self.unmatched, fp, "PNG")
+        return True
+
+    def _saveStamped(
+        self, image: Image.Image, scale_factor: Fraction, fp: TFile, format: str | None
+    ) -> None:
         comment = pnginfo = None
         if scale_factor != 1:
             comment = f"{SCALE_FACTOR_STAMP}{scale_factor}"
@@ -605,8 +618,6 @@ class VNCDoToolClient(rfb.RFBClient):
             pnginfo.add_text("comment", comment)
         image.save(fp, format=format, pnginfo=pnginfo, comment=comment)
         self.captured_size = image.size
-
-        return self
 
     def _renderDownscaled(
         self, region: tuple[int, int, int, int] | None, scale_factor: Fraction
@@ -765,6 +776,7 @@ class VNCDoToolClient(rfb.RFBClient):
             scale_factor = self._referenceScaleFactor(image)
             region = (x, y, *image.size)
             self.expected_image = image.convert("RGB")
+        self.unmatched = None
 
         self._requireOnScreen(self._nativeBox(region, scale_factor))
         matched: Deferred[VNCDoToolClient] = Deferred(self._cancelRefresh)
@@ -808,10 +820,10 @@ class VNCDoToolClient(rfb.RFBClient):
         incremental = False
         if self.screen:
             incremental = True
-            if imagematch.matches(
-                self._renderDownscaled(region, scale_factor), self.expected_image, fuzz, blur
-            ):
+            image = self._renderDownscaled(region, scale_factor)
+            if imagematch.matches(image, self.expected_image, fuzz, blur):
                 return self
+            self.unmatched = image, scale_factor
 
         d = self.refreshScreen(incremental)
         d.addCallback(self._expectCompare, region, fuzz, blur, scale_factor)

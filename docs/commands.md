@@ -71,7 +71,8 @@ in 0..255 exits 2; a trailing argument that is not a number at all is read as
 the next command rather than reported.
 
 A screen that never matches gives up after `--timeout` seconds (60 unless
-set; `0` waits forever), exit 40. A target image larger than
+set; `0` waits forever), exit 40, and [`-C`](vncdo.md#-c-workdir) saves what
+it showed. A target image larger than
 the screen can never match and fails immediately, exit 30.
 
 A FUZZ written for vncdotool 1.x measured the root-mean-square difference

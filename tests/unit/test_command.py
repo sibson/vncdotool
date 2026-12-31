@@ -11,6 +11,7 @@ import unittest
 from struct import pack
 from unittest import mock
 
+from PIL import Image
 from twisted.internet.defer import Deferred
 from twisted.internet.address import IPv4Address
 from twisted.internet.error import (
@@ -2023,21 +2024,22 @@ class TestPerWaitTimeout(unittest.TestCase):
             self.enterContext(mock.patch(target, self.reactor))
         self.stderr = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
 
-    def run_for(self, seconds, timeout, args):
+    def run_for(self, seconds, timeout, args, workdir=None, report=None, screen=None):
         options = mock.Mock(
             verbose=False,
             delay=None,
             warp=1.0,
             timeout=timeout,
             downscale=None,
-            workdir=None,
+            workdir=workdir,
             video=None,
-            report=command.Report(),
+            report=report or command.Report(),
         )
         factory = command.build_tool(options, args)
         client = factory.buildProtocol(None)
         client.transport = mock.Mock()
         client.width, client.height = 800, 600
+        client.screen = screen
         client.vncConnectionMade()
         self.reactor.advance(seconds)
         return factory
@@ -2059,6 +2061,49 @@ class TestPerWaitTimeout(unittest.TestCase):
         factory = self.run_for(100000, 0, ["capture", "login.png"])
 
         assert factory.exit_status is None
+
+    def run_in_workdir(self, args, workdir=".", screen=None) -> command.JSONReport:
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
+        for name in ("ref.png", "other.png"):
+            Image.new("RGB", (8, 4), "white").save(name)
+        report = command.JSONReport()
+        factory = self.run_for(60, 60, args, workdir, report, screen)
+        self.assertEqual(factory.exit_status, command.ExitStatus.TIMEOUT)
+        return report
+
+    def test_a_timed_out_expect_saves_the_screen_under_the_workdir(self, connect) -> None:
+        for expect in (["expect", "ref.png"], ["rexpect", "ref.png", "10", "20"]):
+            with self.subTest(expect[0]):
+                black = Image.new("RGB", (800, 600), "black")
+                report = self.run_in_workdir([*expect, "expect", "other.png"], screen=black)
+                self.assertEqual(
+                    report.captures, [{"path": "ref-actual.png", "width": 8, "height": 4}]
+                )
+                with Image.open("ref-actual.png") as image:
+                    self.assertEqual(image.size, (8, 4))
+                self.assertFalse(os.path.exists("other-actual.png"))
+
+    def test_a_timed_out_expect_writes_nothing_without_a_workdir(self, connect) -> None:
+        black = Image.new("RGB", (800, 600), "black")
+        report = self.run_in_workdir(["expect", "ref.png"], workdir=None, screen=black)
+        self.assertEqual(report.captures, [])
+        self.assertEqual(sorted(os.listdir()), ["other.png", "ref.png"])
+
+    def test_an_expect_that_saw_no_screen_lists_no_capture(self, connect) -> None:
+        self.assertEqual(self.run_in_workdir(["expect", "ref.png"]).captures, [])
+
+    def test_an_image_that_cannot_be_saved_leaves_the_timeout_reported(self, connect) -> None:
+        black = Image.new("RGB", (800, 600), "black")
+        with (
+            mock.patch.object(
+                command.VNCDoToolClient, "saveUnmatched", side_effect=OSError(28, "full")
+            ),
+            self.assertLogs(level="WARNING") as logs,
+        ):
+            report = self.run_in_workdir(["expect", "ref.png"], screen=black)
+        self.assertEqual(report.error["kind"], "TIMEOUT")  # type: ignore[index]
+        self.assertIn("cannot save ref-actual.png: [Errno 28] full", logs.output[0])
 
 
 @mock.patch("vncdotool.command.factory_connect")
