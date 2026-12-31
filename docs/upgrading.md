@@ -89,6 +89,22 @@ Chain them, or call `mouseMove` first.
 A subclass that overrides `mouseDown`, `mouseUp` or `mousePress` must return
 the Deferred too.
 
+### api.connect clients have only the commands they declare
+
+The client `api.connect()` returns used to pass any name on to the
+`VNCDoToolClient` behind it. It now has that class's commands, `renderScreen`,
+`renderRegion` and the attributes `name`, `width`, `height`, `x`, `y`, `buttons`,
+`pointer`, `screen`, `screens`, `scale_factor` and `captured_size`. Anything else
+raises `AttributeError`.
+
+- A command of your own client class, passed with `factory_class`: declare it on a
+  proxy with `api.blocking`, as [Embedding in Python Applications](library.md) shows.
+- A protocol method such as `keyEvent`: declare it the same way, with
+  `api.blocking(VNCDoToolClient.keyEvent)`.
+- Any other attribute, such as `fuzz`: read it from `client.protocol`.
+- A proxy class that overrides `__getattr__` no longer sees the commands. Override
+  the commands themselves.
+
 ### Missing credentials are asked for through the factory
 
 - `RFBClient.ardRequestCredentials()` is now

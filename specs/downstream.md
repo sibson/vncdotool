@@ -190,6 +190,7 @@ command from variables are undercounted.
 | `mouseDrag`'s `step` counts moves instead of pixels | unreleased | getedgehq/skills passes `step=20` and guibot `step=30`; both still drag, in that many moves |
 | `vncdo -i` is removed and exits 2 | unreleased | one repository found passing it |
 | Key, mouse and `paste` methods return a Deferred instead of the client | unreleased | none found: no file of 182 chains a call on the result |
+| `api.connect()` clients pass on only declared names | unreleased | antoinefink/meguri, Pranjal2041/sandweave and hailinzeng/vnc-typer call commands of their own client class; trycua/cua and Milix-M/ai-desktop-agent override the proxy's `__getattr__` |
 
 ## Repeating the survey
 

@@ -252,6 +252,11 @@ class SessionClient(RecorderClient):
         return commands
 
 
+class SessionProxy(api.ThreadedVNCClientProxy):
+    runCommands = api.blocking(SessionClient.runCommands)
+    startVideo = api.blocking(SessionClient.startVideo)
+
+
 class Session:
     def __init__(self, config: Config, connect: Callable[..., Any] = api.connect) -> None:
         self.config = config
@@ -291,6 +296,7 @@ class Session:
                 self.config.server,
                 self.config.password,
                 self.factory_class(),
+                proxy=SessionProxy,
                 timeout=self.proxy_timeout(0),
                 username=self.config.username,
                 cursor=CursorMode.OMIT,

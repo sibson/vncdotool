@@ -1,7 +1,9 @@
 import socket
 import unittest
+from typing import Any
 from unittest import mock
 
+from PIL import Image
 from twisted.internet.defer import Deferred, fail, succeed
 
 from vncdotool import api
@@ -9,8 +11,6 @@ from vncdotool.client import VNCDoToolClient, VNCDoToolFactory
 
 
 class _Protocol:
-    screen: object = None
-
     def __init__(self) -> None:
         self.pending: list[Deferred] = []
 
@@ -19,21 +19,28 @@ class _Protocol:
         self.pending.append(d)
         return d
 
-    def fast(self) -> str:
-        return "fast"
+    def fast(self) -> Deferred:
+        return succeed("fast")
 
-    def whoami(self) -> "_Protocol":
-        return self
+    def whoami(self) -> Deferred:
+        return succeed(self)
 
-    def fail(self) -> None:
+    def fail(self) -> Deferred:
         raise ValueError("command failed")
 
 
 class _Factory:
     protocol = _Protocol
 
-    def __init__(self, protocol: _Protocol) -> None:
+    def __init__(self, protocol: _Protocol | VNCDoToolClient) -> None:
         self.deferred: Deferred = succeed(protocol)
+
+
+class _Proxy(api.ThreadedVNCClientProxy):
+    slow = api.blocking(_Protocol.slow)
+    fast = api.blocking(_Protocol.fast)
+    whoami = api.blocking(_Protocol.whoami)
+    fail = api.blocking(_Protocol.fail)
 
 
 class TestConnectAddress(unittest.TestCase):
@@ -63,8 +70,32 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def proxy(self, factory: _Factory) -> api.ThreadedVNCClientProxy:
-        return api.ThreadedVNCClientProxy(factory, timeout=0.01)  # type: ignore[arg-type]
+    def proxy(self, factory: Any) -> Any:
+        return _Proxy(factory, timeout=0.01)
+
+    def test_a_command_reaches_the_override_on_the_factorys_client(self) -> None:
+        class Client(VNCDoToolClient):
+            captureRegion = mock.Mock()
+
+        factory = VNCDoToolFactory()
+        factory.protocol = Client
+        protocol = Client()
+        factory.deferred.callback(protocol)
+
+        self.proxy(factory).captureRegion("a.png", 1, 2, w=3, h=4)
+
+        Client.captureRegion.assert_called_once_with(protocol, "a.png", 1, 2, w=3, h=4)
+
+    def test_renderRegion_returns_the_region_asked_for(self) -> None:
+        factory = VNCDoToolFactory()
+        protocol = VNCDoToolClient()
+        protocol.factory = factory
+        protocol.screen = Image.radial_gradient("L").convert("RGB")
+        factory.deferred.callback(protocol)
+
+        region = self.proxy(factory).renderRegion(10, 20, 30, 40)
+
+        self.assertEqual(region.tobytes(), protocol.screen.crop((10, 20, 40, 60)).tobytes())
 
     def test_a_timed_out_call_does_not_answer_the_next_one(self) -> None:
         protocol = _Protocol()
@@ -160,11 +191,19 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
         self.assertTrue(wait.call_args.args[0].is_set())
 
-    def test_an_attribute_is_read_from_the_connected_client(self) -> None:
-        protocol = _Protocol()
-        protocol.screen = "screen"
+    def test_an_attribute_before_the_connection_says_so(self) -> None:
+        client = self.proxy(_Factory(_Protocol()))
+
+        with self.assertRaisesRegex(AttributeError, "not connected yet"):
+            client.screen
+
+    def test_attributes_are_read_from_the_connected_client(self) -> None:
+        protocol = VNCDoToolClient()
+        protocol.name, protocol.width, protocol.height = b"desktop", 800, 600
+        protocol.screen = Image.new("RGB", (800, 600))
         client = self.proxy(_Factory(protocol))
         with mock.patch.object(api, "factory_connect"):
             client.connect("vnchost")
 
-        self.assertEqual(client.screen, "screen")
+        self.assertEqual((client.name, client.width, client.height), (b"desktop", 800, 600))
+        self.assertIs(client.screen, protocol.screen)

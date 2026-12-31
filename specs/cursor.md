@@ -264,9 +264,9 @@ compare `screen.tobytes()` byte for byte, would not trip over it;
 workaround the harness needs on every server that paints is a wrong default.
 
 Library callers could not reach the flag at all. `ThreadedVNCClientProxy`
-defines `__getattr__` but no `__setattr__`, so the `client.nocursor = True`
-of #206 assigns a dead attribute on the proxy and returns. `connect(cursor=)`
-is where it has to be set instead.
+has no `nocursor`, so the `client.nocursor = True` of #206 assigns a dead
+attribute on the proxy and returns. `connect(cursor=)` is where it has to be
+set instead.
 
 ## What it costs
 
