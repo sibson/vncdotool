@@ -8,7 +8,7 @@ from PIL import Image
 from twisted.internet.defer import Deferred, fail, succeed
 
 from vncdotool import api
-from vncdotool.client import VNCDoToolClient, VNCDoToolFactory
+from vncdotool.client import ConnectionLostError, VNCDoToolClient, VNCDoToolFactory
 
 
 class _Protocol:
@@ -78,6 +78,16 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
     def proxy(self, factory: Any) -> Any:
         return _Proxy(factory, timeout=0.01)
+
+    def connected(self) -> tuple[api.ThreadedVNCClientProxy, VNCDoToolClient]:
+        protocol = VNCDoToolClient()
+        factory = protocol.factory = VNCDoToolFactory()
+        protocol.transport = mock.Mock()
+        client = api.ThreadedVNCClientProxy(factory, timeout=5)
+        with mock.patch.object(api, "factory_connect"):
+            client.connect("vnchost")
+        factory.clientConnectionMade(protocol)
+        return client, protocol
 
     def test_a_command_reaches_the_override_on_the_factorys_client(self) -> None:
         class Client(VNCDoToolClient):
@@ -183,19 +193,21 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
                 client.fast()
 
     def test_disconnect_after_the_server_dropped_does_not_wait(self) -> None:
-        protocol = VNCDoToolClient()
-        factory = protocol.factory = VNCDoToolFactory()
-        protocol.transport = mock.Mock()
-        client = api.ThreadedVNCClientProxy(factory, timeout=5)
-        with mock.patch.object(api, "factory_connect"):
-            client.connect("vnchost")
-        factory.clientConnectionMade(protocol)
+        client, protocol = self.connected()
         protocol.connectionLost()
 
         with mock.patch("threading.Event.wait", autospec=True) as wait:
             client.disconnect()
 
         self.assertTrue(wait.call_args.args[0].is_set())
+
+    def test_a_call_after_disconnect_raises_ConnectionLostError(self) -> None:
+        client, protocol = self.connected()
+        protocol.transport.loseConnection.side_effect = protocol.connectionLost
+        client.disconnect()
+
+        with self.assertRaises(ConnectionLostError):
+            client.keyPress("a")
 
     def test_an_attribute_before_the_connection_says_so(self) -> None:
         client = self.proxy(_Factory(_Protocol()))
