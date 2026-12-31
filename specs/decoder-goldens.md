@@ -302,11 +302,9 @@ coordinates and both values, or for a lossy fixture the worst difference. When t
 source archive replays through `vncdo-replay --server`.
 
 `make goldens` (bring the fleet up, run vnclog, drive the script, distill,
-write fixtures) is a manual target, because replacing a committed fixture is
-a decision. The capture path itself runs on every pull request:
-`tests/functional/test_golden_capture.py` captures one TigerVNC and one x11vnc
-fixture into a temporary directory. Each must have the committed fixture's
-steps and replay to its scenes.
+write fixtures) is a manual target. CI replays the committed fixtures, and on
+every pull request also captures one TigerVNC and one x11vnc fixture and
+replays those, so a break in the capture path shows up there.
 
 ## The matrix
 

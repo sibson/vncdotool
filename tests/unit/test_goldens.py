@@ -72,18 +72,6 @@ class Fixture:
         client.dataReceived(gzip.decompress((self.path / "init.bin.gz").read_bytes()))
         return client
 
-    def replay_mismatch(self) -> Optional[str]:
-        client = self.client()
-        for step in self.steps():
-            client.dataReceived(gzip.decompress(step.read_bytes()))
-            if client.screen is None:
-                return f"{self.name} {step.name}: no framebuffer after the update"
-            key = step.name.removesuffix(".bin.gz").split("-", 2)[2]
-            mismatch = self.mismatch(client.screen, Image.open(SCENES_DIR / f"{key}.png"))
-            if mismatch is not None:
-                return f"{self.name} {step.name}: {mismatch}"
-        return None
-
 
 def fixtures() -> List[Fixture]:
     return [
@@ -145,9 +133,16 @@ class GoldenReplay:
             self.assertIsInstance(fixture.blur, int)
 
     def test_decodes_to_its_oracle(self) -> None:
-        mismatch = self.fixture.replay_mismatch()
-        if mismatch is not None:
-            self.fail(mismatch)
+        fixture = self.fixture
+        client = fixture.client()
+        for step in fixture.steps():
+            client.dataReceived(gzip.decompress(step.read_bytes()))
+            key = step.name.removesuffix(".bin.gz").split("-", 2)[2]
+            expected = Image.open(SCENES_DIR / f"{key}.png")
+            self.assertIsNotNone(client.screen, f"{step.name}: no framebuffer after the update")
+            mismatch = fixture.mismatch(client.screen, expected)
+            if mismatch is not None:
+                self.fail(f"{fixture.name} {step.name}: {mismatch}")
 
 
 def load_tests(

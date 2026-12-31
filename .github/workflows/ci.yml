@@ -188,6 +188,12 @@ jobs:
       - name: Run functional tests
         run: uv run coverage run --parallel-mode -m unittest discover -v -s tests/functional -t .
 
+      - name: Check that goldens can still be captured
+        run: |
+          uv run python -m tests.goldens.capture --pixel-format bgrx8888
+          uv run python -m tests.goldens.capture --server x11vnc --encoding corre --pixel-format bgrx8888
+          uv run python -m unittest tests.unit.test_goldens
+
       # Nothing but a failed image comparison creates this directory, so
       # whether it was uploaded -- not `failure()`, which any other broken test
       # also satisfies -- is what decides whether there is an image to show.

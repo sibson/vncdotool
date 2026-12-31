@@ -62,11 +62,10 @@ several servers at once, so tests of different servers may not share a number.
 
 | Host | Started by |
 |------|------------|
-| 5990 | `test_golden_capture.py` |
 | 5991 | `test_bandwidth.py` |
 | 5992, 5993, 5994, 5995, 5998 | `test_proxy.py` |
 | 5996, 5997 | `test_roundtrip.py` |
-| 5999 | `tests/goldens/capture.py`, `test_golden_capture.py` |
+| 5999 | `tests/goldens/capture.py` |
 
 ## Not in the fleet
 
