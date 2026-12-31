@@ -188,42 +188,19 @@ class ThreadedVNCClientProxy:
     def _call(self, attr: str, /, *args: Any, **kwargs: Any) -> Any:
         method = getattr(self.factory.protocol, attr)
         results: queue.Queue[Any] = queue.Queue()
-        running: list[Deferred[VNCDoToolClient]] = []
-        abandoned = threading.Event()
+        call: Deferred[Any] = Deferred()
+        call.addCallback(lambda client: maybeDeferred(method, client, *args, **kwargs))
+        call.addBoth(results.put)
 
-        def threaded_call(
-            protocol: VNCDoToolClient, *args: Any, **kwargs: Any
-        ) -> Deferred[VNCDoToolClient] | VNCDoToolClient:
-            def deliver(result: Any) -> VNCDoToolClient:
-                results.put(result)
-                return protocol
+        def run(connected: VNCDoToolClient | Failure) -> Deferred[Any]:
+            call.callback(connected)
+            return call.addCallback(lambda _: connected)
 
-            if abandoned.is_set():
-                return protocol
-            d = maybeDeferred(method, protocol, *args, **kwargs).addBoth(deliver)
-            running.append(d)
-            return d
-
-        def abandon() -> None:
-            abandoned.set()
-            for d in running:
-                d.cancel()
-
-        def errback_not_connected(reason: Failure, *args: Any, **kwargs: Any) -> Failure:
-            results.put(reason)
-            return reason
-
-        IReactorThreads(reactor).callFromThread(
-            self.factory.deferred.addCallbacks,  # ensure we're connected
-            threaded_call,
-            errback_not_connected,
-            args,
-            kwargs,
-        )
+        IReactorThreads(reactor).callFromThread(self.factory.deferred.addBoth, run)
         try:
             result = results.get(timeout=self.timeout)
         except queue.Empty:
-            IReactorThreads(reactor).callFromThread(abandon)
+            IReactorThreads(reactor).callFromThread(call.cancel)
             raise ProxyTimeoutError(
                 f"{attr}: no response within {self.timeout:g}s; the call was cancelled"
             )

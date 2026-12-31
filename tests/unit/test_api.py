@@ -1,4 +1,5 @@
 import socket
+import threading
 import unittest
 from importlib.resources import files
 from typing import Any
@@ -29,6 +30,9 @@ class _Protocol:
     def fail(self) -> Deferred:
         raise ValueError("command failed")
 
+    async def coroutine(self, callback: str) -> str:
+        return await succeed(callback)
+
 
 class _Factory:
     protocol = _Protocol
@@ -42,6 +46,7 @@ class _Proxy(api.ThreadedVNCClientProxy):
     fast = api.blocking(_Protocol.fast)
     whoami = api.blocking(_Protocol.whoami)
     fail = api.blocking(_Protocol.fail)
+    coroutine = api.blocking(_Protocol.coroutine)
 
 
 class TestPackage(unittest.TestCase):
@@ -122,6 +127,33 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
         protocol.pending[0].callback(protocol)
 
         self.assertEqual(client.fast(), "fast")
+
+    def test_a_call_from_another_thread_waits_for_the_running_one(self) -> None:
+        protocol = _Protocol()
+        factory = _Factory(protocol)
+        running = threading.Event()
+
+        def callFromThread(f: Any, *args: Any) -> None:
+            f(*args)
+            running.set()
+
+        with mock.patch.object(api.reactor, "callFromThread", callFromThread):
+            thread = threading.Thread(target=_Proxy(factory, timeout=5).slow)  # type: ignore[arg-type]
+            thread.start()
+            self.assertTrue(running.wait(5))
+
+            with self.assertRaises(TimeoutError):
+                self.proxy(factory).fast()
+
+            protocol.pending[0].callback(protocol)
+            thread.join(5)
+
+        self.assertEqual(self.proxy(factory).fast(), "fast")
+
+    def test_an_async_command_returns_its_result(self) -> None:
+        client = self.proxy(_Factory(_Protocol()))
+
+        self.assertEqual(client.coroutine(callback="done"), "done")
 
     def test_a_call_returning_something_else_leaves_the_next_call_on_the_client(self) -> None:
         protocol = _Protocol()
