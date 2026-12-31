@@ -82,9 +82,8 @@ rendered page a section at a time.
 Ruff lints and formats, configured in `pyproject.toml`. CI runs
 `uv run ruff check vncdotool tests` and
 `uv run ruff format --check vncdotool tests`, so run both before pushing.
-`rfb.py` is vendored and is the one file the formatter skips. Where ruff would
-put a command word list or a data table one item per line, end the statement
-with `# fmt: skip`; let other splits stand. No isort.
+Where ruff would put a command word list or a data table one item per line,
+end the statement with `# fmt: skip`; let other splits stand. No isort.
 
 Code style, for new code; don't restyle existing code to match:
 
