@@ -143,13 +143,13 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         if self.password is None:
             self.password = getpass.getpass("VNC password:")
 
-    def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:
+    def clientConnectionLost(self, connector: IConnector | VNCDoToolClient, reason: Failure) -> None:
         # losing the connection is never itself a success: the command chain
         # reports the outcome, and closing the transport is its last step, so
         # a close arriving first means the commands never finished
         self.error(reason, ExitStatus.CONNECTION_LOST)
 
-    def clientConnectionFailed(self, connector: IConnector | None, reason: Failure) -> None:
+    def clientConnectionFailed(self, connector: IConnector | VNCDoToolClient | None, reason: Failure) -> None:
         message = None if self.server is None else connect_failure_message(self.server, reason.value)
         self.error(reason, ExitStatus.CONNECTION_FAILED, message)
 

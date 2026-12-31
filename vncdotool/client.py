@@ -256,6 +256,8 @@ class _ClosedTransport:
 
 
 class VNCDoToolClient(rfb.RFBClient):
+    factory: VNCDoToolFactory
+
     requested_encodings: list[rfb.Encoding] | None = None
     requested_pixel_format: rfb.PixelFormat | None = None
     requested_jpeg_quality: int | None = None
@@ -1152,7 +1154,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
         protocol.framebufferUpdateRequest(incremental=False)
         return protocol.pause(self.apple_input_wait)
 
-    def buildProtocol(self, addr: IAddress | None) -> VNCDoToolClient:
+    def buildProtocol(self, addr: IAddress | None) -> VNCDoToolClient:  # type: ignore[override]
         protocol = cast("VNCDoToolClient", super().buildProtocol(addr))
         protocol.requested_pixel_format = self.pixel_format
         protocol.requested_encodings = self.encodings
@@ -1162,12 +1164,12 @@ class VNCDoToolFactory(rfb.RFBFactory):
         protocol.downscale = self.downscale
         return protocol
 
-    def clientConnectionLost(self, connector: IConnector, reason: Failure) -> None:
+    def clientConnectionLost(self, connector: IConnector | VNCDoToolClient, reason: Failure) -> None:
         lost = ConnectionLostError(f"connection lost during the handshake: {reason.getErrorMessage()}")
         self.clientConnectionFailed(connector, Failure(lost))
         self.disconnected.callback(None)
 
-    def clientConnectionFailed(self, connector: IConnector | None, reason: Failure) -> None:
+    def clientConnectionFailed(self, connector: IConnector | VNCDoToolClient | None, reason: Failure) -> None:
         if not self.deferred.called:
             self.deferred.errback(reason)
 

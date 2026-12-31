@@ -19,13 +19,15 @@ class SecurityFactory(Protocol):
 
 
 class SecurityClient(Protocol):
-    factory: SecurityFactory
     transport: ITransport
     _version: tuple[int, int]
     _packet: bytearray
     _challenge: bytes
     _vencrypt_subtype: VeNCryptSubtypes
     _tls_handshake_pending: bool
+
+    @property
+    def factory(self) -> SecurityFactory: ...
 
     def requirePayload(self, length: int) -> None: ...
 
