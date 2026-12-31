@@ -77,8 +77,8 @@ sequenceDiagram
     participant R as reactor thread
     participant D as factory.deferred
     C->>P: client.method(args)
-    P->>R: callFromThread(addCallbacks)
-    R->>D: append method as a callback
+    P->>R: callFromThread(addBoth)
+    R->>D: append the call's own Deferred
     D-->>R: runs once earlier commands finish
     R-->>P: result put on a queue
     P-->>C: result, or raise
