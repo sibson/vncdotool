@@ -29,8 +29,16 @@ from .client import (
     apply_dialect,
 )
 from .command import (
-    EXIT_STATUS_FOR_ERROR, CommandParseError, ExitStatus, add_server_options, add_session_options,
-    build_command_list, check_timeout, connect_failure_message, declared_secrets, parse_downscale,
+    EXIT_STATUS_FOR_ERROR,
+    CommandParseError,
+    ExitStatus,
+    add_server_options,
+    add_session_options,
+    build_command_list,
+    check_timeout,
+    connect_failure_message,
+    declared_secrets,
+    parse_downscale,
     resolve_server,
 )
 from .cursor import CursorMode
@@ -42,6 +50,7 @@ try:
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import CallToolResult, ImageContent, TextContent
     from pydantic import ValidationError
+
     HAVE_MCP = True
 except ImportError:
     HAVE_MCP = False
@@ -55,12 +64,14 @@ ACTION_GAP = 0.05
 # Without it, Claude Code hides the tool until the model searches for it.
 ALWAYS_LOAD = {"anthropic/alwaysLoad": True}
 PROXY_MARGIN = 5.0
-RECONNECT_AFTER = frozenset({
-    ExitStatus.CONNECTION_FAILED,
-    ExitStatus.CONNECTION_LOST,
-    ExitStatus.AUTHENTICATION_FAILED,
-    ExitStatus.PROTOCOL_ERROR,
-})
+RECONNECT_AFTER = frozenset(
+    {
+        ExitStatus.CONNECTION_FAILED,
+        ExitStatus.CONNECTION_LOST,
+        ExitStatus.AUTHENTICATION_FAILED,
+        ExitStatus.PROTOCOL_ERROR,
+    }
+)
 
 # Claude Code runs each call of a turn as the model finishes writing it, about
 # 200 ms apart. A client that sends the calls together leaves only ACTION_GAP
@@ -79,20 +90,20 @@ INSTRUCTIONS = (
 
 DESCRIPTIONS = {
     "screenshot": "The screen, or the [x, y, width, height] region of it, as a PNG, with its size and scale factor. "
-                  "save writes it as a .png reference under the server's --workdir and returns the expect line, "
-                  "its path relative to that directory.",
+    "save writes it as a .png reference under the server's --workdir and returns the expect line, "
+    "its path relative to that directory.",
     "click": "Click mouse button (1 left, 2 middle, 3 right) count times at x, y.",
     "move": "Move the pointer to x, y without clicking.",
     "drag": "Press button at x1, y1, move to x2, y2 and release it there.",
     "scroll": "Turn the mouse wheel amount notches up, down, left or right at x, y.",
     "type": "Type text as keypresses; a newline presses Enter and a tab Tab. Never a password: use type_secret.",
     "type_secret": "Type the secret the server was launched with as name, such as a password the user named, "
-                   "without its value passing through this conversation, the vdo line or the log.",
+    "without its value passing through this conversation, the vdo line or the log.",
     "key": "Press a key or combination count times: enter, tab, esc, f5, Page_Down, ctrl-c, ctrl+shift+t, "
-           "ctrl-alt-del.",
+    "ctrl-alt-del.",
     "stable": "Wait until the screen, or the region, has gone seconds without changing; then screenshot it.",
     "video": "Record the screen to a video, when the user asks for one: save starts it, writing a .webm under the "
-             "server's --workdir, and a call without save stops it. The end of the session stops it too.",
+    "server's --workdir, and a call without save stops it. The end of the session stops it too.",
     "resize": "Ask the server to make its desktop width x height, in its own pixels.",
 }
 
@@ -116,12 +127,17 @@ class SessionLog:
         self.file = open(path, "ab", buffering=0, opener=open_private)
 
     def connected(self, server: str, proxy: Any) -> None:
-        self.write({"time": timestamp(), "connected": {
-            "server": websocket.redact(server),
-            "width": proxy.protocol.width,
-            "height": proxy.protocol.height,
-            "scale_factor": float(proxy.scale_factor),
-        }})
+        self.write(
+            {
+                "time": timestamp(),
+                "connected": {
+                    "server": websocket.redact(server),
+                    "width": proxy.protocol.width,
+                    "height": proxy.protocol.height,
+                    "scale_factor": float(proxy.scale_factor),
+                },
+            }
+        )
 
     async def __call__(self, ctx: Any, call_next: Callable[[Any], Any]) -> Any:
         if ctx.method != "tools/call":
@@ -208,7 +224,9 @@ def check_stable(seconds: float) -> None:
 
 def check_button(button: int) -> None:
     if button not in (1, 2, 3):
-        raise CommandParseError(f"button takes 1 (left), 2 (middle) or 3 (right), not {button}; scroll turns the wheel")
+        raise CommandParseError(
+            f"button takes 1 (left), 2 (middle) or 3 (right), not {button}; scroll turns the wheel"
+        )
 
 
 def vdo_line(*commands: list[Any]) -> str:
@@ -243,14 +261,18 @@ class Session:
 
     def factory_class(self) -> type[VNCDoToolFactory]:
         config = self.config
-        factory = type("MCPSessionFactory", (VNCDoToolFactory,), {
-            "protocol": SessionClient,
-            "tls_ca_certs": config.tls_ca_cert,
-            "tls_allow_unverified": config.tls_insecure_skip_verify,
-            "force_caps": config.force_caps,
-            "server_timeout": config.timeout or None,
-            "downscale": config.downscale,
-        })
+        factory = type(
+            "MCPSessionFactory",
+            (VNCDoToolFactory,),
+            {
+                "protocol": SessionClient,
+                "tls_ca_certs": config.tls_ca_cert,
+                "tls_allow_unverified": config.tls_insecure_skip_verify,
+                "force_caps": config.force_caps,
+                "server_timeout": config.timeout or None,
+                "downscale": config.downscale,
+            },
+        )
         apply_dialect(factory, config.dialect)
         return factory
 
@@ -312,7 +334,9 @@ class Session:
         root = Path(self.config.workdir).resolve()
         path = (root / name).resolve()
         if path == root or not path.is_relative_to(root):
-            raise CommandParseError(f"save takes a path inside --workdir {self.config.workdir}, not {name!r}")
+            raise CommandParseError(
+                f"save takes a path inside --workdir {self.config.workdir}, not {name!r}"
+            )
         if path.suffix.lower() != suffix:
             raise CommandParseError(f"save writes {why}; name it {suffix}, not {name!r}")
         return path
@@ -337,7 +361,9 @@ class Session:
             path.write_bytes(png)
             reference = os.path.normpath(save)
             summary["saved"] = str(path)
-            summary["vdo"] = vdo_line(["rexpect", reference, *region[:2]] if region else ["expect", reference])
+            summary["vdo"] = vdo_line(
+                ["rexpect", reference, *region[:2]] if region else ["expect", reference]
+            )
         return png, summary
 
     def went_quiet(self, seconds: float) -> bool:
@@ -401,7 +427,10 @@ class Session:
     def drag(self, x1: int, y1: int, x2: int, y2: int, button: int) -> str:
         check_button(button)
         return self.run(
-            ["mousedown", button, x1, y1], ["drag", x2, y2], ["mouseup", button], points=[(x1, y1), (x2, y2)]
+            ["mousedown", button, x1, y1],
+            ["drag", x2, y2],
+            ["mouseup", button],
+            points=[(x1, y1), (x2, y2)],
         )
 
     def scroll(self, x: int, y: int, direction: str, amount: int) -> str:
@@ -419,7 +448,10 @@ class Session:
     def stable(self, seconds: float, region: list[int] | None) -> Reply:
         self.wait_for_quiet(seconds, region)
         png, summary = self.shot(region)
-        return png, {**summary, "vdo": vdo_line(["rstable", seconds, *region] if region else ["stable", seconds])}
+        return png, {
+            **summary,
+            "vdo": vdo_line(["rstable", seconds, *region] if region else ["stable", seconds]),
+        }
 
     def video(self, save: str | None) -> Reply:
         if save is None:
@@ -456,7 +488,9 @@ class Session:
         client.resizeScreen(width, height)
         protocol = client.protocol
         return None, {
-            "width": protocol.width, "height": protocol.height, "scale_factor": float(client.scale_factor),
+            "width": protocol.width,
+            "height": protocol.height,
+            "scale_factor": float(client.scale_factor),
             "vdo": vdo_line(["resize", width, height]),
         }
 
@@ -476,7 +510,9 @@ class Server(MCPServer):
         self.address = session.config.server
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
-        parameters = {tool.name: list(tool.input_schema["properties"]) for tool in await self.list_tools()}
+        parameters = {
+            tool.name: list(tool.input_schema["properties"]) for tool in await self.list_tools()
+        }
         takes = parameters.get(name, list(arguments))
         unknown = [argument for argument in arguments if argument not in takes]
         if unknown:
@@ -489,7 +525,9 @@ class Server(MCPServer):
             if cause is None:
                 return failure(ExitStatus.USAGE, str(exc), name, arguments)
             if isinstance(cause, ValidationError):
-                message = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in cause.errors())
+                message = "; ".join(
+                    f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in cause.errors()
+                )
                 return failure(ExitStatus.USAGE, message, name, arguments)
             message = connect_failure_message(self.address, cause) or type(cause).__name__
             return failure(error_kind(cause), message, name, arguments)
@@ -512,25 +550,38 @@ def build_server(session: Session) -> Any:
         text = TextContent(type="text", text=json.dumps(summary))
         if png is None:
             return CallToolResult(content=[text])
-        image = ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png")
+        image = ImageContent(
+            type="image", data=base64.b64encode(png).decode(), mime_type="image/png"
+        )
         return CallToolResult(content=[image, text])
 
-    async def act(action: Callable[[], str], stable: float | None, screenshot: bool) -> CallToolResult:
+    async def act(
+        action: Callable[[], str], stable: float | None, screenshot: bool
+    ) -> CallToolResult:
         if stable is None:
             stable = STABLE_SECONDS if screenshot else 0
         return await call(lambda: session.act(action, stable, screenshot))
 
     def tool(fn: Callable[..., Any]) -> Callable[..., Any]:
         name = fn.__name__.rstrip("_")
-        return server.tool(name=name, description=DESCRIPTIONS[name], meta=ALWAYS_LOAD, structured_output=False)(fn)
+        return server.tool(
+            name=name, description=DESCRIPTIONS[name], meta=ALWAYS_LOAD, structured_output=False
+        )(fn)
 
     @tool
-    async def screenshot(region: list[int] | None = None, save: str | None = None) -> CallToolResult:
+    async def screenshot(
+        region: list[int] | None = None, save: str | None = None
+    ) -> CallToolResult:
         return await call(lambda: session.shot(region, save))
 
     @tool
     async def click(
-        x: int, y: int, button: int = 1, count: int = 1, screenshot: bool = False, stable: float | None = None
+        x: int,
+        y: int,
+        button: int = 1,
+        count: int = 1,
+        screenshot: bool = False,
+        stable: float | None = None,
     ) -> CallToolResult:
         return await act(lambda: session.click(x, y, button, count), stable, screenshot)
 
@@ -540,26 +591,43 @@ def build_server(session: Session) -> Any:
 
     @tool
     async def drag(
-        x1: int, y1: int, x2: int, y2: int, button: int = 1, screenshot: bool = False, stable: float | None = None
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+        button: int = 1,
+        screenshot: bool = False,
+        stable: float | None = None,
     ) -> CallToolResult:
         return await act(lambda: session.drag(x1, y1, x2, y2, button), stable, screenshot)
 
     @tool
     async def scroll(
-        x: int, y: int, direction: str, amount: int = 3, screenshot: bool = False, stable: float | None = None
+        x: int,
+        y: int,
+        direction: str,
+        amount: int = 3,
+        screenshot: bool = False,
+        stable: float | None = None,
     ) -> CallToolResult:
         return await act(lambda: session.scroll(x, y, direction, amount), stable, screenshot)
 
     @tool
-    async def type_(text: str, screenshot: bool = False, stable: float | None = None) -> CallToolResult:
+    async def type_(
+        text: str, screenshot: bool = False, stable: float | None = None
+    ) -> CallToolResult:
         return await act(lambda: session.type_(text), stable, screenshot)
 
     @tool
-    async def type_secret(name: str, screenshot: bool = False, stable: float | None = None) -> CallToolResult:
+    async def type_secret(
+        name: str, screenshot: bool = False, stable: float | None = None
+    ) -> CallToolResult:
         return await act(lambda: session.type_secret(name), stable, screenshot)
 
     @tool
-    async def key(combo: str, count: int = 1, screenshot: bool = False, stable: float | None = None) -> CallToolResult:
+    async def key(
+        combo: str, count: int = 1, screenshot: bool = False, stable: float | None = None
+    ) -> CallToolResult:
         return await act(lambda: session.key(combo, count), stable, screenshot)
 
     @tool
@@ -571,6 +639,7 @@ def build_server(session: Session) -> Any:
         return await call(lambda: session.resize(width, height))
 
     if session.config.workdir is not None:
+
         @tool
         async def video(save: str | None = None) -> CallToolResult:
             return await call(lambda: session.video(save))
@@ -585,12 +654,19 @@ def parse_args(argv: list[str] | None = None) -> Config:
     )
     add_server_options(parser)
     add_session_options(parser, downscale=DEFAULT_DOWNSCALE)
-    parser.add_argument("-C", "--workdir", metavar="DIR",
-                        help="let screenshot save reference images and video record, at paths inside DIR, the "
-                             "directory a replay runs from with vncdo -C DIR; "
-                             "without it save is refused and there is no video tool")
-    parser.add_argument("--session-log", metavar="FILE",
-                        help="append each tool call and its result to FILE as a line of JSON, typed text included")
+    parser.add_argument(
+        "-C",
+        "--workdir",
+        metavar="DIR",
+        help="let screenshot save reference images and video record, at paths inside DIR, the "
+        "directory a replay runs from with vncdo -C DIR; "
+        "without it save is refused and there is no video tool",
+    )
+    parser.add_argument(
+        "--session-log",
+        metavar="FILE",
+        help="append each tool call and its result to FILE as a line of JSON, typed text included",
+    )
     options = parser.parse_args(argv)
     secrets = declared_secrets(parser, options.secret)
     check_timeout(parser, options)

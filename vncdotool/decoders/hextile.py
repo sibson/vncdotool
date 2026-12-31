@@ -1,4 +1,5 @@
 """Hextile. RFC 6143 section 7.7.4."""
+
 from __future__ import annotations
 
 from typing import ClassVar, Generator
@@ -51,11 +52,13 @@ class HextileDecoder(PixelDecoder):
                     background = block[:bypp]
                     pos = bypp
                 if not background:
-                    raise DecodeError(f"tile at ({tx},{ty}) has no background, and no tile before it set one")
+                    raise DecodeError(
+                        f"tile at ({tx},{ty}) has no background, and no tile before it set one"
+                    )
                 target.fill(tx, ty, tw, th, background)
 
                 if subencoding & foreground_bit:
-                    foreground = block[pos:pos + bypp]
+                    foreground = block[pos : pos + bypp]
                     pos += bypp
                 if not subencoding & subrects_bit:
                     continue
@@ -65,14 +68,16 @@ class HextileDecoder(PixelDecoder):
                 # A tile may set AnySubrects and then declare none, which
                 # needs no foreground however many tiles came before it.
                 if count and not coloured and not foreground:
-                    raise DecodeError(f"tile at ({tx},{ty}) has no foreground, and no tile before it set one")
+                    raise DecodeError(
+                        f"tile at ({tx},{ty}) has no foreground, and no tile before it set one"
+                    )
 
                 size = bypp + 2 if coloured else 2
                 data = yield size * count
                 for offset in range(0, len(data), size):
                     colour = foreground
                     if coloured:
-                        colour = data[offset:offset + bypp]
+                        colour = data[offset : offset + bypp]
                         offset += bypp
                     xy, wh = data[offset], data[offset + 1]
                     sx, sy = xy >> 4, xy & 0xF

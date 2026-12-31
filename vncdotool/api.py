@@ -1,4 +1,4 @@
-""" Helpers to allow vncdotool to be intergrated into other applications.
+"""Helpers to allow vncdotool to be intergrated into other applications.
 
 .. warning::
     EXPERIMENTAL.
@@ -57,9 +57,7 @@ def shutdown() -> None:
 
 
 class ThreadedVNCClientProxy:
-    def __init__(
-        self, factory: VNCDoToolFactory, timeout: float | None = 60 * 60
-    ) -> None:
+    def __init__(self, factory: VNCDoToolFactory, timeout: float | None = 60 * 60) -> None:
         self.factory = factory
         self.timeout = timeout
         self.protocol: VNCDoToolClient | None = None
@@ -124,9 +122,7 @@ class ThreadedVNCClientProxy:
                 for d in running:
                     d.cancel()
 
-            def errback_not_connected(
-                reason: Failure, *args: Any, **kwargs: Any
-            ) -> Failure:
+            def errback_not_connected(reason: Failure, *args: Any, **kwargs: Any) -> Failure:
                 results.put(reason)
                 return reason
 
@@ -141,7 +137,9 @@ class ThreadedVNCClientProxy:
                 result = results.get(timeout=self.timeout)
             except queue.Empty:
                 IReactorThreads(reactor).callFromThread(abandon)
-                raise ProxyTimeoutError(f"{attr}: no response within {self.timeout:g}s; the call was cancelled")
+                raise ProxyTimeoutError(
+                    f"{attr}: no response within {self.timeout:g}s; the call was cancelled"
+                )
 
             if isinstance(result, Failure):
                 result.raiseException()

@@ -2,6 +2,7 @@
 
 Run by hand, via `make goldens`; CI replays the fixtures this writes.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -35,9 +36,7 @@ SCENE_DEADLINE = 30.0
 JPEG_FUZZ = 64
 JPEG_FUZZ_MARGIN = 4
 
-PROXYABLE = {
-    server.name: server for server in SCENE_SERVERS if vnclog_can_reach(server)
-}
+PROXYABLE = {server.name: server for server in SCENE_SERVERS if vnclog_can_reach(server)}
 
 
 def _measured_fuzz(steps: list[distill.Step]) -> int:
@@ -102,7 +101,7 @@ def main() -> int:
             + list(server.extra_args)
             + ["-s", f"{HOST}::{PROXY_PORT}", SCENE_VDO.name],
             check=True, timeout=CAPTURE_DEADLINE, cwd=SCENE_VDO.parent,
-        )
+        )  # fmt: skip
         proxy.wait(timeout=CAPTURE_DEADLINE)
 
         with zipfile.ZipFile(archive) as zipped:

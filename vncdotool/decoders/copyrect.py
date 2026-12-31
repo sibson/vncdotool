@@ -1,4 +1,5 @@
 """CopyRect. RFC 6143 section 7.7.2."""
+
 from __future__ import annotations
 
 from struct import unpack

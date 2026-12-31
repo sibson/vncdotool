@@ -82,10 +82,9 @@ rendered page a section at a time.
 Ruff lints and formats, configured in `pyproject.toml`. CI runs
 `uv run ruff check vncdotool tests` and
 `uv run ruff format --check vncdotool tests`, so run both before pushing.
-Files under `[tool.ruff.format] exclude` are not formatted yet: don't reformat
-one as part of another change. To take one off the list, delete its line and
-format it in a commit of its own, when no open PR touches it. `rfb.py` is
-vendored and stays on the list. No isort.
+`rfb.py` is vendored and is the one file the formatter skips. Where ruff would
+put a command word list or a data table one item per line, end the statement
+with `# fmt: skip`; let other splits stand. No isort.
 
 Code style, for new code; don't restyle existing code to match:
 

@@ -40,8 +40,7 @@ _BAND_MODES = {2: "LA", 3: "RGB", 4: "RGBA"}
 def _mono_table(zero: bytes, one: bytes) -> Tuple[bytes, ...]:
     """Each of the 256 bytes a 1-bit row can hold, as its 8 pixels, MSB first."""
     return tuple(
-        b"".join(one if byte & (0x80 >> bit) else zero for bit in range(8))
-        for byte in range(256)
+        b"".join(one if byte & (0x80 >> bit) else zero for bit in range(8)) for byte in range(256)
     )
 
 
@@ -89,9 +88,7 @@ class TightDecoder(WholeRectDecoder):
             return bytes(pixel) * (width * height), _output_format(pixel_format)
 
         if width > MAX_WIDTH:
-            raise DecodeError(
-                f"Tight rectangle is {width} pixels wide, over the {MAX_WIDTH} limit"
-            )
+            raise DecodeError(f"Tight rectangle is {width} pixels wide, over the {MAX_WIDTH} limit")
 
         if comp_ctl == JPEG:
             if not self._jpeg_offered:
@@ -132,7 +129,7 @@ class TightDecoder(WholeRectDecoder):
             palette_size = (yield 1)[0] + 1
             raw = yield palette_size * tbytes
             # A tuple so the derived translation tables can be cached on it.
-            palette = tuple(raw[i * tbytes:(i + 1) * tbytes] for i in range(palette_size))
+            palette = tuple(raw[i * tbytes : (i + 1) * tbytes] for i in range(palette_size))
             # 2 colours pack 1 bit/pixel padded to a byte per row (section 5).
             row_size = (width + 7) // 8 if palette_size == 2 else width
         elif filter_id == FILTER_GRADIENT:
@@ -209,9 +206,7 @@ class TightDecoder(WholeRectDecoder):
             break
 
         if len(out) != size:
-            raise DecodeError(
-                f"Tight stream {stream_id} produced {len(out)} bytes, wanted {size}"
-            )
+            raise DecodeError(f"Tight stream {stream_id} produced {len(out)} bytes, wanted {size}")
         return bytes(out)
 
     @staticmethod
@@ -229,9 +224,7 @@ class TightDecoder(WholeRectDecoder):
             if padded == stride:
                 return pixels
             # Expanding whole bytes overshoots each row's padding (section 5).
-            return b"".join(
-                pixels[row * padded:row * padded + stride] for row in range(height)
-            )
+            return b"".join(pixels[row * padded : row * padded + stride] for row in range(height))
 
         channels, defined = _palette_tables(palette)
         # translate() with no table deletes every defined index, so a

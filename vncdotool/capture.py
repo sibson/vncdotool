@@ -113,8 +113,8 @@ class HandshakeScrubber:
         tap.pending += data
 
         while (want := self._want) is not None and len(want.tap.pending) >= want.nbytes:
-            chunk = bytes(want.tap.pending[:want.nbytes])
-            del want.tap.pending[:want.nbytes]
+            chunk = bytes(want.tap.pending[: want.nbytes])
+            del want.tap.pending[: want.nbytes]
             # Fail closed inside the auth exchange: a step that forgets to
             # call _record must drop the chunk, not leak it.
             fail_closed_default = b"" if self._in_auth and not self.preserve_auth else chunk
@@ -126,7 +126,9 @@ class HandshakeScrubber:
             if self.preserve_auth:
                 want.tap.recorded += chunk
             else:
-                want.tap.recorded += fail_closed_default if self._recording is None else self._recording
+                want.tap.recorded += (
+                    fail_closed_default if self._recording is None else self._recording
+                )
 
         keep = not self.session_only or self.shared is not None
         for idle in (self.s2c, self.c2s):
@@ -264,7 +266,9 @@ class CaptureWriter:
     # the client's SetEncodings request: a server may answer in any encoding
     # it likes, and which one it chose is what the capture is asked for.
     encodings_seen: dict[int, int] = field(default_factory=dict)
-    capture_timestamp: str = field(default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    capture_timestamp: str = field(
+        default_factory=lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    )
 
     @property
     def abort_reason(self) -> str | None:
@@ -308,7 +312,9 @@ class CaptureWriter:
             "capture_timestamp": self.capture_timestamp,
             "protocol_version": self.scrubber.protocol_version,
             "negotiated_version": (
-                list(self.scrubber.negotiated_version) if self.scrubber.negotiated_version is not None else None
+                list(self.scrubber.negotiated_version)
+                if self.scrubber.negotiated_version is not None
+                else None
             ),
             # Evidence about the server, not a description of s2c.bin, which
             # by default records a `none` handshake instead.
@@ -349,7 +355,9 @@ def check_capture_target(path: str) -> None:
     later `parser.error()` leaves nothing behind.
     """
     if not path.endswith(".zip"):
-        raise ValueError(f"--capture-raw target {path!r} must end in .zip -- captures are written as one archive")
+        raise ValueError(
+            f"--capture-raw target {path!r} must end in .zip -- captures are written as one archive"
+        )
     if os.path.exists(path):
         raise ValueError(
             f"--capture-raw target {path!r} already exists -- "

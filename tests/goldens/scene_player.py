@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fullscreen X client that blits a committed scene PNG per keypress."""
+
 from __future__ import annotations
 
 import os
@@ -26,13 +27,21 @@ class ScenePlayer:
         self.scene_dir = scene_dir
         self.display = display.Display()
         if self.display.display.info.image_byte_order != 0:
-            raise SystemExit("scene_player: X server is not LSBFirst; ZPixmap byte order would be wrong")
+            raise SystemExit(
+                "scene_player: X server is not LSBFirst; ZPixmap byte order would be wrong"
+            )
         screen = self.display.screen()
         self.screen_image = Image.open(self.scene_dir / "0.png")
         width, height = self.screen_image.size
         self.window = screen.root.create_window(
-            0, 0, width, height, 0, screen.root_depth,
-            X.InputOutput, X.CopyFromParent,
+            0,
+            0,
+            width,
+            height,
+            0,
+            screen.root_depth,
+            X.InputOutput,
+            X.CopyFromParent,
             background_pixel=screen.black_pixel,
             override_redirect=True,
             event_mask=X.ExposureMask | X.ButtonPressMask,
@@ -57,8 +66,15 @@ class ScenePlayer:
         for top in range(0, height, BAND_ROWS):
             rows = min(BAND_ROWS, height - top)
             self.window.put_image(
-                self.gc, 0, top, width, rows, X.ZPixmap, self.display.screen().root_depth, 0,
-                data[top * stride:(top + rows) * stride],
+                self.gc,
+                0,
+                top,
+                width,
+                rows,
+                X.ZPixmap,
+                self.display.screen().root_depth,
+                0,
+                data[top * stride : (top + rows) * stride],
             )
         self.display.flush()
 

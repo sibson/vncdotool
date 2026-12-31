@@ -41,14 +41,20 @@ from vncdotool.client import (
 )
 from vncdotool.cursor import CursorMode
 from vncdotool.pixelformat import PIXEL_FORMATS
-from vncdotool.keys import Key, Keyboard, MacKeyboard, UnknownKeyError, UnsupportedKeyError, char_keysym
+from vncdotool.keys import (
+    Key,
+    Keyboard,
+    MacKeyboard,
+    UnknownKeyError,
+    UnsupportedKeyError,
+    char_keysym,
+)
 
 COLOUR_MAPPED = rfb.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0)
 RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
 
 
 class TestVNCDoToolClient(TestCase):
-
     MSG_HANDSHAKE = b"RFB 003.003\n"
     MSG_INIT = (
         b"\x03\x20"  # width
@@ -89,7 +95,9 @@ class TestVNCDoToolClient(TestCase):
                 direction,
             )
 
-    def test_mouseMove_refuses_a_position_the_wire_cannot_carry_and_keeps_the_last_one(self) -> None:
+    def test_mouseMove_refuses_a_position_the_wire_cannot_carry_and_keeps_the_last_one(
+        self,
+    ) -> None:
         self.client.mouseMove(7, 8)
         self.client.pointerEvent.reset_mock()
 
@@ -160,10 +168,14 @@ class TestVNCDoToolClient(TestCase):
         self.assertEqual((events[-1], len(events), len(pauses)), ((3, 0), DRAG_STEPS, DRAG_STEPS))
 
     def test_mouseDrag_still_sends_a_drag_that_goes_nowhere(self) -> None:
-        self.assertEqual(self.drag_events(0, 0), ([(0, 0)] * DRAG_STEPS, [DRAG_STEP_PAUSE] * DRAG_STEPS))
+        self.assertEqual(
+            self.drag_events(0, 0), ([(0, 0)] * DRAG_STEPS, [DRAG_STEP_PAUSE] * DRAG_STEPS)
+        )
 
     def test_mouseDrag_step_sets_the_number_of_steps(self) -> None:
-        self.assertEqual(self.drag_events(250, 0, 3), ([(83, 0), (166, 0), (250, 0)], [DRAG_STEP_PAUSE] * 3))
+        self.assertEqual(
+            self.drag_events(250, 0, 3), ([(83, 0), (166, 0), (250, 0)], [DRAG_STEP_PAUSE] * 3)
+        )
 
     def test_mouseDrag_refuses_fewer_than_one_step_before_moving(self) -> None:
         failures: list = []
@@ -231,16 +243,18 @@ class TestVNCDoToolClient(TestCase):
         client._handleServerInit(self.MSG_INIT)
         factory = client.factory
         factory.clientConnectionMade.assert_called_once_with(client)
-        self.client.setEncodings.assert_called_once_with([
-            *decoders.DEFAULT_ENCODINGS,
-            rfb.Encoding.PSEUDO_CURSOR,
-            rfb.Encoding.PSEUDO_POINTER_POS,
-            rfb.Encoding.PSEUDO_DESKTOP_SIZE,
-            rfb.Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE,
-            rfb.Encoding.PSEUDO_LAST_RECT,
-            rfb.Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT,
-            rfb.Encoding.PSEUDO_FENCE,
-        ])
+        self.client.setEncodings.assert_called_once_with(
+            [
+                *decoders.DEFAULT_ENCODINGS,
+                rfb.Encoding.PSEUDO_CURSOR,
+                rfb.Encoding.PSEUDO_POINTER_POS,
+                rfb.Encoding.PSEUDO_DESKTOP_SIZE,
+                rfb.Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE,
+                rfb.Encoding.PSEUDO_LAST_RECT,
+                rfb.Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT,
+                rfb.Encoding.PSEUDO_FENCE,
+            ]
+        )
 
     def test_fence_is_not_offered_by_default(self):
         """The mocked factory above answers True to every flag, so the real
@@ -338,13 +352,13 @@ class TestVNCDoToolClient(TestCase):
 
     def test_keyPress_single_alpha(self):
         client = self.client
-        client.keyPress('a')
-        client.keyEvent.assert_any_call(ord('a'), down=1)
-        client.keyEvent.assert_any_call(ord('a'), down=0)
+        client.keyPress("a")
+        client.keyEvent.assert_any_call(ord("a"), down=1)
+        client.keyEvent.assert_any_call(ord("a"), down=0)
 
     def test_keyPress_multiple(self):
         client = self.client
-        client.keyPress('ctrl-alt-del')
+        client.keyPress("ctrl-alt-del")
 
         # XXX doesn't ensure correct order
         client.keyEvent.assert_any_call(Key.ControlLeft, down=1)
@@ -356,49 +370,51 @@ class TestVNCDoToolClient(TestCase):
 
     def test_keyPress_slash_sends_forward_slash(self):
         client = self.client
-        client.keyPress('slash')
+        client.keyPress("slash")
         client.keyEvent.assert_any_call(Key.ForwardSlash, down=1)
         client.keyEvent.assert_any_call(Key.ForwardSlash, down=0)
 
     def test_keyPress_latin1_sends_its_code_point(self):
         client = self.client
-        client.keyPress('é')
+        client.keyPress("é")
         client.keyEvent.assert_any_call(0xE9, down=1)
         client.keyEvent.assert_any_call(0xE9, down=0)
 
     def test_keyPress_above_latin1_sends_unicode_keysym(self):
         client = self.client
-        client.keyPress('α')
+        client.keyPress("α")
         client.keyEvent.assert_any_call(0x10003B1, down=1)
         client.keyEvent.assert_any_call(0x10003B1, down=0)
 
     def test_keyPress_outside_bmp_sends_unicode_keysym(self):
         client = self.client
-        client.keyPress('😀')
+        client.keyPress("😀")
         client.keyEvent.assert_any_call(0x101F600, down=1)
 
     def test_keyPress_modifier_with_unicode_char(self):
         client = self.client
-        client.keyPress('ctrl-ж')
+        client.keyPress("ctrl-ж")
         client.keyEvent.assert_any_call(Key.ControlLeft, down=1)
         client.keyEvent.assert_any_call(0x1000436, down=1)
 
     def test_keyPress_unknown_name_raises_and_sends_nothing(self):
         with self.assertRaisesRegex(UnknownKeyError, r'^unknown key "Foo": '):
-            self.client.keyPress('ctrl-Foo')
+            self.client.keyPress("ctrl-Foo")
         self.client.keyEvent.assert_not_called()
 
     def test_force_caps_leaves_a_capitalised_name_alone(self):
         self.client.factory.force_caps = True
-        self.client.keyPress('ESC')
+        self.client.keyPress("ESC")
         self.client.keyEvent.assert_any_call(Key.Escape, down=1)
         self.client.keyEvent.assert_any_call(Key.Escape, down=0)
 
     def test_force_caps_shifts_a_capital(self):
         self.client.factory.force_caps = True
-        self.client.keyPress('A')
-        self.assertEqual(self.client.keyEvent.call_args_list[:2],
-                         [mock.call(Key.ShiftLeft, down=True), mock.call(ord('A'), down=True)])
+        self.client.keyPress("A")
+        self.assertEqual(
+            self.client.keyEvent.call_args_list[:2],
+            [mock.call(Key.ShiftLeft, down=True), mock.call(ord("A"), down=True)],
+        )
 
     def presses(self, act) -> list:
         self.client.keyEvent.reset_mock()
@@ -406,7 +422,9 @@ class TestVNCDoToolClient(TestCase):
         return self.client.keyEvent.call_args_list
 
     def test_typeSecret_sends_what_typing_each_character_sends(self):
-        typed = self.presses(lambda: [self.client.keyPress(key) for key in ("p", "minus", "W", "enter")])
+        typed = self.presses(
+            lambda: [self.client.keyPress(key) for key in ("p", "minus", "W", "enter")]
+        )
         self.assertEqual(self.presses(lambda: self.client.typeSecret("p-W\r\n")), typed)
 
     def test_typeSecret_logs_no_key(self):
@@ -417,16 +435,22 @@ class TestVNCDoToolClient(TestCase):
 
     def test_typeSecret_shifts_a_capital_under_force_caps(self):
         self.client.factory.force_caps = True
-        self.assertEqual(self.presses(lambda: self.client.typeSecret("A"))[:2],
-                         [mock.call(Key.ShiftLeft, down=True), mock.call(ord('A'), down=True)])
+        self.assertEqual(
+            self.presses(lambda: self.client.typeSecret("A"))[:2],
+            [mock.call(Key.ShiftLeft, down=True), mock.call(ord("A"), down=True)],
+        )
 
     def test_typeSecret_pauses_between_keys_given_a_delay(self):
         clock = Clock()
-        with mock.patch('vncdotool.client.reactor', clock):
+        with mock.patch("vncdotool.client.reactor", clock):
             typed = self.client.typeSecret("ab", 0.5)
-            self.assertEqual([c.args[0] for c in self.client.keyEvent.call_args_list], [ord('a'), ord('a')])
+            self.assertEqual(
+                [c.args[0] for c in self.client.keyEvent.call_args_list], [ord("a"), ord("a")]
+            )
             clock.advance(0.5)
-        self.assertEqual([c.args[0] for c in self.client.keyEvent.call_args_list], [ord(c) for c in "aabb"])
+        self.assertEqual(
+            [c.args[0] for c in self.client.keyEvent.call_args_list], [ord(c) for c in "aabb"]
+        )
         self.assertIs(self.successResultOf(typed), self.client)
 
     def successResultOf(self, deferred):
@@ -460,15 +484,15 @@ class TestVNCDoToolClient(TestCase):
             self.assertEqual(saved.convert("RGB").getpixel((0, 0)), (255, 0, 0))
         assert r == client
 
-    @mock.patch('PIL.Image.open')
-    @mock.patch('vncdotool.client.Deferred')
+    @mock.patch("PIL.Image.open")
+    @mock.patch("vncdotool.client.Deferred")
     def test_expectScreen(self, Deferred, image_open):
         client = self.client
         client._packet = bytearray(self.MSG_HANDSHAKE)
         client._handleInitial()
         client._handleServerInit(self.MSG_INIT)
         client.vncConnectionMade()
-        fname = 'something.png'
+        fname = "something.png"
 
         region = (0, 0, 11, 22)
         image = image_open.return_value.__enter__.return_value
@@ -482,7 +506,9 @@ class TestVNCDoToolClient(TestCase):
         image_open.return_value.__exit__.assert_called_once()
 
         assert client.expected_image == image.convert.return_value
-        Deferred.return_value.addCallback.assert_called_once_with(client._expectCompare, region, 5, 0, 1)
+        Deferred.return_value.addCallback.assert_called_once_with(
+            client._expectCompare, region, 5, 0, 1
+        )
 
     def _comparing(self, target, screen):
         client = self.client
@@ -504,7 +530,7 @@ class TestVNCDoToolClient(TestCase):
         result = client._expectCompare(client, (0, 0, 1, 1), 0, 0)
         assert result == client
 
-    @mock.patch('vncdotool.client.Deferred')
+    @mock.patch("vncdotool.client.Deferred")
     def test_expectCompareFails(self, Deferred):
         target = self._swatch((0x2A, 0x2A, 0x2A))
         client = self._comparing(target, self._swatch((0x2B, 0x2A, 0x2A)))
@@ -516,14 +542,17 @@ class TestVNCDoToolClient(TestCase):
         assert not client._refresh.deferred.callback.called
 
         client.framebufferUpdateRequest.assert_called_once_with(incremental=1)
-        client._refresh.deferred.addCallback.assert_called_once_with(client._expectCompare, (0, 0, 1, 1), 0, 0, 1)
+        client._refresh.deferred.addCallback.assert_called_once_with(
+            client._expectCompare, (0, 0, 1, 1), 0, 0, 1
+        )
 
-    @mock.patch('vncdotool.client.Deferred')
+    @mock.patch("vncdotool.client.Deferred")
     def test_expectCompareMismatch(self, Deferred):
         """A target the screen is not the size of never matches, however lax
         the fuzz."""
-        client = self._comparing(self._swatch((0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A)),
-                                 self._swatch((0x2A, 0x2A, 0x2A)))
+        client = self._comparing(
+            self._swatch((0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A)), self._swatch((0x2A, 0x2A, 0x2A))
+        )
 
         result = client._expectCompare(client, (0, 0, 1, 1), 255, 0)
 
@@ -696,7 +725,7 @@ class TestVNCDoToolClient(TestCase):
         b"\x00\x00\x00\x00\x00\x04\x00\x02"  # x=0 y=0 w=4 h=2
         b"\x00\x00\x00\x00"  # Encoding.RAW
         + b"\xff\x00\x00\x00" * 8  # eight RGBX pixels
-    )
+    )  # fmt: skip
 
     def _connect(self) -> None:
         self.client._packet = bytearray(self.MSG_HANDSHAKE)
@@ -779,13 +808,13 @@ class TestVNCDoToolClient(TestCase):
     def test_vncRequestPassword_attribute(self):
         client = self.client
         client.sendPassword = mock.Mock()
-        client.factory.password = 'mushroommushroom'
+        client.factory.password = "mushroommushroom"
         client.vncRequestPassword()
         client.sendPassword.assert_called_once_with(client.factory.password)
 
     def test_vncAuthFailed_reports_connection_failed(self):
         client = self.client
-        client.vncAuthFailed(b'Authentication failure')
+        client.vncAuthFailed(b"Authentication failure")
 
         assert client.factory.clientConnectionFailed.called
         reason = client.factory.clientConnectionFailed.call_args[0][1]
@@ -793,16 +822,15 @@ class TestVNCDoToolClient(TestCase):
 
     def test_vncProtocolError_reports_connection_failed(self):
         client = self.client
-        client.vncProtocolError('unknown encoding received')
+        client.vncProtocolError("unknown encoding received")
 
         assert client.factory.clientConnectionFailed.called
         reason = client.factory.clientConnectionFailed.call_args[0][1]
         assert isinstance(reason.value, ProtocolError)
-        assert 'unknown encoding' in str(reason.value)
+        assert "unknown encoding" in str(reason.value)
 
 
 class TestScale(TestCase):
-
     @staticmethod
     def client(width: int, height: int, downscale=None) -> VNCDoToolClient:
         client = VNCDoToolClient()
@@ -873,7 +901,9 @@ class TestScale(TestCase):
         whole, part = io.BytesIO(), io.BytesIO()
         client._captureSave(None, whole, format="PNG")
         client._captureSave(None, part, (5, 3, 21, 9), format="PNG")
-        self.assertEqual(Image.open(part).tobytes(), Image.open(whole).crop((5, 3, 26, 12)).tobytes())
+        self.assertEqual(
+            Image.open(part).tobytes(), Image.open(whole).crop((5, 3, 26, 12)).tobytes()
+        )
 
     def test_a_scaled_capture_is_stamped_with_its_exact_scale_factor(self) -> None:
         client = self.client(3440, 1440, (1280, 800))
@@ -922,7 +952,6 @@ class TestScale(TestCase):
 
 
 class TestExpectAtTheReferenceScaleFactor(TestCase):
-
     def client(self, downscale=None) -> VNCDoToolClient:
         client = TestScale.client(40, 20, downscale)
         client.screen = Image.new("RGB", (40, 20), "black")
@@ -986,7 +1015,9 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
             for region in (None, (3, 1, 7, 4)):
                 with self.subTest(session=session, region=region):
                     client = self.client((15, 15))
-                    client.screen = Image.frombytes("RGB", (40, 20), random.Random(0).randbytes(40 * 20 * 3))
+                    client.screen = Image.frombytes(
+                        "RGB", (40, 20), random.Random(0).randbytes(40 * 20 * 3)
+                    )
                     out = io.BytesIO()
                     client._captureSave(None, out, region, format="PNG")
                     client.downscale = session
@@ -1040,7 +1071,6 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
 
 
 class TestVNCDoToolFactory(TestCase):
-
     def setUp(self) -> None:
         self.factory = VNCDoToolFactory()
 
@@ -1067,8 +1097,8 @@ class TestVNCDoToolFactory(TestCase):
         deferred.errback.assert_called_once_with(reason)
 
     def test_clientConnectionFailed_after_the_outcome_is_ignored(self) -> None:
-        self.factory.clientConnectionFailed(None, Failure(AuthenticationError('first')))
-        self.factory.clientConnectionFailed(None, Failure(ProtocolError('second')))
+        self.factory.clientConnectionFailed(None, Failure(AuthenticationError("first")))
+        self.factory.clientConnectionFailed(None, Failure(ProtocolError("second")))
 
         failures: list = []
         self.factory.deferred.addErrback(failures.append)
@@ -1101,10 +1131,10 @@ class TestVNCDoToolFactory(TestCase):
         client.factory = self.factory
         client.connectionMade()
         with (
-            mock.patch('builtins.input') as input_,
-            mock.patch('getpass.getpass') as getpass_,
+            mock.patch("builtins.input") as input_,
+            mock.patch("getpass.getpass") as getpass_,
         ):
-            for chunk in (b'RFB 003.008\n', b'\x01' + security_type, *server):
+            for chunk in (b"RFB 003.008\n", b"\x01" + security_type, *server):
                 client.dataReceived(chunk)
         input_.assert_not_called()
         getpass_.assert_not_called()
@@ -1115,29 +1145,29 @@ class TestVNCDoToolFactory(TestCase):
         return failure
 
     def test_ard_without_credentials_is_refused_without_prompting(self) -> None:
-        failure = self._refused(b'\x1e', struct.pack('!HH', 2, 1) + b'\x05' + b'\x03')
+        failure = self._refused(b"\x1e", struct.pack("!HH", 2, 1) + b"\x05" + b"\x03")
 
         assert failure.check(AuthenticationError)
-        assert 'username and password' in failure.getErrorMessage()
+        assert "username and password" in failure.getErrorMessage()
 
     def test_ard_without_a_password_is_refused_without_prompting(self) -> None:
-        self.factory.username = 'alice'
+        self.factory.username = "alice"
 
-        failure = self._refused(b'\x1e', struct.pack('!HH', 2, 1) + b'\x05' + b'\x03')
+        failure = self._refused(b"\x1e", struct.pack("!HH", 2, 1) + b"\x05" + b"\x03")
 
         assert failure.check(AuthenticationError)
 
     def test_vnc_auth_without_a_password_is_refused_without_prompting(self) -> None:
-        failure = self._refused(b'\x02', b'\x00' * 16)
+        failure = self._refused(b"\x02", b"\x00" * 16)
 
         assert failure.check(AuthenticationError)
-        assert 'password=' in failure.getErrorMessage()
+        assert "password=" in failure.getErrorMessage()
 
     def test_requestCredentials_given_both_proceeds(self) -> None:
         client = VNCDoToolClient()
         client.factory = self.factory
-        self.factory.username = 'alice'
-        self.factory.password = 'secret'
+        self.factory.username = "alice"
+        self.factory.password = "secret"
 
         client.requestCredentials(username=True)
 
@@ -1145,7 +1175,6 @@ class TestVNCDoToolFactory(TestCase):
 
 
 class TestImageMode(TestCase):
-
     def setUp(self) -> None:
         self.client = VNCDoToolClient()
         self.client.transport = mock.Mock()
@@ -1220,7 +1249,6 @@ class TestImageMode(TestCase):
 
 
 class TestKasmVNCDialect(TestCase):
-
     def setUp(self) -> None:
         self.client = KasmVNCClient()
         self.client.transport = mock.Mock()
@@ -1243,7 +1271,6 @@ class TestKasmVNCDialect(TestCase):
 
 
 class TestApplyDialect(TestCase):
-
     def test_standard_leaves_the_client_class_alone(self) -> None:
         factory = VNCDoToolFactory()
         apply_dialect(factory, "standard")
@@ -1263,7 +1290,6 @@ class TestApplyDialect(TestCase):
 
 
 class TestVMWareClient(TestCase):
-
     def setUp(self) -> None:
         self.client = VMWareClient()
         self.client.transport = mock.Mock()
@@ -1290,7 +1316,6 @@ class TestVMWareClient(TestCase):
 
 
 class TestRequestedPixelFormat(TestCase):
-
     def test_factory_hands_its_format_to_each_client(self):
         factory = VNCDoToolFactory()
         factory.pixel_format = PIXEL_FORMATS["rgb565"]
@@ -1302,7 +1327,6 @@ class TestRequestedPixelFormat(TestCase):
 
 
 class TestRequestedJpegQuality(TestCase):
-
     def test_factory_hands_its_level_to_each_client(self):
         factory = VNCDoToolFactory()
         factory.jpeg_quality = 9
@@ -1333,8 +1357,7 @@ class TestFullScreenRefresh(TestCase):
         self.client._packet = bytearray(TestVNCDoToolClient.MSG_HANDSHAKE)
         self.client._handleInitial()
         self.client._handleServerInit(
-            struct.pack("!HH", self.WIDTH, self.HEIGHT)
-            + TestVNCDoToolClient.MSG_INIT[4:]
+            struct.pack("!HH", self.WIDTH, self.HEIGHT) + TestVNCDoToolClient.MSG_INIT[4:]
         )
 
     def refresh(self, incremental: bool = False) -> list:
@@ -1346,8 +1369,7 @@ class TestFullScreenRefresh(TestCase):
 
     def update(self, *rects: bytes) -> None:
         self.client.dataReceived(
-            struct.pack("!BxH", rfb.MsgS2C.FRAMEBUFFER_UPDATE, len(rects))
-            + b"".join(rects)
+            struct.pack("!BxH", rfb.MsgS2C.FRAMEBUFFER_UPDATE, len(rects)) + b"".join(rects)
         )
 
     @staticmethod
@@ -1364,9 +1386,7 @@ class TestFullScreenRefresh(TestCase):
 
     @staticmethod
     def desktop_size(width: int, height: int) -> bytes:
-        return struct.pack(
-            "!HHHHi", 0, 0, width, height, rfb.Encoding.PSEUDO_DESKTOP_SIZE
-        )
+        return struct.pack("!HHHHi", 0, 0, width, height, rfb.Encoding.PSEUDO_DESKTOP_SIZE)
 
     @staticmethod
     def cursor(width: int, height: int) -> bytes:
@@ -1407,9 +1427,7 @@ class TestFullScreenRefresh(TestCase):
     def test_rectangles_overlapping_do_not_add_up_to_coverage(self) -> None:
         outcome = self.refresh()
 
-        self.update(
-            self.raw(0, 0, self.WIDTH, 2), self.raw(0, 1, self.WIDTH, 2)
-        )
+        self.update(self.raw(0, 0, self.WIDTH, 2), self.raw(0, 1, self.WIDTH, 2))
 
         self.assertEqual(outcome, [])
 
@@ -1848,7 +1866,9 @@ class TestWaitTimeout(ClockedClient):
         self.assertTimedOut(fired, "expect blank.png: no match within 2s")
 
     @mock.patch("vncdotool.client.Image.open")
-    def test_an_expect_through_more_rounds_than_the_recursion_limit_still_times_out(self, image_open) -> None:
+    def test_an_expect_through_more_rounds_than_the_recursion_limit_still_times_out(
+        self, image_open
+    ) -> None:
         image_open.return_value = Image.new("RGB", (4, 4), "white")
         fired = self.outcome(self.client.expectScreen("white.png", 0, timeout=2))
 
@@ -1922,9 +1942,7 @@ class TestResize(TestCase):
         self.client.width, self.client.height = 256, 192
 
     def advertise(self) -> None:
-        self.client.negotiated_encodings.add(
-            rfb.Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE
-        )
+        self.client.negotiated_encodings.add(rfb.Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE)
         self.client.screens = (self.SCREEN,)
 
     def answer(self, result, width=320, height=240):
@@ -2083,7 +2101,9 @@ class TestHandshakeTimeout(TestCase):
         self.clock.advance(5)
 
         assert self.attempt.called
-        assert [str(f.value) for f in self.failures] == ["connect to vnchost:5900: no handshake within 5s"]
+        assert [str(f.value) for f in self.failures] == [
+            "connect to vnchost:5900: no handshake within 5s"
+        ]
 
     def test_a_connection_whose_handshake_never_finishes_is_closed(self) -> None:
         client = self.connected()
@@ -2123,7 +2143,6 @@ def _connected(jpeg_quality):
 
 
 class TestJpegQualityIsOptional(TestCase):
-
     def test_no_level_offers_no_pseudo_encoding(self):
         offered = _connected(None)
 
@@ -2141,7 +2160,6 @@ class JpegQualityLevel:
 
 
 class TestKeymapImport(TestCase):
-
     def test_client_exports_the_keymap(self) -> None:
         from vncdotool.client import KEYMAP
 
@@ -2158,18 +2176,18 @@ DECODED_KEYS = {
     "x_KP_Enter": ("KP_Enter", [Key.KP_Enter]),
     "x_Control_R": ("Control_R", [Key.ControlRight]),
     "super": ("super", [Key.Super_L]),
-    "mac_cmd": ("cmd-c", [Key.Super_L, ord('c')]),
-    "mac_command": ("Command-c", [Key.Super_L, ord('c')]),
+    "mac_cmd": ("cmd-c", [Key.Super_L, ord("c")]),
+    "mac_command": ("Command-c", [Key.Super_L, ord("c")]),
     "mac_option": ("option-left", [Key.MetaLeft, Key.Left]),
-    "plus_combo": ("ctrl+s", [Key.ControlLeft, ord('s')]),
-    "plus_combo_mixed_case": ("ctrl+Shift+T", [Key.ControlLeft, Key.ShiftLeft, ord('T')]),
+    "plus_combo": ("ctrl+s", [Key.ControlLeft, ord("s")]),
+    "plus_combo_mixed_case": ("ctrl+Shift+T", [Key.ControlLeft, Key.ShiftLeft, ord("T")]),
     "dash_combo": ("ctrl-alt-del", [Key.ControlLeft, Key.AltLeft, Key.Delete]),
-    "literal_minus_in_combo": ("ctrl--", [Key.ControlLeft, ord('-')]),
-    "literal_plus_in_combo": ("shift-+", [Key.ShiftLeft, ord('+')]),
-    "plus_name": ("ctrl+plus", [Key.ControlLeft, ord('+')]),
-    "lone_minus": ("-", [ord('-')]),
-    "lone_plus": ("+", [ord('+')]),
-    "capital_letter": ("A", [ord('A')]),
+    "literal_minus_in_combo": ("ctrl--", [Key.ControlLeft, ord("-")]),
+    "literal_plus_in_combo": ("shift-+", [Key.ShiftLeft, ord("+")]),
+    "plus_name": ("ctrl+plus", [Key.ControlLeft, ord("+")]),
+    "lone_minus": ("-", [ord("-")]),
+    "lone_plus": ("+", [ord("+")]),
+    "capital_letter": ("A", [ord("A")]),
 }
 
 
@@ -2182,15 +2200,16 @@ class DecodesKey:
 
 
 class TestMacKeyboard(TestCase):
-
     def setUp(self) -> None:
         self.keyboard = MacKeyboard()
 
     def test_option_sends_the_character_it_types(self) -> None:
-        self.assertEqual(self.keyboard.decode("option-x"), [Key.MetaLeft, char_keysym('≈')])
+        self.assertEqual(self.keyboard.decode("option-x"), [Key.MetaLeft, char_keysym("≈")])
 
     def test_command_with_option_sends_the_key_itself(self) -> None:
-        self.assertEqual(self.keyboard.decode("cmd-option-x"), [Key.Super_L, Key.MetaLeft, ord('x')])
+        self.assertEqual(
+            self.keyboard.decode("cmd-option-x"), [Key.Super_L, Key.MetaLeft, ord("x")]
+        )
 
     def test_option_with_a_named_key_sends_the_key_itself(self) -> None:
         self.assertEqual(self.keyboard.decode("option-left"), [Key.MetaLeft, Key.Left])
@@ -2212,14 +2231,13 @@ class TestMacKeyboard(TestCase):
 
     def test_command_held_separately_allows_the_key_until_released(self) -> None:
         self.keyboard.hold("cmd")
-        self.assertEqual(self.keyboard.decode("option-e"), [Key.MetaLeft, ord('e')])
+        self.assertEqual(self.keyboard.decode("option-e"), [Key.MetaLeft, ord("e")])
         self.keyboard.release("cmd")
         with self.assertRaises(UnsupportedKeyError):
             self.keyboard.decode("option-e")
 
 
 class TestKeyboardForServer(TestCase):
-
     def connected(self, handshake: bytes) -> VNCDoToolClient:
         client = VNCDoToolClient()
         client.factory = VNCDoToolFactory()
@@ -2241,7 +2259,7 @@ class TestKeyboardForServer(TestCase):
     def test_another_server_gets_the_key_itself(self) -> None:
         client = self.connected(b"RFB 003.008\n")
         client.keyPress("option-x")
-        client.keyEvent.assert_any_call(ord('x'), down=True)
+        client.keyEvent.assert_any_call(ord("x"), down=True)
 
 
 SCALED_SCREENS = (
@@ -2359,14 +2377,23 @@ def load_tests(loader, tests, pattern):
     suite = unittest.TestSuite()
     suite.addTests(tests)
     for command, args in COMMANDS_AFTER_CONNECTION_LOST:
-        case = type(f"TestAfterConnectionLost_{command}", (CommandAfterConnectionLost, TestCase),
-                    {"command": command, "args": args})
+        case = type(
+            f"TestAfterConnectionLost_{command}",
+            (CommandAfterConnectionLost, TestCase),
+            {"command": command, "args": args},
+        )
         suite.addTest(case("test_fails_with_ConnectionLostError_and_sends_nothing"))
     for command, args in INPUT_COMMANDS:
-        case = type(f"TestInputCommand_{command}", (InputCommand, TestCase), {"command": command, "args": args})
+        case = type(
+            f"TestInputCommand_{command}",
+            (InputCommand, TestCase),
+            {"command": command, "args": args},
+        )
         suite.addTest(case("test_is_sent_at_once_and_returns_a_deferred_with_the_client"))
     for name, (combo, keysyms) in DECODED_KEYS.items():
-        case = type(f"TestDecodesKey_{name}", (DecodesKey, TestCase), {"combo": combo, "keysyms": keysyms})
+        case = type(
+            f"TestDecodesKey_{name}", (DecodesKey, TestCase), {"combo": combo, "keysyms": keysyms}
+        )
         suite.addTest(case("test_decodes_to_its_keysyms"))
     for level in range(len(JPEG_QUALITY_ENCODINGS)):
         name = f"TestJpegQualityLevel_{level}"

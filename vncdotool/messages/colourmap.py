@@ -17,7 +17,5 @@ class SetColourMapEntriesHandler(MessageHandler):
         payload_len = 6 * number_of_colors
         client.requirePayload(payload_len)
         block = yield payload_len
-        colors = [
-            unpack_from("!HHH", block, offset) for offset in range(0, len(block), 6)
-        ]
+        colors = [unpack_from("!HHH", block, offset) for offset in range(0, len(block), 6)]
         client.set_color_map(first_color, cast(List[Tuple[int, int, int]], colors))

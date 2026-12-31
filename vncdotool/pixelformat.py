@@ -9,6 +9,7 @@ https://www.rfc-editor.org/rfc/rfc6143#section-7.7.5
 https://github.com/rfbproto/rfbproto/blob/master/rfbproto.rst (ZRLE Encoding)
 https://github.com/rfbproto/rfbproto/blob/152107db63cd34b3536ad8ddf54a0cfc9017a9f9/rfbproto.rst#tight-encoding
 """
+
 from __future__ import annotations
 
 import functools
@@ -87,11 +88,15 @@ def raw_mode(pixel_format: PixelFormat) -> str:
 
     if pixel_format.bpp in (24, 32):
         if widths != (8, 8, 8):
-            raise UnsupportedPixelFormat(f"{pixel_format.bpp}bpp channel widths {widths} unsupported")
+            raise UnsupportedPixelFormat(
+                f"{pixel_format.bpp}bpp channel widths {widths} unsupported"
+            )
         positions = _byte_positions(pixel_format, pixel_format.bypp)
         mode = "".join(positions.get(i, "X") for i in range(pixel_format.bypp))
         if mode not in _BYTE_ALIGNED_MODES:
-            raise UnsupportedPixelFormat(f"{pixel_format.bpp}bpp layout {mode!r} has no Pillow mode")
+            raise UnsupportedPixelFormat(
+                f"{pixel_format.bpp}bpp layout {mode!r} has no Pillow mode"
+            )
         return mode
 
     if pixel_format.bpp == 16:

@@ -41,7 +41,9 @@ class TestConnectAddress(unittest.TestCase):
         proxy = mock.Mock()
         with mock.patch.object(api, "reactor", mock.Mock(running=True)):
             api.connect(*args, proxy=proxy, **kwargs)
-        proxy.return_value.connect.assert_called_once_with("127.0.0.1", port=5901, family=socket.AF_INET)
+        proxy.return_value.connect.assert_called_once_with(
+            "127.0.0.1", port=5901, family=socket.AF_INET
+        )
         return proxy.call_args.args[0]
 
     def test_a_vnc_url_carries_its_credentials(self) -> None:
@@ -55,7 +57,9 @@ class TestConnectAddress(unittest.TestCase):
 
 class TestThreadedVNCClientProxy(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = mock.patch.object(api.reactor, "callFromThread", lambda f, *args, **kwargs: f(*args, **kwargs))
+        patcher = mock.patch.object(
+            api.reactor, "callFromThread", lambda f, *args, **kwargs: f(*args, **kwargs)
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -89,7 +93,9 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
         self.assertIs(client.whoami(), protocol)
 
-    def test_a_timed_out_call_that_finishes_with_something_else_leaves_the_next_call_on_the_client(self) -> None:
+    def test_a_timed_out_call_that_finishes_with_something_else_leaves_the_next_call_on_the_client(
+        self,
+    ) -> None:
         protocol = _Protocol()
         client = self.proxy(_Factory(protocol))
 

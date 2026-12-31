@@ -223,7 +223,9 @@ class _FullScreenReceived:
 
 
 class _PendingRefresh:
-    def __init__(self, received: _FullScreenReceived, canceller: Callable[[Deferred], None]) -> None:
+    def __init__(
+        self, received: _FullScreenReceived, canceller: Callable[[Deferred], None]
+    ) -> None:
         self.deferred: Deferred = Deferred(canceller)
         self.received = received
 
@@ -305,10 +307,14 @@ class VNCDoToolClient(rfb.RFBClient):
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
         self.transport = _ClosedTransport(self.transport)
-        waiting: filter[_PendingRefresh | _PendingResize] = filter(None, (self._refresh, self._resize))
+        waiting: filter[_PendingRefresh | _PendingResize] = filter(
+            None, (self._refresh, self._resize)
+        )
         self._refresh = self._resize = None
         for pending in waiting:
-            pending.deferred.errback(Failure(ConnectionLostError("connection lost while waiting for the server")))
+            pending.deferred.errback(
+                Failure(ConnectionLostError("connection lost while waiting for the server"))
+            )
         self._endHandshake()
         self.factory.clientConnectionLost(self, reason)
 
@@ -334,7 +340,9 @@ class VNCDoToolClient(rfb.RFBClient):
         return (2 * x + 1) * scale_factor // 2, (2 * y + 1) * scale_factor // 2
 
     @staticmethod
-    def _nativeBox(region: tuple[int, int, int, int], scale_factor: Fraction) -> tuple[int, int, int, int]:
+    def _nativeBox(
+        region: tuple[int, int, int, int], scale_factor: Fraction
+    ) -> tuple[int, int, int, int]:
         x, y, w, h = region
         return (
             math.floor(x * scale_factor),
@@ -367,7 +375,8 @@ class VNCDoToolClient(rfb.RFBClient):
     def typeSecret(self, text: str, delay: float = 0.0) -> Deferred:
         presses = [
             self._keyboard.decode(self._forceCaps(TYPED_KEY_NAMES.get(char, char)))
-            for char in text if char != "\r"
+            for char in text
+            if char != "\r"
         ]
         if not delay:
             for keys in presses:
@@ -432,14 +441,18 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def _waitForPointer(self) -> Deferred:
         if (
-            self._moved_at is not None or
-            self.screen is not None or
-            self.factory.cursor is CursorMode.SERVER
+            self._moved_at is not None
+            or self.screen is not None
+            or self.factory.cursor is CursorMode.SERVER
         ):
             return succeed(self)
-        return self._withServerTimeout(self.refreshScreen(), None, "pointer position: no screen update")
+        return self._withServerTimeout(
+            self.refreshScreen(), None, "pointer position: no screen update"
+        )
 
-    def _withServerTimeout(self, d: Deferred, timeout: float | None, step: str, window: float = 0) -> Deferred:
+    def _withServerTimeout(
+        self, d: Deferred, timeout: float | None, step: str, window: float = 0
+    ) -> Deferred:
         if timeout is None:
             timeout = self.factory.server_timeout
         return _with_timeout(d, None if timeout is None else window + timeout, step)
@@ -459,7 +472,11 @@ class VNCDoToolClient(rfb.RFBClient):
         return 1 << (button - 1)
 
     def captureScreen(
-        self, fp: TFile, incremental: bool = False, format: str | None = None, timeout: float | None = None
+        self,
+        fp: TFile,
+        incremental: bool = False,
+        format: str | None = None,
+        timeout: float | None = None,
     ) -> Deferred:
         """Capture and save the current VNC screen display to a file.
 
@@ -476,7 +493,14 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._withServerTimeout(d, timeout, f"capture {fp}: no screen update")
 
     def captureRegion(
-        self, fp: TFile, x: int, y: int, w: int, h: int, incremental: bool = False, timeout: float | None = None
+        self,
+        fp: TFile,
+        x: int,
+        y: int,
+        w: int,
+        h: int,
+        incremental: bool = False,
+        timeout: float | None = None,
     ) -> Deferred:
         """Save a region of the current display to filename"""
         log.debug("captureRegion %s", fp)
@@ -572,10 +596,17 @@ class VNCDoToolClient(rfb.RFBClient):
 
         return self
 
-    def _renderDownscaled(self, region: tuple[int, int, int, int] | None, scale_factor: Fraction) -> Image.Image:
+    def _renderDownscaled(
+        self, region: tuple[int, int, int, int] | None, scale_factor: Fraction
+    ) -> Image.Image:
         assert self.screen is not None
         if region is None:
-            region = (0, 0, int(self.screen.width / scale_factor), int(self.screen.height / scale_factor))
+            region = (
+                0,
+                0,
+                int(self.screen.width / scale_factor),
+                int(self.screen.height / scale_factor),
+            )
         box = self._nativeBox(region, scale_factor)
         self._requireOnScreen(box)
         image = self._render(box)
@@ -611,7 +642,11 @@ class VNCDoToolClient(rfb.RFBClient):
         return stamped_scale
 
     def expectScreen(
-        self, filename: str, fuzz: int | None = None, blur: int | None = None, timeout: float | None = None
+        self,
+        filename: str,
+        fuzz: int | None = None,
+        blur: int | None = None,
+        timeout: float | None = None,
     ) -> Deferred:
         """Wait until the display matches a target image
 
@@ -630,7 +665,13 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._withServerTimeout(d, timeout, f"expect {filename}: no match")
 
     def expectRegion(
-        self, filename: str, x: int, y: int, fuzz: int | None = None, blur: int | None = None, timeout: float | None = None
+        self,
+        filename: str,
+        x: int,
+        y: int,
+        fuzz: int | None = None,
+        blur: int | None = None,
+        timeout: float | None = None,
     ) -> Deferred:
         """Wait until a portion of the screen matches the target image
 
@@ -651,7 +692,11 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._withServerTimeout(d, timeout, f"rexpect {filename}: no match")
 
     def stableScreen(
-        self, seconds: float, fuzz: int | None = None, blur: int | None = None, timeout: float | None = None
+        self,
+        seconds: float,
+        fuzz: int | None = None,
+        blur: int | None = None,
+        timeout: float | None = None,
     ) -> Deferred:
         """Wait until the display stops changing
 
@@ -671,7 +716,9 @@ class VNCDoToolClient(rfb.RFBClient):
         d = _StableWatch(
             self, seconds, self._stableFuzz(fuzz), self._blur(blur), self.renderScreen
         ).start()
-        return self._withServerTimeout(d, timeout, f"stable {seconds:g}: never settled", window=seconds)
+        return self._withServerTimeout(
+            d, timeout, f"stable {seconds:g}: never settled", window=seconds
+        )
 
     def stableRegion(
         self,
@@ -695,7 +742,9 @@ class VNCDoToolClient(rfb.RFBClient):
             self._blur(blur),
             partial(self.renderRegion, left, top, right - left, bottom - top),
         ).start()
-        return self._withServerTimeout(d, timeout, f"rstable {seconds:g}: never settled", window=seconds)
+        return self._withServerTimeout(
+            d, timeout, f"rstable {seconds:g}: never settled", window=seconds
+        )
 
     def _expectFramebuffer(
         self, filename: str, x: int, y: int, fuzz: int | None, blur: int | None
@@ -736,12 +785,19 @@ class VNCDoToolClient(rfb.RFBClient):
         return self.blur if blur is None else blur
 
     def _expectCompare(
-        self, data: object, region: tuple[int, int, int, int], fuzz: int, blur: int, scale_factor: Fraction = Fraction(1)
+        self,
+        data: object,
+        region: tuple[int, int, int, int],
+        fuzz: int,
+        blur: int,
+        scale_factor: Fraction = Fraction(1),
     ) -> Deferred | VNCDoToolClient:
         incremental = False
         if self.screen:
             incremental = True
-            if imagematch.matches(self._renderDownscaled(region, scale_factor), self.expected_image, fuzz, blur):
+            if imagematch.matches(
+                self._renderDownscaled(region, scale_factor), self.expected_image, fuzz, blur
+            ):
                 return self
 
         d = self.refreshScreen(incremental)
@@ -790,7 +846,12 @@ class VNCDoToolClient(rfb.RFBClient):
     def resizeScreen(self, width: int, height: int, timeout: float | None = None) -> Deferred:
         """Ask the server to change its desktop to `width` x `height`."""
         log.debug("resize %dx%d", width, height)
-        if width <= 0 or width >= self.MAX_DESKTOP_SIZE or height <= 0 or height >= self.MAX_DESKTOP_SIZE:
+        if (
+            width <= 0
+            or width >= self.MAX_DESKTOP_SIZE
+            or height <= 0
+            or height >= self.MAX_DESKTOP_SIZE
+        ):
             raise ValueError((width, height))
         if self._resize is not None:
             raise DesktopResizeError("a resize is already in flight")
@@ -800,7 +861,9 @@ class VNCDoToolClient(rfb.RFBClient):
             self._sendResize()
         else:
             self.framebufferUpdateRequest(incremental=False)
-        return self._withServerTimeout(pending.deferred, timeout, f"resize {width} {height}: no answer")
+        return self._withServerTimeout(
+            pending.deferred, timeout, f"resize {width} {height}: no answer"
+        )
 
     def _abandonResize(self, _: Deferred) -> None:
         self._resize = None
@@ -957,9 +1020,7 @@ class VNCDoToolClient(rfb.RFBClient):
             return
 
         size = (width, height)
-        update = Image.frombytes(
-            "RGB", size, data, "raw", self._rawModeFor(pixel_format)
-        )
+        update = Image.frombytes("RGB", size, data, "raw", self._rawModeFor(pixel_format))
         if self.screen is None:
             self.screen = self._screenResizedTo((self.width, self.height))
         # track upward screen resizes, often occurs during os boot of VMs
@@ -984,9 +1045,7 @@ class VNCDoToolClient(rfb.RFBClient):
         if self._refresh is not None:
             self._refresh.received.paintRect(x, y, width, height)
 
-    def copyRectangle(
-        self, srcx: int, srcy: int, x: int, y: int, width: int, height: int
-    ) -> None:
+    def copyRectangle(self, srcx: int, srcy: int, x: int, y: int, width: int, height: int) -> None:
         if self.screen is None:
             return
         region = self.screen.crop((srcx, srcy, srcx + width, srcy + height))
@@ -1002,9 +1061,7 @@ class VNCDoToolClient(rfb.RFBClient):
             if not rectangles or self.screen is None:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
-                self.framebufferUpdateRequest(
-                    incremental=self._saw_extended_desktop_size
-                )
+                self.framebufferUpdateRequest(incremental=self._saw_extended_desktop_size)
                 return
             if not refresh.received.complete:
                 if refresh.received.retry():
@@ -1025,23 +1082,22 @@ class VNCDoToolClient(rfb.RFBClient):
             self.cmask = None
             return
 
-        self.cursor = Image.frombytes(
-            "RGB", (width, height), image, "raw", self._image_mode
-        )
+        self.cursor = Image.frombytes("RGB", (width, height), image, "raw", self._image_mode)
         self.cmask = Image.frombytes("1", (width, height), mask)
         self.cfocus = x, y
 
     def updatePointerPos(self, x: int, y: int) -> None:
         """The server moved the pointer to (x, y), unless we just did."""
-        if self._moved_at is not None and time.monotonic() - self._moved_at < self.POINTER_POS_SETTLE:
+        if (
+            self._moved_at is not None
+            and time.monotonic() - self._moved_at < self.POINTER_POS_SETTLE
+        ):
             return
 
         self.x, self.y = x, y
 
     def updateDesktopSize(self, width: int, height: int) -> None:
-        if not (
-            0 <= width < self.MAX_DESKTOP_SIZE and 0 <= height < self.MAX_DESKTOP_SIZE
-        ):
+        if not (0 <= width < self.MAX_DESKTOP_SIZE and 0 <= height < self.MAX_DESKTOP_SIZE):
             raise ValueError((width, height))
         if self.screen is not None:
             self.screen = self._screenResizedTo((width, height))
@@ -1054,9 +1110,7 @@ class KasmVNCDialect(rfb.RFBClient):
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
         # KasmVNC reads a U16 button mask and a trailing pair of scroll deltas:
         # eleven bytes where RFB 6143 defines six.
-        self.transport.write(
-            pack("!BHHHhh", rfb.MsgC2S.POINTER_EVENT, buttonmask, x, y, 0, 0)
-        )
+        self.transport.write(pack("!BHHHhh", rfb.MsgC2S.POINTER_EVENT, buttonmask, x, y, 0, 0))
 
 
 class VMWareDialect(rfb.RFBClient):
@@ -1118,7 +1172,9 @@ class VNCDoToolFactory(rfb.RFBFactory):
 
     def requireCredentials(self, *, username: bool) -> None:
         if username and (self.username is None or self.password is None):
-            raise AuthenticationError("the server wants a username and password: pass username= and password=")
+            raise AuthenticationError(
+                "the server wants a username and password: pass username= and password="
+            )
         if self.password is None:
             raise AuthenticationError("the server wants a password: pass password=")
 
@@ -1150,7 +1206,10 @@ class VNCDoToolFactory(rfb.RFBFactory):
     def _waitForAppleInput(self, protocol: VNCDoToolClient) -> VNCDoToolClient | Deferred:
         if protocol._version_server != APPLE_SCREEN_SHARING_VERSION or self.apple_input_wait <= 0:
             return protocol
-        log.info("macOS Screen Sharing drops input as it starts sending the screen; waiting %gs", self.apple_input_wait)
+        log.info(
+            "macOS Screen Sharing drops input as it starts sending the screen; waiting %gs",
+            self.apple_input_wait,
+        )
         protocol.framebufferUpdateRequest(incremental=False)
         return protocol.pause(self.apple_input_wait)
 
@@ -1164,12 +1223,18 @@ class VNCDoToolFactory(rfb.RFBFactory):
         protocol.downscale = self.downscale
         return protocol
 
-    def clientConnectionLost(self, connector: IConnector | VNCDoToolClient, reason: Failure) -> None:
-        lost = ConnectionLostError(f"connection lost during the handshake: {reason.getErrorMessage()}")
+    def clientConnectionLost(
+        self, connector: IConnector | VNCDoToolClient, reason: Failure
+    ) -> None:
+        lost = ConnectionLostError(
+            f"connection lost during the handshake: {reason.getErrorMessage()}"
+        )
         self.clientConnectionFailed(connector, Failure(lost))
         self.disconnected.callback(None)
 
-    def clientConnectionFailed(self, connector: IConnector | VNCDoToolClient | None, reason: Failure) -> None:
+    def clientConnectionFailed(
+        self, connector: IConnector | VNCDoToolClient | None, reason: Failure
+    ) -> None:
         if not self.deferred.called:
             self.deferred.errback(reason)
 
