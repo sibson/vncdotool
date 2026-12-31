@@ -1237,16 +1237,15 @@ class TestImageMode(TestCase):
         assert self.client.bypp == PIXEL_FORMATS["rgb565"].bypp
         assert self.client._image_mode == pixelformat.raw_mode(PIXEL_FORMATS["rgb565"])
 
-    def test_setImageMode_fails_the_connection_for_a_format_it_cannot_read(self):
+    def test_setImageMode_does_not_ask_for_a_format_it_cannot_read(self):
         self.client.pixel_format = PIXEL_FORMATS["rgbx8888"]
         self.client.requested_pixel_format = COLOUR_MAPPED
         setPixelFormat = self.patch_setPixelFormat()
 
-        self.client.setImageMode()
+        with self.assertRaises(pixelformat.UnsupportedPixelFormat):
+            self.client.setImageMode()
 
         setPixelFormat.assert_not_called()
-        self.client.factory.clientConnectionFailed.assert_called_once()
-        self.client.transport.loseConnection.assert_called_once()
 
     def test_a_handshake_asking_for_a_format_it_cannot_read_fails_with_ProtocolError(self):
         client = make_client()
@@ -1257,6 +1256,7 @@ class TestImageMode(TestCase):
         handshake(client, 8, 8)
 
         self.assertIsInstance(failures[0].value, ProtocolError)
+        client.transport.loseConnection.assert_called_once()
 
 
 class TestKasmVNCDialect(TestCase):
