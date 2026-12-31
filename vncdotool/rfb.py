@@ -96,6 +96,7 @@ class RFBClient(Protocol):
 
     _CHANGING_HOOKS = ("fillRectangle", "updateRectangle")
 
+    factory: RFBFactory
     transport: ITransport
 
     _challenge: bytes
@@ -689,7 +690,7 @@ class RFBFactory(protocol.ClientFactory):
 
     # the class of the protocol to build
     # should be overriden by application to use a derrived class
-    protocol = RFBClient
+    protocol = RFBClient  # type: ignore[assignment]
 
     username: str | None = None
 
