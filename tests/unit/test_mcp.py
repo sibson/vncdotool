@@ -139,12 +139,25 @@ class TestSession(unittest.TestCase):
 
     def test_a_click_settles_and_returns_a_scaled_screenshot(self) -> None:
         png, summary = self.session.act(lambda: self.session.click(10, 20, 1, 1), 0.5, True)
-        self.assertEqual(self.fake.calls[1:], [
-            ("pointer", 21, 41, 0), ("pointer", 21, 41, 1), ("pointer", 21, 41, 0), ("stableScreen", 0.5),
-        ])
+        self.assertEqual(
+            self.fake.calls[1:],
+            [
+                ("pointer", 21, 41, 0),
+                ("pointer", 21, 41, 1),
+                ("pointer", 21, 41, 0),
+                ("stableScreen", 0.5),
+            ],
+        )
         self.assertIsNotNone(png)
         self.assertEqual(
-            summary, {"width": 128, "height": 96, "scale_factor": 2, "stable": True, "vdo": "click 1 10 20 stable 0.5"}
+            summary,
+            {
+                "width": 128,
+                "height": 96,
+                "scale_factor": 2,
+                "stable": True,
+                "vdo": "click 1 10 20 stable 0.5",
+            },
         )
 
     def test_a_triple_click_presses_three_times(self) -> None:
@@ -171,7 +184,7 @@ class TestSession(unittest.TestCase):
             *press("a"), ("pause", ACTION_GAP),
             ("pointer", 3, 3, 0), ("pause", ACTION_GAP),
             *press("b"), ("pause", ACTION_GAP),
-        ])
+        ])  # fmt: skip
 
     def test_an_unknown_key_sends_nothing(self) -> None:
         with self.assertRaisesRegex(CommandParseError, r'^unknown key "Foo": '):
@@ -341,8 +354,11 @@ class TestSave(unittest.TestCase):
         self.assertIsNone(parse_args([]).workdir)
 
     def test_a_missing_workdir_is_refused_at_launch(self) -> None:
-        with tempfile.TemporaryDirectory() as root, self.assertRaises(SystemExit) as raised, \
-                contextlib.redirect_stderr(io.StringIO()):
+        with (
+            tempfile.TemporaryDirectory() as root,
+            self.assertRaises(SystemExit) as raised,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
             parse_args(["-C", str(Path(root) / "absent")])
         self.assertEqual(raised.exception.code, 2)
 
@@ -353,7 +369,9 @@ class TestVideo(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name).resolve()
         for patch in (
-            mock.patch("vncdotool.mcp.blockingCallFromThread", lambda reactor, fn, *args: fn(*args)),
+            mock.patch(
+                "vncdotool.mcp.blockingCallFromThread", lambda reactor, fn, *args: fn(*args)
+            ),
             mock.patch("vncdotool.recorder.reactor", Clock()),
         ):
             patch.start()
@@ -380,11 +398,13 @@ class TestVideo(unittest.TestCase):
         return self.videos[self.root / name]
 
     def answers(self, *calls: tuple[str, dict[str, Any]]) -> list[Any]:
-        return [json.loads(answer.content[0].text) for answer in call_tools(self.session, *calls)[1:]]
+        return [
+            json.loads(answer.content[0].text) for answer in call_tools(self.session, *calls)[1:]
+        ]
 
     def test_the_tool_is_offered_only_with_a_workdir(self) -> None:
-        with_workdir, = call_tools(self.session)
-        without, = call_tools(session_for(FakeClient()))
+        (with_workdir,) = call_tools(self.session)
+        (without,) = call_tools(session_for(FakeClient()))
         self.assertIn("video", [tool.name for tool in with_workdir.tools])
         self.assertNotIn("video", [tool.name for tool in without.tools])
 
@@ -457,13 +477,16 @@ class TestVideo(unittest.TestCase):
 
     def test_the_server_closes_its_session_once_the_reactor_has_stopped(self) -> None:
         order = mock.Mock()
-        with mock.patch("vncdotool.mcp.build_server"), mock.patch("vncdotool.mcp.api.shutdown", order.shutdown), \
-                mock.patch.object(Session, "close", order.close):
+        with (
+            mock.patch("vncdotool.mcp.build_server"),
+            mock.patch("vncdotool.mcp.api.shutdown", order.shutdown),
+            mock.patch.object(Session, "close", order.close),
+        ):
             main([])
         self.assertEqual(order.mock_calls, [mock.call.shutdown(), mock.call.close()])
 
     def test_stopping_with_nothing_recording_is_a_usage_error(self) -> None:
-        answer, = self.answers(("video", {}))
+        (answer,) = self.answers(("video", {}))
         self.assertEqual(answer["kind"], "USAGE")
         self.assertEqual(self.connected, [])
 
@@ -514,7 +537,7 @@ VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
     "stable": ("stable", {"seconds": 2.0}, "stable 2"),
     "stable_region": ("stable", {"seconds": 1.0, "region": [1, 2, 3, 4]}, "rstable 1 1 2 3 4"),
     "resize": ("resize", {"width": 800, "height": 600}, "resize 800 600"),
-}
+}  # fmt: skip
 
 
 class ReturnsItsVdoLine:
@@ -523,8 +546,10 @@ class ReturnsItsVdoLine:
     line: str
 
     def test_the_summary_carries_the_script_line(self) -> None:
-        _, called = call_tools(session_for(FakeClient(), secrets=Secrets(values={"LOGIN": "x"})),
-                               (self.tool, self.arguments))
+        _, called = call_tools(
+            session_for(FakeClient(), secrets=Secrets(values={"LOGIN": "x"})),
+            (self.tool, self.arguments),
+        )
         self.assertFalse(called.is_error, called.content)
         self.assertEqual(json.loads(called.content[-1].text)["vdo"], self.line)
 
@@ -545,8 +570,10 @@ class TakesStableAndScreenshot:
 
     def test_it_waits_as_long_as_asked_then_returns_a_screenshot(self) -> None:
         fake = FakeClient()
-        _, called = call_tools(session_for(fake, secrets=Secrets(values={"LOGIN": "x"})),
-                               (self.tool, {**self.arguments, "screenshot": True, "stable": 2}))
+        _, called = call_tools(
+            session_for(fake, secrets=Secrets(values={"LOGIN": "x"})),
+            (self.tool, {**self.arguments, "screenshot": True, "stable": 2}),
+        )
         self.assertFalse(called.is_error, called.content)
         self.assertIn(("stableScreen", 2), fake.calls)
         self.assertEqual([content.type for content in called.content], ["image", "text"])
@@ -565,7 +592,9 @@ class TestParseArgs(unittest.TestCase):
     def test_defaults(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_PASSWORD": "pw"}, clear=True):
             config = parse_args([])
-        self.assertEqual((config.server, config.password, config.downscale), ("127.0.0.1", "pw", (1920, 1080)))
+        self.assertEqual(
+            (config.server, config.password, config.downscale), ("127.0.0.1", "pw", (1920, 1080))
+        )
 
     def test_a_bad_server_address_is_a_usage_error(self) -> None:
         stderr = io.StringIO()
@@ -582,10 +611,14 @@ class TestParseArgs(unittest.TestCase):
         config = parse_args(["--dialect", "kasmvnc"])
         protocol = Session(config).factory_class().protocol
         self.assertTrue(issubclass(protocol, KasmVNCDialect))
-        self.assertIs(Session(Config()).factory_class().protocol.pointerEvent, VNCDoToolClient.pointerEvent)
+        self.assertIs(
+            Session(Config()).factory_class().protocol.pointerEvent, VNCDoToolClient.pointerEvent
+        )
 
     def test_downscale_reaches_the_factory(self) -> None:
-        self.assertEqual(Session(parse_args(["--downscale", "800x600"])).factory_class().downscale, (800, 600))
+        self.assertEqual(
+            Session(parse_args(["--downscale", "800x600"])).factory_class().downscale, (800, 600)
+        )
 
     def test_force_caps_reaches_the_factory(self) -> None:
         config = parse_args(["--force-caps"])
@@ -601,7 +634,9 @@ class TestParseArgs(unittest.TestCase):
     def test_a_vnc_url_is_split_into_server_and_credentials(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_PASSWORD": "env"}, clear=True):
             config = parse_args(["-s", "vnc://me:secret@h:5901"])
-        self.assertEqual((config.server, config.username, config.password), ("h::5901", "me", "secret"))
+        self.assertEqual(
+            (config.server, config.username, config.password), ("h::5901", "me", "secret")
+        )
 
     def test_the_downscale_comes_from_the_environment_and_the_flag_beats_it(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_DOWNSCALE": "off"}, clear=True):
@@ -611,8 +646,11 @@ class TestParseArgs(unittest.TestCase):
     def test_the_timeout_comes_from_the_environment_and_is_checked_there_too(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "7"}, clear=True):
             self.assertEqual(parse_args([]).timeout, 7.0)
-        with mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "soon"}, clear=True), \
-                mock.patch("sys.stderr"), self.assertRaises(SystemExit) as raised:
+        with (
+            mock.patch.dict("os.environ", {"VNCDOTOOL_TIMEOUT": "soon"}, clear=True),
+            mock.patch("sys.stderr"),
+            self.assertRaises(SystemExit) as raised,
+        ):
             parse_args([])
         self.assertEqual(raised.exception.code, 2)
 
@@ -622,6 +660,7 @@ def call_tools(session: Session, *calls: tuple[str, dict[str, Any]]) -> list[Any
         async with Client(build_server(session)) as client:
             listed = await client.list_tools()
             return [listed] + [await client.call_tool(name, args) for name, args in calls]
+
     return asyncio.run(run())
 
 
@@ -630,16 +669,31 @@ class TestServer(unittest.TestCase):
         listed, shot = call_tools(session_for(FakeClient()), ("screenshot", {}))
         self.assertEqual(
             sorted(tool.name for tool in listed.tools),
-            ["click", "drag", "key", "move", "resize", "screenshot", "scroll", "stable", "type", "type_secret"],
+            [
+                "click",
+                "drag",
+                "key",
+                "move",
+                "resize",
+                "screenshot",
+                "scroll",
+                "stable",
+                "type",
+                "type_secret",
+            ],
         )
         self.assertFalse(shot.is_error)
         self.assertEqual([content.type for content in shot.content], ["image", "text"])
-        self.assertEqual(json.loads(shot.content[1].text), {"width": 128, "height": 96, "scale_factor": 2})
+        self.assertEqual(
+            json.loads(shot.content[1].text), {"width": 128, "height": 96, "scale_factor": 2}
+        )
 
     def test_every_tool_asks_to_be_loaded_without_a_search(self) -> None:
-        listed, = call_tools(session_for(FakeClient()))
-        self.assertEqual({tool.name: (tool.meta or {}).get("anthropic/alwaysLoad") for tool in listed.tools},
-                         {name: True for name in DESCRIPTIONS if name != "video"})
+        (listed,) = call_tools(session_for(FakeClient()))
+        self.assertEqual(
+            {tool.name: (tool.meta or {}).get("anthropic/alwaysLoad") for tool in listed.tools},
+            {name: True for name in DESCRIPTIONS if name != "video"},
+        )
 
     def test_a_plain_screenshot_has_no_script_line(self) -> None:
         _, shot = call_tools(session_for(FakeClient()), ("screenshot", {"region": [0, 0, 4, 4]}))
@@ -653,7 +707,9 @@ class TestServer(unittest.TestCase):
                 ("screenshot", {"region": [3, 4, 8, 8], "save": "shots/./part.png"}),
             )
             self.assertEqual(json.loads(whole.content[1].text)["vdo"], "expect whole.png")
-            self.assertEqual(json.loads(whole.content[1].text)["saved"], str(Path(root).resolve() / "whole.png"))
+            self.assertEqual(
+                json.loads(whole.content[1].text)["saved"], str(Path(root).resolve() / "whole.png")
+            )
             self.assertEqual(json.loads(part.content[1].text)["vdo"], "rexpect shots/part.png 3 4")
 
     def test_a_refused_save_names_it_in_the_error(self) -> None:
@@ -667,15 +723,24 @@ class TestServer(unittest.TestCase):
         fake = FakeClient()
         fake.never_settles = True
         _, pressed = call_tools(session_for(fake), ("key", {"combo": "a", "stable": 1}))
-        self.assertEqual([json.loads(content.text) for content in pressed.content], [{"stable": False, "vdo": "key a"}])
+        self.assertEqual(
+            [json.loads(content.text) for content in pressed.content],
+            [{"stable": False, "vdo": "key a"}],
+        )
 
     def test_an_action_returns_only_its_line_by_default(self) -> None:
         _, pressed = call_tools(session_for(FakeClient()), ("key", {"combo": "a"}))
-        self.assertEqual([json.loads(content.text) for content in pressed.content], [{"vdo": "key a"}])
+        self.assertEqual(
+            [json.loads(content.text) for content in pressed.content], [{"vdo": "key a"}]
+        )
 
     def test_a_drag_line_is_the_cli_drag_recipe(self) -> None:
-        _, dragged = call_tools(session_for(FakeClient()), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12}))
-        self.assertEqual(json.loads(dragged.content[-1].text)["vdo"], "mousedown 1 1 2 drag 11 12 mouseup 1")
+        _, dragged = call_tools(
+            session_for(FakeClient()), ("drag", {"x1": 1, "y1": 2, "x2": 11, "y2": 12})
+        )
+        self.assertEqual(
+            json.loads(dragged.content[-1].text)["vdo"], "mousedown 1 1 2 drag 11 12 mouseup 1"
+        )
 
     def test_a_key_line_carries_its_count_only_when_repeated(self) -> None:
         _, once, many = call_tools(
@@ -687,7 +752,7 @@ class TestServer(unittest.TestCase):
         self.assertEqual(json.loads(many.content[-1].text)["vdo"], "key right 50")
 
     def test_a_typed_line_reads_back_as_the_text_through_the_script_lexer(self) -> None:
-        text = "it's #1\n\"quoted\"\ttab"
+        text = 'it\'s #1\n"quoted"\ttab'
         _, typed = call_tools(session_for(FakeClient()), ("type", {"text": text}))
         lex = shlex.shlex(json.loads(typed.content[-1].text)["vdo"], posix=True)
         lex.whitespace_split = True
@@ -705,8 +770,12 @@ class TestServer(unittest.TestCase):
                 ("type_secret", {"name": "ADMIN"}),
                 ("type_secret", {"name": "LOGIN"}),
             )
-        texts = [content.text for result in (typed, undeclared, lost) for content in result.content
-                 if content.type == "text"]
+        texts = [
+            content.text
+            for result in (typed, undeclared, lost)
+            for content in result.content
+            if content.type == "text"
+        ]
         self.assertFalse(typed.is_error)
         self.assertEqual(json.loads(undeclared.content[0].text)["kind"], "USAGE")
         self.assertTrue(lost.is_error)
@@ -722,7 +791,9 @@ class TestServer(unittest.TestCase):
         self.assertIs(json.loads(clicked.content[1].text)["stable"], False)
 
     def test_a_usage_error_is_a_tool_error_naming_the_call(self) -> None:
-        _, result = call_tools(session_for(FakeClient()), ("scroll", {"x": 1, "y": 1, "direction": "sideways"}))
+        _, result = call_tools(
+            session_for(FakeClient()), ("scroll", {"x": 1, "y": 1, "direction": "sideways"})
+        )
         self.assertTrue(result.is_error)
         error = json.loads(result.content[0].text)
         self.assertEqual(error["kind"], "USAGE")
@@ -758,11 +829,14 @@ class TestServer(unittest.TestCase):
         fake = FakeClient()
         _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1, "settle": 2}))
         self.assertTrue(clicked.is_error)
-        self.assertEqual(json.loads(clicked.content[0].text), {
-            "kind": "USAGE",
-            "message": "click has no argument settle; it takes x, y, button, count, screenshot, stable",
-            "command": "click(x=1, y=1, settle=2)",
-        })
+        self.assertEqual(
+            json.loads(clicked.content[0].text),
+            {
+                "kind": "USAGE",
+                "message": "click has no argument settle; it takes x, y, button, count, screenshot, stable",
+                "command": "click(x=1, y=1, settle=2)",
+            },
+        )
         self.assertEqual(fake.calls, [])
 
     def test_an_unknown_argument_keeps_typed_text_and_secrets_out_of_the_error(self) -> None:
@@ -787,7 +861,9 @@ class TestServer(unittest.TestCase):
                 raise outcome
             return outcome
 
-        _, failed, worked = call_tools(Session(Config(), connect=connect), ("key", {"combo": "a"}), ("key", {"combo": "a"}))
+        _, failed, worked = call_tools(
+            Session(Config(), connect=connect), ("key", {"combo": "a"}), ("key", {"combo": "a"})
+        )
         self.assertEqual(json.loads(failed.content[0].text)["kind"], "CONNECTION_FAILED")
         self.assertFalse(worked.is_error)
 
@@ -795,7 +871,9 @@ class TestServer(unittest.TestCase):
         def connect(*args: Any, **kwargs: Any) -> FakeClient:
             raise ConnectionRefusedError(61, "Connection refused")
 
-        _, failed = call_tools(Session(Config(server="127.0.0.1:5933"), connect=connect), ("screenshot", {}))
+        _, failed = call_tools(
+            Session(Config(server="127.0.0.1:5933"), connect=connect), ("screenshot", {})
+        )
         self.assertEqual(
             json.loads(failed.content[0].text)["message"],
             "cannot connect to 127.0.0.1:11833: Connection was refused by other side."
@@ -808,7 +886,9 @@ class TestServer(unittest.TestCase):
         clients = [first, second]
         with mock.patch("vncdotool.mcp.drop") as drop:
             _, lost, worked = call_tools(
-                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("screenshot", {})
+                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)),
+                ("key", {"combo": "a"}),
+                ("screenshot", {}),
             )
         self.assertEqual(json.loads(lost.content[0].text)["kind"], "CONNECTION_LOST")
         drop.assert_called_once_with(first)
@@ -819,8 +899,14 @@ class TestServer(unittest.TestCase):
         first.protocol.keyEvent = mock.Mock(side_effect=ConnectionLostError("gone"))
         clients = [first, FakeClient()]
         threads: list[str] = []
-        with mock.patch("vncdotool.mcp.drop", side_effect=lambda proxy: threads.append(threading.current_thread().name)):
-            call_tools(Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}))
+        with mock.patch(
+            "vncdotool.mcp.drop",
+            side_effect=lambda proxy: threads.append(threading.current_thread().name),
+        ):
+            call_tools(
+                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)),
+                ("key", {"combo": "a"}),
+            )
         self.assertEqual(len(threads), 1)
         self.assertTrue(threads[0].startswith("vncdo-mcp"), threads)
 
@@ -858,7 +944,9 @@ class TestServer(unittest.TestCase):
 
     def test_a_connection_lost_before_the_stable_wait_is_reported(self) -> None:
         fake = FakeClient()
-        fake.protocol.keyEvent = mock.Mock(side_effect=lambda key, down: down or fake.factory.disconnected.callback(None))
+        fake.protocol.keyEvent = mock.Mock(
+            side_effect=lambda key, down: down or fake.factory.disconnected.callback(None)
+        )
         session = session_for(fake)
         with mock.patch("vncdotool.mcp.drop"), self.assertRaises(ConnectionLostError):
             session.act(lambda: session.key("a", 1), 0.5, True)
@@ -910,7 +998,9 @@ class TestServer(unittest.TestCase):
         clients = [first, second]
         with mock.patch("vncdotool.mcp.drop") as drop:
             _, timed_out, worked = call_tools(
-                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("screenshot", {})
+                Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)),
+                ("key", {"combo": "a"}),
+                ("screenshot", {}),
             )
         self.assertEqual(json.loads(timed_out.content[0].text)["kind"], "TIMEOUT")
         drop.assert_called_once_with(first)
@@ -920,7 +1010,9 @@ class TestServer(unittest.TestCase):
         fake = FakeClient()
         fake.stableScreen = mock.Mock(side_effect=proxy_timeout())
         with mock.patch("vncdotool.mcp.drop"):
-            _, clicked = call_tools(session_for(fake), ("click", {"x": 1, "y": 1, "screenshot": True}))
+            _, clicked = call_tools(
+                session_for(fake), ("click", {"x": 1, "y": 1, "screenshot": True})
+            )
         self.assertTrue(clicked.is_error)
         self.assertEqual(json.loads(clicked.content[0].text)["kind"], "TIMEOUT")
 
@@ -930,9 +1022,13 @@ class TestDrop(unittest.TestCase):
         proxy = mock.Mock()
         with mock.patch("vncdotool.mcp.IReactorThreads") as threads:
             drop(proxy)
-        self.assertEqual(threads.return_value.callFromThread.mock_calls, [
-            mock.call(proxy.protocol.stopVideo), mock.call(proxy.protocol.transport.loseConnection),
-        ])
+        self.assertEqual(
+            threads.return_value.callFromThread.mock_calls,
+            [
+                mock.call(proxy.protocol.stopVideo),
+                mock.call(proxy.protocol.transport.loseConnection),
+            ],
+        )
 
 
 class TestConnecting(unittest.TestCase):
@@ -944,10 +1040,14 @@ class TestConnecting(unittest.TestCase):
 
     def test_a_handshake_that_timed_out_is_tried_again_by_the_next_call(self) -> None:
         first, second = FakeClient(), FakeClient()
-        first.pause = mock.Mock(side_effect=TimeoutError("connect to vnchost:5900: no handshake within 60s"))
+        first.pause = mock.Mock(
+            side_effect=TimeoutError("connect to vnchost:5900: no handshake within 60s")
+        )
         clients = [first, second]
         _, timed_out, worked = call_tools(
-            Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)), ("key", {"combo": "a"}), ("screenshot", {})
+            Session(Config(), connect=lambda *args, **kwargs: clients.pop(0)),
+            ("key", {"combo": "a"}),
+            ("screenshot", {}),
         )
         self.assertEqual(json.loads(timed_out.content[0].text)["kind"], "TIMEOUT")
         self.assertFalse(worked.is_error)
@@ -969,7 +1069,9 @@ class TestSessionLog(unittest.TestCase):
     def session_with_a_full_disk(self, fake: FakeClient) -> Session:
         session = self.session(fake)
         assert session.config.session_log is not None
-        session.config.session_log.file = mock.Mock(write=mock.Mock(side_effect=OSError(errno.ENOSPC, "disk full")))
+        session.config.session_log.file = mock.Mock(
+            write=mock.Mock(side_effect=OSError(errno.ENOSPC, "disk full"))
+        )
         return session
 
     def lines(self) -> list[dict[str, Any]]:
@@ -987,15 +1089,22 @@ class TestSessionLog(unittest.TestCase):
         self.assertRegex(arrived, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
         self.assertLessEqual(arrived, connected["time"])
         self.assertGreaterEqual(logged.pop("duration_ms"), 40)
-        self.assertEqual(logged, {
-            "seqno": 1,
-            "tool": "click",
-            "arguments": {"x": 64, "y": 40, "screenshot": True},
-            "ok": True,
-            "result": {
-                "width": 128, "height": 96, "scale_factor": 2, "stable": True, "vdo": "click 1 64 40 stable 0.5",
+        self.assertEqual(
+            logged,
+            {
+                "seqno": 1,
+                "tool": "click",
+                "arguments": {"x": 64, "y": 40, "screenshot": True},
+                "ok": True,
+                "result": {
+                    "width": 128,
+                    "height": 96,
+                    "scale_factor": 2,
+                    "stable": True,
+                    "vdo": "click 1 64 40 stable 0.5",
+                },
             },
-        })
+        )
 
     def test_calls_that_fail_before_and_inside_the_tool_are_logged(self) -> None:
         call_tools(
@@ -1020,7 +1129,7 @@ class TestSessionLog(unittest.TestCase):
                 "kind": "USAGE", "message": "(999, 1) is not on the 128x96 screen", "command": "click(x=999, y=1)",
             }),
             (4, "tap", {"x": 1}, {"kind": "USAGE", "message": "Unknown tool: tap", "command": "tap(x=1)"}),
-        ])
+        ])  # fmt: skip
         self.assertEqual([line["ok"] for line in self.calls()], [False] * 4)
 
     def test_typed_text_is_logged_and_a_secret_only_by_name(self) -> None:
@@ -1029,10 +1138,13 @@ class TestSessionLog(unittest.TestCase):
             ("type", {"text": "report"}),
             ("type_secret", {"name": "LOGIN"}),
         )
-        self.assertEqual([(line["arguments"], line["result"]["vdo"]) for line in self.calls()], [
-            ({"text": "report"}, "type report"),
-            ({"name": "LOGIN"}, "typesecret LOGIN"),
-        ])
+        self.assertEqual(
+            [(line["arguments"], line["result"]["vdo"]) for line in self.calls()],
+            [
+                ({"text": "report"}, "type report"),
+                ({"name": "LOGIN"}, "typesecret LOGIN"),
+            ],
+        )
         self.assertNotIn("hunter2", self.path.read_text())
 
     def test_each_connection_is_logged_with_its_desktop(self) -> None:
@@ -1044,7 +1156,15 @@ class TestSessionLog(unittest.TestCase):
             session.shot()
         self.assertEqual(
             [line["connected"] for line in self.lines()],
-            [{"server": "ws://<redacted>@vnchost/vnc", "width": 256, "height": 192, "scale_factor": 2}] * 2,
+            [
+                {
+                    "server": "ws://<redacted>@vnchost/vnc",
+                    "width": 256,
+                    "height": 192,
+                    "scale_factor": 2,
+                }
+            ]
+            * 2,
         )
 
     def test_a_cancelled_call_is_logged(self) -> None:
@@ -1067,7 +1187,7 @@ class TestSessionLog(unittest.TestCase):
             release.set()
 
         asyncio.run(run())
-        logged, = self.calls()
+        (logged,) = self.calls()
         self.assertIsNone(logged["result"])
         self.assertIs(logged["ok"], False)
 
@@ -1090,7 +1210,9 @@ class TestSessionLog(unittest.TestCase):
                 await slow
 
         asyncio.run(run())
-        self.assertEqual([(line["seqno"], line["ok"]) for line in self.calls()], [(2, False), (1, True)])
+        self.assertEqual(
+            [(line["seqno"], line["ok"]) for line in self.calls()], [(2, False), (1, True)]
+        )
 
     def test_a_second_session_adds_to_the_file(self) -> None:
         for _ in range(2):
@@ -1112,7 +1234,9 @@ class TestSessionLog(unittest.TestCase):
     def test_a_warning_nobody_reads_leaves_the_answer_alone(self) -> None:
         fake = FakeClient()
         session = self.session_with_a_full_disk(fake)
-        with contextlib.redirect_stderr(mock.Mock(write=mock.Mock(side_effect=BrokenPipeError("gone")))):
+        with contextlib.redirect_stderr(
+            mock.Mock(write=mock.Mock(side_effect=BrokenPipeError("gone")))
+        ):
             _, pressed = call_tools(session, ("key", {"combo": "a"}))
         self.assertFalse(pressed.is_error)
         self.assertEqual(fake.typed, [ord("a")])
@@ -1123,26 +1247,46 @@ class TestSessionLog(unittest.TestCase):
         self.assertEqual(raised.exception.code, 2)
 
 
-def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None
+) -> unittest.TestSuite:
     for name, attempt in BAD_ARGUMENTS.items():
-        case = type(f"TestRefuses_{name}", (RefusesBadArguments, unittest.TestCase), {"attempt": staticmethod(attempt)})
+        case = type(
+            f"TestRefuses_{name}",
+            (RefusesBadArguments, unittest.TestCase),
+            {"attempt": staticmethod(attempt)},
+        )
         tests.addTests(loader.loadTestsFromTestCase(case))
     for name, (error, kind) in ERROR_KINDS.items():
-        case = type(f"TestErrorKind_{name}", (NamesItsErrorKind, unittest.TestCase), {"error": error, "kind": kind})
+        case = type(
+            f"TestErrorKind_{name}",
+            (NamesItsErrorKind, unittest.TestCase),
+            {"error": error, "kind": kind},
+        )
         tests.addTests(loader.loadTestsFromTestCase(case))
     for name, argv in REFUSED_ARGV.items():
-        case = type(f"TestRefusesOption_{name}", (RefusesBadOptions, unittest.TestCase), {"argv": argv})
+        case = type(
+            f"TestRefusesOption_{name}", (RefusesBadOptions, unittest.TestCase), {"argv": argv}
+        )
         tests.addTests(loader.loadTestsFromTestCase(case))
     for name, saved in REFUSED_SAVES.items():
-        case = type(f"TestRefusesToSave_{name}", (RefusesToSave, unittest.TestCase), {"name": saved})
+        case = type(
+            f"TestRefusesToSave_{name}", (RefusesToSave, unittest.TestCase), {"name": saved}
+        )
         tests.addTests(loader.loadTestsFromTestCase(case))
     for name, (tool, arguments, line) in VDO_LINES.items():
-        case = type(f"TestVdoLine_{name}", (ReturnsItsVdoLine, unittest.TestCase),
-                    {"tool": tool, "arguments": arguments, "line": line})
+        case = type(
+            f"TestVdoLine_{name}",
+            (ReturnsItsVdoLine, unittest.TestCase),
+            {"tool": tool, "arguments": arguments, "line": line},
+        )
         tests.addTests(loader.loadTestsFromTestCase(case))
     for tool, arguments in ACTING_TOOLS.items():
-        case = type(f"TestActing_{tool}", (TakesStableAndScreenshot, unittest.TestCase),
-                    {"tool": tool, "arguments": arguments})
+        case = type(
+            f"TestActing_{tool}",
+            (TakesStableAndScreenshot, unittest.TestCase),
+            {"tool": tool, "arguments": arguments},
+        )
         tests.addTests(loader.loadTestsFromTestCase(case))
     return tests
 

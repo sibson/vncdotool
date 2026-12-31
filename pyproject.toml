@@ -101,17 +101,6 @@ max-line-length = 127
 
 [tool.ruff.format]
 exclude = [
-    "tests/functional/imagediff.py",
-    "tests/functional/test_scene_player.py",
-    "tests/goldens/capture.py",
-    "tests/goldens/click_targets.py",
-    "tests/goldens/scene_player.py",
-    "tests/goldens/scenes.py",
-    "tests/unit/test_api.py",
-    "tests/unit/test_client.py",
-    "tests/unit/test_command.py",
-    "tests/unit/test_goldens.py",
-    "tests/unit/test_mcp.py",
     "vncdotool/api.py",
     "vncdotool/capture.py",
     "vncdotool/client.py",

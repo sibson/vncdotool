@@ -2,6 +2,7 @@
 this module holds the click layout: both the in-container scene player and
 the tests outside it import it, and neither computes its own copy.
 """
+
 from typing import Optional, Tuple
 
 SCREEN = (256, 192)

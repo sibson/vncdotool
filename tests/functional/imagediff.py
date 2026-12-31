@@ -11,6 +11,7 @@ The difference image is scaled so its largest channel delta reaches 255:
 without that, quantization differences of two or three counts are a black
 rectangle. Every caption therefore carries the unscaled numbers as well.
 """
+
 from __future__ import annotations
 
 import base64
@@ -61,7 +62,11 @@ def _slug(label: str) -> str:
 
 
 def _write_report(
-    label: str, captured: Image.Image, oracle: Image.Image, summary: str, difference: Optional[Difference]
+    label: str,
+    captured: Image.Image,
+    oracle: Image.Image,
+    summary: str,
+    difference: Optional[Difference],
 ) -> Path:
     directory = screenshot_dir() / FAILURES_DIRNAME / _slug(label)
     directory.mkdir(parents=True, exist_ok=True)
@@ -101,7 +106,11 @@ def _write_gallery(root: Path) -> Path:
         summary = note.read_text(encoding="utf-8").strip() if note.exists() else ""
         panels = "".join(
             _panel(directory, name, title)
-            for name, title in (("captured", "captured"), ("oracle", "oracle"), ("diff", "difference"))
+            for name, title in (
+                ("captured", "captured"),
+                ("oracle", "oracle"),
+                ("diff", "difference"),
+            )
         )
         sections.append(
             f"<section><h2>{directory.name}</h2>"
@@ -123,9 +132,7 @@ def _write_gallery(root: Path) -> Path:
         "figcaption{color:#666;margin-bottom:.25rem}"
         "img{max-width:100%;border:1px solid #ccc;image-rendering:pixelated}"
         "</style></head><body>"
-        "<h1>vncdotool image comparison failures</h1>"
-        + "".join(sections)
-        + "</body></html>\n",
+        "<h1>vncdotool image comparison failures</h1>" + "".join(sections) + "</body></html>\n",
         encoding="utf-8",
     )
     return index
