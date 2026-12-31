@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 
 from tests import TestCaseMixin
-from tests.goldens import click_targets, scenes
+from tests.goldens import click_targets, scenes, video
 
 from .utils import (
     SCENE_SERVERS,
@@ -51,6 +51,10 @@ class TestScenePlayer(ShowsScenes, FleetTestCase):
     def test_a_shifted_key_selects_the_same_scene(self) -> None:
         reset_to_scene_zero(self, self.server)
         self.assertEqual(scenes.read_patch(self._show("s", "key", "S")), "s")
+
+    def test_a_scene_key_stops_the_video(self) -> None:
+        action = ("key", video.PLAY_KEY, "pause", "0.5", "key", "s", "stable", "2")
+        self.assertEqual(scenes.read_patch(self._show("s", *action)), "s")
 
 
 CLICKED_SCENE = "s"

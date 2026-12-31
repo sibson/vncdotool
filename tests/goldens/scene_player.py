@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
+from typing import Optional
 
 from PIL import Image
 from Xlib import X, display
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tests.goldens import video
 
 DEFAULT_SCENE_DIR = Path(__file__).resolve().parent / "scenes"
 # Keeps each PutImage request under the server's maximum request length.
@@ -24,14 +28,17 @@ def _to_zpixmap(image: Image.Image) -> bytes:
 class ScenePlayer:
     def __init__(self, scene_dir: Path) -> None:
         self.scene_dir = scene_dir
+        self.counter: Optional[int] = None
+        self.next_frame = 0.0
         self.display = display.Display()
         if self.display.display.info.image_byte_order != 0:
             raise SystemExit("scene_player: X server is not LSBFirst; ZPixmap byte order would be wrong")
         screen = self.display.screen()
-        self.screen_image = Image.open(self.scene_dir / "0.png")
-        width, height = self.screen_image.size
+        image = Image.open(self.scene_dir / "0.png")
+        self.width, self.height = image.size
+        self.shown = _to_zpixmap(image)
         self.window = screen.root.create_window(
-            0, 0, width, height, 0, screen.root_depth,
+            0, 0, self.width, self.height, 0, screen.root_depth,
             X.InputOutput, X.CopyFromParent,
             background_pixel=screen.black_pixel,
             override_redirect=True,
@@ -51,14 +58,15 @@ class ScenePlayer:
         self.paint()
 
     def paint(self) -> None:
-        width, height = self.screen_image.size
-        data = _to_zpixmap(self.screen_image)
-        stride = width * 4
-        for top in range(0, height, BAND_ROWS):
-            rows = min(BAND_ROWS, height - top)
+        self._put(0, self.height)
+
+    def _put(self, first: int, last: int) -> None:
+        stride = self.width * 4
+        for top in range(first, last, BAND_ROWS):
+            rows = min(BAND_ROWS, last - top)
             self.window.put_image(
-                self.gc, 0, top, width, rows, X.ZPixmap, self.display.screen().root_depth, 0,
-                data[top * stride:(top + rows) * stride],
+                self.gc, 0, top, self.width, rows, X.ZPixmap, self.display.screen().root_depth, 0,
+                self.shown[top * stride:(top + rows) * stride],
             )
         self.display.flush()
 
@@ -72,21 +80,40 @@ class ScenePlayer:
         self.show(click_targets.scene_at(x, y) or "")
 
     def show(self, key: str) -> None:
+        if key == video.PLAY_KEY:
+            self.counter = 0
+            self.next_frame = time.monotonic()
+            return
         path = self.scene_dir / f"{key}.png"
         if not key or not path.exists():
             return
-        self.screen_image = Image.open(path)
+        self.counter = None
+        self.shown = _to_zpixmap(Image.open(path))
         self.paint()
+
+    def advance(self, counter: int) -> None:
+        before, self.shown = self.shown, video.frame(video.SEED, counter)
+        for top, bottom in video.LANES.values():
+            lane = slice(top * video.STRIDE, bottom * video.STRIDE)
+            if self.shown[lane] != before[lane]:
+                self._put(top, bottom)
+        self.counter = counter + 1 if counter < video.LENGTH else None
+        self.next_frame = max(time.monotonic(), self.next_frame + video.PLAY_INTERVAL)
+
+    def dispatch(self, event) -> None:
+        if event.type == X.Expose:
+            self.paint()
+        elif event.type == X.KeyPress:
+            self.handle_key(event.detail)
+        elif event.type == X.ButtonPress:
+            self.handle_button(event.event_x, event.event_y)
 
     def run(self) -> None:
         while True:
-            event = self.display.next_event()
-            if event.type == X.Expose:
-                self.paint()
-            elif event.type == X.KeyPress:
-                self.handle_key(event.detail)
-            elif event.type == X.ButtonPress:
-                self.handle_button(event.event_x, event.event_y)
+            while self.counter is None or self.display.pending_events():
+                self.dispatch(self.display.next_event())
+            time.sleep(max(0.0, self.next_frame - time.monotonic()))
+            self.advance(self.counter)
 
     @staticmethod
     def keysym_to_key(keysym: int) -> str:

@@ -18,6 +18,7 @@ help:
 	@echo "screenshots:	screenshot each running VNC test server into a gallery"
 	@echo "goldens:	capture decoder golden fixtures from the fleet"
 	@echo "scenes:		regenerate the committed scene PNGs from tests/goldens/scenes.py"
+	@echo "soak:		play the generative video at a fleet server and check the result"
 	@echo "bench:		time a decoder against a committed golden fixture"
 	@echo "bench-record:	time it and append the run to the tracked bench.jsonl"
 	@echo "bench-report:	tabulate bench.jsonl, or diff two runs' call counts"

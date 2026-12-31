@@ -16,7 +16,7 @@ from __future__ import annotations
 import base64
 import re
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple, Union
 from unittest import TestCase
 
 from PIL import Image, ImageChops
@@ -35,6 +35,9 @@ class Difference:
         # the channels for luminance, and a delta of one count in blue would
         # round away to nothing.
         red, green, blue = self.delta.split()
+        self.worst_by_channel: Tuple[int, ...] = tuple(
+            band.getextrema()[1] for band in (red, green, blue)  # type: ignore[misc]
+        )
         worst_band = ImageChops.lighter(ImageChops.lighter(red, green), blue)
         self.worst: int = worst_band.getextrema()[1]  # type: ignore[assignment]
         self.pixels = sum(worst_band.histogram()[1:])
@@ -136,7 +139,7 @@ def assert_images_match(
     captured: Image.Image,
     oracle: Image.Image,
     label: str,
-    tolerance: int = 0,
+    tolerance: Union[int, Tuple[int, int, int]] = 0,
     message: str = "",
 ) -> None:
     """Fail unless no channel of `captured` differs from `oracle` by more than `tolerance`.
@@ -152,11 +155,12 @@ def assert_images_match(
         where = _write_report(label, captured, oracle, summary, None)
         test.fail(f"{label}{detail}\n{summary}\nimages written to {where}")
 
+    bounds = tolerance if isinstance(tolerance, tuple) else (tolerance,) * 3
     difference = Difference(captured, oracle)
-    if difference.worst <= tolerance:
+    if all(worst <= bound for worst, bound in zip(difference.worst_by_channel, bounds)):
         return
 
-    allowed = "byte for byte" if tolerance == 0 else f"more than the {tolerance} allowed"
+    allowed = "byte for byte" if not any(bounds) else f"more than the {tolerance} allowed"
     summary = difference.caption(captured.width * captured.height)
     where = _write_report(label, captured, oracle, summary, difference)
     test.fail(f"{label}{detail}\ndiffers {allowed}: {summary}\nimages written to {where}")
