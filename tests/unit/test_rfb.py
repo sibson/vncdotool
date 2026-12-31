@@ -6,6 +6,7 @@ from twisted.internet.error import ConnectionDone
 from twisted.python.failure import Failure
 
 from vncdotool import rfb
+from vncdotool.keys import Key
 
 
 class TestRFB(TestCase):
@@ -389,6 +390,12 @@ class TestRFBClientSubclassWarning(TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             type("Sub", (rfb.RFBClient,), {"updateRectangle": updateRectangle})
+
+
+class TestDeprecatedKeyNames(TestCase):
+    def test_old_key_name_warns_and_still_resolves(self) -> None:
+        with self.assertWarns(DeprecationWarning):
+            assert getattr(rfb, "KEY_Return") == Key.Return
 
 
 class TestDesEncrypt(TestCase):

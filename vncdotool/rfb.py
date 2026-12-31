@@ -21,6 +21,7 @@ import warnings
 import zlib
 from struct import error as StructError, pack, unpack
 from typing import (
+    TYPE_CHECKING,
     Any,
     Callable,
     Collection,
@@ -722,11 +723,13 @@ def _vnc_des(password: str) -> bytes:
     return reverse_bits(key)
 
 
-def __getattr__(name: str) -> Any:
-    _, sep, key = name.partition("KEY_")
-    if sep:
-        warnings.warn(
-            f"Deprecated use of {name}; use Keys.key.{key}", DeprecationWarning, stacklevel=2
-        )
-        return getattr(Key, key)
-    raise AttributeError(f"module {__name__} has no attribute {name}")
+if not TYPE_CHECKING:
+
+    def __getattr__(name: str) -> Any:
+        _, sep, key = name.partition("KEY_")
+        if sep:
+            warnings.warn(
+                f"Deprecated use of {name}; use Keys.key.{key}", DeprecationWarning, stacklevel=2
+            )
+            return getattr(Key, key)
+        raise AttributeError(f"module {__name__} has no attribute {name}")

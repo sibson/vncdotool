@@ -25,8 +25,8 @@ from .capture import CaptureWriter, HandshakeScrubber, Tap
 from .const import AuthTypes, Encoding, MsgC2S, QemuClientMessage
 from .client import VNCDoToolClient, VNCDoToolFactory
 from .keys import KEYMAP, keysym_char
+from .pixelformat import PixelFormat
 from .replay import NEED_MORE, UNKNOWN_MESSAGE, client_message_length
-from .rfb import PixelFormat
 
 log = logging.getLogger(__name__)
 

@@ -28,10 +28,19 @@ from zope.interface import implementer
 
 from . import decoders, imagematch, pixelformat, rfb, websocket
 from .address import format_address
-from .const import JPEG_QUALITY_ENCODINGS
+from .const import (
+    JPEG_QUALITY_ENCODINGS,
+    DesktopSizeReason,
+    DesktopSizeResult,
+    Encoding,
+    MsgC2S,
+    MsgS2C,
+    Screen,
+)
 from .cursor import CursorMode
 from .keys import KEYMAP  # noqa: F401
 from .keys import TYPED_KEY_NAMES, Keyboard, MacKeyboard
+from .pixelformat import PixelFormat
 from .security import SecurityError
 
 T = TypeVar("T")
@@ -263,8 +272,8 @@ class _ClosedTransport:
 class VNCDoToolClient(rfb.RFBClient):
     factory: VNCDoToolFactory
 
-    requested_encodings: list[rfb.Encoding] | None = None
-    requested_pixel_format: rfb.PixelFormat | None = None
+    requested_encodings: list[Encoding] | None = None
+    requested_pixel_format: PixelFormat | None = None
     requested_jpeg_quality: int | None = None
     fuzz: int | None = None
     blur: int = 0
@@ -272,8 +281,8 @@ class VNCDoToolClient(rfb.RFBClient):
     y = 0
     buttons = 0
     screen: Image.Image | None = None
-    _image_mode = pixelformat.raw_mode(rfb.PixelFormat())
-    _raw_mode_format: rfb.PixelFormat | None = None
+    _image_mode = pixelformat.raw_mode(PixelFormat())
+    _raw_mode_format: PixelFormat | None = None
     _raw_mode = ""
     _refresh: _PendingRefresh | None = None
 
@@ -283,7 +292,7 @@ class VNCDoToolClient(rfb.RFBClient):
     captured_size: tuple[int, int] | None = None
     downscale: tuple[int, int] | None = None
 
-    screens: tuple[rfb.Screen, ...] = ()
+    screens: tuple[Screen, ...] = ()
     _resize: _PendingResize | None = None
     _saw_extended_desktop_size: bool = False
     _keyboard = Keyboard()
@@ -865,7 +874,7 @@ class VNCDoToolClient(rfb.RFBClient):
             raise DesktopResizeError("a resize is already in flight")
 
         pending = self._resize = _PendingResize((width, height), self._abandonResize)
-        if rfb.Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE in self.negotiated_encodings:
+        if Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE in self.negotiated_encodings:
             self._sendResize()
         else:
             self.framebufferUpdateRequest(incremental=False)
@@ -884,8 +893,8 @@ class VNCDoToolClient(rfb.RFBClient):
         if (self.width, self.height) == (width, height):
             self._resizeSucceeded()
             return
-        first = self.screens[0] if self.screens else rfb.Screen(0, 0, 0, 0, 0, 0)
-        layout = [rfb.Screen(first.id, 0, 0, width, height, first.flags)]
+        first = self.screens[0] if self.screens else Screen(0, 0, 0, 0, 0, 0)
+        layout = [Screen(first.id, 0, 0, width, height, first.flags)]
         self.setDesktopSize(width, height, layout)
         self.framebufferUpdateRequest(incremental=True)
 
@@ -907,10 +916,10 @@ class VNCDoToolClient(rfb.RFBClient):
         result: int,
         width: int,
         height: int,
-        screens: Sequence[rfb.Screen],
+        screens: Sequence[Screen],
     ) -> None:
         self._saw_extended_desktop_size = True
-        if reason != rfb.DesktopSizeReason.THIS_CLIENT:
+        if reason != DesktopSizeReason.THIS_CLIENT:
             self.screens = tuple(screens)
             super().updateExtendedDesktopSize(reason, result, width, height, screens)
             if self._resize is not None and self._resize.target is not None:
@@ -918,15 +927,13 @@ class VNCDoToolClient(rfb.RFBClient):
             return
 
         super().updateExtendedDesktopSize(reason, result, width, height, screens)
-        if result != rfb.DesktopSizeResult.SUCCESS:
-            self._resizeFailed(
-                f"server refused the resize: {rfb.DesktopSizeResult.lookup(result)!r}"
-            )
+        if result != DesktopSizeResult.SUCCESS:
+            self._resizeFailed(f"server refused the resize: {DesktopSizeResult.lookup(result)!r}")
             return
         self.screens = tuple(screens)
         self._resizeSucceeded()
 
-    def _rawModeFor(self, pixel_format: rfb.PixelFormat) -> str:
+    def _rawModeFor(self, pixel_format: PixelFormat) -> str:
         # Called once per rectangle. A PixelFormat is a frozen dataclass, so
         # hashing one for a cache lookup costs more than the identity check
         # a decoder handing back the same instance every time satisfies.
@@ -988,17 +995,17 @@ class VNCDoToolClient(rfb.RFBClient):
         # A server that paints the pointer into the framebuffer stops once a
         # client asks for Cursor, so `none` offers it too, and discards it.
         if self.factory.cursor is not CursorMode.SERVER:
-            encodings.append(rfb.Encoding.PSEUDO_CURSOR)
-            encodings.append(rfb.Encoding.PSEUDO_POINTER_POS)
+            encodings.append(Encoding.PSEUDO_CURSOR)
+            encodings.append(Encoding.PSEUDO_POINTER_POS)
         if self.factory.pseudodesktop:
-            encodings.append(rfb.Encoding.PSEUDO_DESKTOP_SIZE)
-            encodings.append(rfb.Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE)
+            encodings.append(Encoding.PSEUDO_DESKTOP_SIZE)
+            encodings.append(Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE)
         if self.factory.last_rect:
-            encodings.append(rfb.Encoding.PSEUDO_LAST_RECT)
+            encodings.append(Encoding.PSEUDO_LAST_RECT)
         if self.factory.qemu_extended_key:
-            encodings.append(rfb.Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT)
+            encodings.append(Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT)
         if self.factory.fence:
-            encodings.append(rfb.Encoding.PSEUDO_FENCE)
+            encodings.append(Encoding.PSEUDO_FENCE)
         if self.requested_jpeg_quality is not None:
             encodings.append(JPEG_QUALITY_ENCODINGS[self.requested_jpeg_quality])
         self.setEncodings(encodings)
@@ -1022,7 +1029,7 @@ class VNCDoToolClient(rfb.RFBClient):
         width: int,
         height: int,
         data: bytes,
-        pixel_format: rfb.PixelFormat,
+        pixel_format: PixelFormat,
     ) -> None:
         if not data:
             return
@@ -1118,20 +1125,20 @@ class KasmVNCDialect(rfb.RFBClient):
     def pointerEvent(self, x: int, y: int, buttonmask: int = 0) -> None:
         # KasmVNC reads a U16 button mask and a trailing pair of scroll deltas:
         # eleven bytes where RFB 6143 defines six.
-        self.transport.write(pack("!BHHHhh", rfb.MsgC2S.POINTER_EVENT, buttonmask, x, y, 0, 0))
+        self.transport.write(pack("!BHHHhh", MsgC2S.POINTER_EVENT, buttonmask, x, y, 0, 0))
 
 
 class VMWareDialect(rfb.RFBClient):
     SINGLE_PIXEL_UPDATE = pack(
         "!BxHHHHHixxxx",
-        rfb.MsgS2C.FRAMEBUFFER_UPDATE,  # message-type
+        MsgS2C.FRAMEBUFFER_UPDATE,  # message-type
         # padding
         1,  # number-of-rectangles
         0,  # x-position
         0,  # y.position
         1,  # width
         1,  # height
-        rfb.Encoding.RAW,  # encoding-type
+        Encoding.RAW,  # encoding-type
         # pixel-data
     )
 
@@ -1197,8 +1204,8 @@ class VNCDoToolFactory(rfb.RFBFactory):
     # would only invite traffic the client discards.
     fence = False
     force_caps = False
-    pixel_format: rfb.PixelFormat | None = None
-    encodings: list[rfb.Encoding] | None = None
+    pixel_format: PixelFormat | None = None
+    encodings: list[Encoding] | None = None
     jpeg_quality: int | None = None
     fuzz: int | None = None
     blur: int = 0
