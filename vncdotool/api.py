@@ -101,12 +101,12 @@ class ThreadedVNCClientProxy:
 
         def callable_threaded_proxy(*args: Any, **kwargs: Any) -> Any:
             results: queue.Queue[Any] = queue.Queue()
-            running: list[Deferred] = []
+            running: list[Deferred[VNCDoToolClient]] = []
             abandoned = threading.Event()
 
             def threaded_call(
                 protocol: VNCDoToolClient, *args: Any, **kwargs: Any
-            ) -> Deferred | VNCDoToolClient:
+            ) -> Deferred[VNCDoToolClient] | VNCDoToolClient:
                 def deliver(result: Any) -> VNCDoToolClient:
                     results.put(result)
                     return protocol

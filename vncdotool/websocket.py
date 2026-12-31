@@ -17,7 +17,7 @@ from urllib.parse import unquote_to_bytes, urlsplit, urlunsplit
 from twisted.internet.defer import Deferred
 from twisted.internet.endpoints import HostnameEndpoint, wrapClientTLS
 from twisted.internet.error import ConnectionDone, ConnectionLost
-from twisted.internet.interfaces import IReactorCore, IStreamClientEndpoint
+from twisted.internet.interfaces import IProtocol, IReactorCore, IStreamClientEndpoint
 from twisted.internet.protocol import ClientFactory
 from twisted.internet.ssl import optionsForClientTLS
 from twisted.python.failure import Failure
@@ -188,7 +188,7 @@ def _wrapping_factory_class() -> type:
     return ClosingFactory
 
 
-def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Deferred:
+def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Deferred[IProtocol]:
     """Connect `factory` to `url`, tunnelling its byte stream over a WebSocket."""
     wrapping_factory = _wrapping_factory_class()
 
@@ -206,7 +206,7 @@ def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Def
 
     # A VNC stream is already compressed by its encoding, and permessage-deflate
     # is one more thing for a server to disagree about.
-    tunnelled: Deferred = endpoint.connect(
+    tunnelled: Deferred[Any] = endpoint.connect(
         wrapping_factory(factory, url, reactor=reactor, enableCompression=False)
     )
     return tunnelled.addCallback(lambda tunnel: tunnel._proto)

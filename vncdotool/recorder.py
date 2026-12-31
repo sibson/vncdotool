@@ -81,7 +81,7 @@ class RecorderClient(VNCDoToolClient):
 
     def __init__(self) -> None:
         super().__init__()
-        self.next_framebuffer_update: Deferred = Deferred()
+        self.next_framebuffer_update: Deferred[Image.Image | None] = Deferred()
 
     def startVideo(self, recorder: Recorder) -> Deferred[RecorderClient]:
         log.debug("startVideo %s", recorder.path)
@@ -123,7 +123,7 @@ class RecorderClient(VNCDoToolClient):
             self._pressed_at = time.monotonic()
         return super()._setButtons(_, mask, down)
 
-    def _ask(self) -> Deferred:
+    def _ask(self) -> Deferred[Image.Image | None]:
         self.framebufferUpdateRequest(incremental=True)
         return self.next_framebuffer_update
 
