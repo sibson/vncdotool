@@ -6,6 +6,7 @@ enough to pin a decoder against a picture, and is not enough to call an
 encoding verified against a real server -- specs/decoder-goldens.md is
 where that happens.
 """
+
 from __future__ import annotations
 
 import unittest
@@ -25,7 +26,9 @@ from vncdotool.webm import WebMWriter
 PIXEL_FORMAT = rfb.PixelFormat()
 BYPP = PIXEL_FORMAT.bypp
 if BYPP != 4:  # every fixture below hard-codes 4-byte pixels
-    raise RuntimeError(f"default PixelFormat is no longer 32bpp (bypp={BYPP}); rewrite the fixtures")
+    raise RuntimeError(
+        f"default PixelFormat is no longer 32bpp (bypp={BYPP}); rewrite the fixtures"
+    )
 
 
 def _pixel(r: int, g: int, b: int) -> bytes:

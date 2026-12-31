@@ -361,7 +361,9 @@ class TestHandshakeScrubber(TestCase):
         s.s2c.feed(b"\x00\x00\x00" + bytes([AuthTypes.VNC_AUTHENTICATION]))
         s.s2c.feed(CHALLENGE[:6])  # connection drops mid-challenge
 
-        self.assertEqual(s.s2c.flush(), b"", "a half-collected secret must never be flushed in the clear")
+        self.assertEqual(
+            s.s2c.flush(), b"", "a half-collected secret must never be flushed in the clear"
+        )
         self.assertEqual(s.c2s.flush(), b"")
 
     def test_flush_drops_pending_bytes_mid_rewrite_even_when_not_secret(self) -> None:
@@ -583,7 +585,6 @@ class TestCaptureWriter(TestCase):
 
 
 class TestRFBServer(TestCase):
-
     def test_connectionMade_sets_tcp_nodelay(self) -> None:
         server = RFBServer()
         server.transport = mock.Mock()
@@ -740,7 +741,9 @@ class TestProxyCaptureWiring(TestCase):
         bytes that never arrive, so the session has to fail as it always did.
         """
         sp = self.server_proxy
-        with mock.patch.object(portforward.ProxyServer, "dataReceived", side_effect=RuntimeError("boom")):
+        with mock.patch.object(
+            portforward.ProxyServer, "dataReceived", side_effect=RuntimeError("boom")
+        ):
             with self.assertRaises(RuntimeError):
                 sp.dataReceived(VERSION_38)
 
@@ -819,7 +822,8 @@ class TestProxyCaptureWiring(TestCase):
 
         self.assertTrue(factory.session_taken, "the live session's claim must survive")
         self.assertEqual(
-            factory.getRecordedSession(), b"pause 0.1\n",
+            factory.getRecordedSession(),
+            b"pause 0.1\n",
             "the live session's recorder must survive a refused connection",
         )
 

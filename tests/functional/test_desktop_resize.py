@@ -32,22 +32,31 @@ class TestDesktopResize(FleetTestCase):
 
         result = run_vncdo(
             LIBVNCSERVER_EXAMPLE,
-            "key", "down",
-            "key", "down",
-            "pause", "0.5",
-            "capture", str(floor_png),
-            "key", "up",
-            "pause", "0.5",
-            "capture", str(resized_png),
+            "key",
+            "down",
+            "key",
+            "down",
+            "pause",
+            "0.5",
+            "capture",
+            str(floor_png),
+            "key",
+            "up",
+            "pause",
+            "0.5",
+            "capture",
+            str(resized_png),
         )
         self.assertEqual(
-            result.returncode, 0,
+            result.returncode,
+            0,
             f"{LIBVNCSERVER_EXAMPLE.name}: vncdo exited {result.returncode}, stderr:\n{result.stderr}",
         )
 
         with Image.open(floor_png) as image:
             self.assertEqual(
-                image.size, FLOOR_SIZE,
+                image.size,
+                FLOOR_SIZE,
                 f"{LIBVNCSERVER_EXAMPLE.name}: two Downs did not floor the framebuffer at {FLOOR_SIZE}",
             )
             colours = distinct_colours(image)
@@ -59,7 +68,8 @@ class TestDesktopResize(FleetTestCase):
 
         with Image.open(resized_png) as image:
             self.assertEqual(
-                image.size, RESIZED_SIZE,
+                image.size,
+                RESIZED_SIZE,
                 f"{LIBVNCSERVER_EXAMPLE.name}: one Up from the floor did not grow the framebuffer to {RESIZED_SIZE}",
             )
             colours = distinct_colours(image)
@@ -73,9 +83,9 @@ class TestDesktopResize(FleetTestCase):
         result = run_vncdo(self.server, "resize", "320", "240")
 
         self.assertNotEqual(
-            result.returncode, 0,
-            f"{self.server.name}: vncdo reported a resize it did not get:\n"
-            f"{result.stdout}",
+            result.returncode,
+            0,
+            f"{self.server.name}: vncdo reported a resize it did not get:\n{result.stdout}",
         )
         self.assertIn("resize", result.stderr.lower())
 
@@ -91,11 +101,15 @@ class TestClientInitiatedResize(FleetTestCase):
         png = screenshot_dir() / png_name
         result = run_vncdo(
             self.server,
-            "resize", str(size[0]), str(size[1]),
-            "capture", str(png),
+            "resize",
+            str(size[0]),
+            str(size[1]),
+            "capture",
+            str(png),
         )
         self.assertEqual(
-            result.returncode, 0,
+            result.returncode,
+            0,
             f"{self.server.name}: vncdo exited {result.returncode}, stderr:\n{result.stderr}",
         )
         return Image.open(png)

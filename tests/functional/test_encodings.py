@@ -5,6 +5,7 @@ specification. This half catches what a hand-built fixture cannot:
 negotiation, rectangle ordering, and whether a real server's idea of the
 encoding matches ours. See specs/decoder-goldens.md.
 """
+
 from __future__ import annotations
 
 import re
@@ -55,7 +56,14 @@ def capture(
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "screen.png"
         result = run_vncdo(
-            server, "-v", "-v", "--encodings", encodings, *before, "capture", str(path),
+            server,
+            "-v",
+            "-v",
+            "--encodings",
+            encodings,
+            *before,
+            "capture",
+            str(path),
         )
         if result.returncode != 0:
             test.fail(
@@ -111,7 +119,8 @@ class RendersTheScene(TestCaseMixin):
         oracle = Image.open(SCENES_DIR / f"{self.scene}.png").convert("RGB")
         self.assertEqual(screen.size, oracle.size)
         self.assertEqual(
-            screen.tobytes(), oracle.tobytes(),
+            screen.tobytes(),
+            oracle.tobytes(),
             f"{self.server.name}: {self.encoding} does not render scene "
             f"{self.scene} as the server was shown it",
         )
@@ -125,9 +134,9 @@ class RendersTheScene(TestCaseMixin):
         wanted = decoders.ENCODING_NAMES[self.encoding]
         arrived = set(RECTANGLE_ENCODING.findall(log))
         self.assertIn(
-            wanted.name, arrived,
-            f"no {wanted!r} rectangle arrived; {self.server.name} answered "
-            f"with {sorted(arrived)}",
+            wanted.name,
+            arrived,
+            f"no {wanted!r} rectangle arrived; {self.server.name} answered with {sorted(arrived)}",
         )
 
 
@@ -142,7 +151,8 @@ class RenderMatchesRaw(TestCaseMixin):
         oracle = draw_on_qemu(self, self.screen)
         screen, log = capture(self, QEMU, self.encoding)
         self.assertEqual(
-            screen.tobytes(), oracle.tobytes(),
+            screen.tobytes(),
+            oracle.tobytes(),
             f"qemu: {self.encoding} and raw disagree about the {self.screen} screen",
         )
 
@@ -151,7 +161,8 @@ class RenderMatchesRaw(TestCaseMixin):
         wanted = decoders.ENCODING_NAMES[self.encoding]
         arrived = set(RECTANGLE_ENCODING.findall(log))
         self.assertIn(
-            wanted.name, arrived,
+            wanted.name,
+            arrived,
             f"no {wanted!r} rectangle arrived; qemu answered with {sorted(arrived)}",
         )
 
@@ -162,7 +173,8 @@ def qemu_cases() -> Iterator[TestCase]:
         for encoding in sorted(decoders.ENCODING_NAMES):
             name = f"TestMatchesRaw_qemu_{encoding}_screen_{screen}"
             case = type(
-                name, (RenderMatchesRaw, FleetTestCase),
+                name,
+                (RenderMatchesRaw, FleetTestCase),
                 {"encoding": encoding, "screen": screen},
             )
             yield case("test_render_matches_raw")
@@ -176,13 +188,16 @@ def scene_cases() -> Iterator[TestCase]:
             for scene in SCENES:
                 name = f"TestRenders_{label}_{encoding}_scene_{scene}"
                 case = type(
-                    name, (RendersTheScene, FleetTestCase),
+                    name,
+                    (RendersTheScene, FleetTestCase),
                     {"server": server, "encoding": encoding, "scene": scene},
                 )
                 yield case("test_renders_the_scene_through_the_encoding_it_asked_for")
 
 
-def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object) -> unittest.TestSuite:
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object
+) -> unittest.TestSuite:
     suite = unittest.TestSuite()
     suite.addTests(qemu_cases())
     suite.addTests(scene_cases())

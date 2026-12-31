@@ -110,9 +110,7 @@ def write_gallery(captures: List[Capture], directory: Path) -> Path:
         ".missing{color:#a00}"
         "img{max-width:100%;border:1px solid #ccc}"
         "</style></head><body>"
-        "<h1>vncdotool test server screenshots</h1>"
-        + "".join(sections)
-        + "</body></html>\n",
+        "<h1>vncdotool test server screenshots</h1>" + "".join(sections) + "</body></html>\n",
         encoding="utf-8",
     )
     return index

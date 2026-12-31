@@ -6,6 +6,7 @@ committed fixtures under ``fixtures/goldens/tigervnc-tight-*``.
 
 ``specs/tight-wire.md`` is the wire brief these cases check.
 """
+
 from __future__ import annotations
 
 import io
@@ -21,7 +22,13 @@ from PIL import Image, ImageFile
 from vncdotool.const import Encoding
 from vncdotool.decoders import DecodeError
 from vncdotool.decoders.tight import (
-    FILL, FILTER_COPY, FILTER_GRADIENT, FILTER_PALETTE, JPEG, MIN_TO_COMPRESS, TightDecoder,
+    FILL,
+    FILTER_COPY,
+    FILTER_GRADIENT,
+    FILTER_PALETTE,
+    JPEG,
+    MIN_TO_COMPRESS,
+    TightDecoder,
 )
 from vncdotool.pixelformat import PIXEL_FORMATS, TPIXEL_FORMAT, PixelFormat, tpixel_bytes
 
@@ -96,9 +103,11 @@ def decode_rect(
         except StopIteration as stop:
             pixels, output_format = stop.value
             return pixels, output_format, consumed
-        block = wire[consumed:consumed + size]
+        block = wire[consumed : consumed + size]
         if len(block) != size:
-            raise AssertionError(f"decoder asked for {size} bytes at offset {consumed}, {len(block)} left")
+            raise AssertionError(
+                f"decoder asked for {size} bytes at offset {consumed}, {len(block)} left"
+            )
         consumed += size
 
 
@@ -120,7 +129,7 @@ def compact_length(data: bytes) -> int:
             size = generator.send(block)
         except StopIteration as stop:
             return stop.value
-        block = data[offset:offset + size]
+        block = data[offset : offset + size]
         offset += size
 
 
@@ -166,9 +175,7 @@ class TestFraming(unittest.TestCase):
         self.assertEqual(pixels, RED + GREEN + BLUE + RED)
 
     def test_palette_size_is_stored_minus_one(self) -> None:
-        wire = basic(
-            pack_mono([[0, 1, 1, 0]], 4), filter_id=FILTER_PALETTE, palette=[RED, GREEN]
-        )
+        wire = basic(pack_mono([[0, 1, 1, 0]], 4), filter_id=FILTER_PALETTE, palette=[RED, GREEN])
 
         pixels, _ = decode(wire, 4, 1)
 
@@ -203,7 +210,7 @@ class TestFraming(unittest.TestCase):
         pixels, consumed = decode(wire, 11, 1)
 
         self.assertEqual(consumed, len(wire))
-        self.assertEqual(wire[-len(payload):], payload, "the payload is on the wire uncompressed")
+        self.assertEqual(wire[-len(payload) :], payload, "the payload is on the wire uncompressed")
         self.assertEqual(pixels, b"".join([RED, GREEN, BLUE][i] for i in payload))
 
     def test_twelve_filtered_bytes_arrive_zlib_behind_a_compact_length(self) -> None:
@@ -247,15 +254,24 @@ class TestFraming(unittest.TestCase):
 
         first, _ = decode(
             basic(payload, stream=0, filter_id=FILTER_PALETTE, palette=palette, compressor=one),
-            12, 1, decoder)
+            12,
+            1,
+            decoder,
+        )
         second, _ = decode(
             basic(payload, stream=1, filter_id=FILTER_PALETTE, palette=palette, compressor=two),
-            12, 1, decoder)
+            12,
+            1,
+            decoder,
+        )
         # Each continues its own stream, which only decodes against the
         # dictionary that stream already holds.
         third, _ = decode(
             basic(payload, stream=0, filter_id=FILTER_PALETTE, palette=palette, compressor=one),
-            12, 1, decoder)
+            12,
+            1,
+            decoder,
+        )
 
         self.assertEqual(first, second)
         self.assertEqual(first, third)
@@ -271,8 +287,12 @@ class TestStreamResets(unittest.TestCase):
 
     def _rect(self, compressor: object, reset: int = 0) -> bytes:
         return basic(
-            self.PAYLOAD, stream=2, filter_id=FILTER_PALETTE, palette=self.PALETTE,
-            reset=reset, compressor=compressor,
+            self.PAYLOAD,
+            stream=2,
+            filter_id=FILTER_PALETTE,
+            palette=self.PALETTE,
+            reset=reset,
+            compressor=compressor,
         )
 
     def test_a_reset_bit_restarts_that_stream(self) -> None:
@@ -365,9 +385,14 @@ def jpeg_rect(payload: bytes, reset: int = 0) -> bytes:
 
 def gradient_image(width: int, height: int) -> Image.Image:
     return Image.frombytes(
-        "RGB", (width, height),
-        bytes(v for y in range(height) for x in range(width)
-              for v in (x * 8 % 256, y * 8 % 256, (x + y) * 4 % 256)),
+        "RGB",
+        (width, height),
+        bytes(
+            v
+            for y in range(height)
+            for x in range(width)
+            for v in (x * 8 % 256, y * 8 % 256, (x + y) * 4 % 256)
+        ),
     )
 
 
@@ -407,8 +432,7 @@ class TestJpeg(unittest.TestCase):
     def test_it_decodes_to_24bpp_rgb_whatever_was_negotiated(self) -> None:
         self.assertEqual(PIXEL_FORMAT.bpp, 32)
 
-        pixels, output_format, _ = decode_rect(
-            self.wire, self.WIDTH, self.HEIGHT, offering_jpeg())
+        pixels, output_format, _ = decode_rect(self.wire, self.WIDTH, self.HEIGHT, offering_jpeg())
 
         self.assertEqual(output_format, TPIXEL_FORMAT)
         self.assertEqual(len(pixels), self.WIDTH * self.HEIGHT * 3)
@@ -417,8 +441,12 @@ class TestJpeg(unittest.TestCase):
         # At bgrx8888 a TPIXEL is three bytes too, so only a second format separates "JPEG is
         # always 24 bpp RGB" from a coincidence.
         pixels, output_format, _ = decode_rect(
-            self.wire, self.WIDTH, self.HEIGHT, offering_jpeg(),
-            pixel_format=PIXEL_FORMATS["rgb565"])
+            self.wire,
+            self.WIDTH,
+            self.HEIGHT,
+            offering_jpeg(),
+            pixel_format=PIXEL_FORMATS["rgb565"],
+        )
 
         self.assertEqual(output_format, TPIXEL_FORMAT)
         self.assertEqual(len(pixels), self.WIDTH * self.HEIGHT * 3)
@@ -437,16 +465,30 @@ class TestJpeg(unittest.TestCase):
         decoder, stream = offering_jpeg(), zlib.compressobj()
         expected, _ = decode(
             basic(payload, stream=2, filter_id=FILTER_PALETTE, palette=palette, compressor=stream),
-            12, 1, decoder)
+            12,
+            1,
+            decoder,
+        )
         decode(
             basic(payload, stream=2, filter_id=FILTER_PALETTE, palette=palette, compressor=stream),
-            12, 1, decoder)
+            12,
+            1,
+            decoder,
+        )
 
         decode_rect(jpeg_rect(self.payload, reset=0x04), self.WIDTH, self.HEIGHT, decoder)
         again, _ = decode(
-            basic(payload, stream=2, filter_id=FILTER_PALETTE, palette=palette,
-                  compressor=zlib.compressobj()),
-            12, 1, decoder)
+            basic(
+                payload,
+                stream=2,
+                filter_id=FILTER_PALETTE,
+                palette=palette,
+                compressor=zlib.compressobj(),
+            ),
+            12,
+            1,
+            decoder,
+        )
 
         self.assertEqual(again, expected)
 
@@ -463,21 +505,26 @@ class TestJpeg(unittest.TestCase):
             self.assertEqual(payload[offset], 0xFF, "lost the JFIF marker chain")
             offset += 2 + ((payload[offset + 2] << 8) | payload[offset + 3])
         # A start-of-frame segment is length, precision, then height and width, two bytes each.
-        payload[offset + 5:offset + 9] = height.to_bytes(2, "big") + width.to_bytes(2, "big")
+        payload[offset + 5 : offset + 9] = height.to_bytes(2, "big") + width.to_bytes(2, "big")
         return bytes(payload)
 
     def test_a_header_declaring_an_implausible_size_is_refused(self) -> None:
         with self.assertRaises(DecodeError) as caught:
-            decode_rect(jpeg_rect(self.declaring(65500, 65500)), self.WIDTH, self.HEIGHT, offering_jpeg())
+            decode_rect(
+                jpeg_rect(self.declaring(65500, 65500)), self.WIDTH, self.HEIGHT, offering_jpeg()
+            )
 
         self.assertIn("JPEG", str(caught.exception))
 
     def test_a_header_larger_than_the_rectangle_is_refused_before_decoding(self) -> None:
         payload = self.declaring(8000, 8000)
 
-        with mock.patch.object(
-            ImageFile.ImageFile, "load", autospec=True, side_effect=ImageFile.ImageFile.load
-        ) as load, self.assertRaises(DecodeError) as caught:
+        with (
+            mock.patch.object(
+                ImageFile.ImageFile, "load", autospec=True, side_effect=ImageFile.ImageFile.load
+            ) as load,
+            self.assertRaises(DecodeError) as caught,
+        ):
             decode_rect(jpeg_rect(payload), self.WIDTH, self.HEIGHT, offering_jpeg())
 
         self.assertIn("8000x8000 image", str(caught.exception))
@@ -489,11 +536,12 @@ class TestJpeg(unittest.TestCase):
         self.assertEqual(len(Image.open(io.BytesIO(payload)).getbands()), 1)
 
         pixels, output_format, consumed = decode_rect(
-            jpeg_rect(payload), self.WIDTH, self.HEIGHT, offering_jpeg())
+            jpeg_rect(payload), self.WIDTH, self.HEIGHT, offering_jpeg()
+        )
 
         self.assertEqual(output_format, TPIXEL_FORMAT)
         self.assertEqual(len(pixels), self.WIDTH * self.HEIGHT * 3)
-        triples = {pixels[i:i + 3] for i in range(0, len(pixels), 3)}
+        triples = {pixels[i : i + 3] for i in range(0, len(pixels), 3)}
         self.assertTrue(
             all(triple[0] == triple[1] == triple[2] for triple in triples),
             "one component expanded to three must leave every pixel grey",
@@ -531,11 +579,9 @@ class TestUnsolicitedJpeg(unittest.TestCase):
         for level in range(10):
             with self.subTest(level=level):
                 decoder = TightDecoder()
-                decoder.encodingsOffered(
-                    frozenset({Encoding(Encoding.JPEG_32 + level)}))
+                decoder.encodingsOffered(frozenset({Encoding(Encoding.JPEG_32 + level)}))
 
-                _, output_format, _ = decode_rect(
-                    self.wire, self.WIDTH, self.HEIGHT, decoder)
+                _, output_format, _ = decode_rect(self.wire, self.WIDTH, self.HEIGHT, decoder)
 
                 self.assertEqual(output_format, TPIXEL_FORMAT)
 
@@ -580,7 +626,8 @@ class TestOversizedZlibBlock(unittest.TestCase):
             tracemalloc.stop()
 
         self.assertLess(
-            peak, self.BUDGET,
+            peak,
+            self.BUDGET,
             f"decoding a {self.WANTED}-byte rectangle peaked at {peak} bytes",
         )
 

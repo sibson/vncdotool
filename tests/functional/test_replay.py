@@ -68,10 +68,17 @@ class TestReplayEndToEnd(TestCase):
         try:
             result = subprocess.run(
                 [
-                    VNCDO_REPLAY, "-s", f"127.0.0.1::{self.port}", str(self.archive),
-                    "capture", str(out_png),
+                    VNCDO_REPLAY,
+                    "-s",
+                    f"127.0.0.1::{self.port}",
+                    str(self.archive),
+                    "capture",
+                    str(out_png),
                 ],
-                capture_output=True, text=True, timeout=CLIENT_TIMEOUT, stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=CLIENT_TIMEOUT,
+                stdin=subprocess.DEVNULL,
             )
         finally:
             server.terminate()
@@ -92,7 +99,10 @@ class TestReplayEndToEnd(TestCase):
         try:
             result = subprocess.run(
                 [VNCDO, "-s", f"127.0.0.1::{self.port}", "capture", str(out_png)],
-                capture_output=True, text=True, timeout=CLIENT_TIMEOUT, stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=CLIENT_TIMEOUT,
+                stdin=subprocess.DEVNULL,
             )
         finally:
             server.terminate()

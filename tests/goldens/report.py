@@ -6,6 +6,7 @@ by machine, takes each row's delta against the previous row for its own
 fixture, and blanks that column across a change of interpreter or Pillow.
 The call counts carry no such caveat, which is what ``--diff`` reads.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -50,19 +51,25 @@ def _table(rows: List[Row]) -> None:
         group.sort(key=lambda r: str(r["timestamp"]))
         head = group[-1]
         where = " (CI)" if head.get("ci") else ""
-        print(f"machine {machine}  {head.get('cpu')}, {head.get('cores')} cores, "
-              f"{head.get('system')}{where}")
+        print(
+            f"machine {machine}  {head.get('cpu')}, {head.get('cores')} cores, "
+            f"{head.get('system')}{where}"
+        )
         width = max([len("fixture")] + [len(_fixture(r)) for r in group])
-        print(f"  {'commit':9} {'date':11} {'fixture':{width}} {'python':8} {'pillow':8} "
-              f"{'best_us':>9} {'delta':>7} {'calls':>7}")
+        print(
+            f"  {'commit':9} {'date':11} {'fixture':{width}} {'python':8} {'pillow':8} "
+            f"{'best_us':>9} {'delta':>7} {'calls':>7}"
+        )
         previous: Dict[str, Row] = {}
         for row in group:
             commit = str(row.get("commit") or "-")[:7]
             fixture = _fixture(row)
-            print(f"  {commit:9} {str(row['timestamp'])[:10]:11} {fixture:{width}} "
-                  f"{str(row.get('python') or '-'):8} {str(row.get('pillow') or '-'):8} "
-                  f"{row['best_us']:9.1f} {_delta(row, previous.get(fixture)):>7} "
-                  f"{row.get('calls_total', 0):7}")
+            print(
+                f"  {commit:9} {str(row['timestamp'])[:10]:11} {fixture:{width}} "
+                f"{str(row.get('python') or '-'):8} {str(row.get('pillow') or '-'):8} "
+                f"{row['best_us']:9.1f} {_delta(row, previous.get(fixture)):>7} "
+                f"{row.get('calls_total', 0):7}"
+            )
             previous[fixture] = row
         print()
 
@@ -94,8 +101,10 @@ def _diff(rows: List[Row], refs: Sequence[str]) -> None:
             print(f"  {key:52} {was:6} -> {now:6}  {now - was:+}")
     if not changed:
         print("  no call-count change")
-    print(f"  {'total':52} {sum(counts_before.values()):6} -> {sum(counts_after.values()):6}"
-          f"  {sum(counts_after.values()) - sum(counts_before.values()):+}")
+    print(
+        f"  {'total':52} {sum(counts_before.values()):6} -> {sum(counts_after.values()):6}"
+        f"  {sum(counts_after.values()) - sum(counts_before.values()):+}"
+    )
 
 
 def _compare(before_path: Path, after_path: Path) -> None:
@@ -116,20 +125,26 @@ def _compare(before_path: Path, after_path: Path) -> None:
             print(f"| `{key}` | {was} | {now} | {now - was:+} |")
     was_total, now_total = sum(before.values()), sum(after.values())
     print(f"| **total** | {was_total} | {now_total} | {now_total - was_total:+} |")
-    print("\nCounts are exact and machine-independent, so this is a real change in the"
-          " work the decode path does -- but it says nothing about speed. Time it with"
-          " `make bench`, and `make bench-record` to add a row to `bench.jsonl`.")
+    print(
+        "\nCounts are exact and machine-independent, so this is a real change in the"
+        " work the decode path does -- but it says nothing about speed. Time it with"
+        " `make bench`, and `make bench-record` to add a row to `bench.jsonl`."
+    )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--path", type=Path, default=RECORD_PATH)
     parser.add_argument(
-        "--diff", nargs="*", metavar="COMMIT",
+        "--diff",
+        nargs="*",
+        metavar="COMMIT",
         help="per-function call counts between two records, or the last two",
     )
     parser.add_argument(
-        "--compare", nargs=2, metavar=("BASE", "HEAD"),
+        "--compare",
+        nargs=2,
+        metavar=("BASE", "HEAD"),
         help="two files of `benchmark --counts` output; prints only if they differ",
     )
     args = parser.parse_args()

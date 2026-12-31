@@ -52,7 +52,10 @@ def git(repo: Path, *args: str) -> str:
 def run_script(repo: Path, env: Mapping[str, str] = CLEAN_ENV) -> subprocess.CompletedProcess:
     return subprocess.run(
         [str(repo / "tests" / "servers" / "fleet-tag.sh")],
-        cwd=repo, env=env, capture_output=True, text=True,
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
     )
 
 
@@ -146,7 +149,9 @@ class FleetTagTestCase(unittest.TestCase):
     def test_editing_the_compose_file_changes_the_tag(self) -> None:
         before = self.tag()
 
-        self.write("tests/servers/docker-compose.yml", COMPOSE.replace("target: base", "target: other"))
+        self.write(
+            "tests/servers/docker-compose.yml", COMPOSE.replace("target: base", "target: other")
+        )
 
         self.assertNotEqual(before, self.tag())
 
@@ -173,7 +178,9 @@ class RepositoryDockerfileTests(unittest.TestCase):
         store = Path(tmp.name)
         git(store, "init", "-q")
 
-        result = run_script(REPO, env={**CLEAN_ENV, "GIT_DIR": str(store / ".git"), "GIT_WORK_TREE": str(REPO)})
+        result = run_script(
+            REPO, env={**CLEAN_ENV, "GIT_DIR": str(store / ".git"), "GIT_WORK_TREE": str(REPO)}
+        )
 
         self.assertEqual(result.returncode, 0, f"fleet-tag.sh failed:\n{result.stderr}")
         self.assertRegex(result.stdout.strip(), r"^[0-9a-f]{40}$")

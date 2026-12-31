@@ -74,9 +74,7 @@ class _Peer:
         self.sock.sendall(body + b"".join(struct.pack("!i", e) for e in encodings))
 
     def request_update(self):
-        self.sock.sendall(
-            struct.pack("!BBHHHH", 3, 0, 0, 0, self.width, self.height)
-        )
+        self.sock.sendall(struct.pack("!BBHHHH", 3, 0, 0, 0, self.width, self.height))
 
     def first_message_id(self):
         (msgid,) = struct.unpack("!B", self.recv(1))
@@ -104,7 +102,8 @@ class TestFenceOnTheWire(FleetTestCase):
         peer.request_update()
 
         self.assertEqual(
-            peer.first_message_id(), MsgS2C.SERVER_FENCE,
+            peer.first_message_id(),
+            MsgS2C.SERVER_FENCE,
             "tigervnc did not lead with a ServerFence for a client offering PSEUDO_FENCE",
         )
 
@@ -118,7 +117,8 @@ class TestFenceOnTheWire(FleetTestCase):
         peer.request_update()
 
         self.assertNotEqual(
-            peer.first_message_id(), MsgS2C.SERVER_FENCE,
+            peer.first_message_id(),
+            MsgS2C.SERVER_FENCE,
             "tigervnc sent a ServerFence to a client that never offered PSEUDO_FENCE",
         )
 
@@ -129,7 +129,8 @@ class TestFenceThroughTheClient(FleetTestCase):
     def _assert_captures(self, path) -> None:
         result = run_vncdo(TIGERVNC, "capture", str(path))
         self.assertEqual(
-            result.returncode, 0,
+            result.returncode,
+            0,
             f"vncdo exited {result.returncode} against a server that fences, stderr:\n{result.stderr}",
         )
         with Image.open(path) as image:

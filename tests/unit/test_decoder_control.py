@@ -34,12 +34,16 @@ class TestDesktopSize(unittest.TestCase):
     def test_a_desktop_size_makes_no_screen_until_the_first_pixels(self) -> None:
         handshake(self.client, 4, 4)
 
-        self.client.dataReceived(framebuffer_update([rect(0, 0, 8, 6, Encoding.PSEUDO_DESKTOP_SIZE)]))
+        self.client.dataReceived(
+            framebuffer_update([rect(0, 0, 8, 6, Encoding.PSEUDO_DESKTOP_SIZE)])
+        )
 
         self.assertIsNone(self.client.screen)
         self.assertEqual((self.client.width, self.client.height), (8, 6))
 
-        self.client.dataReceived(framebuffer_update([rect(0, 0, 1, 1, Encoding.RAW, _pixel(1, 2, 3))]))
+        self.client.dataReceived(
+            framebuffer_update([rect(0, 0, 1, 1, Encoding.RAW, _pixel(1, 2, 3))])
+        )
 
         self.assertEqual(self.client.screen.size, (8, 6))
         self.assertEqual(self.client.screen.getpixel((0, 0)), (1, 2, 3))
@@ -50,9 +54,15 @@ class TestDesktopSize(unittest.TestCase):
             with self.subTest(painted_before=painted_before):
                 client = make_client()
                 handshake(client, 4, 4)
-                client.dataReceived(framebuffer_update([rect(0, 0, 4, 4, Encoding.PSEUDO_DESKTOP_SIZE), *painted_before]))
+                client.dataReceived(
+                    framebuffer_update(
+                        [rect(0, 0, 4, 4, Encoding.PSEUDO_DESKTOP_SIZE), *painted_before]
+                    )
+                )
 
-                client.dataReceived(framebuffer_update([rect(5, 0, 1, 1, Encoding.RAW, _pixel(1, 2, 3))]))
+                client.dataReceived(
+                    framebuffer_update([rect(5, 0, 1, 1, Encoding.RAW, _pixel(1, 2, 3))])
+                )
 
                 self.assertEqual(client.screen.size, (6, 4))
                 self.assertEqual(client.screen.getpixel((5, 0)), (1, 2, 3))
@@ -93,9 +103,7 @@ class TestExtendedDesktopSize(unittest.TestCase):
         self.assertEqual(self.cli.screens, ((0x6B8B4567, 0, 0, 256, 192, 0),))
         self.assertEqual((self.cli.width, self.cli.height), (256, 192))
         self.assertEqual(self.cli.rectanglePos, [])
-        self.assertIn(
-            Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE, self.cli.negotiated_encodings
-        )
+        self.assertIn(Encoding.PSEUDO_EXTENDED_DESKTOP_SIZE, self.cli.negotiated_encodings)
 
     def test_granted_resize_moves_the_framebuffer(self) -> None:
         self.cli.dataReceived(framebuffer_update([self.GRANTED]))
@@ -131,16 +139,12 @@ class TestQemuExtendedKey(unittest.TestCase):
 
     def test_qemu_extended_key_is_negotiated_and_is_not_a_content_rect(self) -> None:
         handshake(self.client, 2, 2)
-        self.assertNotIn(
-            Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT, self.client.negotiated_encodings
-        )
+        self.assertNotIn(Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT, self.client.negotiated_encodings)
 
         qemu_rect = rect(0, 0, 0, 0, Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT)
         self.client.dataReceived(framebuffer_update([qemu_rect]))
 
-        self.assertIn(
-            Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT, self.client.negotiated_encodings
-        )
+        self.assertIn(Encoding.PSEUDO_QEMU_EXTENDED_KEY_EVENT, self.client.negotiated_encodings)
         self.assertEqual(self.client.rectanglePos, [])
 
 

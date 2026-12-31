@@ -44,7 +44,9 @@ def _await_capture(archive: Path) -> zipfile.ZipFile:
     return zipfile.ZipFile(archive)
 
 
-def _await_recorded(output_dir: Path, marker: str, deadline_seconds: float = PROXY_SHUTDOWN_TIMEOUT) -> str:
+def _await_recorded(
+    output_dir: Path, marker: str, deadline_seconds: float = PROXY_SHUTDOWN_TIMEOUT
+) -> str:
     """The flush lands when the recorder notices the client disconnect, which can lag vncdo's own exit."""
     deadline = time.monotonic() + deadline_seconds
     recorded = ""
@@ -60,7 +62,9 @@ class TestVNCLOGProxy(FleetTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.output_dir = Path(tempfile.mkdtemp())
-        self.proxy = start_vnclog(self.server, PROXY_PORT, "--file-per-client", str(self.output_dir))
+        self.proxy = start_vnclog(
+            self.server, PROXY_PORT, "--file-per-client", str(self.output_dir)
+        )
 
     def tearDown(self) -> None:
         terminate(self.proxy, PROXY_SHUTDOWN_TIMEOUT)
@@ -81,7 +85,9 @@ class TestVNCLOGProxyAuth(FleetTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.output_dir = Path(tempfile.mkdtemp())
-        self.proxy = start_vnclog(self.server, AUTH_PROXY_PORT, "--file-per-client", str(self.output_dir))
+        self.proxy = start_vnclog(
+            self.server, AUTH_PROXY_PORT, "--file-per-client", str(self.output_dir)
+        )
 
     def tearDown(self) -> None:
         terminate(self.proxy, PROXY_SHUTDOWN_TIMEOUT)
@@ -105,7 +111,9 @@ class TestVNCLOGCapture(FleetTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.capture = Path(tempfile.mkdtemp()) / "capture.zip"
-        self.proxy = start_vnclog(self.server, CAPTURE_PROXY_PORT, "--capture-raw", str(self.capture))
+        self.proxy = start_vnclog(
+            self.server, CAPTURE_PROXY_PORT, "--capture-raw", str(self.capture)
+        )
 
     def tearDown(self) -> None:
         terminate(self.proxy, PROXY_SHUTDOWN_TIMEOUT)
@@ -127,10 +135,21 @@ class TestVNCLOGCapture(FleetTestCase):
             c2s = archive.read("c2s.bin")
             meta = json.loads(archive.read("meta.json"))
 
-        self.assertTrue(s2c.startswith(b"RFB "), f"s2c.bin did not start with the server greeting: {s2c[:16]!r}")
-        self.assertTrue(c2s.startswith(b"RFB "), f"c2s.bin did not start with the client's version reply: {c2s[:16]!r}")
+        self.assertTrue(
+            s2c.startswith(b"RFB "), f"s2c.bin did not start with the server greeting: {s2c[:16]!r}"
+        )
+        self.assertTrue(
+            c2s.startswith(b"RFB "),
+            f"c2s.bin did not start with the client's version reply: {c2s[:16]!r}",
+        )
 
-        for key in ("server", "vncdotool_version", "capture_timestamp", "protocol_version", "security_types"):
+        for key in (
+            "server",
+            "vncdotool_version",
+            "capture_timestamp",
+            "protocol_version",
+            "security_types",
+        ):
             self.assertIn(key, meta)
 
         # Recorded off the decoded stream, so this is what the server chose,
@@ -147,9 +166,12 @@ class TestVNCLOGCapture(FleetTestCase):
         second = subprocess.run(
             [
                 VNCLOG,
-                "-s", f"{HOST}::{VNCEV.port}",
-                "--listen", str(CAPTURE_PROXY_PORT + 1),
-                "--capture-raw", str(self.capture),
+                "-s",
+                f"{HOST}::{VNCEV.port}",
+                "--listen",
+                str(CAPTURE_PROXY_PORT + 1),
+                "--capture-raw",
+                str(self.capture),
             ],
             capture_output=True,
             text=True,
@@ -169,7 +191,9 @@ class TestVNCLOGCaptureVNCAuth(FleetTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.capture = Path(tempfile.mkdtemp()) / "capture.zip"
-        self.proxy = start_vnclog(self.server, CAPTURE_AUTH_PROXY_PORT, "--capture-raw", str(self.capture))
+        self.proxy = start_vnclog(
+            self.server, CAPTURE_AUTH_PROXY_PORT, "--capture-raw", str(self.capture)
+        )
 
     def tearDown(self) -> None:
         terminate(self.proxy, PROXY_SHUTDOWN_TIMEOUT)
@@ -188,22 +212,35 @@ class TestVNCLOGCaptureVNCAuth(FleetTestCase):
             meta = json.loads(archive.read("meta.json"))
             session_vdo = archive.read("session.vdo").decode()
 
-        self.assertTrue(s2c.startswith(b"RFB "), f"s2c.bin did not start with the server greeting: {s2c[:16]!r}")
-        self.assertTrue(c2s.startswith(b"RFB "), f"c2s.bin did not start with the client's version reply: {c2s[:16]!r}")
+        self.assertTrue(
+            s2c.startswith(b"RFB "), f"s2c.bin did not start with the server greeting: {s2c[:16]!r}"
+        )
+        self.assertTrue(
+            c2s.startswith(b"RFB "),
+            f"c2s.bin did not start with the client's version reply: {c2s[:16]!r}",
+        )
 
         # Greeting (12) + none-auth choice (1) + ClientInit (1): the whole
         # handshake with zero post-auth traffic.
         HANDSHAKE_ONLY = 12 + 1 + 1
         self.assertGreater(
-            len(c2s), HANDSHAKE_ONLY, f"c2s.bin looks truncated at the handshake: {len(c2s)} bytes: {c2s!r}"
+            len(c2s),
+            HANDSHAKE_ONLY,
+            f"c2s.bin looks truncated at the handshake: {len(c2s)} bytes: {c2s!r}",
         )
 
         # Negotiated VNC auth; recorded as none-auth, with no challenge or response.
         self.assertEqual(meta["security_type"], int(AuthTypes.VNC_AUTHENTICATION))
         self.assertEqual(meta["auth"], "stripped")
-        self.assertEqual(s2c[12:14], bytes([1, AuthTypes.NONE]), f"handshake was not stripped: {s2c[:32]!r}")
-        self.assertEqual(s2c[14:18], bytes(4), f"SecurityResult missing after the strip: {s2c[:32]!r}")
-        self.assertEqual(c2s[12:14], bytes([AuthTypes.NONE, 1]), f"handshake was not stripped: {c2s[:32]!r}")
+        self.assertEqual(
+            s2c[12:14], bytes([1, AuthTypes.NONE]), f"handshake was not stripped: {s2c[:32]!r}"
+        )
+        self.assertEqual(
+            s2c[14:18], bytes(4), f"SecurityResult missing after the strip: {s2c[:32]!r}"
+        )
+        self.assertEqual(
+            c2s[12:14], bytes([AuthTypes.NONE, 1]), f"handshake was not stripped: {c2s[:32]!r}"
+        )
 
         self.assertIn("keydown z", session_vdo, f"vnclog recorded:\n{session_vdo!r}")
         self.assertIn("keyup z", session_vdo, f"vnclog recorded:\n{session_vdo!r}")
@@ -217,7 +254,9 @@ class TestVNCLOGCaptureWebSocket(FleetTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.capture = Path(tempfile.mkdtemp()) / "capture.zip"
-        self.proxy = start_vnclog(self.server, CAPTURE_WS_PROXY_PORT, "--capture-raw", str(self.capture))
+        self.proxy = start_vnclog(
+            self.server, CAPTURE_WS_PROXY_PORT, "--capture-raw", str(self.capture)
+        )
 
     def tearDown(self) -> None:
         terminate(self.proxy, PROXY_SHUTDOWN_TIMEOUT)
@@ -236,6 +275,11 @@ class TestVNCLOGCaptureWebSocket(FleetTestCase):
             c2s = archive.read("c2s.bin")
             meta = json.loads(archive.read("meta.json"))
 
-        self.assertTrue(s2c.startswith(b"RFB "), f"s2c.bin did not start with the server greeting: {s2c[:16]!r}")
-        self.assertTrue(c2s.startswith(b"RFB "), f"c2s.bin did not start with the client's version reply: {c2s[:16]!r}")
+        self.assertTrue(
+            s2c.startswith(b"RFB "), f"s2c.bin did not start with the server greeting: {s2c[:16]!r}"
+        )
+        self.assertTrue(
+            c2s.startswith(b"RFB "),
+            f"c2s.bin did not start with the client's version reply: {c2s[:16]!r}",
+        )
         self.assertTrue(meta["encodings_seen"], "no rectangles were tallied")

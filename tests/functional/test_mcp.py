@@ -86,10 +86,14 @@ class DrivesTheServer(TestCaseMixin):
             Path(project, "outputs").mkdir()
             argv = [*self.mcp_argv(), "-C", "outputs"]
             lines = asyncio.run(asyncio.wait_for(self.record(argv, project), budget))
-            Path(project, "outputs", "test.vdo").write_text("\n".join([f"downscale {DOWNSCALE}", *lines, ""]))
+            Path(project, "outputs", "test.vdo").write_text(
+                "\n".join([f"downscale {DOWNSCALE}", *lines, ""])
+            )
             reset_to_scene_zero(self, self.server)
             replayed = run_vncdo(self.server, "test.vdo", options=("-C", "outputs"), cwd=project)
-            self.assertEqual(replayed.returncode, 0, f"{self.server.name}: {lines}: {replayed.stderr}")
+            self.assertEqual(
+                replayed.returncode, 0, f"{self.server.name}: {lines}: {replayed.stderr}"
+            )
 
 
 class TestMCPKasmVNCPointer(FleetTestCase):
@@ -105,11 +109,17 @@ class TestMCPKasmVNCPointer(FleetTestCase):
             return await client.call_tool("screenshot", {})
 
     def test_a_pointer_event_in_the_kasmvnc_dialect_leaves_the_session_answering(self) -> None:
-        shot = asyncio.run(asyncio.wait_for(self.move_then_screenshot(), 10 + SUBPROCESS_TIMEOUT_HEADROOM))
-        self.assertFalse(shot.is_error, f"{self.server.name}: screenshot after move: {shot.content}")
+        shot = asyncio.run(
+            asyncio.wait_for(self.move_then_screenshot(), 10 + SUBPROCESS_TIMEOUT_HEADROOM)
+        )
+        self.assertFalse(
+            shot.is_error, f"{self.server.name}: screenshot after move: {shot.content}"
+        )
 
 
-def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None
+) -> unittest.TestSuite:
     suite = unittest.TestSuite()
     for server in SCENE_SERVERS:
         for scene in SCENES:

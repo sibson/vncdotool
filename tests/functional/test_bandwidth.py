@@ -5,6 +5,7 @@ is the other half and is not measured here: a shared CI runner cannot time a
 decode against a 256x192 scene to any useful precision. `make bench` against a
 captured fixture does that.
 """
+
 from __future__ import annotations
 
 import tempfile
@@ -33,8 +34,13 @@ class TestBandwidth(FleetTestCase):
             # A server sends pixels only when asked (RFC 6143 7.5.3), and of
             # vncdo's commands only capture and expect ask.
             recorded = capture_through_vnclog(
-                self, TIGERVNC, PROXY_PORT,
-                "--encodings", encodings, "capture", str(Path(tmp) / "screen.png"),
+                self,
+                TIGERVNC,
+                PROXY_PORT,
+                "--encodings",
+                encodings,
+                "capture",
+                str(Path(tmp) / "screen.png"),
             )
         return len(recorded.s2c)
 
@@ -45,9 +51,12 @@ class TestBandwidth(FleetTestCase):
         pixels = scenes.SIZE[0] * scenes.SIZE[1]
         # A capture that never asked for pixels is a few hundred bytes of
         # handshake, and two of those compare equal for the wrong reason.
-        self.assertGreater(raw, pixels, f"raw sent {raw} bytes for {pixels} pixels; nothing was captured")
+        self.assertGreater(
+            raw, pixels, f"raw sent {raw} bytes for {pixels} pixels; nothing was captured"
+        )
         self.assertLess(
-            measured, raw,
+            measured,
+            raw,
             f"{encoding} sent {measured} bytes against raw's {raw} for scene {scene!r} "
             f"at {scenes.SIZE[0]}x{scenes.SIZE[1]}",
         )

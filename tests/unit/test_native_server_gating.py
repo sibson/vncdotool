@@ -1,6 +1,7 @@
 """tests.functional.utils is imported for the skip/fail rule alone: it needs
 no server and starts no reactor.
 """
+
 from __future__ import annotations
 
 import unittest
@@ -56,8 +57,7 @@ class NativeServerVerdict:
         self.assertEqual(
             absent_server_skips(self.server, self.env),
             not self.is_ci,
-            f"{self.server.name} absent: a CI run must report a failure, a "
-            "developer's run a skip",
+            f"{self.server.name} absent: a CI run must report a failure, a developer's run a skip",
         )
 
 
@@ -87,7 +87,9 @@ def _case(name: str, body: type, attrs: Dict[str, object], method: str) -> unitt
     return type(name, (body, unittest.TestCase), attrs)(method)
 
 
-def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object) -> unittest.TestSuite:
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object
+) -> unittest.TestSuite:
     suite = unittest.TestSuite()
     suite.addTests(loader.loadTestsFromTestCase(TestNativeServersAreRegistered))
     for env_name, (env, is_ci) in ENV_SAMPLES.items():
