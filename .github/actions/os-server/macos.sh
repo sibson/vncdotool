@@ -92,6 +92,10 @@ if [ -z "$PASSWORD" ]; then
     exit 1
 fi
 echo "::add-mask::$PASSWORD"
+if ! dscl . -authonly "$USERNAME" "$PASSWORD"; then
+    echo "::error::macOS rejects the password in $KCPASSWORD, so this runner cannot serve Screen Sharing. Re-run the job to get another runner. See tests/servers/screen-sharing/README.md."
+    exit 1
+fi
 echo "--- authenticating as the console owner $USERNAME, no user switch"
 
 # tests/functional/utils.py reads these.

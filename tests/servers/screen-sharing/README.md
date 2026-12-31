@@ -35,6 +35,16 @@ uv run python -m unittest discover -v -s tests/functional -t . -p 'test_server_c
   [runner-images#5231][5231] once shipped kcpassword written as UTF-8 rather
   than raw bytes.
 
+* **Check that macOS accepts the password.** On an occasional hosted runner it
+  doesn't, and the setup stops with an error saying so. Re-run the job: a new
+  runner gets a new password. After auto-login the image gives the account a
+  random password and writes it to `/etc/kcpassword`, but `sysadminctl` takes a
+  password starting with `-` for an option, changes nothing and exits 0. The
+  file then holds a password the account never got.
+  `dscl . -read /Users/runner accountPolicyData` shows it:
+  `passwordLastSetTime` is before the runner booted. Root can't repair the
+  account, because resetting it needs the old password.
+
 * **Authentication is ARD/Diffie-Hellman (security type 30), with a
   username.** vncdotool's existing ARD support handles the whole round trip.
 
