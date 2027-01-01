@@ -169,7 +169,15 @@ class _StableWatch:
             self.timer = reactor.callLater(self.seconds, self._settle)
 
     def _settle(self) -> None:
-        self.settled.callback(self.client)
+        if self.settled.called or self.timer.active():
+            return
+        if self.client.rectangles:
+            # Back a turn later, once _update has compared the finished update.
+            self.client.next_framebuffer_update.addCallback(
+                lambda _: reactor.callLater(0, self._settle)
+            )
+        else:
+            self.settled.callback(self.client)
 
 
 class _FullScreenReceived:
@@ -307,6 +315,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def __init__(self) -> None:
         super().__init__()
         self.handshake: Deferred[None] = Deferred(lambda _: self.transport.loseConnection())
+        self.next_framebuffer_update: Deferred[Image.Image | None] = Deferred()
 
     def connectionMade(self) -> None:
         super().connectionMade()
@@ -1078,6 +1087,8 @@ class VNCDoToolClient(rfb.RFBClient):
         self._saw_extended_desktop_size = False
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
+        updated, self.next_framebuffer_update = self.next_framebuffer_update, Deferred()
+        updated.callback(self.screen)
         refresh = self._refresh
         if refresh is not None:
             if not rectangles or self.screen is None:

@@ -1,0 +1,3 @@
+Fix `stable`, `rstable`, `stableScreen`, `stableRegion` and the `vncdo-mcp`
+tools returning before the screen had settled when an update took longer than
+the window to arrive, as on a slow link (@sibson)

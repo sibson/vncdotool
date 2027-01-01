@@ -79,10 +79,6 @@ class RecorderClient(VNCDoToolClient):
     _drawn: Ring | None = None
     _pressed_at: float | None = None
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.next_framebuffer_update: Deferred[Image.Image | None] = Deferred()
-
     def startVideo(self, recorder: Recorder) -> Deferred[RecorderClient]:
         log.debug("startVideo %s", recorder.path)
         screen = self._withServerTimeout(self.refreshScreen(), None, "video: no screen update")
@@ -114,8 +110,6 @@ class RecorderClient(VNCDoToolClient):
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
         self._painted = self._painted or bool(rectangles)
-        updated, self.next_framebuffer_update = self.next_framebuffer_update, Deferred()
-        updated.callback(self.screen)
         super().commitUpdate(rectangles)
 
     def _setButtons(self, _: object, mask: int, down: bool) -> RecorderClient:

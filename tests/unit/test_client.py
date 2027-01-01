@@ -1746,6 +1746,15 @@ class ClockedClient(TestCase):
         self.client.screen = Image.new("RGB", (4, 4), "black")
 
 
+def rawUpdate(colour: bytes) -> bytes:
+    return struct.pack("!BxHHHHHi", 0, 1, 0, 0, 4, 4, rfb.Encoding.RAW) + colour * 16
+
+
+WHITE_UPDATE = rawUpdate(b"\xff\xff\xff\x00")
+BLACK_UPDATE = rawUpdate(bytes(4))
+CURSOR_UPDATE = struct.pack("!BxHHHHHi", 0, 1, 0, 0, 1, 1, rfb.Encoding.PSEUDO_CURSOR) + bytes(5)
+
+
 class TestStableScreen(ClockedClient):
     """`stable` waits out a window in which nothing changed.
 
@@ -1787,6 +1796,84 @@ class TestStableScreen(ClockedClient):
 
         self.clock.advance(0.2)
         assert settled == [self.client]
+
+    def startReceiving(self) -> None:
+        self.client._handler = self.client._handleExpected
+        self.client.expect(self.client._handleConnection, 1)
+
+    def test_waits_for_an_update_that_is_still_arriving(self) -> None:
+        self.startReceiving()
+        settled = self.waitStable(1.0, 0)
+
+        self.client.dataReceived(WHITE_UPDATE[:-1])
+        self.clock.advance(1.5)
+        assert settled == []
+
+        self.client.dataReceived(WHITE_UPDATE[-1:])
+        self.clock.advance(0.9)
+        assert settled == []
+
+        self.clock.advance(0.2)
+        assert settled == [self.client]
+
+    def test_settles_after_an_arriving_update_that_changes_nothing(self) -> None:
+        self.startReceiving()
+        settled = self.waitStable(1.0, 0)
+
+        self.client.dataReceived(BLACK_UPDATE[:20])
+        self.clock.advance(1.5)
+        self.client.dataReceived(BLACK_UPDATE[20:])
+        self.clock.advance(0)
+
+        assert settled == [self.client]
+
+    def test_settles_after_an_arriving_update_that_paints_nothing(self) -> None:
+        self.startReceiving()
+        settled = self.waitStable(1.0, 0)
+
+        self.client.dataReceived(CURSOR_UPDATE[:-1])
+        self.clock.advance(1.5)
+        assert settled == []
+        self.client.dataReceived(CURSOR_UPDATE[-1:])
+        self.clock.advance(0)
+
+        assert settled == [self.client]
+
+    def test_waits_for_an_update_that_follows_at_once(self) -> None:
+        self.startReceiving()
+        settled = self.waitStable(1.0, 0)
+
+        self.client.dataReceived(BLACK_UPDATE[:-1])
+        self.clock.advance(1.5)
+        self.client.dataReceived(BLACK_UPDATE[-1:] + WHITE_UPDATE[:-1])
+        self.clock.advance(0.5)
+
+        assert settled == []
+
+    def test_an_update_that_never_finishes_fails_at_the_timeout(self) -> None:
+        self.startReceiving()
+        failed: list = []
+        self.client.stableScreen(1.0, 0, timeout=1.0).addErrback(failed.append)
+
+        self.client.dataReceived(WHITE_UPDATE[:-1])
+        self.clock.advance(1.5)
+        self.clock.advance(0.6)
+
+        assert len(failed) == 1 and failed[0].check(TimeoutError)
+        assert not self.clock.getDelayedCalls()
+
+    def test_an_update_that_finishes_after_the_timeout_is_ignored(self) -> None:
+        self.startReceiving()
+        failed: list = []
+        self.client.stableScreen(1.0, 0, timeout=1.0).addErrback(failed.append)
+
+        self.client.dataReceived(WHITE_UPDATE[:-1])
+        self.clock.advance(1.5)
+        self.clock.advance(0.6)
+        self.client.dataReceived(WHITE_UPDATE[-1:])
+        self.clock.advance(0)
+
+        assert len(failed) == 1
 
     def test_a_repaint_within_the_fuzz_does_not_restart_the_window(self) -> None:
         settled = self.waitStable(1.0, 20)

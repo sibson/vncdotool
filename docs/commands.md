@@ -230,6 +230,9 @@ place, `stable` ignores it there, whether it is a bar, a block or an
 underline, up to 32x64 pixels. A spinner still counts as change, even one
 character of `/ | \ -`, since it usually means work is still running.
 
+An update still arriving when the window passes is waited for, so on a slow
+link the wait also lasts as long as the last update takes to arrive.
+
 A screen that changes more often than that never settles, and gives up
 `--timeout` seconds after the window, exit 40; a window longer than
 `--timeout` is still waited out.

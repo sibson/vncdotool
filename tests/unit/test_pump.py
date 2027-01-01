@@ -32,7 +32,7 @@ def make_pump_client() -> rfb.RFBClient:
     client.transport = mock.Mock()
     client.factory = mock.Mock()
     client._handler = client._handleExpected
-    client.rectangles = 0
+    client.rectangles = 1
     client.rectanglePos = []
     return client
 

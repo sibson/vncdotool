@@ -168,6 +168,11 @@ The client holds a single `self._refresh` slot, a `_PendingRefresh` fired by
 `commitUpdate`, so `stable` re-arms the same way `_expectCompare` does rather than holding a
 deferred of its own across rounds.
 
+An update takes time to arrive, and on a slow link one can take longer than the
+window. A window that passes while an update is part received therefore proves
+nothing, so `_StableWatch._settle` waits on `next_framebuffer_update` first. An
+update the server has not begun to send is still invisible, as above.
+
 With no baseline (`self.screen` is `None` on a fresh connection), the first
 request is non-incremental to establish one, and the window starts after it
 lands. `_expectCompare` already carries this shape.
