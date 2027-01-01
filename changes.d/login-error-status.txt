@@ -1,0 +1,3 @@
+Report a non-ASCII password for VNC authentication, and a macOS login whose
+Diffie-Hellman parameters are unusable, as the cause of the failure with exit
+20, instead of a traceback and exit 11, "connection lost" (@sibson)
