@@ -7,12 +7,14 @@ import time
 import zipfile
 from pathlib import Path
 
+from vncdotool.command import ExitStatus
 from vncdotool.const import AuthTypes
 
 from .utils import (
     HOST,
     QEMU,
     TIGERVNC_AUTH,
+    TIGERVNC_VENCRYPT,
     VNCEV,
     VNCLOG,
     VNCLOG_STARTUP_DEADLINE,
@@ -22,6 +24,7 @@ from .utils import (
     terminate,
 )
 
+CAPTURE_TLS_PROXY_PORT = 5990
 CAPTURE_WS_PROXY_PORT = 5992
 PROXY_PORT = 5993
 CAPTURE_PROXY_PORT = 5994
@@ -244,6 +247,22 @@ class TestVNCLOGCaptureVNCAuth(FleetTestCase):
 
         self.assertIn("keydown z", session_vdo, f"vnclog recorded:\n{session_vdo!r}")
         self.assertIn("keyup z", session_vdo, f"vnclog recorded:\n{session_vdo!r}")
+
+
+class TestVNCLOGCaptureAborted(FleetTestCase):
+    """VeNCrypt is a login vnclog cannot strip, so it drops the capture."""
+
+    server = TIGERVNC_VENCRYPT
+
+    def test_an_aborted_capture_fails_and_leaves_no_archive(self) -> None:
+        archive = Path(tempfile.mkdtemp()) / "capture.zip"
+        proxy = start_vnclog(self.server, CAPTURE_TLS_PROXY_PORT, "--capture-raw", str(archive))
+        self.addCleanup(terminate, proxy)
+        with proxy.stdout, proxy.stderr:
+            run_vncdo(self.server._replace(port=CAPTURE_TLS_PROXY_PORT), "pause", "0")
+            self.assertEqual(proxy.wait(timeout=PROXY_SHUTDOWN_TIMEOUT), ExitStatus.COMMAND_FAILED)
+            self.assertIn("--capture-raw aborted", proxy.stderr.read())
+        self.assertFalse(archive.exists())
 
 
 class TestVNCLOGCaptureWebSocket(FleetTestCase):

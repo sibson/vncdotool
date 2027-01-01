@@ -67,6 +67,13 @@ class TestVeNCryptX509(_VeNCryptTestMixin, FleetTestCase):
         self.assertIn("--tls-ca-cert", stderr)
         self.assertIn("--tls-insecure-skip-verify", stderr)
 
+    def test_a_certificate_for_another_name_is_refused(self) -> None:
+        # inet_aton(3) reads 127.1 as 127.0.0.1, so this dials the same server.
+        renamed = VENCRYPT._replace(address=f"127.1::{VENCRYPT.port}")
+        stderr = self.assert_refused(renamed, "--tls-ca-cert", str(VENCRYPT_CA_CERT))
+
+        self.assertIn("127.1", stderr)
+
     def test_the_insecure_flag_accepts_the_certificate_anyway(self) -> None:
         self.assert_captured(VENCRYPT, "--tls-insecure-skip-verify")
 
