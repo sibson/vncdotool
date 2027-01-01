@@ -1,0 +1,3 @@
+Fix `vnclog` recording a drag as a separate click at every point along it; it
+now writes `mousedown` and `mouseup` when a button changes, so a click is
+recorded as that pair too (@sibson)

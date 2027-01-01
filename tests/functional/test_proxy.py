@@ -1,6 +1,7 @@
 """The `vnclog` recording proxy, driven end to end as a subprocess."""
 
 import json
+import re
 import subprocess
 import tempfile
 import time
@@ -9,6 +10,7 @@ from pathlib import Path
 
 from vncdotool.const import AuthTypes
 
+from .test_events import _compose_logs, wait_for_log_line
 from .utils import (
     HOST,
     QEMU,
@@ -17,6 +19,7 @@ from .utils import (
     VNCLOG,
     VNCLOG_STARTUP_DEADLINE,
     FleetTestCase,
+    VNCServer,
     run_vncdo,
     start_vnclog,
     terminate,
@@ -77,6 +80,24 @@ class TestVNCLOGProxy(FleetTestCase):
         recorded = _await_recorded(self.output_dir, "keyup z")
         self.assertIn("keydown z", recorded, f"vnclog recorded:\n{recorded!r}")
         self.assertIn("keyup z", recorded, f"vnclog recorded:\n{recorded!r}")
+
+    def pointer_events(self, server: VNCServer, *args: str) -> list[str]:
+        offset = len(_compose_logs("vncev"))
+        result = run_vncdo(server, *args)
+        self.assertEqual(result.returncode, 0, f"vncdo failed: {result.stderr}")
+        logs = wait_for_log_line("vncev", [r"up:.*\(0x7a\)"], offset=offset)
+        return re.findall(r"Ptr: mouse button mask \S+ at \d+,\d+", logs)
+
+    def test_a_recorded_click_and_drag_replay_as_they_were_sent(self) -> None:
+        # vncev prints nothing for an event with no button held, so only the
+        # second button tells a held one from one clicked at every point.
+        actions = "click 2 5 6 mousedown 1 10 20 mousedown 3 drag 110 20 mouseup 3 mouseup 1 key z"
+        sent = self.pointer_events(VNCEV._replace(port=PROXY_PORT), *actions.split())
+        self.assertIn("Ptr: mouse button mask 0x5 at 110,20", sent)
+        _await_recorded(self.output_dir, "keyup z")
+
+        (script,) = self.output_dir.glob("*.vdo")
+        self.assertEqual(self.pointer_events(VNCEV, str(script)), sent)
 
 
 class TestVNCLOGProxyAuth(FleetTestCase):

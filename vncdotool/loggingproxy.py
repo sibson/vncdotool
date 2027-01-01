@@ -308,7 +308,7 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
         log.info("new connection from %s", self._peerHost())
         self._connectOutbound()
         RFBServer.connectionMade(self)
-        self.mouse: tuple[int | None, int | None] = (None, None)
+        self.mouse = (-1, -1)
         self.last_event = time.time()
         self.recorder = self.factory.getRecorder()
         if self.factory.one_shot:
@@ -350,6 +350,10 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
                 self.factory.session_taken = False
             self.capture = None
         super().connectionLost(reason)
+        # A script may hold several sessions, and the next starts with no
+        # button held.
+        if self.buttons:
+            self.handle_pointerEvent(*self.mouse, 0)
         self.factory.clientConnectionLost(self)
 
     def _writeCapture(self) -> None:
@@ -456,8 +460,10 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
             self.mouse = x, y
 
         for button in range(1, 9):
-            if buttonmask & (1 << (button - 1)):
-                cmds.append("click %d" % button)
+            bit = 1 << (button - 1)
+            if (buttonmask ^ self.buttons) & bit:
+                cmds.append("%s %d" % ("mousedown" if buttonmask & bit else "mouseup", button))
+        self.buttons = buttonmask
         cmds.append("\n")
         assert self.recorder is not None
         self.recorder(" ".join(cmds))
