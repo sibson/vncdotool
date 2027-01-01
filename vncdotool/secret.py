@@ -44,7 +44,7 @@ def read_source(source: str) -> str:
         return os.environ[variable]
     if scheme == "file":
         try:
-            return Path(rest).expanduser().read_text().removesuffix("\n")
+            return Path(rest).expanduser().read_text(encoding="utf-8").removesuffix("\n")
         except OSError as exc:
             raise SecretError(exc.strerror or type(exc).__name__) from None
         except UnicodeDecodeError:
@@ -81,7 +81,9 @@ def read_command(command: str) -> str:
     if not argv:
         raise SecretError("the command is empty")
     try:
-        done = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+        done = subprocess.run(
+            argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, encoding="utf-8"
+        )
     except OSError as exc:
         raise SecretError(f"cannot run {argv[0]}: {exc.strerror or type(exc).__name__}") from None
     except UnicodeDecodeError:

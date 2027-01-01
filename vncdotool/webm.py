@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 from pathlib import Path
@@ -145,6 +146,11 @@ class WebMWriter:
             )
         )
         self._frame, self._last = frame, milliseconds
+
+    def abandon(self) -> None:
+        # Closing flushes, which fails again on a full disk.
+        with contextlib.suppress(OSError):
+            self._file.close()
 
     def close(self, milliseconds: int) -> None:
         with self._file:

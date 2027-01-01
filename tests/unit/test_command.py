@@ -1945,15 +1945,15 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         )
 
     def test_a_script_is_read_from_the_workdir(self, reactor, connect) -> None:
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
         self.addCleanup(os.chdir, os.getcwd())
-        with tempfile.TemporaryDirectory() as tmp:
-            with open(os.path.join(tmp, "test.vdo"), "w") as script:
-                script.write("move 3 4\n")
-            report = command.JSONReport()
-            options = self.options(report)
-            options.workdir = tmp
-            command.build_tool(options, ["test.vdo"])
-            self.assertEqual(os.path.realpath(os.getcwd()), os.path.realpath(tmp))
+        with open(os.path.join(tmp, "test.vdo"), "w") as script:
+            script.write("move 3 4\n")
+        report = command.JSONReport()
+        options = self.options(report)
+        options.workdir = tmp
+        command.build_tool(options, ["test.vdo"])
+        self.assertEqual(os.path.realpath(os.getcwd()), os.path.realpath(tmp))
         self.assertIsNone(report.error)
 
     def test_a_missing_file_to_type_is_a_usage_error(self, reactor, connect) -> None:
@@ -2128,8 +2128,9 @@ class TestPerWaitTimeout(unittest.TestCase):
         assert factory.exit_status is None
 
     def run_in_workdir(self, args, workdir=".", screen=None) -> command.JSONReport:
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
         self.addCleanup(os.chdir, os.getcwd())
-        os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
+        os.chdir(tmp)
         for name in ("ref.png", "other.png"):
             Image.new("RGB", (8, 4), "white").save(name)
         report = command.JSONReport()

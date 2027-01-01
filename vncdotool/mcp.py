@@ -362,7 +362,7 @@ class Session:
         if save is not None and path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(png)
-            reference = os.path.normpath(save)
+            reference = Path(os.path.normpath(save)).as_posix()
             summary["saved"] = str(path)
             summary["vdo"] = vdo_line(
                 ["rexpect", reference, *region[:2]] if region else ["expect", reference]
