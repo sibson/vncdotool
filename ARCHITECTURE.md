@@ -45,7 +45,7 @@ flowchart TD
 | `security/` | One handler per security type. |
 | `decoders/` | One decoder per rectangle encoding. |
 | `messages/` | One handler per server message other than FramebufferUpdate. |
-| `rfb.py` | `RFBClient`: the protocol state machine and the hooks subclasses override. Vendored. |
+| `rfb.py` | `RFBClient`: the protocol state machine and the hooks subclasses override. |
 | `client.py` | `VNCDoToolClient` and its factory: framebuffer, commands, waits, scaling, dialects, errors. |
 | `imagematch.py` | Whether two images are the same screen, and where they differ. |
 | `screensharing.py` | What macOS Screen Sharing needs from a client beyond the protocol. |

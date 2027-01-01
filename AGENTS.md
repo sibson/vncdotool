@@ -54,8 +54,9 @@ That is the whole policy at the point of writing one. The
 sweeping and for the CHANGELOG, PR-body and docs cases; invoke it for those.
 What is particular to this repo: `loggingproxy.py` has the shape of a comment
 that earns its place -- "SetEncodings only says what the client asked for, and
-a server may ignore it." `rfb.py` is the file the skill's vendored-code rule
-is about here: a 2003-era import, added whole.
+a server may ignore it." The skill's vendored-code rule
+does not apply to `rfb.py`, despite its outside copyright line: it follows the
+same rules as every other module. Keep that line and its `LICENSE.txt` entry.
 
 Every documented fact has one home. Before adding a fact to a doc page,
 `README.md` or `docs/llms.txt`, find the page whose job it belongs to and
