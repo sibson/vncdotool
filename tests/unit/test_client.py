@@ -2098,6 +2098,33 @@ class TestWaitTimeout(ClockedClient):
 
         self.assertTimedOut(fired, "capture shot.png: no screen update within 2s")
 
+    @mock.patch("vncdotool.client.Image.open")
+    def test_an_expect_may_wait_longer_than_the_factory_for_its_first_screen(
+        self, image_open
+    ) -> None:
+        image_open.return_value = Image.new("RGB", (4, 4), "white")
+        self.client.factory.server_timeout = 2
+        self.client.screen = None
+        self.client.width = self.client.height = 4
+        fired = self.outcome(self.client.expectScreen("white.png", 0, timeout=10))
+
+        self.clock.advance(9)
+        self.assertEqual(fired, [])
+
+        self.clock.advance(1)
+        self.assertTimedOut(fired, "expect white.png: no match within 10s")
+
+    def test_a_stable_wait_may_wait_longer_than_the_factory_for_its_first_screen(self) -> None:
+        self.client.factory.server_timeout = 2
+        self.client.screen = None
+        fired = self.outcome(self.client.stableScreen(1, timeout=10))
+
+        self.clock.advance(10)
+        self.assertEqual(fired, [])
+
+        self.clock.advance(1)
+        self.assertTimedOut(fired, "stable 1: never settled within 11s")
+
     def test_a_region_that_never_settles_names_rstable(self) -> None:
         self.client.factory.server_timeout = 1.0
         fired = self.outcome(self.client.stableRegion(1.0, 0, 0, 2, 2, 0))

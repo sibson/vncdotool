@@ -158,11 +158,14 @@ It also covers the [wait for the pointer's position](commands.md#click-button-x-
 that the first mouse button, scroll or drag makes when no `mouseMove` came
 before it. `pause` and the moves of a drag are not limited, and
 `refreshScreen(incremental=True)`, which waits for the screen to change, is
-limited only by its own `timeout=`.
+limited only by its own `timeout=`. `disconnect()` raises nothing: it returns once
+the limit has passed, whether or not the connection has closed.
 
 It limits connecting and the handshake too, but `api.connect()` starts those
 before it returns. Setting `client.timeout` or the factory's `server_timeout`
-afterwards comes too late for them, so set it on the factory class:
+afterwards may come too late for them, so set it on the factory class. To connect
+without a limit, pass `timeout=None`: a class whose `server_timeout` is `None`
+still gets the 60 seconds.
 
 ```python
 from vncdotool.client import VNCDoToolFactory

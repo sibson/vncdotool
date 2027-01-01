@@ -196,7 +196,7 @@ class ThreadedVNCClientProxy:
             return self.protocol
 
         IReactorThreads(reactor).callFromThread(self.factory.deferred.addBoth, disconnector)
-        event.wait(timeout=self.timeout)
+        event.wait(timeout=self.factory.server_timeout if self.timeout is None else self.timeout)
 
     def _call(self, attr: str, /, *args: Any, **kwargs: Any) -> Any:
         method = getattr(self.factory.protocol, attr)

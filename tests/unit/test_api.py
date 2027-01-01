@@ -276,6 +276,16 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
         self.assertTrue(wait.call_args.args[0].is_set())
 
+    def test_disconnect_waits_no_longer_than_the_server_timeout(self) -> None:
+        client, _ = self.connected()
+        client.timeout = None
+        client.factory.server_timeout = 2
+
+        with mock.patch("threading.Event.wait") as wait:
+            client.disconnect()
+
+        wait.assert_called_once_with(timeout=2)
+
     def test_a_call_after_disconnect_raises_ConnectionLostError(self) -> None:
         client, protocol = self.connected()
         protocol.transport.loseConnection.side_effect = protocol.connectionLost

@@ -14,21 +14,24 @@ With no `timeout`, a client from `api.connect()` used to wait forever for a
 server that had stopped answering. Connecting, `expectScreen`, `expectRegion`,
 `captureScreen`, `captureRegion`, `refreshScreen` and `resizeScreen` now raise
 `TimeoutError` after 60 seconds, and `stableScreen` and `stableRegion` 60 seconds
-past their window. `pause`, drags and `refreshScreen(incremental=True)` still
-take as long as they need.
+past their window. So does a first click, scroll or drag that has to wait for the
+pointer's position. `disconnect()` returns after 60 seconds if the connection has
+not closed. `pause`, the moves of a drag and `refreshScreen(incremental=True)`
+still take as long as they need.
 
 Nothing changes if you pass `timeout` to `api.connect()`, or if your factory
-class sets `server_timeout`. Setting `client.timeout` keeps every call as it was,
-but connecting still gets 60 seconds. For a wait longer than a minute, such as a
-boot or an install, give that call its own limit, or remove the limit:
+class sets `server_timeout` to a number. Setting `client.timeout` keeps every call
+as it was, but connecting may still end after 60 seconds. For a wait longer than
+a minute, such as a boot or an install, give that call its own limit, or remove
+the limit:
 
 ```python
 client.expectScreen('installed.png', timeout=600)
 client = api.connect('vncserver', timeout=None)
 ```
 
-From a factory that sets `server_timeout`, `refreshScreen()` is now limited by it
-too. See [timeouts](library.md).
+A factory's `server_timeout` now limits `refreshScreen()` and `disconnect()` too.
+See [timeouts](library.md).
 
 ## 2.1.0
 
