@@ -1,0 +1,2 @@
+Accept an upper-case extension in `capture` and `rcapture`, such as
+`capture shot.PNG` (@sibson)

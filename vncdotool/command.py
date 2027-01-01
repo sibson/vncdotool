@@ -408,7 +408,7 @@ def _calls(
 
 def _image_name(filename: str) -> str:
     imgformat = os.path.splitext(filename)[1][1:]
-    if imgformat not in SUPPORTED_FORMATS:
+    if imgformat.lower() not in SUPPORTED_FORMATS:
         raise CommandParseError(
             f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
         )
