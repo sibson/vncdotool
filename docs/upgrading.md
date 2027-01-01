@@ -74,7 +74,8 @@ with the client, as `captureScreen` and the other waits do. They used to return
 the client. `vncdo` scripts and `api.connect()` callers need no change.
 
 In a Twisted app that calls the client directly, chain on the Deferred instead
-of on the client:
+of on the client, as [Calling the Client from
+Twisted](library.md#calling-the-client-from-twisted) explains:
 
 ```python
 client.mousePress(1).addCallback(lambda client: client.keyPress("a"))
@@ -98,7 +99,7 @@ The client `api.connect()` returns used to pass any name on to the
 raises `AttributeError`.
 
 - A command of your own client class, passed with `factory_class`: declare it on a
-  proxy with `api.blocking`, as [Embedding in Python Applications](library.md) shows.
+  proxy with `api.blocking`, as [Commands of Your Own](library.md#commands-of-your-own) shows.
 - A protocol method such as `keyEvent`: declare it the same way, with
   `api.blocking(VNCDoToolClient.keyEvent)`.
 - Any other attribute, such as `fuzz`: read it from `client.protocol`.

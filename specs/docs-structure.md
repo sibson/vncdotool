@@ -26,7 +26,7 @@ past, and only the part of it a user has to act on.
 | `vncdo-replay.md` | `vncdo-replay` program reference | server and client modes and their options |
 | `mcp.md` | `vncdo-mcp` guide and reference | the `[mcp]` extra and `uvx`, configuration, tools, errors, leaving a script behind, logging a session's calls; links to `vncdo.md` for the options and rules it shares |
 | `capture.md` | task guide: a capture for a bug report | the steps, what the archive holds and strips; links to `vnclog.md` and `vncdo-replay.md` for flags |
-| `library.md` | task guide for Python callers | `api.connect`, the one-thread rule, waits and timeouts from Python |
+| `library.md` | task guide for Python callers | `api.connect`, the one-thread rule, waits and timeouts from Python, commands of your own, calling the client from Twisted and how its Deferred chain works |
 | `api.md` | generated API reference | mkdocstrings output, nothing hand-written |
 | `upgrading.md` | what to change when upgrading | one section per release with a breaking change, one heading per change: what changed, and what a script, `.vdo` file or Python caller does about it. Links to the reference for current behaviour. |
 | `CHANGELOG.md` (also `history.md`) | what changed in each release | one line per change; a breaking one is marked `[BREAKING]`, or `[WARNING]` when nothing that worked stops working, and ends "see Upgrading" instead of carrying the steps |
