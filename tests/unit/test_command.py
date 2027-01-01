@@ -2224,9 +2224,8 @@ class TestHandshakeTimeout(unittest.TestCase):
         self.options.timeout = 2
         factory = command.build_tool(self.options, [])
         client = self.connected(factory)
-        client._version_server = screensharing.VERSION
 
-        client.vncConnectionMade()
+        handshake(client, 800, 600, b"RFB 003.889\n")
         self.reactor.advance(2.5)
         assert factory.exit_status is None
 

@@ -87,8 +87,7 @@ class TestRFB(TestCase):
             b"\x00\x00\x00\x1a"  # length
             b"Too many security failures"
         )
-        assert self.client._version_server == (3, 3)
-        assert self.client._version == (3, 3)
+        self.client.transport.write.assert_called_once_with(b"RFB 003.003\n")
         self.client.transport.loseConnection.assert_called_once()
 
     def test_auth_none33(self):
@@ -96,7 +95,6 @@ class TestRFB(TestCase):
             b"RFB 003.003\n"  # header
             b"\x00\x00\x00\x01"  # AuthTypes.NONE
         )
-        assert self.client._version_server == (3, 3)
         self.client.transport.write.assert_has_calls(
             [
                 mock.call(b"RFB 003.003\n"),
@@ -110,7 +108,6 @@ class TestRFB(TestCase):
             b"\x01"  # num-auth-types
             b"\x01"  # AuthTypes.NONE
         )
-        assert self.client._version_server == (3, 7)
         self.client.transport.write.assert_has_calls(
             [
                 mock.call(b"RFB 003.007\n"),
@@ -197,7 +194,6 @@ class TestRFB(TestCase):
             b"\x01"  # AuthTypes.NONE
             b"\x00\x00\x00\x00"  # OK
         )
-        assert self.client._version_server == (3, 8)
         self.client.transport.write.assert_has_calls(
             [
                 mock.call(b"RFB 003.008\n"),

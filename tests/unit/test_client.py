@@ -58,13 +58,6 @@ RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
 
 
 class TestVNCDoToolClient(TestCase):
-    MSG_INIT = (
-        b"\x03\x20"  # width
-        b"\x02\x58"  # height
-        b"\x20\x18\x00\x01\x00\xff\x00\xff\x00\xff\x00\x08\x10\x00\x00\x00"  # pixel-format
-        b"\x00\x00\x00\x00"  # server-name-len
-    )
-
     def setUp(self) -> None:
         self.client = VNCDoToolClient()
         self.client.transport = mock.Mock()
@@ -444,7 +437,7 @@ class TestVNCDoToolClient(TestCase):
 
     def test_captureScreen_writes_the_screen_it_asked_for(self) -> None:
         client = self.client
-        self._connect()
+        handshake(self.client, 800, 600)
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "shot.png")
             fired: list = []
@@ -706,12 +699,9 @@ class TestVNCDoToolClient(TestCase):
         + b"\xff\x00\x00\x00" * 8  # eight RGBX pixels
     )  # fmt: skip
 
-    def _connect(self) -> None:
-        handshake(self.client, 800, 600)
-
     def test_desktop_size_only_update_rerequests_instead_of_completing(self) -> None:
         client = self.client
-        self._connect()
+        handshake(self.client, 800, 600)
         d = client.refreshScreen()
         fired: list = []
         d.addCallback(fired.append)
@@ -725,7 +715,7 @@ class TestVNCDoToolClient(TestCase):
     def test_cursor_only_update_rerequests_instead_of_completing(self) -> None:
         client = self.client
         client.factory.nocursor = False
-        self._connect()
+        handshake(self.client, 800, 600)
         d = client.refreshScreen()
         fired: list = []
         d.addCallback(fired.append)
@@ -748,7 +738,7 @@ class TestVNCDoToolClient(TestCase):
 
     def test_extended_desktop_size_only_update_rerequests_incrementally(self) -> None:
         client = self.client
-        self._connect()
+        handshake(self.client, 800, 600)
         d = client.refreshScreen()
         fired: list = []
         d.addCallback(fired.append)
@@ -761,7 +751,7 @@ class TestVNCDoToolClient(TestCase):
 
     def test_refresh_completes_once_pixel_data_arrives(self) -> None:
         client = self.client
-        self._connect()
+        handshake(self.client, 800, 600)
         d = client.refreshScreen()
         fired: list = []
         d.addCallback(fired.append)
@@ -1631,6 +1621,12 @@ class TestScreenSharingInputWait(TestCase):
 
 class TestScreenSharingWakeUp(TestCase):
     PEER = IPv4Address("TCP", "10.0.0.5", 5901)
+    SERVER_INIT = (
+        b"\x03\x20"  # width
+        b"\x02\x58"  # height
+        b"\x20\x18\x00\x01\x00\xff\x00\xff\x00\xff\x00\x08\x10\x00\x00\x00"  # pixel-format
+        b"\x00\x00\x00\x00"  # server-name-len
+    )
 
     def setUp(self) -> None:
         self.reactor = MemoryReactorClock()
@@ -1659,7 +1655,7 @@ class TestScreenSharingWakeUp(TestCase):
 
     def test_a_server_that_answers_is_left_alone(self) -> None:
         client = self.logIn()
-        client.dataReceived(TestVNCDoToolClient.MSG_INIT)
+        client.dataReceived(self.SERVER_INIT)
 
         self.reactor.advance(screensharing.WAKE_SECONDS)
 
@@ -1680,7 +1676,7 @@ class TestScreenSharingWakeUp(TestCase):
 
         ((_, _, factory, _, _),) = self.reactor.tcpClients
         factory.clientConnectionFailed(None, Failure(ConnectionRefusedError()))
-        client.dataReceived(TestVNCDoToolClient.MSG_INIT)
+        client.dataReceived(self.SERVER_INIT)
 
         assert client.factory.deferred.called
 
@@ -2372,10 +2368,11 @@ class TestMacKeyboard(TestCase):
 
 
 class TestKeyboardForServer(TestCase):
+    def setUp(self) -> None:
+        self.enterContext(mock.patch("vncdotool.screensharing.reactor", Clock()))
+
     def connected(self, banner: bytes) -> VNCDoToolClient:
-        client = VNCDoToolClient()
-        client.factory = VNCDoToolFactory()
-        client.transport = mock.Mock()
+        client = make_client()
         client.keyEvent = mock.Mock()
         handshake(client, 800, 600, banner)
         return client
