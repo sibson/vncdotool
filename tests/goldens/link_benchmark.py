@@ -20,7 +20,7 @@ import zlib
 from functools import cache
 from pathlib import Path
 from struct import pack, unpack
-from typing import Callable, NamedTuple
+from typing import Any, Callable, NamedTuple
 
 from PIL import Image, ImageDraw
 
@@ -37,11 +37,12 @@ WHEEL_DOWN = 1 << 4
 SCROLL_FRAMES = 3
 SCROLL_PIXELS = 100
 SCROLL_FRAME_SECONDS = 0.05
-PASTE_BYTES = 8_000_000
+PASTE = b"0123456789abcdef" * 500_000
 CHUNK = 16384
 TIMEOUT = 60
 
 Box = tuple[int, int, int, int]
+Input = tuple[Any, ...]
 
 
 @cache
@@ -85,13 +86,18 @@ class Link:
     The whole round trip is charged here, and none to what the client sends.
     """
 
-    def __init__(self, sock: socket.socket, rtt: float, bytes_per_second: float) -> None:
-        self.sock = sock
+    sock: socket.socket
+
+    def __init__(self, rtt: float, bytes_per_second: float) -> None:
         self.rtt = rtt
         self.bytes_per_second = bytes_per_second
         self.sent = 0
+        self.sent_at = 0.0
         self._free_at = 0.0
         self._queue: queue.Queue[tuple[float, bytes]] = queue.Queue()
+
+    def open(self, sock: socket.socket) -> None:
+        self.sock = sock
         threading.Thread(target=self._deliver, daemon=True).start()
 
     def send(self, data: bytes) -> None:
@@ -104,9 +110,9 @@ class Link:
     def close(self) -> None:
         self._queue.put((0.0, b""))
 
-    @property
-    def idle(self) -> bool:
-        return self._queue.unfinished_tasks == 0
+    def quiet_for(self) -> float:
+        """Seconds since the client was sent the last of what there was to send."""
+        return 0.0 if self._queue.unfinished_tasks else time.monotonic() - self.sent_at
 
     def _deliver(self) -> None:
         while True:
@@ -119,6 +125,7 @@ class Link:
             except OSError:
                 return
             self.sent += len(chunk)
+            self.sent_at = time.monotonic()
             self._queue.task_done()
 
     def receive(self, size: int) -> bytes:
@@ -136,25 +143,21 @@ class Server:
     """Serves one client, and remembers what it asked for."""
 
     def __init__(self, rtt: float, bytes_per_second: float) -> None:
-        self.rtt = rtt
-        self.bytes_per_second = bytes_per_second
+        self.link = Link(rtt, bytes_per_second)
         self.listener = socket.create_server(("127.0.0.1", 0))
         # Accepted sockets inherit it. A large one would take a paste in
         # faster than the link is meant to carry it.
         self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
         self.port = self.listener.getsockname()[1]
         self.lock = threading.Lock()
-        self.link: Link
         self.scrolled = 0
         self.dirty: Box | None = None
         self.wanted: Box | None = None
         self.encodings: tuple[int, ...] = ()
         self.pointer_reported = False
-        # For each key event, the frames scrolled by then and whether the
-        # client had been sent all of them.
-        self.keys: list[tuple[int, bool]] = []
-        self.presses: list[tuple[int, int]] = []
-        self.pasted = 0
+        self.input: list[Input] = []
+        # How long the client had had the last scrolled frame at the first key.
+        self.settled_for: float | None = None
         self.thread = threading.Thread(target=self._serve, daemon=True)
         self.thread.start()
 
@@ -162,7 +165,7 @@ class Server:
         sock, _ = self.listener.accept()
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         with self.listener, sock:
-            self.link = Link(sock, self.rtt, self.bytes_per_second)
+            self.link.open(sock)
             try:
                 self._handshake()
                 while True:
@@ -193,20 +196,22 @@ class Server:
             self._answer()
 
     def _key(self) -> None:
-        self.link.receive(7)
+        down, keysym = unpack("!B2xI", self.link.receive(7))
+        self.input.append(("key", keysym, down))
         with self.lock:
-            self.keys.append((self.scrolled, self.dirty is None and self.link.idle))
+            if self.settled_for is None:
+                finished = self.scrolled == SCROLL_FRAMES and self.dirty is None
+                self.settled_for = self.link.quiet_for() if finished else 0.0
 
     def _pointer(self) -> None:
         buttons, x, y = unpack("!BHH", self.link.receive(5))
-        if buttons:
-            self.presses.append((x, y))
+        self.input.append(("pointer", buttons, x, y))
         if buttons == WHEEL_DOWN:
             threading.Thread(target=self._scroll, daemon=True).start()
 
     def _cut_text(self) -> None:
         (length,) = unpack("!3xI", self.link.receive(7))
-        self.pasted = len(self.link.receive(length))
+        self.input.append(("paste", self.link.receive(length)))
 
     HANDLERS: dict[int, Callable[[Server], None]] = {
         MsgC2S.SET_ENCODING: _set_encodings,
@@ -238,37 +243,42 @@ class Server:
 class Scenario(NamedTuple):
     name: str
     commands: str
-    correct: Callable[[Server, Path], bool]
+    input: list[Input]
+    correct: Callable[[Server, Path], bool] = lambda server, cwd: True
 
 
-def _same_image(path: Path, page: Image.Image, box: Box) -> bool:
-    with Image.open(path) as image:
-        return image.convert("RGB").tobytes() == page.crop(box).tobytes()
+def captured(box: Box) -> Callable[[Server, Path], bool]:
+    def correct(_: Server, cwd: Path) -> bool:
+        with Image.open(cwd / "out.png") as image:
+            return image.convert("RGB").tobytes() == draw_page().crop(box).tobytes()
 
+    return correct
+
+
+KEY_A: list[Input] = [("key", ord("a"), 1), ("key", ord("a"), 0)]
 
 SCENARIOS = [
-    Scenario("one key", "key a", lambda server, _: len(server.keys) == 2),
-    Scenario(
-        "capture",
-        "capture out.png",
-        lambda server, cwd: _same_image(cwd / "out.png", draw_page(), (0, 0, *SIZE)),
-    ),
+    Scenario("one key", "key a", KEY_A),
+    Scenario("capture", "capture out.png", [], captured((0, 0, *SIZE))),
     Scenario(
         "rcapture 520x40",
         "rcapture out.png 1200 280 520 40",
-        lambda server, cwd: _same_image(cwd / "out.png", draw_page(), (1200, 280, 1720, 320)),
+        [],
+        captured((1200, 280, 1720, 320)),
     ),
-    Scenario("click, no move", "click 1", lambda server, _: server.presses == [POINTER]),
+    Scenario("click, no move", "click 1", [("pointer", 1, *POINTER), ("pointer", 0, *POINTER)]),
     Scenario(
         "scroll, stable 0.5",
         "move 300 300 capture out.png click 5 stable 0.5 key a",
-        lambda server, _: server.keys[-1:] == [(SCROLL_FRAMES, True)],
+        [
+            ("pointer", 0, 300, 300),
+            ("pointer", WHEEL_DOWN, 300, 300),
+            ("pointer", 0, 300, 300),
+            *KEY_A,
+        ],
+        lambda server, _: (server.settled_for or 0) >= 0.5,
     ),
-    Scenario(
-        f"paste {PASTE_BYTES // 1_000_000} MB",
-        "pastefile paste.txt",
-        lambda server, _: server.pasted == PASTE_BYTES,
-    ),
+    Scenario(f"paste {len(PASTE) // 1_000_000} MB", "pastefile paste.txt", [("paste", PASTE)]),
 ]
 
 
@@ -282,18 +292,23 @@ def run(scenario: Scenario, rtt: float, bytes_per_second: float) -> Result:
     server = Server(rtt, bytes_per_second)
     with tempfile.TemporaryDirectory() as directory:
         cwd = Path(directory)
-        (cwd / "paste.txt").write_bytes(b"a" * PASTE_BYTES)
+        (cwd / "paste.txt").write_bytes(PASTE)
         start = time.perf_counter()
-        done = run_vncdo(
-            VNCServer(scenario.name, server.port),
-            *scenario.commands.split(),
-            timeout=TIMEOUT,
-            cwd=directory,
-        )
+        try:
+            done = run_vncdo(
+                VNCServer(scenario.name, server.port),
+                *scenario.commands.split(),
+                timeout=TIMEOUT,
+                cwd=directory,
+            )
+            succeeded, complaint = done.returncode == 0, done.stderr
+        except AssertionError as hung:
+            succeeded, complaint = False, f"{hung}\n"
         seconds = time.perf_counter() - start
-        server.thread.join(TIMEOUT)
-        sys.stderr.write(done.stderr)
-        correct = done.returncode == 0 and scenario.correct(server, cwd)
+        # It is still waiting for a client if vncdo never connected.
+        server.thread.join(5)
+        sys.stderr.write(complaint)
+        correct = succeeded and server.input == scenario.input and scenario.correct(server, cwd)
         return Result(seconds, server.link.sent, correct)
 
 
