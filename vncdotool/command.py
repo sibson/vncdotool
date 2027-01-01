@@ -458,10 +458,6 @@ def _paste_text(factory: VNCDoToolFactory, cmd: str, text: str) -> None:
     factory.deferred.addCallback(factory.protocol.paste, text)
 
 
-def _read_clipboard(client: VNCDoToolClient, report: Report) -> Deferred[VNCDoToolClient]:
-    return client.readClipboard().addCallback(report.clipboard).addCallback(lambda _: client)
-
-
 def build_command_list(
     factory: VNCDoToolFactory,
     args: list[str],
@@ -542,7 +538,9 @@ def build_command_list(
         elif cmd == "paste":
             _paste_text(factory, cmd, args.pop(0))
         elif cmd == "clipboard":
-            factory.deferred.addCallback(_read_clipboard, report)
+            factory.deferred.addCallback(
+                lambda c: c.readClipboard().addCallback(report.clipboard).addCallback(lambda _: c)
+            )
         elif cmd == "capture":
             filename = args.pop(0)
             imgformat = os.path.splitext(filename)[1][1:]
