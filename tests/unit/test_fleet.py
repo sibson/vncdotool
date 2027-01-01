@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.functional.utils import TIGERVNC, assert_fleet_current
 from tests.servers import fleet
 
 
@@ -64,6 +65,13 @@ class TestClaim(unittest.TestCase):
         (linked / fleet.ENV).write_text("FLEET_PORTS=250\n")
         fleet.claim(linked)
         assert fleet.read_block(linked / fleet.ENV) == "250"
+
+
+class TestUnclaimedWorktree(unittest.TestCase):
+    def test_its_tests_are_refused(self) -> None:
+        with mock.patch.object(fleet, "unclaimed", return_value=True):
+            with self.assertRaisesRegex(AssertionError, "no servers of its own"):
+                assert_fleet_current(TIGERVNC)
 
 
 class TestCheck(unittest.TestCase):

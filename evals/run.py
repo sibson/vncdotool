@@ -15,9 +15,9 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.append(str(REPO))
+sys.path.insert(0, str(REPO / "tests" / "servers"))
 
-from tests.servers.fleet import COMPOSE_FILE, fleet_port  # noqa: E402
+from fleet import COMPOSE_FILE, fleet_port  # noqa: E402
 
 BIN = Path(sys.executable).parent
 SUBJECT = Path(subprocess.run([sys.executable, "-I", "-c", "import vncdotool; print(vncdotool.__file__)"],
