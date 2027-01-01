@@ -5,6 +5,8 @@ import json
 import logging
 import os
 import socket
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 import unittest
@@ -2007,6 +2009,81 @@ class TestVncdoJsonOption(CLIParsingTestCase):
             with self.assertRaises(SystemExit):
                 command.vncdo(["--json", "key", "a"])
         self.assertEqual(json.loads(out.getvalue())["exit_status"], int(command.ExitStatus.ERROR))
+
+
+class TestErrorReporting(unittest.TestCase):
+    REFUSED = ("-s", "127.0.0.1::1", "pause", "1")
+
+    def setUp(self) -> None:
+        self.cwd = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def run_cli(self, program, *args, setup="pass", stderr=subprocess.PIPE):
+        script = f"import sys; {setup}; from vncdotool.command import {program}; {program}()"
+        return subprocess.run(
+            [sys.executable, "-c", script, *args],
+            cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=stderr,
+            text=True, timeout=10,
+        )  # fmt: skip
+
+    def run_broken(self, program, *args):
+        reader, writer = os.pipe()
+        os.close(reader)
+        self.addCleanup(os.close, writer)
+        return self.run_cli(program, *args, stderr=writer)
+
+    def run_closed(self, program, *args):
+        return self.run_cli(program, *args, setup="sys.stderr = sys.__stderr__ = None")
+
+    def test_failed_connection_exits_when_stderr_is_broken(self) -> None:
+        result = self.run_broken("vncdo", "--json", *self.REFUSED)
+
+        assert result.returncode == command.ExitStatus.CONNECTION_FAILED
+        assert json.loads(result.stdout)["error"]["kind"] == "CONNECTION_FAILED"
+
+    def test_usage_error_keeps_its_status_when_stderr_is_broken(self) -> None:
+        for_option = self.run_broken("vncdo", "--nosuch")
+        for_command = self.run_broken("vncdo", "--json", "nosuchcmd")
+
+        assert for_option.returncode == command.ExitStatus.USAGE
+        assert for_command.returncode == command.ExitStatus.USAGE
+        assert json.loads(for_command.stdout)["error"]["kind"] == "USAGE"
+
+    def test_unexpected_error_keeps_its_status_when_stderr_is_broken(self) -> None:
+        result = self.run_broken("vnclog", "--listen", "0", "nodir/out.vdo")
+
+        assert result.returncode == command.ExitStatus.ERROR
+
+    def test_json_is_all_of_stdout_when_stderr_is_closed(self) -> None:
+        result = self.run_closed("vncdo", "--json", "nosuchcmd")
+
+        assert result.returncode == command.ExitStatus.USAGE
+        assert json.loads(result.stdout)["error"]["kind"] == "USAGE"
+
+    def test_vnclog_leaves_stdout_alone_when_stderr_is_closed(self) -> None:
+        result = self.run_closed("vnclog", "--listen", "0", "nodir/out.vdo")
+
+        assert result.stdout == ""
+
+    def test_replay_leaves_stdout_alone_when_stderr_is_closed(self) -> None:
+        result = self.run_closed("vncdo_replay", "missing.zip")
+
+        assert result.stdout == ""
+
+    def test_unexpected_error_is_one_line_on_stderr_with_a_logfile(self) -> None:
+        result = self.run_cli("vnclog", "--logfile", "x.log", "--listen", "99999999", "out.vdo")
+
+        assert result.returncode == command.ExitStatus.ERROR
+        assert result.stderr == "OverflowError: bind(): port must be 0-65535.\n"
+        assert "Traceback" in (self.cwd / "x.log").read_text()
+
+    def test_unexpected_error_is_reported_as_json(self) -> None:
+        result = self.run_cli("vncdo", "--json", "--logfile", "nodir/x.log", "pause", "1")
+
+        assert result.returncode == command.ExitStatus.ERROR
+        error = json.loads(result.stdout)["error"]
+        assert error["kind"] == "ERROR"
+        assert error["message"].startswith("FileNotFoundError: ")
+        assert "Traceback" in result.stderr
 
 
 class ClockReactor(Clock):

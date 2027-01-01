@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import enum
+import io
 import json
 import logging
 import logging.handlers
@@ -18,9 +19,11 @@ import os
 import shlex
 import sys
 import tempfile
+import traceback
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
-from typing import NoReturn, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 from types import TracebackType
 
 from PIL import Image
@@ -55,6 +58,9 @@ from .loggingproxy import VNCLoggingServerFactory
 from .recorder import Recorder, RecorderClient
 from .replay import DEFAULT_BIND, Capture
 from .secret import SecretError, Secrets
+
+if TYPE_CHECKING:
+    from _typeshed import ReadableBuffer
 
 log = logging.getLogger()
 
@@ -105,10 +111,52 @@ def exit_status_for(
     return default
 
 
-def log_exceptions(
-    type_: type[BaseException], value: BaseException, tb: TracebackType | None
+class LossyStderr(io.RawIOBase):
+    def __init__(self, raw: io.RawIOBase) -> None:
+        self.raw = raw
+
+    def writable(self) -> bool:
+        return True
+
+    def fileno(self) -> int:
+        return self.raw.fileno()
+
+    def isatty(self) -> bool:
+        return self.raw.isatty()
+
+    def write(self, data: ReadableBuffer) -> int:
+        size = memoryview(data).nbytes
+        try:
+            return self.raw.write(data) or size
+        except OSError:
+            return size
+
+
+def protect_stderr() -> None:
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w")
+        return
+    stderr = cast(io.TextIOWrapper, sys.stderr)
+    if stderr is not sys.__stderr__:
+        return
+    buffer: Any = stderr.buffer
+    sys.stderr = io.TextIOWrapper(
+        io.BufferedWriter(LossyStderr(getattr(buffer, "raw", buffer))),
+        encoding=stderr.encoding,
+        errors=stderr.errors,
+        line_buffering=True,
+    )
+
+
+def report_exception(
+    report: Report, type_: type[BaseException], value: BaseException, tb: TracebackType | None
 ) -> None:
+    if not issubclass(type_, Exception):
+        sys.__excepthook__(type_, value, tb)
+        return
     log.critical("Unhandled exception:", exc_info=(type_, value, tb))
+    report.failed(ExitStatus.ERROR, traceback.format_exception_only(type_, value)[-1].strip())
+    report.emit(ExitStatus.ERROR)
 
 
 def log_connected(pcol: TClient) -> TClient:
@@ -735,14 +783,14 @@ def trailing_args(options: argparse.Namespace) -> list[str]:
     return args[1:] if args and args[0] == "--" else args
 
 
-def setup_logging(options: argparse.Namespace) -> None:
+def setup_logging(options: argparse.Namespace, report: Report) -> None:
+    sys.excepthook = partial(report_exception, report)
     # route Twisted log messages via stdlib logging
     if options.logfile:
         handler = logging.handlers.RotatingFileHandler(
             options.logfile, maxBytes=5 << 20, backupCount=5
         )
         logging.getLogger().addHandler(handler)
-        sys.excepthook = log_exceptions
 
     logging.basicConfig(format="%(levelname)s: %(message)s")
     if options.verbose > 1:
@@ -861,6 +909,7 @@ def connect_failure_message(server: str, error: BaseException) -> str:
 def vnclog() -> None:
     from vncdotool import __version__
 
+    protect_stderr()
     usage = "%(prog)s [options] [OUTPUT]"
     description = "Capture user interactions with a VNC Server"
 
@@ -924,7 +973,7 @@ def vnclog() -> None:
     options = parser.parse_args()
     args = trailing_args(options)
 
-    setup_logging(options)
+    setup_logging(options, Report())
 
     resolve_server(parser, options)
 
@@ -1001,6 +1050,7 @@ def vnclog() -> None:
 def vncdo(argv: list[str] | None = None) -> None:
     from vncdotool import __version__
 
+    protect_stderr()
     if argv is None:
         argv = sys.argv[1:]
     if argv[:1] == ["mcp"]:
@@ -1149,7 +1199,7 @@ def vncdo(argv: list[str] | None = None) -> None:
     if not len(args):
         parser.error("no command provided")
 
-    setup_logging(options)
+    setup_logging(options, options.report)
     resolve_server(parser, options)
 
     check_timeout(parser, options)
@@ -1239,6 +1289,7 @@ def vncdo_replay() -> None:
         load_capture,
     )
 
+    protect_stderr()
     parser = VNCDoToolArgumentParser(
         usage="%(prog)s [options] CAPTURE.zip [CMD CMDARGS...]",
         description="Replay a vnclog --capture-raw archive. Without --server, runs the "

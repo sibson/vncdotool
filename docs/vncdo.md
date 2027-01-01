@@ -515,8 +515,8 @@ whatever the verbosity.
 5 MiB and keeping five old files beside it, and records there any error
 vncdo did not expect, with its traceback. It changes where the log goes,
 not how much of it there is: without `-v` little is logged. The error a
-failed run ends with is still printed on stderr, except an unexpected one
-(exit 1), whose traceback goes only to FILE.
+failed run ends with is still printed on stderr; for an unexpected one
+(exit 1) that is its last line, and the traceback goes only to FILE.
 
 ```
 > vncdo -vv --logfile vncdo.log expect login.png
@@ -560,3 +560,6 @@ credentials.
 Failures out on the wire are grouped in tens by cause, so new codes can be
 added to a group later. Match on the group when you only care about the
 category.
+
+The status is the same when stderr is closed or nothing reads it; the
+message is then lost.

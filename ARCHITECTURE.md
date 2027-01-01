@@ -233,6 +233,11 @@ matched in order, and the first match decides the status. `mcp.error_kind`
 checks its own cases, then the same table. `docs/vncdo.md` owns the
 exit-status table.
 
+An exception nothing caught reaches the same `Report` through
+`report_exception`, which `setup_logging` installs as `sys.excepthook`.
+Each console entry point calls `protect_stderr` first, so code after it can
+write to `sys.stderr` without handling one that is closed or broken.
+
 ## Recording and replay
 
 `vnclog` dials the real server once for each viewer that connects, and
