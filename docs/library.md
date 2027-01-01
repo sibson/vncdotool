@@ -68,24 +68,7 @@ and reading any of these too early raises `AttributeError`; `client.pause(0)`
 waits for the connection.
 
 To call a command of your own `VNCDoToolClient` subclass, declare it on a proxy
-with `api.blocking`:
-
-```python
-from vncdotool.client import VNCDoToolClient, VNCDoToolFactory
-
-class Client(VNCDoToolClient):
-    def doubleClick(self, button):
-        return self.mousePress(button).addCallback(lambda _: self.mousePress(button))
-
-class Factory(VNCDoToolFactory):
-    protocol = Client
-
-class Proxy(api.ThreadedVNCClientProxy):
-    doubleClick = api.blocking(Client.doubleClick)
-
-client = api.connect('vncserver', factory_class=Factory, proxy=Proxy)
-client.doubleClick(1)
-```
+with `api.blocking`, as [Commands of Your Own](#commands-of-your-own) shows.
 
 A capture can stay in memory. `captureScreen` writes to a file object as
 well as a filename, and since an `io.BytesIO` has no file name for Pillow to
@@ -168,6 +151,13 @@ Once the connection has dropped, every wait on the server and every key,
 pointer or paste command raises `vncdotool.client.ConnectionLostError`,
 including a wait already in progress.
 
+Any other exception is raised from the call that caused it, and the next call
+runs normally. If the connection could not be made, every call raises that error.
+
+Leave `client.factory.deferred` alone. The client queues its calls on it, so a
+callback of yours that raises, or returns anything but the client it was given,
+breaks every later call.
+
 The `vncdotool.client.VNCDoToolClient` supports the context manager protocol.
 
 ```python
@@ -223,16 +213,21 @@ client.mouseMove(100, 200)
 client.refreshScreen(incremental=True)  # returns once the hover redraws
 ```
 
-## Returning a Value from Your Own Command
+## Commands of Your Own
 
-A command declared with `api.blocking` can return any value, a Deferred or a
-coroutine, and the caller gets the result:
+Write the command on a `VNCDoToolClient` subclass and declare it on a proxy with
+`api.blocking`. It can be `async def`, or return a Deferred or a plain value, and
+the caller gets the final result:
 
 ```python
 import pytesseract
 from twisted.internet.threads import deferToThread
+from vncdotool.client import VNCDoToolClient, VNCDoToolFactory
 
 class Client(VNCDoToolClient):
+    def doubleClick(self, button):
+        return self.mousePress(button).addCallback(lambda _: self.mousePress(button))
+
     async def readText(self):
         await self.refreshScreen()
         return await deferToThread(pytesseract.image_to_string, self.screen.copy())
@@ -241,22 +236,19 @@ class Factory(VNCDoToolFactory):
     protocol = Client
 
 class Proxy(api.ThreadedVNCClientProxy):
+    doubleClick = api.blocking(Client.doubleClick)
     readText = api.blocking(Client.readText)
 
 client = api.connect('vncserver', factory_class=Factory, proxy=Proxy)
+client.doubleClick(1)
 print(client.readText())
 ```
 
 - The command runs in the reactor thread, where slow code holds up the
-  connection: hand it to `deferToThread`. Call other commands on `self`, never on
-  the proxy, which would wait for the thread it is blocking.
-- An exception is raised from the call that caused it, and the next call runs
-  normally. If the connection could not be made, every call raises that error.
-- Commands are looked up on the factory's `protocol` class. Override one in a
-  subclass, as above; a function assigned to `client.protocol.keyPress` is ignored.
-- Leave `client.factory.deferred` alone. The proxy queues its calls on it, so a
-  callback of yours that raises, or returns anything but the client, breaks every
-  later call.
+  connection: hand it to `deferToThread`.
+- Call other commands on `self`. Calling them on the proxy from here deadlocks.
+- To change a built-in command, override it in the subclass. Assigning a function
+  to the connected client, `client.protocol`, has no effect.
 
 ## Calling the Client from Twisted
 
@@ -289,15 +281,18 @@ async def main(reactor):
 task.react(main)
 ```
 
-Wait for each command before starting the next. A second wait on the screen
-replaces the first, whose Deferred then never fires.
+Wait for each command before starting the next. If a second `captureScreen` or
+`expectScreen` starts while one is still waiting, the first never finishes.
 
 ### Chaining callbacks
 
-Commands can also be chained with `addCallback`, even before connecting:
+Instead of awaiting each command, you can queue them on `factory.deferred`
+before it has connected:
 
 ```python
-from vncdotool.client import VNCDoToolClient
+import socket
+
+from vncdotool.client import VNCDoToolClient, VNCDoToolFactory, factory_connect
 
 def report(client):
     print('pointer at', client.pointer)
@@ -306,21 +301,23 @@ def report(client):
 def failed(failure):
     print('stopped:', failure.getErrorMessage())
 
+factory = VNCDoToolFactory()
 factory.deferred.addCallback(VNCDoToolClient.mouseMove, 100, 200)
 factory.deferred.addCallback(report)
 factory.deferred.addCallback(VNCDoToolClient.keyPress, 'enter')
 factory.deferred.addErrback(failed)
+factory_connect(factory, 'vncserver', 5900, socket.AF_INET)
 ```
 
-- **What a callback receives:** whatever the previous one returned, or the
-  result of the Deferred it returned. For the first callback, and after any
-  command, that is the client. `VNCDoToolClient.keyPress` is looked up on the
-  class, so the client the chain passes in becomes its `self`. To call your own
-  subclass's commands, name that class instead.
+- **What a callback receives:** what the previous one returned, or the result
+  of the Deferred it returned. The first callback, and any that follows a
+  command, receives the client. That is why the commands are named on the class:
+  the client passed along becomes `self`. For commands of your own, name your
+  subclass.
 - **What it must return:** the client, or a Deferred that fires with it, if a
   command follows. Without its `return`, `report` passes on `None` and
   `keyPress` fails with `'NoneType' object has no attribute ...`. To pass other
-  values around, hold on to the client and call it directly, as `main` does.
+  values between steps, use `await`.
 - **What an exception does:** every later callback is skipped until an errback.
   An errback receives a `Failure`, not the client; return the client from it to
   carry on with the commands after it. With no errback the rest of the chain
