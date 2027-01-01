@@ -1,0 +1,2 @@
+`vncdo --help` lists `pastefile` and the aliases `kdown`, `kup`, `mdown`, `mup`
+and `sleep` (@sibson)

@@ -228,6 +228,9 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_commands_run_on_the_factorys_protocol_class(self) -> None:
         class Subclass(command.VNCDoToolClient):
+            keyPress = mock.Mock()
+            mousePress = mock.Mock()
+            typeSecret = mock.Mock()
             mouseMove = mock.Mock()
             mouseDrag = mock.Mock()
             captureRegion = mock.Mock()
@@ -235,10 +238,15 @@ class TestBuildCommandList(unittest.TestCase):
 
         self.factory.protocol = Subclass
         self.call_build_commands_list(
-            "move 1 2 click 1 3 4 drag 5 6 rcapture r.png 1 2 3 4 rstable 1 1 2 3 4"
+            "key a typesecret S move 1 2 click 1 3 4 drag 5 6 rcapture r.png 1 2 3 4 "
+            "rstable 1 1 2 3 4",
+            secrets=Secrets(values={"S": "x"}),
         )
         called = [c.args[0] for c in self.deferred.addCallback.call_args_list]
         for overridden in (
+            Subclass.keyPress,
+            Subclass.mousePress,
+            Subclass.typeSecret,
             Subclass.mouseMove,
             Subclass.mouseDrag,
             Subclass.captureRegion,
@@ -1546,6 +1554,8 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
         assert "Common Commands (CMD):" in help_text
         assert "key KEY" in help_text
         assert "rstable SECONDS X Y W H [FUZZ]" in help_text
+        assert "pastefile FILENAME" in help_text
+        assert "(also kup)" in help_text
 
     def test_help_lists_every_exit_status(self) -> None:
         help_text = self.output_of(["--help"])
