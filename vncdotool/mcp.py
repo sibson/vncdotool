@@ -536,7 +536,7 @@ class Server(MCPServer):
             return failure(error_kind(cause), message, name, arguments)
 
 
-def build_server(session: Session) -> Server:
+def build_server(session: Session) -> Server:  # noqa: C901
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vncdo-mcp")
     server = Server(session)
 

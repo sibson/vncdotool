@@ -34,7 +34,7 @@ class ZRLEDecoder(PixelDecoder):
         # decoder instance, so the stream lives exactly that long.
         self._zlib_stream = zlib.decompressobj(0)
 
-    def decodePixels(
+    def decodePixels(  # noqa: C901
         self, target: RectBuffer, pixel_format: PixelFormat
     ) -> Generator[int, bytes, None]:
         cbytes = cpixel_bytes(pixel_format)

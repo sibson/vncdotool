@@ -95,7 +95,10 @@ line-length = 100
 force-exclude = true
 
 [tool.ruff.lint]
-select = ["E", "F", "W"]
+select = ["C901", "E", "F", "W"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 20
 
 [tool.ruff.lint.pycodestyle]
 max-line-length = 127
