@@ -27,11 +27,7 @@ class DiffieHellmanHandler(SecurityHandler):
 
         client.requestCredentials(username=True)
 
-        try:
-            response = _encrypt(client, generator, key_len, modulus, server_key)
-        except ValueError as exc:
-            raise SecurityError(f"bad Diffie-Hellman parameters: {exc}") from exc
-        client.transport.write(response)
+        client.transport.write(_encrypt(client, generator, key_len, modulus, server_key))
         return (yield from security_result(client))
 
 
@@ -56,14 +52,17 @@ def _encrypt(
 
     p = int.from_bytes(modulus, "big")
     sk = int.from_bytes(server_key, "big")
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", CryptographyDeprecationWarning)
-        param_nums = dh.DHParameterNumbers(p=p, g=generator)
-        server_public = dh.DHPublicNumbers(sk, param_nums).public_key()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", CryptographyDeprecationWarning)
+            param_nums = dh.DHParameterNumbers(p=p, g=generator)
+            server_public = dh.DHPublicNumbers(sk, param_nums).public_key()
 
-    params = param_nums.parameters()
-    private_key = params.generate_private_key()
-    shared_key = private_key.exchange(server_public)
+        params = param_nums.parameters()
+        private_key = params.generate_private_key()
+        shared_key = private_key.exchange(server_public)
+    except ValueError as exc:
+        raise SecurityError(f"bad Diffie-Hellman parameters: {exc}") from exc
 
     h = hashes.Hash(hashes.MD5())
     h.update(shared_key)
