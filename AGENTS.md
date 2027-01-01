@@ -137,6 +137,9 @@ Where a test crosses two sets -- every encoding against every scene --
 generate the cross product, one case per pair, rather than generating one and
 looping the other.
 
+Work lands by pull request: push the branch and open one without asking.
+Merging is the maintainer's call.
+
 A pull request description is read by someone deciding where to spend their
 attention, not by the archive: a title plus a few sentences saying what
 changed, what a reviewer would not guess from the diff, and what was tested
