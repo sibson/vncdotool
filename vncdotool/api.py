@@ -20,6 +20,7 @@ from typing import Any, Callable, Concatenate, ParamSpec, TypeVar, overload
 from PIL import Image
 from twisted.internet import reactor
 from twisted.internet.defer import Deferred, maybeDeferred
+from twisted.internet.error import ReactorNotRestartable
 from twisted.internet.interfaces import IReactorThreads
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
@@ -41,6 +42,7 @@ __all__ = ["shutdown", "connect", "blocking", "ProxyTimeoutError"]
 log = logging.getLogger(__name__)
 
 _THREAD: threading.Thread | None = None
+_SHUT_DOWN = False
 
 
 class ProxyTimeoutError(TimeoutError):
@@ -53,7 +55,8 @@ def shutdown() -> None:
         return
 
     IReactorThreads(reactor).callFromThread(reactor.stop)
-    global _THREAD
+    global _THREAD, _SHUT_DOWN
+    _SHUT_DOWN = True
     if _THREAD is not None:
         _THREAD.join()
         _THREAD = None
@@ -257,6 +260,9 @@ def connect(
     <https://docs.twistedmatrix.com/en/stable/core/howto/choosing-reactor.html>`_
     for a better method of intergrating vncdotool.
     """
+    if _SHUT_DOWN:
+        raise ReactorNotRestartable("api.shutdown() is final: connect before calling it")
+
     if not reactor.running:
         # ensure we kill reactor threads before trying to exit due to an Exception
         sys_excepthook = sys.excepthook

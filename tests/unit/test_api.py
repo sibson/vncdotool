@@ -7,6 +7,7 @@ from unittest import mock
 
 from PIL import Image
 from twisted.internet.defer import Deferred, fail, succeed
+from twisted.internet.error import ReactorNotRestartable
 
 from vncdotool import api
 from vncdotool.client import ConnectionLostError, VNCDoToolClient, VNCDoToolFactory
@@ -71,6 +72,18 @@ class TestConnectAddress(unittest.TestCase):
     def test_an_argument_beats_the_url(self) -> None:
         factory = self.connect("vnc://me:secret@127.0.0.1:5901", password="other", username="you")
         self.assertEqual((factory.username, factory.password), ("you", "other"))
+
+
+class TestShutdown(unittest.TestCase):
+    def test_connecting_afterwards_raises(self) -> None:
+        with (
+            mock.patch.object(api, "reactor", mock.MagicMock(running=True)),
+            mock.patch.object(api, "IReactorThreads"),
+            mock.patch.object(api, "_SHUT_DOWN", False),
+        ):
+            api.shutdown()
+            with self.assertRaisesRegex(ReactorNotRestartable, "shutdown"):
+                api.connect("127.0.0.1")
 
 
 class TestThreadedVNCClientProxy(unittest.TestCase):
