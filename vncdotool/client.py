@@ -303,9 +303,12 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
-    _pointer_asked = False
-    # Set from asking for the pointer's one pixel until the whole screen is asked for.
-    _only_pixel_asked = False
+    _pointer_answered = False
+    # RFB never says which request an update answers, so a pixel asked for to
+    # find the pointer can turn up in the middle of a later refresh.
+    _pixels_owed = 0
+    # Set from asking for a pixel until a whole screen has arrived.
+    _screen_partial = False
     ONE_PIXEL_FINDS_POINTER = True
 
     def __init__(self) -> None:
@@ -462,19 +465,23 @@ class VNCDoToolClient(rfb.RFBClient):
             self._moved_at is not None
             or self.screen is not None
             or self.factory.cursor is CursorMode.SERVER
-            or self._pointer_asked
+            or self._pointer_answered
         ):
             return succeed(self)
         d = self._refreshPixel() if self.ONE_PIXEL_FINDS_POINTER else self.refreshScreen()
         return self._withServerTimeout(d, None, "pointer position: no screen update")
 
     def _refreshPixel(self) -> Deferred[VNCDoToolClient]:
-        self._only_pixel_asked = True
-        self.framebufferUpdateRequest(incremental=False, width=1, height=1)
+        self._requestPixel(incremental=False)
         refresh = self._refresh = _PendingRefresh(
             _FullScreenReceived.satisfied(), self._abandonRefresh
         )
         return refresh.deferred
+
+    def _requestPixel(self, incremental: bool) -> None:
+        self._pixels_owed += 1
+        self._screen_partial = True
+        self.framebufferUpdateRequest(incremental=incremental, width=1, height=1)
 
     def _withServerTimeout(
         self, d: Deferred[VNCDoToolClient], timeout: float | None, step: str, window: float = 0
@@ -536,11 +543,11 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._withServerTimeout(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred[VNCDoToolClient]:
-        if incremental and not self._only_pixel_asked:
+        if incremental and not self._screen_partial:
             received = _FullScreenReceived.satisfied()
         else:
             # A server need not send the pixel again, so an increment would lack it.
-            incremental = self._only_pixel_asked = False
+            incremental = False
             received = _FullScreenReceived.awaiting(self.width, self.height)
         self.framebufferUpdateRequest(incremental=incremental)
         refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
@@ -549,6 +556,8 @@ class VNCDoToolClient(rfb.RFBClient):
     def _abandonRefresh(self, d: Deferred[VNCDoToolClient]) -> None:
         if self._refresh is not None and self._refresh.deferred is d:
             self._refresh = None
+            if self._screen_partial:
+                self.screen = None
 
     def _capture(
         self,
@@ -1093,25 +1102,34 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
         painted = bool(rectangles) and self.screen is not None
-        if self._only_pixel_asked:
+        answers_pixel = painted and self._pixels_owed > 0
+        if answers_pixel:
+            self._pixels_owed -= 1
+            self._pointer_answered = True
+        refresh = self._refresh
+        awaiting_whole = refresh is not None and refresh.received.pending
+        if self._screen_partial and not awaiting_whole:
             # Anything that finds a screen takes it for a whole one.
             self.screen = None
-        refresh = self._refresh
         if refresh is not None:
             if not painted:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
-                area = {"width": 1, "height": 1} if self._only_pixel_asked else {}
-                self.framebufferUpdateRequest(incremental=self._saw_extended_desktop_size, **area)
+                incremental = self._saw_extended_desktop_size
+                if self._screen_partial and not awaiting_whole:
+                    self._requestPixel(incremental)
+                else:
+                    self.framebufferUpdateRequest(incremental=incremental)
                 return
             if not refresh.received.complete:
-                if refresh.received.retry():
+                if answers_pixel or refresh.received.retry():
                     self.framebufferUpdateRequest()
                     return
                 log.warning("%s", refresh.received)
+            if awaiting_whole:
+                self._screen_partial = False
+                self._pixels_owed = 0
             self._refresh = None
-            if self._only_pixel_asked:
-                self._pointer_asked = True
             refresh.deferred.callback(self)
 
     def updateCursor(

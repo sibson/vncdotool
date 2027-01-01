@@ -290,6 +290,39 @@ class TestFirstClick(unittest.TestCase):
 
         self.client.framebufferUpdateRequest.assert_called_with(incremental=False)
 
+    def test_a_click_after_a_late_answer_does_not_ask_again(self) -> None:
+        self.client.mousePress(1).addErrback(lambda _: None).cancel()
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+
+        self.client.mousePress(1)
+
+        self.assertEqual(self.clicks(), [(150, 120)])
+
+    def test_a_capture_waits_past_the_pixels_of_clicks_that_timed_out(self) -> None:
+        self.client.width = self.client.height = 200
+        for _ in range(2):
+            self.client.mousePress(1).addErrback(lambda _: None).cancel()
+        captured: list = []
+        self.client.captureScreen(io.BytesIO(), format="PNG").addCallback(captured.append)
+
+        for _ in range(2):
+            self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+        self.assertEqual(captured, [])
+
+        whole = rect(0, 0, 200, 200, Encoding.RAW, _pixel(0, 0, 0) * 200 * 200)
+        self.client.dataReceived(framebuffer_update([whole]))
+        self.assertEqual(captured, [self.client])
+
+    def test_an_incremental_capture_after_one_that_timed_out_asks_for_the_whole_screen(
+        self,
+    ) -> None:
+        self.client.mousePress(1).addErrback(lambda _: None).cancel()
+        self.client.captureScreen(io.BytesIO(), format="PNG").addErrback(lambda _: None).cancel()
+
+        self.client.captureScreen(io.BytesIO(), incremental=True, format="PNG")
+
+        self.client.framebufferUpdateRequest.assert_called_with(incremental=False)
+
     def test_vmware_asks_for_the_whole_screen(self) -> None:
         self.client = make_client(VMWareClient)
         handshake(self.client, 1, 1)
