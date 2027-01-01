@@ -6,6 +6,17 @@ your side. [Release History](history.md) gives each of these changes one
 line, marked `[BREAKING]` or `[WARNING]`. Upgrading across several releases,
 read every section from the one after yours up to the one you are installing.
 
+## Unreleased
+
+### Text files are read and written as UTF-8
+
+`typefile`, `pastefile` and `.vdo` scripts are read as UTF-8, and `vnclog`
+writes its recordings as UTF-8, whatever the system's own encoding. It was
+the code page on Windows, and the locale's encoding elsewhere, which is
+nearly always UTF-8 already. A file with only ASCII characters needs no
+change. Save any other as UTF-8 without a byte order mark, recordings made by
+an older `vnclog` on Windows included.
+
 ## 2.1.0
 
 ### Pixels the server never sent are green, not black

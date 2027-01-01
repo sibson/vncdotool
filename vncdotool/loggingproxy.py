@@ -502,7 +502,7 @@ class VNCLoggingServerFactory(portforward.ProxyFactory):
         elif isinstance(self.output, str):
             now = time.strftime("%y%m%d-%H%M%S")
             outfile = os.path.join(self.output, "%s.vdo" % now)
-            self._out = open(outfile, "w")
+            self._out = open(outfile, "w", encoding="utf-8")
             return self._out.write
         else:
             return self.output.write

@@ -493,7 +493,7 @@ def _pause(queue: CommandQueue, cmd: str, args: list[str]) -> None:
 
 
 def _read_text(filename: str) -> str:
-    with open(filename) if filename != "-" else sys.stdin as f:
+    with open(filename, encoding="utf-8") if filename != "-" else sys.stdin as f:
         return f.read()
 
 
@@ -613,7 +613,7 @@ def build_command_list(
         if command is not None:
             command.parse(queue, cmd, args)
         elif os.path.isfile(cmd):
-            with open(cmd) as script:
+            with open(cmd, encoding="utf-8") as script:
                 lex = shlex.shlex(script, posix=True)
                 lex.whitespace_split = True
                 args = list(lex) + args
@@ -1024,7 +1024,7 @@ def vnclog() -> None:
     elif output == "-":
         factory.output = sys.stdout
     else:
-        factory.output = open(output, "w")
+        factory.output = open(output, "w", encoding="utf-8")
 
     if viewer:
         host = "localhost" if options.bind in ("", "0.0.0.0", "::") else options.bind

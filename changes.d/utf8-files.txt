@@ -1,0 +1,5 @@
+[BREAKING] `typefile`, `pastefile` and `.vdo` scripts are now read as UTF-8,
+and `vnclog` recordings written as UTF-8, whatever the system's encoding; on
+Windows `typefile` typed `é` as `Ã©` and `vnclog` dropped a key outside the
+code page. A file saved in the code page must be converted, see Upgrading
+(@sibson)
