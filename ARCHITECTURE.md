@@ -192,7 +192,8 @@ viewer: no `vnclog` option reaches it.
 
 `factory.deferred` is the command queue for every front end. It fires with
 the connected protocol, and every command returns a Deferred firing with it,
-so callbacks run in order, each waiting for the last.
+so callbacks run in order, each waiting for the last. `readClipboard` fires
+with the text instead, so `build_command_list` puts the protocol back.
 
 ```mermaid
 flowchart LR

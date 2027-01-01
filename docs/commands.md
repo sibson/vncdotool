@@ -35,6 +35,29 @@ libvncserver do. TigerVNC and KasmVNC never report it, and
 [`--cursor server`](vncdo.md#-cursor) does not ask for it: there the action
 is sent at (0, 0), the top-left corner, so give it a position.
 
+## clipboard
+
+Print the text most recently copied on the server, followed by a newline:
+
+```
+> vncdo key ctrl-c clipboard
+```
+
+A server sends its clipboard when it changes and cannot be asked for it. So
+`clipboard` prints the newest text received on this connection that no earlier
+`clipboard` has printed, and when there is none it waits for the next. Text
+that arrives before the command runs is kept. Text copied before vncdo
+connected may never be sent: TigerVNC does not send it. After
+[`--timeout`](vncdo.md#-t-timeout) seconds with nothing to print it gives up,
+exit 40.
+
+Some servers, TigerVNC among them, also send text when it is only selected.
+To be sure of getting what a later copy produced, put a `pause` between the
+copy and `clipboard`.
+
+Only Latin-1 text can arrive; what becomes of other text is up to the server.
+With [`--json`](vncdo.md#-json) the text goes in the object instead.
+
 ## dclick BUTTON [X Y]
 
 Double-click: press and release BUTTON twice with nothing between, at X,Y if
@@ -140,14 +163,26 @@ Release mouse BUTTON, at X,Y if given, as for `click`. `mup` is an alias.
 Move the pointer to X,Y in one step. This is the position `click`,
 `mousedown`, `mouseup` and `drag` work from. `mousemove` is an alias.
 
+## paste TEXT
+
+Put TEXT on the server's clipboard. It presses no key, so the application
+there still has to be told to paste. Do that in the same invocation, with a
+`pause` to let it finish: TigerVNC drops the text when vncdo disconnects.
+
+```
+> vncdo paste "Grace Hopper" key ctrl-v pause 1
+```
+
+TEXT is one argument, quoted as for [`type`](#type-text). CRLF line endings
+are converted to LF. RFB carries clipboard text as Latin-1, so a character
+outside it exits 2 before connecting, naming the character; `type` can send
+one. A server is free to ignore the message, and nothing reports that it did.
+
 ## pastefile FILENAME
 
-Send the contents of FILENAME to the server's clipboard in one message,
-rather than as keypresses -- much faster than `typefile` for a large body of
-text, and it needs the far side to paste. CRLF line endings are converted to
-LF. The text is encoded Latin-1, as RFB requires, so a character outside it
-fails. `-` reads from stdin. A server is free to ignore the message, and
-nothing reports that it did.
+Put the contents of FILENAME on the server's clipboard, as `paste` does with
+its TEXT. It is one message rather than a keypress per character, so much
+faster than `typefile` for a large body of text. `-` reads from stdin.
 
 ## pointer
 

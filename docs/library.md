@@ -49,6 +49,27 @@ client.keyPress('enter')
 client.expectScreen('login_success.png', fuzz=16)
 ```
 
+`paste` puts text on the server's clipboard, and `readClipboard` returns text
+copied there:
+
+```python
+client.paste('Grace Hopper')
+client.keyPress('ctrl-v')
+
+client.keyPress('ctrl-c')
+client.pause(0.5)
+text = client.readClipboard(timeout=5)
+```
+
+`readClipboard` returns the newest text it has not returned before, or waits
+for the next, as [`vncdo clipboard`](commands.md#clipboard) describes. With
+no text in time it raises `TimeoutError`. Both directions carry only Latin-1:
+`paste` raises `UnicodeEncodeError` for anything else.
+
+To be called with each text as it arrives, override `copy_text(self, text)` in
+a `VNCDoToolClient` subclass. Call `super().copy_text(text)` from it, or
+`readClipboard` never sees the text.
+
 What a capture does about the mouse pointer can only be set here, at
 connect time: `cursor` takes a `CursorMode` or the string
 [`vncdo --cursor`](vncdo.md#-cursor) takes (`none` is
@@ -141,7 +162,7 @@ client.expectScreen('installed.png', timeout=600)
 
 `server_timeout` is `None` by default, which waits forever. After connecting, it covers
 `expectScreen`, `expectRegion`, `captureScreen`, `captureRegion`,
-`stableScreen`, `stableRegion` and `resizeScreen`. Each takes a `timeout=`
+`stableScreen`, `stableRegion`, `resizeScreen` and `readClipboard`. Each takes a `timeout=`
 that replaces it for one call; `timeout=None` means use the factory's.
 It also covers the [wait for the pointer's position](commands.md#click-button-x-y)
 that the first mouse button, scroll or drag makes when no `mouseMove` came

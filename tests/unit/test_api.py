@@ -118,6 +118,11 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
 
         self.assertEqual(region.tobytes(), protocol.screen.crop((10, 20, 40, 60)).tobytes())
 
+    def test_readClipboard_returns_the_text_the_server_copied(self) -> None:
+        client, protocol = self.connected()
+        protocol.copy_text("copied")
+        self.assertEqual(client.readClipboard(timeout=1), "copied")
+
     def test_a_timed_out_call_does_not_answer_the_next_one(self) -> None:
         protocol = _Protocol()
         client = self.proxy(_Factory(protocol))

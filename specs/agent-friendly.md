@@ -409,14 +409,15 @@ whichever front end it uses. The exit status is unchanged; a separate
 
 - `captures[].width/height` are the sizes written, so an agent can map a
   coordinate back without opening the file.
-- `vncdo` writes nothing to stdout but `pointer`'s answer (diagnostics go
-  to stderr), so the object is the whole of stdout and needs no framing.
+- `vncdo` writes nothing to stdout but the answers of `pointer` and
+  `clipboard` (diagnostics go to stderr), and neither under `--json`, so the
+  object is the whole of stdout and needs no framing.
 - It is opt-in, not switched on when stdout is not a terminal: a script
   piping `vncdo` today must not start receiving JSON.
 - An error argparse raises while parsing options (an unknown option, a
   non-number `--delay`) prints no object, since `--json` is not known yet.
-- `type`'s text is replaced by its length in `command`: what an agent
-  types is often a password, and the object lands in its transcript.
+- The text of `type` and `paste` is replaced by its length in `command`:
+  what an agent types is often a password, and the object lands in its transcript.
 
 This is what lets a shell-only agent (no MCP) parse an outcome instead of
 reading prose, and gives it the screen size without a capture.

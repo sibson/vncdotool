@@ -147,6 +147,9 @@ class ThreadedVNCClientProxy:
     def renderRegion(self, x: int, y: int, w: int, h: int) -> Image.Image:
         return self._call("renderRegion", x, y, w, h)
 
+    def readClipboard(self, timeout: float | None = None) -> str:
+        return self._call("readClipboard", timeout)
+
     def __init__(self, factory: VNCDoToolFactory, timeout: float | None = 60 * 60) -> None:
         self.factory = factory
         self.timeout = timeout
