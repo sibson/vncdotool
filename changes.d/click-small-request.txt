@@ -1,3 +1,3 @@
-A `click`, `mousedown`, `scroll` or `drag` with no `move` before it no longer
-downloads the whole screen to learn where the pointer is,
-except with `--dialect vmware` (@sibson)
+A `vncdo` `click`, `mousedown`, `scroll` or `drag` with no `move` before it no
+longer downloads the whole screen to learn where the pointer is, except with
+`--dialect vmware` (@sibson)

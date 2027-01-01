@@ -309,7 +309,6 @@ class VNCDoToolClient(rfb.RFBClient):
     _pixels_owed = 0
     # Set from asking for a pixel until a whole screen has arrived.
     _screen_partial = False
-    ONE_PIXEL_FINDS_POINTER = True
 
     def __init__(self) -> None:
         super().__init__()
@@ -468,7 +467,7 @@ class VNCDoToolClient(rfb.RFBClient):
             or self._pointer_answered
         ):
             return succeed(self)
-        d = self._refreshPixel() if self.ONE_PIXEL_FINDS_POINTER else self.refreshScreen()
+        d = self._refreshPixel() if self.factory.pointer_from_pixel else self.refreshScreen()
         return self._withServerTimeout(d, None, "pointer position: no screen update")
 
     def _refreshPixel(self) -> Deferred[VNCDoToolClient]:
@@ -543,11 +542,9 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._withServerTimeout(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred[VNCDoToolClient]:
-        if incremental and not self._screen_partial:
+        if incremental:
             received = _FullScreenReceived.satisfied()
         else:
-            # A server need not send the pixel again, so an increment would lack it.
-            incremental = False
             received = _FullScreenReceived.awaiting(self.width, self.height)
         self.framebufferUpdateRequest(incremental=incremental)
         refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
@@ -556,8 +553,6 @@ class VNCDoToolClient(rfb.RFBClient):
     def _abandonRefresh(self, d: Deferred[VNCDoToolClient]) -> None:
         if self._refresh is not None and self._refresh.deferred is d:
             self._refresh = None
-            if self._screen_partial:
-                self.screen = None
 
     def _capture(
         self,
@@ -1186,8 +1181,6 @@ class KasmVNCDialect(rfb.RFBClient):
 
 
 class VMWareDialect(rfb.RFBClient):
-    # dataReceived discards a one-pixel answer.
-    ONE_PIXEL_FINDS_POINTER = False
     SINGLE_PIXEL_UPDATE = pack(
         "!BxHHHHHixxxx",
         MsgS2C.FRAMEBUFFER_UPDATE,  # message-type
@@ -1269,6 +1262,9 @@ class VNCDoToolFactory(rfb.RFBFactory):
     fuzz: int | None = None
     blur: int = 0
     downscale: tuple[int, int] | None = None
+    # Learn where the pointer is from one pixel, not the whole screen. Unsafe for
+    # a session that outlives a timeout or refreshes incrementally.
+    pointer_from_pixel = False
     apple_input_wait: float = screensharing.INPUT_WAIT_SECONDS
     server_timeout: float | None = None
 

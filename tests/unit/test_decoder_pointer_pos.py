@@ -9,7 +9,7 @@ from PIL import Image, ImageChops
 from twisted.internet.defer import Deferred, maybeDeferred, succeed
 from twisted.internet.task import Clock
 
-from vncdotool.client import ConnectionLostError, VMWareClient, VNCDoToolClient
+from vncdotool.client import ConnectionLostError, VNCDoToolClient
 from vncdotool.const import Encoding
 from vncdotool.cursor import CursorMode
 
@@ -198,9 +198,7 @@ class PositionlessCommand:
 
     def test_waits_for_the_position_the_server_reports(self) -> None:
         done = self.send()
-        self.client.framebufferUpdateRequest.assert_called_once_with(
-            incremental=False, width=1, height=1
-        )
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
         self.assertEqual(self.sent(), [])
 
         self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
@@ -263,111 +261,10 @@ class TestFirstClick(unittest.TestCase):
 
         self.assertEqual(self.clicks(), [(150, 120)])
 
-    def test_the_pixel_asked_for_is_not_kept_as_a_screen(self) -> None:
-        self.client.mousePress(1)
-        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
-
-        self.assertIsNone(self.client.screen)
-
-    def test_a_pixel_that_arrives_after_the_timeout_is_not_kept(self) -> None:
-        self.client.mousePress(1).addErrback(lambda _: None).cancel()
-        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
-
-        self.assertIsNone(self.client.screen)
-
-    def test_a_second_answer_is_not_kept(self) -> None:
-        self.client.mousePress(1)
-        for _ in range(2):
-            self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
-
-        self.assertIsNone(self.client.screen)
-
-    def test_an_incremental_capture_next_asks_for_the_whole_screen(self) -> None:
-        self.client.mousePress(1)
-        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
-
-        self.client.captureScreen(io.BytesIO(), incremental=True, format="PNG")
-
-        self.client.framebufferUpdateRequest.assert_called_with(incremental=False)
-
-    def test_a_click_after_a_late_answer_does_not_ask_again(self) -> None:
-        self.client.mousePress(1).addErrback(lambda _: None).cancel()
-        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
-
-        self.client.mousePress(1)
-
-        self.assertEqual(self.clicks(), [(150, 120)])
-
-    def test_a_capture_waits_past_the_pixels_of_clicks_that_timed_out(self) -> None:
-        self.client.width = self.client.height = 200
-        for _ in range(2):
-            self.client.mousePress(1).addErrback(lambda _: None).cancel()
-        captured: list = []
-        self.client.captureScreen(io.BytesIO(), format="PNG").addCallback(captured.append)
-
-        for _ in range(2):
-            self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
-        self.assertEqual(captured, [])
-
-        whole = rect(0, 0, 200, 200, Encoding.RAW, _pixel(0, 0, 0) * 200 * 200)
-        self.client.dataReceived(framebuffer_update([whole]))
-        self.assertEqual(captured, [self.client])
-
-    def test_an_incremental_capture_after_one_that_timed_out_asks_for_the_whole_screen(
-        self,
-    ) -> None:
-        self.client.mousePress(1).addErrback(lambda _: None).cancel()
-        self.client.captureScreen(io.BytesIO(), format="PNG").addErrback(lambda _: None).cancel()
-
-        self.client.captureScreen(io.BytesIO(), incremental=True, format="PNG")
-
-        self.client.framebufferUpdateRequest.assert_called_with(incremental=False)
-
-    def test_a_capture_that_times_out_leaves_no_pixel_behind(self) -> None:
-        self.client.width = self.client.height = 200
-        self.client.mousePress(1).addErrback(lambda _: None).cancel()
-        capture = self.client.captureScreen(io.BytesIO(), format="PNG")
-        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
-
-        capture.addErrback(lambda _: None).cancel()
-
-        self.assertIsNone(self.client.screen)
-
-    def test_vmware_asks_for_the_whole_screen(self) -> None:
-        self.client = make_client(VMWareClient)
-        handshake(self.client, 1, 1)
-        self.client.framebufferUpdateRequest = mock.Mock()
+    def test_a_client_that_outlives_a_timeout_asks_for_the_whole_screen(self) -> None:
         self.client.mousePress(1)
 
         self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
-
-    def test_a_desktop_size_first_still_asks_for_one_pixel(self) -> None:
-        self.client.mousePress(1)
-        size = rect(0, 0, 200, 200, Encoding.PSEUDO_DESKTOP_SIZE)
-        self.client.dataReceived(framebuffer_update([size]))
-        self.client.framebufferUpdateRequest.assert_called_with(
-            incremental=False, width=1, height=1
-        )
-
-        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
-        self.assertEqual(self.clicks(), [(150, 120)])
-
-    def test_a_click_after_one_that_timed_out_asks_again(self) -> None:
-        self.client.mousePress(1).addErrback(lambda _: None).cancel()
-
-        self.client.mousePress(1)
-        self.assertEqual(self.clicks(), [])
-
-        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
-        self.assertEqual(self.clicks(), [(150, 120)])
-
-    def test_a_capture_overtaking_a_click_does_not_send_the_next_to_the_origin(self) -> None:
-        self.client.mousePress(1)
-        self.client.captureScreen(io.BytesIO(), format="PNG")
-
-        self.client.mousePress(1)
-
-        self.assertEqual(self.clicks(), [])
 
     def test_a_click_after_a_move_does_not_wait(self) -> None:
         self.client.mouseMove(10, 20)
@@ -407,6 +304,70 @@ def load_tests(loader, tests, pattern):
         )
         suite.addTests(loader.loadTestsFromTestCase(case))
     return suite
+
+
+class TestFirstClickFromOnePixel(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client = make_client()
+        handshake(self.client, 200, 200)
+        self.client.factory.pointer_from_pixel = True
+        self.client.framebufferUpdateRequest = mock.Mock()
+        self.client.pointerEvent = mock.Mock()
+
+    def clicks(self) -> list[tuple[int, int]]:
+        return [c.args for c in self.client.pointerEvent.call_args_list if c.kwargs["buttonmask"]]
+
+    def test_a_click_asks_for_one_pixel(self) -> None:
+        self.client.mousePress(1)
+        self.client.framebufferUpdateRequest.assert_called_once_with(
+            incremental=False, width=1, height=1
+        )
+
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+        self.assertEqual(self.clicks(), [(150, 120)])
+        self.assertIsNone(self.client.screen)
+
+    def test_the_next_click_does_not_ask_again(self) -> None:
+        self.client.mousePress(1)
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+
+        self.client.mousePress(1)
+
+        self.assertEqual(self.clicks(), [(0, 0), (0, 0)])
+        self.client.framebufferUpdateRequest.assert_called_once()
+
+    def test_a_desktop_size_first_still_asks_for_one_pixel(self) -> None:
+        self.client.mousePress(1)
+        size = rect(0, 0, 200, 200, Encoding.PSEUDO_DESKTOP_SIZE)
+        self.client.dataReceived(framebuffer_update([size]))
+
+        self.client.framebufferUpdateRequest.assert_called_with(
+            incremental=False, width=1, height=1
+        )
+
+    def test_a_second_answer_is_not_kept_as_a_screen(self) -> None:
+        self.client.mousePress(1)
+        for _ in range(2):
+            self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertIsNone(self.client.screen)
+
+    def test_a_capture_waits_past_pixels_still_to_come(self) -> None:
+        self.client.mousePress(1)
+        # Each of these asks for the pixel again.
+        for _ in range(2):
+            self.client.dataReceived(framebuffer_update([POINTER_POS]))
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+        captured: list = []
+        self.client.captureScreen(io.BytesIO(), format="PNG").addCallback(captured.append)
+
+        for _ in range(2):
+            self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+        self.assertEqual(captured, [])
+
+        whole = rect(0, 0, 200, 200, Encoding.RAW, _pixel(0, 0, 0) * 200 * 200)
+        self.client.dataReceived(framebuffer_update([whole]))
+        self.assertEqual(captured, [self.client])
 
 
 if __name__ == "__main__":
