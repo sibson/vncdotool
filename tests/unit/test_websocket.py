@@ -212,6 +212,15 @@ class TestTunnel(unittest.TestCase):
 
         assert fired == [tunnel._proto]
 
+    @mock.patch.object(websocket, "HostnameEndpoint")
+    def test_closing_allows_the_server_timeout_to_send_what_is_left(self, endpoint) -> None:
+        factory = client.VNCDoToolFactory()
+        for timeout, allowed in ((7, 7), (None, 0)):
+            factory.server_timeout = timeout
+            client.factory_connect(factory, "ws://h:5942/vnc/s", 0, websocket.WEBSOCKET)
+            (built,), _ = endpoint.return_value.connect.call_args
+            assert built.closeHandshakeTimeout == allowed
+
 
 class TestFactoryConnectDispatch(unittest.TestCase):
     @mock.patch.object(websocket, "connect")
@@ -221,4 +230,4 @@ class TestFactoryConnectDispatch(unittest.TestCase):
 
         client.factory_connect(factory, url, 5942, websocket.WEBSOCKET)
 
-        assert connect.call_args.args[1:] == (factory, url)
+        assert connect.call_args.args[1:3] == (factory, url)

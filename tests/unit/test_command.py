@@ -17,6 +17,7 @@ from twisted.internet.address import IPv4Address
 from twisted.internet.error import (
     CannotListenError,
     ConnectionDone,
+    ConnectionLost,
     ConnectionRefusedError,
     DNSLookupError,
 )
@@ -891,9 +892,34 @@ class TestBuildTool(unittest.TestCase):
         client.transport.loseConnection.assert_called_once_with()
         assert factory.exit_status is None
 
+        client.transport.dataBuffer = b""
         factory.clientConnectionLost(client, Failure(ConnectionDone()))
         assert factory.exit_status == command.ExitStatus.SUCCESS
         reactor.callLater.assert_called_once_with(0, reactor.stop)
+
+    def test_a_connection_closed_while_sending_exits_connection_lost(
+        self, reactor, connect
+    ) -> None:
+        factory = command.build_tool(self.options, [])
+        client = mock.Mock()
+        factory.deferred.callback(client)
+
+        client.transport.dataBuffer = b"unsent"
+        factory.clientConnectionLost(client, Failure(ConnectionDone()))
+
+        assert factory.exit_status == command.ExitStatus.CONNECTION_LOST
+
+    def test_a_close_that_looks_lost_after_sending_everything_is_success(
+        self, reactor, connect
+    ) -> None:
+        factory = command.build_tool(self.options, [])
+        client = mock.Mock()
+        client.transport.dataBuffer = b""
+        factory.deferred.callback(client)
+
+        factory.clientConnectionLost(client, Failure(ConnectionLost()))
+
+        assert factory.exit_status == command.ExitStatus.SUCCESS
 
     def test_a_server_that_never_takes_the_input_exits_timeout(self, reactor, connect) -> None:
         self.options.timeout = 5
@@ -2027,6 +2053,7 @@ class TestVncdoJsonOption(CLIParsingTestCase):
 def closing_transport(client: command.VNCDoToolClient) -> mock.Mock:
     """A transport that reports itself closed as soon as it is asked to close."""
     transport = mock.Mock()
+    transport.dataBuffer = b""
     transport.loseConnection.side_effect = client.connectionLost
     return transport
 

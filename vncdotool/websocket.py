@@ -11,9 +11,10 @@ import enum
 import re
 import socket
 from functools import lru_cache
-from typing import Any, Union
+from typing import Any, Union, cast
 from urllib.parse import unquote_to_bytes, urlsplit, urlunsplit
 
+from twisted.internet.abstract import FileDescriptor
 from twisted.internet.defer import Deferred
 from twisted.internet.endpoints import HostnameEndpoint, wrapClientTLS
 from twisted.internet.error import ConnectionDone, ConnectionLost
@@ -144,6 +145,10 @@ def _wrapping_factory_class() -> type:
         transport: ITCPTransport
         log = handshake_log
 
+        @property
+        def dataBuffer(self) -> bytes:
+            return cast(FileDescriptor, self.transport).dataBuffer
+
         def loseConnection(self) -> None:
             # autobahn's sendClose raises before the WebSocket upgrade completes.
             if self.state == self.STATE_CONNECTING:
@@ -193,9 +198,21 @@ def _wrapping_factory_class() -> type:
     return ClosingFactory
 
 
-def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Deferred[IProtocol]:
+def connect(
+    reactor: IReactorCore,
+    factory: ClientFactory[Any],
+    url: str,
+    close_timeout: float | None = None,
+) -> Deferred[IProtocol]:
     """Connect `factory` to `url`, tunnelling its byte stream over a WebSocket."""
-    wrapping_factory = _wrapping_factory_class()
+    # A VNC stream is already compressed by its encoding, and permessage-deflate
+    # is one more thing for a server to disagree about.
+    tunnel_factory = _wrapping_factory_class()(
+        factory, url, reactor=reactor, enableCompression=False
+    )
+    # autobahn drops the connection, and what it has yet to send, 1 s after a
+    # close unless told otherwise; 0 waits for ever.
+    tunnel_factory.setProtocolOptions(closeHandshakeTimeout=close_timeout)
 
     parts = urlsplit(url)
     host = parts.hostname
@@ -209,9 +226,5 @@ def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Def
         # OpenSSL is pointed at a private CA.
         endpoint = wrapClientTLS(optionsForClientTLS(host), endpoint)
 
-    # A VNC stream is already compressed by its encoding, and permessage-deflate
-    # is one more thing for a server to disagree about.
-    tunnelled: Deferred[Any] = endpoint.connect(
-        wrapping_factory(factory, url, reactor=reactor, enableCompression=False)
-    )
+    tunnelled: Deferred[Any] = endpoint.connect(tunnel_factory)
     return tunnelled.addCallback(lambda tunnel: tunnel._proto)

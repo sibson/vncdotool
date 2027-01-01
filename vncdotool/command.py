@@ -26,6 +26,7 @@ from types import TracebackType
 from PIL import Image
 from twisted.internet import protocol, reactor
 from twisted.internet.address import IPv4Address, IPv6Address
+from twisted.internet.abstract import FileDescriptor
 from twisted.internet.defer import Deferred
 from twisted.internet.error import CannotListenError, ConnectError, ConnectionClosed, DNSLookupError
 from twisted.internet.interfaces import IConnector, IListeningPort
@@ -159,7 +160,7 @@ class VNCDoCLIFactory(VNCDoToolFactory):
     def clientConnectionLost(
         self, connector: IConnector | VNCDoToolClient, reason: Failure
     ) -> None:
-        # a finished run waits on disconnected and reports success from it; an
+        # a finished run waits on disconnected and reports its outcome from it; an
         # outcome still missing after that means the commands never finished
         self.disconnected.callback(None)
         self.error(reason, ExitStatus.CONNECTION_LOST)
@@ -201,9 +202,17 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         d = _with_timeout(
             self.disconnected,
             self.server_timeout,
-            "disconnect: the server did not take all the input",
+            "disconnect: the server did not take all the input and close",
         )
-        d.addCallback(lambda _: self.done(ExitStatus.SUCCESS))
+
+        def closed(_: None) -> None:
+            # Twisted keeps here what it had yet to send. The reason for the close
+            # cannot tell: a TLS server that skips the closing alert looks lost.
+            if cast(FileDescriptor, client.transport).dataBuffer:
+                raise ConnectionLostError("connection lost with input still to send")
+            self.done(ExitStatus.SUCCESS)
+
+        d.addCallback(closed)
         # plain TCP closes once its buffer is flushed; TLS and WebSocket also
         # wait for the server's half of the close
         client.transport.loseConnection()

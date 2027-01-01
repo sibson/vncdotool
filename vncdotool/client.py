@@ -1294,7 +1294,7 @@ def factory_connect(
 ) -> None:
     if family is websocket.WEBSOCKET:
         # host carries the whole URL: the path and query select the session.
-        conn = websocket.connect(reactor, factory, host)
+        conn = websocket.connect(reactor, factory, host, factory.server_timeout or 0)
     elif family in {socket.AF_UNSPEC, socket.AF_INET, socket.AF_INET6}:
         # A connected transport keeps only the resolved address, so the name
         # an X509 certificate must be issued for is recorded before dialling.
