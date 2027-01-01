@@ -5,7 +5,7 @@ import unittest
 
 from PIL import Image, ImageDraw
 
-from vncdotool import imagematch, pixelformat
+from vncdotool import imagematch
 
 
 def solid(colour: tuple[int, int, int], size: tuple[int, int] = (32, 24)) -> Image.Image:
@@ -16,16 +16,6 @@ def patched(base: Image.Image, colour: tuple[int, int, int], size: int = 2) -> I
     image = base.copy()
     ImageDraw.Draw(image).rectangle([8, 8, 8 + size - 1, 8 + size - 1], fill=colour)
     return image
-
-
-def quantized(image: Image.Image, tolerance: tuple[int, int, int]) -> Image.Image:
-    """`image` with each channel rounded down onto the grid a format with this
-    tolerance can express."""
-    bands = [
-        band.point(lambda value, step=step: value & ~step)
-        for band, step in zip(image.split(), tolerance)
-    ]
-    return Image.merge("RGB", bands)
 
 
 class TestChangedBox(unittest.TestCase):
@@ -146,48 +136,6 @@ class TestBoundForChannels(unittest.TestCase):
                     other = solid((128 + red, 128 + green, 128 + blue))
                     with self.subTest(offset=(red, green, blue)):
                         self.assertLessEqual(imagematch.worst_delta(base, other), bound)
-
-
-class FormatFuzz:
-    name: str
-
-    @property
-    def pixel_format(self) -> pixelformat.PixelFormat:
-        return pixelformat.PIXEL_FORMATS[self.name]
-
-    def test_a_screen_the_format_quantized_matches_within_its_fuzz(self) -> None:
-        tolerance = pixelformat.channel_tolerance(self.pixel_format)
-        target = Image.new("RGB", (32, 24))
-        target.putdata(
-            [(x * 8 % 256, y * 10 % 256, (x + y) * 6 % 256) for y in range(24) for x in range(32)]
-        )
-        fuzz = imagematch.fuzz_for_format(self.pixel_format)
-        self.assertTrue(
-            imagematch.matches(quantized(target, tolerance), target, fuzz),
-            f"{self.name} cannot express its own screen within {fuzz}",
-        )
-
-    def test_a_swapped_channel_does_not_match_within_its_fuzz(self) -> None:
-        target = solid((200, 100, 50))
-        swapped = solid((50, 100, 200))
-        fuzz = imagematch.fuzz_for_format(self.pixel_format)
-        self.assertFalse(
-            imagematch.matches(swapped, target, fuzz),
-            f"{self.name} accepted a swapped channel within {fuzz}",
-        )
-
-
-def load_tests(
-    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object
-) -> unittest.TestSuite:
-    suite = unittest.TestSuite()
-    for case in (TestChangedBox, TestWorstDelta, TestMatches, TestBoundForChannels):
-        suite.addTests(loader.loadTestsFromTestCase(case))
-    for name in sorted(pixelformat.PIXEL_FORMATS):
-        built = type(f"TestFuzzFor_{name}", (FormatFuzz, unittest.TestCase), {"name": name})
-        suite.addTest(built("test_a_screen_the_format_quantized_matches_within_its_fuzz"))
-        suite.addTest(built("test_a_swapped_channel_does_not_match_within_its_fuzz"))
-    return suite
 
 
 if __name__ == "__main__":

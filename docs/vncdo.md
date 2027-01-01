@@ -222,9 +222,8 @@ the request, on the RFB scale of 0 (low) to 9 (high):
 
 A level outside 0 to 9 exits 2, and so does `--jpeg-quality` with an
 `--encodings` list that leaves out `tight`, the only encoding that carries
-JPEG. It also turns on [`--blur`](#-blur) at radius 2: a JPEG frame
-differs from its target by more than a fuzz bound can tell from a wrong
-screen.
+JPEG. It also turns on [`--blur`](#-blur) at radius 2, and `expect` needs a
+[`--fuzz`](#-fuzz) as well.
 
 ### `--pixel-format`
 
@@ -239,8 +238,8 @@ the format it announces:
 
 Without it vncdo accepts the server's format, and asks for `rgbx8888` only
 when it cannot decode the one announced. `rgb565` halves the bytes on the
-wire at the cost of color depth, and raises the default
-[fuzz](#-fuzz) of `expect` to what 5- and 6-bit channels cannot express.
+wire at the cost of color depth. Capture the images for `expect` in the same
+format, or allow for the difference with [`--fuzz`](#-fuzz).
 
 ### `--disable-desktop-resizing`
 
@@ -291,23 +290,35 @@ different ones exit 2, even when they agree.
 `rexpect`, `stable` and `rstable` to call it a match, from 0 (exact) to 255.
 [`expect`](commands.md#expect-filename-fuzz) says what the bound measures. A
 FUZZ written after a command wins over `--fuzz` for that command. Without
-either, `stable` and `rstable` use 0, and `expect` and `rexpect` use whatever
-the negotiated pixel format cannot express: 0 for 8 bits a channel, more for
-[`rgb565`](#-pixel-format). A bound outside 0 to 255 exits 2.
+either the match is exact. A bound outside 0 to 255 exits 2.
+
+An image captured by vncdo with the same options matches exactly when its
+screen returns. Set a bound for the two cases where it cannot:
+
+- the image comes from another tool or another
+  [`--pixel-format`](#-pixel-format). 8 covers a 32-bit image against an
+  `rgb565` screen;
+- the screen arrives as JPEG, which [`--jpeg-quality`](#-jpeg-quality) asks
+  for. The same picture is compressed differently each time it is sent. Start
+  at 64, with the blur that option turns on.
 
 ```
-> vncdo --fuzz 16 expect somescreen.png
+> vncdo --pixel-format rgb565 --fuzz 8 expect somescreen.png
 ```
+
+For a small area that is completely different, such as a clock, no bound
+helps: [erase it from the image](commands.md#expect-filename-fuzz).
 
 ### `--blur`
 
 `--blur RADIUS` blurs both images by RADIUS before `expect`, `rexpect`,
-`stable` or `rstable` compares them, which is what carries a match through
-a lossy encoding. The default is 2 with [`--jpeg-quality`](#-jpeg-quality)
-and 0 without; `0` turns it off, and a negative radius exits 2.
+`stable` or `rstable` compares them. It is a setting for JPEG, where a frame
+can differ from its target by more than `--fuzz` alone can tell from a wrong
+screen. The default is 2 with [`--jpeg-quality`](#-jpeg-quality) and 0
+without; `0` turns it off, and a negative radius exits 2.
 
 ```
-> vncdo --blur 3 expect somescreen.png
+> vncdo --encodings tight --jpeg-quality 5 --fuzz 64 --blur 3 expect somescreen.png
 ```
 
 ### `--downscale`
@@ -426,7 +437,8 @@ With `-C`, an `expect` or `rexpect` that times out saves the last screen it
 compared: `expect dialog.png` leaves `dialog-actual.png` in DIR, whatever
 directory the reference is in, over any file of that name. It has the
 reference's size and scale factor, and for `rexpect` its region, so the two
-images compare pixel for pixel. Nothing is saved if the server sent no
+images compare pixel for pixel. Areas transparent in the reference show what
+was on the screen. Nothing is saved if the server sent no
 screen, or without `-C`; `-C .` asks for it in the current directory.
 [`--json`](#-json) lists the file in `captures`.
 

@@ -1098,8 +1098,7 @@ def vncdo(argv: list[str] | None = None) -> None:
         type=int,
         metavar="N",
         help="how far any one pixel may sit from the target image for expect "
-        "or stable to call it a match, 0 (exact) to 255 [what the pixel "
-        "format cannot express]",
+        "or stable to call it a match, 0 (exact) to 255 [0]",
     )
     parser.add_argument(
         "--blur",

@@ -6,6 +6,25 @@ your side. [Release History](history.md) gives each of these changes one
 line, marked `[BREAKING]` or `[WARNING]`. Upgrading across several releases,
 read every section from the one after yours up to the one you are installing.
 
+## Unreleased
+
+### expect matches exactly in 16-bit color
+
+With `--pixel-format rgb565`, or a server that sends 16-bit color unasked,
+`expect`, `rexpect`, `expectScreen` and `expectRegion` used to allow for the
+rounding when given no fuzz. They now match exactly, as they always have in
+32-bit color. An image captured from that server with the same options still
+matches. For any other, capture it again, or pass the fuzz they used: 8 for
+`rgb565` and 11 for a server with 5 bits of each color, as `--fuzz 8`, or
+`fuzz=8` from Python.
+
+### expect ignores transparent pixels
+
+Fully transparent pixels in the image for `expect` or `rexpect` used to be
+compared by the color stored under them, and now match anything. An image
+that is transparent all over, as some screenshot tools write, exits 30: save
+it again without an alpha channel.
+
 ## 2.1.0
 
 ### Pixels the server never sent are green, not black

@@ -1,0 +1,4 @@
+[BREAKING] `expect`, `rexpect`, `expectScreen` and `expectRegion` match exactly
+by default in 16-bit color too, and ignore pixels that are fully transparent in
+the reference image, so a clock can be erased from it; see Upgrading
+(@sibson, #722)

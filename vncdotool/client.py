@@ -273,7 +273,7 @@ class VNCDoToolClient(rfb.RFBClient):
     requested_encodings: list[Encoding] | None = None
     requested_pixel_format: PixelFormat | None = None
     requested_jpeg_quality: int | None = None
-    fuzz: int | None = None
+    fuzz: int = 0
     blur: int = 0
     x = 0
     y = 0
@@ -669,8 +669,7 @@ class VNCDoToolClient(rfb.RFBClient):
         :param filename: an image file to read and compare against.
         :param fuzz: how far any one pixel may sit from the target, a whole
             number from 0 (exact) to 255, as a perceived colour difference
-            where 255 is the furthest apart two pixels can be. Defaults to
-            what the negotiated pixel format cannot express.
+            where 255 is the furthest apart two pixels can be. The default is 0.
         :param blur: blur both screens by this radius before comparing, which
             is what carries a match through a lossy encoding.
         :param timeout: fail with :class:`TimeoutError` and stop waiting if the
@@ -696,8 +695,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
         :param fuzz: how far any one pixel may sit from the target, a whole
             number from 0 (exact) to 255, as a perceived colour difference
-            where 255 is the furthest apart two pixels can be. Defaults to
-            what the negotiated pixel format cannot express.
+            where 255 is the furthest apart two pixels can be. The default is 0.
         :param blur: blur both screens by this radius before comparing, which
             is what carries a match through a lossy encoding.
         :param timeout: fail with :class:`TimeoutError` and stop waiting if the
@@ -730,7 +728,7 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("stableScreen %f", seconds)
         d = _StableWatch(
-            self, seconds, self._stableFuzz(fuzz), self._blur(blur), self.renderScreen
+            self, seconds, self._fuzz(fuzz), self._blur(blur), self.renderScreen
         ).start()
         return self._withServerTimeout(
             d, timeout, f"stable {seconds:g}: never settled", window=seconds
@@ -754,7 +752,7 @@ class VNCDoToolClient(rfb.RFBClient):
         d = _StableWatch(
             self,
             seconds,
-            self._stableFuzz(fuzz),
+            self._fuzz(fuzz),
             self._blur(blur),
             partial(self.renderRegion, left, top, right - left, bottom - top),
         ).start()
@@ -768,7 +766,10 @@ class VNCDoToolClient(rfb.RFBClient):
         with Image.open(filename) as image:
             scale_factor = self._referenceScaleFactor(image)
             region = (x, y, *image.size)
-            self.expected_image = image.convert("RGB")
+            self.expected_image = image.convert("RGBA")
+
+        if self.expected_image.getbbox() is None:
+            raise ValueError("the reference is fully transparent, so any screen would match it")
 
         self._requireOnScreen(self._nativeBox(region, scale_factor))
         matched: Deferred[VNCDoToolClient] = Deferred(self._cancelRefresh)
@@ -783,20 +784,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self._refresh.deferred.cancel()
 
     def _fuzz(self, fuzz: int | None) -> int:
-        """A server sending 5-bit red cannot reproduce most 8-bit values, so an
-        exact comparison never comes true however long it is polled for.
-        """
-        if fuzz is not None:
-            return fuzz
-        if self.fuzz is not None:
-            return self.fuzz
-        try:
-            return imagematch.fuzz_for_format(self.pixel_format)
-        except pixelformat.UnsupportedPixelFormat:
-            return 0
-
-    def _stableFuzz(self, fuzz: int | None) -> int:
-        return (self.fuzz if fuzz is None else fuzz) or 0
+        return self.fuzz if fuzz is None else fuzz
 
     def _blur(self, blur: int | None) -> int:
         return self.blur if blur is None else blur
@@ -1224,7 +1212,7 @@ class VNCDoToolFactory(rfb.RFBFactory):
     pixel_format: PixelFormat | None = None
     encodings: list[Encoding] | None = None
     jpeg_quality: int | None = None
-    fuzz: int | None = None
+    fuzz: int = 0
     blur: int = 0
     downscale: tuple[int, int] | None = None
     apple_input_wait: float = screensharing.INPUT_WAIT_SECONDS

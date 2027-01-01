@@ -46,7 +46,7 @@ will block until completion. For example:
 ```python
 client.captureScreen('screenshot.png')
 client.keyPress('enter')
-client.expectScreen('login_success.png', fuzz=16)
+client.expectScreen('login_success.png')
 ```
 
 What a capture does about the mouse pointer can only be set here, at

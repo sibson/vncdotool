@@ -20,6 +20,7 @@ from tests.functional.utils import (
     HOST,
     SCENE_SERVERS,
     VNCDO,
+    scene_fuzz,
     start_vnclog,
     vnclog_can_reach,
 )
@@ -91,13 +92,9 @@ def main() -> int:
         # itself, so the driver runs from the directory holding both.
         subprocess.run(
             [VNCDO, "--timeout", str(SCENE_DEADLINE), "--encodings", args.encoding]
-            + (["--pixel-format", args.pixel_format] if args.pixel_format else [])
-            + (
-                [
-                    "--jpeg-quality", str(args.jpeg_quality),
-                    "--fuzz", str(JPEG_FUZZ),
-                ] if lossy else []
-            )
+            + ["--pixel-format", args.pixel_format]
+            + ["--fuzz", str(JPEG_FUZZ) if lossy else scene_fuzz(args.pixel_format)]
+            + (["--jpeg-quality", str(args.jpeg_quality)] if lossy else [])
             + list(server.extra_args)
             + ["-s", f"{HOST}::{PROXY_PORT}", SCENE_VDO.name],
             check=True, timeout=CAPTURE_DEADLINE, cwd=SCENE_VDO.parent,

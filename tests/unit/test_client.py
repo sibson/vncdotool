@@ -11,7 +11,7 @@ import unittest
 import warnings
 from fractions import Fraction
 
-from PIL import Image, PngImagePlugin
+from PIL import Image, ImageOps, PngImagePlugin
 from twisted.internet.address import IPv4Address, UNIXAddress
 from twisted.internet.defer import Deferred, maybeDeferred, succeed
 from twisted.internet.endpoints import HostnameEndpoint
@@ -573,37 +573,23 @@ class TestVNCDoToolClient(TestCase):
         client._refresh = mock.Mock()
         assert client._expectCompare(client, (0, 0, 3, 1), 20, 2) == client
 
-    def _expectAgainst(self, pixel_format, target, screen):
-        client = self._comparing(target, screen)
-        client.pixel_format = pixel_format
-        return client._expectCompare(client, (0, 0) + target.size, client._fuzz(None), 0)
-
     @staticmethod
     def _swatch(*pixels):
         image = Image.new("RGB", (len(pixels), 1))
         image.putdata(pixels)
         return image
 
-    def test_expectCompareAllowsWhatTheFormatCannotExpress(self):
-        """`expect FILE` at rgb565 would otherwise poll until it timed out: no
-        5-bit red can carry 0x2A, so an exact match never comes.
-        """
+    def test_expectCompareIsExactIn16BitColour(self):
+        target = self._swatch((0x29, 0x2C, 0x29))
+        client = self._comparing(target, self._swatch((0x31, 0x2C, 0x29)))
+        client.pixel_format = PIXEL_FORMATS["rgb565"]
+        result = client._expectCompare(client, (0, 0, 1, 1), client._fuzz(None), 0)
+        assert result == client._refresh.deferred
+
+    def test_expectCompareFuzzLetsA32BitReferenceMatchA16BitScreen(self):
         target = self._swatch((0x2A, 0x2A, 0x2A), (0xC1, 0xC1, 0xC1))
-        screen = self._swatch((0x29, 0x29, 0x29), (0xC6, 0xC3, 0xC6))
-        result = self._expectAgainst(PIXEL_FORMATS["rgb565"], target, screen)
-        assert result == self.client
-
-    def test_expectCompareStillRejectsASwappedChannel(self):
-        target = self._swatch((0xB4, 0x28, 0x28))
-        screen = self._swatch((0x28, 0x28, 0xB4))
-        result = self._expectAgainst(PIXEL_FORMATS["rgb565"], target, screen)
-        assert result == self.client._refresh.deferred
-
-    def test_expectCompareTolerates_nothing_at_8_bits_per_channel(self):
-        target = self._swatch((0x2A, 0x2A, 0x2A))
-        screen = self._swatch((0x2B, 0x2A, 0x2A))
-        result = self._expectAgainst(PIXEL_FORMATS["bgrx8888"], target, screen)
-        assert result == self.client._refresh.deferred
+        client = self._comparing(target, self._swatch((0x29, 0x29, 0x29), (0xC6, 0xC3, 0xC6)))
+        assert client._expectCompare(client, (0, 0, 2, 1), 8, 0) == client
 
     def _screenOf(self, size):
         client = self.client
@@ -1100,6 +1086,141 @@ class TestExpectAtTheReferenceScaleFactor(TestCase):
         reference.save(out, format="PNG", pnginfo=info)
         out.seek(0)
         self.assertMatched(client.expectRegion(out, 10, 0, 0), client)  # type: ignore[arg-type]
+
+
+class ExpectingClient(TestCase):
+    def setUp(self) -> None:
+        self.client = TestScale.client(100, 40, None)
+        self.client.screen = Image.new("RGB", (100, 40), "white")
+        self.client.framebufferUpdateRequest = mock.Mock()
+        self.matched: list = []
+
+    def paint(self, colour, box) -> None:
+        self.client.screen.paste(colour, box)
+        self.client.commitUpdate([(0, 0, *self.client.screen.size)])
+
+    def capture(self) -> Image.Image:
+        out = io.BytesIO()
+        self.client._captureSave(None, out, format="PNG")
+        return Image.open(out)
+
+    def expect(self, reference, **kwargs):
+        out = io.BytesIO()
+        self.client.saveImage(reference, out, "PNG")
+        d = self.client.expectScreen(out, **kwargs)
+        d.addCallback(self.matched.append)
+        return d
+
+
+class TestExpectWithATransparentReference(ExpectingClient):
+    CLOCK = (80, 0, 100, 10)
+
+    def erased(self, box, alpha=0) -> Image.Image:
+        reference = self.capture().convert("RGBA")
+        reference.paste((0, 0, 0, alpha), box)
+        return reference
+
+    def test_ignores_what_was_erased(self) -> None:
+        reference = self.erased(self.CLOCK)
+        self.paint("red", self.CLOCK)
+        for kwargs in ({}, {"fuzz": 5}, {"blur": 2}):
+            with self.subTest(kwargs):
+                self.matched.clear()
+                self.expect(reference, **kwargs)
+                assert self.matched == [self.client]
+
+    def test_waits_for_a_change_beside_what_was_erased(self) -> None:
+        reference = self.erased(self.CLOCK)
+        self.paint("red", (79, 0, 80, 1))
+        for kwargs in ({}, {"fuzz": 5}, {"blur": 2}):
+            with self.subTest(kwargs):
+                self.expect(reference, **kwargs)
+                assert self.matched == []
+
+    def test_ignores_a_transparent_palette_entry(self) -> None:
+        reference = Image.new("P", (100, 40), 1)
+        reference.putpalette([0, 0, 0, 255, 255, 255])
+        reference.paste(0, self.CLOCK)
+        reference.info["transparency"] = 0
+        self.paint("red", self.CLOCK)
+        self.expect(reference)
+        assert self.matched == [self.client]
+
+    def test_compares_the_colour_of_a_partly_transparent_pixel(self) -> None:
+        reference = self.erased(self.CLOCK, alpha=1)
+        self.expect(reference)
+        assert self.matched == []
+        self.paint("black", self.CLOCK)
+        assert self.matched == [self.client]
+
+    def test_an_opaque_alpha_channel_changes_nothing(self) -> None:
+        reference = self.capture().convert("RGBA")
+        self.paint("black", (0, 0, 1, 1))
+        self.expect(reference)
+        assert self.matched == []
+        self.paint("white", (0, 0, 1, 1))
+        assert self.matched == [self.client]
+
+    def test_refuses_a_fully_transparent_reference(self) -> None:
+        with self.assertRaisesRegex(ValueError, "fully transparent"):
+            self.expect(self.erased((0, 0, 100, 40)))
+
+    def test_an_erased_edge_inside_a_server_pixel_ignores_the_whole_of_it(self) -> None:
+        self.client.downscale = (75, 30)
+        reference = self.erased((1, 0, 75, 30))
+
+        self.paint("red", (1, 0, 100, 40))
+        self.expect(reference)
+        assert self.matched == [self.client]
+
+        self.matched.clear()
+        self.paint("red", (0, 0, 1, 40))
+        self.expect(reference)
+        assert self.matched == []
+
+    def test_a_timeout_reports_the_erased_area_as_the_screen_showed_it(self) -> None:
+        reference = self.erased(self.CLOCK)
+        self.paint("red", self.CLOCK)
+        self.paint("black", (0, 0, 1, 1))
+        with mock.patch.object(self.client.factory, "expectCancelled") as cancelled:
+            d = self.expect(reference)
+            d.addErrback(lambda _: None)
+            d.cancel()
+        actual = cancelled.call_args.args[-1]
+        self.assertEqual(actual.tobytes(), self.client.screen.tobytes())
+
+
+class TestExpectPastATextCursor(ExpectingClient):
+    CELL = (20, 10, 28, 26)
+
+    def drawLetter(self, x) -> None:
+        self.paint("white", self.CELL)
+        self.paint("black", (x, 12, x + 2, 24))
+
+    def blink(self) -> None:
+        cell = self.client.screen.crop(self.CELL)
+        self.paint(ImageOps.invert(cell), self.CELL)
+
+    def test_a_block_matches_within_one_blink_of_either_phase(self) -> None:
+        self.drawLetter(22)
+        for _phase in range(2):
+            self.matched.clear()
+            reference = self.capture()
+            self.blink()
+            self.expect(reference)
+            assert self.matched == []
+            self.blink()
+            assert self.matched == [self.client]
+            self.blink()
+
+    def test_a_block_does_not_hide_a_wrong_character(self) -> None:
+        self.drawLetter(22)
+        reference = self.capture()
+        self.drawLetter(25)
+        self.expect(reference)
+        for _ in range(6):
+            self.blink()
+        assert self.matched == []
 
 
 class TestVNCDoToolFactory(TestCase):

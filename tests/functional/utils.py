@@ -47,7 +47,7 @@ from unittest import TestCase
 from PIL import Image, ImageChops
 
 from tests import TestCaseMixin
-from vncdotool import api
+from vncdotool import api, imagematch, pixelformat
 
 HOST = "127.0.0.1"
 CONNECT_TIMEOUT = 5.0
@@ -535,12 +535,13 @@ def reset_to_scene_zero(test: TestCase, server: VNCServer) -> None:
 
 
 def awaiting(key: str) -> Tuple[str, ...]:
-    """`vncdo` arguments that block until the scene `key` selects is on screen.
-
-    No fuzz argument: `expect` then derives one from the negotiated pixel
-    format, and an explicit 0 would never come true at a reduced depth.
-    """
+    """`vncdo` arguments that block until the scene `key` selects is on screen."""
     return ("expect", str(SCENES_DIR / f"{key}.png"))
+
+
+def scene_fuzz(pixel_format: str) -> str:
+    tolerance = pixelformat.channel_tolerance(pixelformat.PIXEL_FORMATS[pixel_format])
+    return str(imagematch.bound_for_channels(tolerance))
 
 
 _SEEN_UP: Set[Tuple[str, int]] = set()
