@@ -1835,16 +1835,17 @@ class TestStableScreen(ClockedClient):
 
         assert settled == [self.client]
 
-    def test_waits_for_an_update_that_follows_at_once(self) -> None:
+    def test_settles_though_the_next_update_follows_at_once(self) -> None:
+        # Recording asks for updates of its own, so they can run back to back.
         self.startReceiving()
         settled = self.waitStable(1.0, 0)
 
         self.client.dataReceived(BLACK_UPDATE[:-1])
         self.clock.advance(1.5)
-        self.client.dataReceived(BLACK_UPDATE[-1:] + WHITE_UPDATE[:-1])
-        self.clock.advance(0.5)
+        self.client.dataReceived(BLACK_UPDATE[-1:] + BLACK_UPDATE[:-1])
+        self.clock.advance(0)
 
-        assert settled == []
+        assert settled == [self.client]
 
     def test_an_update_that_never_finishes_fails_at_the_timeout(self) -> None:
         self.startReceiving()

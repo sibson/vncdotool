@@ -170,7 +170,9 @@ deferred of its own across rounds.
 
 An update takes time to arrive, and on a slow link one can take longer than the
 window. A window that passes while an update is part received therefore proves
-nothing, so `_StableWatch._settle` waits on `next_framebuffer_update` first. An
+nothing, so `_StableWatch._settle` waits on `next_framebuffer_update` first. It
+waits for that one update only: a recording asks for updates of its own, and with
+an animation elsewhere on the screen they can arrive back to back for ever. An
 update the server has not begun to send is still invisible, as above.
 
 With no baseline (`self.screen` is `None` on a fresh connection), the first

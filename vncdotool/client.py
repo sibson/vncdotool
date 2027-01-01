@@ -169,14 +169,16 @@ class _StableWatch:
             self.timer = reactor.callLater(self.seconds, self._settle)
 
     def _settle(self) -> None:
-        if self.settled.called or self.timer.active():
-            return
         if self.client.rectangles:
-            # Back a turn later, once _update has compared the finished update.
+            # A turn later, once _update has compared the finished update.
             self.client.next_framebuffer_update.addCallback(
-                lambda _: reactor.callLater(0, self._settle)
+                lambda _: reactor.callLater(0, self._settleUnlessRestarted)
             )
         else:
+            self.settled.callback(self.client)
+
+    def _settleUnlessRestarted(self) -> None:
+        if not self.settled.called and not self.timer.active():
             self.settled.callback(self.client)
 
 
