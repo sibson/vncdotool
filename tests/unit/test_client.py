@@ -1482,6 +1482,13 @@ class TestDesktopPixelLimit(TestCase):
         self.assertRefused("11x11")
         self.assertEqual(self.client.screen.size, (10, 5))
 
+    def test_running_out_of_memory_while_painting_ends_the_connection(self) -> None:
+        handshake(self.client, 1, 1)
+        with mock.patch.object(self.client, "updateRectangle", side_effect=MemoryError):
+            self.update(0, 0, 1, 1, rfb.Encoding.RAW, body=bytes(4))
+        self.client.vncProtocolError.assert_called_once()
+        self.client.transport.loseConnection.assert_called_once()
+
     def test_a_rectangle_before_any_desktop_size_is_held_to_the_limit(self) -> None:
         handshake(self.client, 0, 0)
         self.update(0, 0, 11, 10, rfb.Encoding.RAW)

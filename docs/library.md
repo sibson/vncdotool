@@ -69,8 +69,11 @@ waits for the connection.
 
 A server's screen can hold up to 134,217,728 pixels (2^27), which fits 16K
 (15360x8640). Connecting to a larger one raises `ProtocolError`, and the
-connection closes if a resize or an update takes the screen past that. For a larger desktop, raise `MAX_DESKTOP_PIXELS` on your
-own `VNCDoToolClient` subclass and set it as the factory's `protocol`.
+connection closes if a resize or an update takes the screen past that. For a
+larger desktop, raise `MAX_DESKTOP_PIXELS` on your own `VNCDoToolClient`
+subclass, used through a factory as in the next example. Over 178,956,970
+pixels, raise Pillow's `Image.MAX_IMAGE_PIXELS` too, or it refuses to open or
+crop a capture that large.
 
 To call a command of your own `VNCDoToolClient` subclass, declare it on a proxy
 with `api.blocking`:

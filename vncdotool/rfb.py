@@ -280,13 +280,9 @@ class RFBClient(Protocol):
         log.msg(f"Native {self.pixel_format} bytes={self.pixel_format.bypp}")
         try:
             self.requireDesktop(self.width, self.height)
-        except decoders.DecodeError as exc:
-            self.abortConnection(f"cannot hold the desktop: {exc}")
-            return
-        try:
             self.requirePayload(namelen)
         except decoders.DecodeError as exc:
-            self.abortConnection(f"cannot read the desktop name: {exc}")
+            self.abortConnection(f"cannot accept the desktop: {exc}")
             return
         self.expect(self._handleServerName, namelen)
 
@@ -384,7 +380,7 @@ class RFBClient(Protocol):
                 return
             try:
                 self.updateRectangle(x, y, width, height, pixels, output_format)
-            except decoders.DecodeError as exc:
+            except _DECODE_ERRORS as exc:
                 self.abortConnection(f"cannot paint this rectangle: {exc}")
                 return
         if outcome.changed:
