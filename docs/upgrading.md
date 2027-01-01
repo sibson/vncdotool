@@ -10,12 +10,13 @@ read every section from the one after yours up to the one you are installing.
 
 ### expect matches exactly in 16-bit color
 
-With `--pixel-format rgb565`, `expect`, `rexpect`, `expectScreen` and
-`expectRegion` used to allow a fuzz of 8 when given none. They now match
-exactly, as they always have in 32-bit color. An image captured in 16-bit
-color still matches. For one that was not, capture it again with
-`--pixel-format rgb565`, or pass the fuzz: `--fuzz 8`, or `fuzz=8` from
-Python.
+With `--pixel-format rgb565`, or a server that sends 16-bit color unasked,
+`expect`, `rexpect`, `expectScreen` and `expectRegion` used to allow for the
+rounding when given no fuzz. They now match exactly, as they always have in
+32-bit color. An image captured from that server with the same options still
+matches. For any other, capture it again, or pass the fuzz they used: 8 for
+`rgb565` and 11 for a server with 5 bits of each color, as `--fuzz 8`, or
+`fuzz=8` from Python.
 
 ### expect ignores transparent pixels
 

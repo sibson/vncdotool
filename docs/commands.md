@@ -73,9 +73,10 @@ anything else that varies from a captured PNG, in an editor that saves
 transparency. A partly transparent pixel is compared by its color, as if it
 were opaque. An image with nothing left to compare fails immediately, exit 30.
 
-A blinking text cursor needs no erasing where the image has the same cursor,
-lit or not: the screen matches when the blink gets there. Erase a cursor that
-fades, as on macOS, or that may be somewhere else.
+A text cursor that keeps blinking needs no erasing where the image has the
+same cursor, lit or not: the screen matches when the blink gets there. Erase a
+cursor that fades, as on macOS, that stops blinking when idle, or that may be
+somewhere else.
 
 A screen that never matches gives up after `--timeout` seconds (60 unless
 set; `0` waits forever), exit 40, and [`-C`](vncdo.md#-c-workdir) saves what

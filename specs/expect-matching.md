@@ -91,7 +91,8 @@ that means the character under it is a different one, which is what `expect` mus
 report. For a bar it can also mean the reference caught macOS mid-fade, on a
 shade that may not come round again. The box alone cannot tell that from a thin
 letter such as `l` standing where the bar blinks. Erasing the cursor from the
-reference covers it, and also a cursor that is somewhere else.
+reference covers it, and also a cursor that is somewhere else, or that has
+stopped blinking in the other phase: nothing then tells it from content.
 
 ## What it costs
 
