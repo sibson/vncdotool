@@ -222,6 +222,7 @@ the caller gets the final result:
 ```python
 import pytesseract
 from twisted.internet.threads import deferToThread
+from vncdotool import api
 from vncdotool.client import VNCDoToolClient, VNCDoToolFactory
 
 class Client(VNCDoToolClient):
@@ -247,8 +248,9 @@ print(client.readText())
 - The command runs in the reactor thread, where slow code holds up the
   connection: hand it to `deferToThread`.
 - Call other commands on `self`. Calling them on the proxy from here deadlocks.
-- To change a built-in command, override it in the subclass. Assigning a function
-  to the connected client, `client.protocol`, has no effect.
+- To change a built-in command, override it in the subclass. Calls on the proxy
+  look the command up on the factory's `protocol` class, so they ignore a function
+  assigned to the connected client, `client.protocol`.
 
 ## Calling the Client from Twisted
 
@@ -282,12 +284,13 @@ task.react(main)
 ```
 
 Wait for each command before starting the next. If a second `captureScreen` or
-`expectScreen` starts while one is still waiting, the first never finishes.
+`expectScreen` starts while one is still waiting, the first never finishes, and
+if it has a timeout, that can cancel the second.
 
 ### Chaining callbacks
 
 Instead of awaiting each command, you can queue them on `factory.deferred`
-before it has connected:
+before it has connected. With the reactor already running:
 
 ```python
 import socket
