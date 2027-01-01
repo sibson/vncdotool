@@ -42,6 +42,7 @@ __all__ = ["shutdown", "connect", "blocking", "ProxyTimeoutError"]
 log = logging.getLogger(__name__)
 
 _THREAD: threading.Thread | None = None
+_SHUT_DOWN = False
 
 
 class ProxyTimeoutError(TimeoutError):
@@ -54,8 +55,11 @@ def shutdown() -> None:
         return
 
     IReactorThreads(reactor).callFromThread(reactor.stop)
+    global _THREAD, _SHUT_DOWN
+    _SHUT_DOWN = True
     if _THREAD is not None:
         _THREAD.join()
+        _THREAD = None
 
 
 def blocking(
@@ -256,11 +260,10 @@ def connect(
     <https://docs.twistedmatrix.com/en/stable/core/howto/choosing-reactor.html>`_
     for a better method of intergrating vncdotool.
     """
-    global _THREAD
-    if _THREAD is not None and not _THREAD.is_alive():
-        raise ReactorNotRestartable("the Twisted reactor has stopped, as api.shutdown() makes it")
+    if _SHUT_DOWN:
+        raise ReactorNotRestartable("api.shutdown() is final: connect before calling it")
 
-    if _THREAD is None and not reactor.running:
+    if not reactor.running:
         # ensure we kill reactor threads before trying to exit due to an Exception
         sys_excepthook = sys.excepthook
 
@@ -274,6 +277,7 @@ def connect(
 
         sys.excepthook = ensure_reactor_stopped
 
+        global _THREAD
         _THREAD = threading.Thread(
             target=reactor.run,
             name="Twisted",
