@@ -1329,6 +1329,9 @@ class TestPasswordFile(CLIParsingTestCase):
         env = {"VNCDOTOOL_PASSWORD": "env"}
         self.assertEqual(self.password(self.SEKRIT, "-s", "vnc://:url@h", env=env), "sekrit")
 
+    def test_it_beats_an_earlier_password_option(self) -> None:
+        self.assertEqual(self.password(self.SEKRIT, "-p", "flag"), "sekrit")
+
     def test_a_missing_file_is_a_usage_error(self) -> None:
         self.assertIn("No such file", self.usage_error())
 
