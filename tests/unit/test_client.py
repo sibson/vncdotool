@@ -20,7 +20,7 @@ from twisted.internet.task import Clock
 from twisted.internet.testing import MemoryReactorClock, StringTransport
 from twisted.python.failure import Failure
 
-from tests.unit.utils import handshake, make_client
+from tests.unit.utils import framebuffer_update, handshake, make_client
 from vncdotool import decoders, keys, pixelformat, rfb, screensharing
 from vncdotool.client import (
     AuthenticationError,
@@ -1598,6 +1598,197 @@ class TestFullScreenRefresh(TestCase):
 
         self.assertEqual(outcome, [self.client])
         warned.assert_not_called()
+
+
+class TestAppleVirtualization(TestCase):
+    WIDTH, HEIGHT = TestFullScreenRefresh.WIDTH, TestFullScreenRefresh.HEIGHT
+    raw = staticmethod(TestFullScreenRefresh.raw)
+    cursor = staticmethod(TestFullScreenRefresh.cursor)
+    desktop_size = staticmethod(TestFullScreenRefresh.desktop_size)
+
+    def setUp(self) -> None:
+        self.clock = Clock()
+        self.enterContext(mock.patch("vncdotool.client.reactor", self.clock))
+        self.connect(b"Virtualization")
+
+    def connect(self, name: bytes) -> None:
+        self.client = make_client()
+        handshake(self.client, self.WIDTH, self.HEIGHT, name)
+
+    def refresh(self, incremental: bool = False) -> list:
+        outcome: list = []
+        self.client.refreshScreen(incremental).addCallbacks(outcome.append, outcome.append)
+        return outcome
+
+    def update(self, *rects: bytes) -> None:
+        self.client.dataReceived(framebuffer_update(list(rects)))
+
+    def paint(self) -> None:
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+
+    def held(self) -> None:
+        self.refresh()
+        self.paint()
+
+    def test_capture_of_an_unchanged_screen_saves_the_held_one(self) -> None:
+        self.held()
+        out = io.BytesIO()
+        self.client.captureScreen(out, format="png")
+
+        self.clock.advance(self.client.UNCHANGED_AFTER)
+
+        with Image.open(out) as image:
+            self.assertEqual(image.getpixel((0, 0)), (255, 128, 0))
+
+    def test_an_answer_ends_the_refresh_at_once(self) -> None:
+        self.held()
+        outcome = self.refresh()
+
+        self.paint()
+
+        self.assertEqual(outcome, [self.client])
+
+    def test_the_first_refresh_waits_for_the_server(self) -> None:
+        outcome = self.refresh()
+
+        self.clock.advance(60)
+
+        self.assertEqual(outcome, [])
+
+    def test_a_half_read_update_is_waited_for(self) -> None:
+        self.held()
+        outcome = self.refresh()
+        update = framebuffer_update([self.raw(0, 0, self.WIDTH, self.HEIGHT)])
+
+        self.client.dataReceived(update[:20])
+        self.clock.advance(60)
+        self.assertEqual(outcome, [])
+
+        self.client.dataReceived(update[20:])
+        self.assertEqual(outcome, [self.client])
+
+    def test_an_answer_without_the_screen_restarts_the_wait(self) -> None:
+        self.held()
+        for rect in (self.cursor(2, 2), self.raw(0, 0, self.WIDTH, 2)):
+            outcome = self.refresh()
+            self.update(rect)
+
+            self.clock.advance(self.client.UNCHANGED_AFTER)
+            self.assertEqual(outcome, [])
+            self.clock.advance(self.client.UNCHANGED_AFTER)
+            self.assertEqual(outcome, [self.client])
+
+    def test_an_answer_split_across_the_end_of_the_wait_is_kept_whole(self) -> None:
+        self.held()
+        outcome = self.refresh()
+        self.clock.advance(self.client.UNCHANGED_AFTER - 0.1)
+        self.update(self.raw(0, 0, self.WIDTH, 2))
+        self.clock.advance(0.2)
+        self.assertEqual(outcome, [])
+
+        self.update(self.raw(0, 2, self.WIDTH, 2))
+
+        self.assertEqual(outcome, [self.client])
+
+    def test_an_update_already_half_read_is_waited_for(self) -> None:
+        self.held()
+        update = framebuffer_update([self.raw(0, 0, self.WIDTH, self.HEIGHT)])
+        self.client.dataReceived(update[:20])
+        outcome = self.refresh()
+
+        self.clock.advance(self.client.UNCHANGED_AFTER)
+        self.assertEqual(outcome, [])
+
+        self.client.dataReceived(update[20:])
+        self.assertEqual(outcome, [self.client])
+
+    def test_a_screen_resized_and_painted_between_captures_is_held(self) -> None:
+        self.held()
+        self.update(
+            self.desktop_size(self.WIDTH, self.HEIGHT + 1),
+            self.raw(0, 0, self.WIDTH, self.HEIGHT + 1),
+        )
+        outcome = self.refresh()
+
+        self.clock.advance(self.client.UNCHANGED_AFTER)
+
+        self.assertEqual(outcome, [self.client])
+
+    def test_a_half_read_wait_can_be_timed_out(self) -> None:
+        self.held()
+        outcome: list = []
+        self.client.captureScreen(io.BytesIO(), format="png", timeout=3).addBoth(outcome.append)
+        self.client.dataReceived(framebuffer_update([b""]))
+
+        self.clock.advance(self.client.UNCHANGED_AFTER)
+        self.clock.advance(3)
+
+        self.assertTrue(outcome[0].check(TimeoutError))
+        self.assertEqual(self.clock.getDelayedCalls(), [])
+
+    def test_a_resized_screen_is_waited_for(self) -> None:
+        self.held()
+        outcome = self.refresh()
+        self.update(self.desktop_size(self.WIDTH, self.HEIGHT + 1))
+
+        self.clock.advance(60)
+
+        self.assertEqual(outcome, [])
+
+    def test_a_later_refresh_is_not_ended_early(self) -> None:
+        self.held()
+        self.refresh()
+        self.clock.advance(self.client.UNCHANGED_AFTER / 2)
+        self.paint()
+        outcome = self.refresh()
+
+        self.clock.advance(self.client.UNCHANGED_AFTER / 2)
+
+        self.assertEqual(outcome, [])
+
+    def test_a_refresh_begun_inside_the_update_that_repaints_a_resize_ends(self) -> None:
+        self.held()
+        height = self.HEIGHT + 1
+        update = framebuffer_update(
+            [
+                self.desktop_size(self.WIDTH, height),
+                self.raw(0, 0, self.WIDTH, 1),
+                self.raw(0, 1, self.WIDTH, height - 1),
+            ]
+        )
+        self.client.dataReceived(update[:-4])
+        outcome = self.refresh()
+        self.client.dataReceived(update[-4:])
+
+        self.clock.advance(self.client.UNCHANGED_AFTER)
+
+        self.assertEqual(outcome, [self.client])
+
+    def test_a_repeated_desktop_size_keeps_the_held_screen(self) -> None:
+        self.held()
+        self.update(self.desktop_size(self.WIDTH, self.HEIGHT))
+        outcome = self.refresh()
+
+        self.clock.advance(self.client.UNCHANGED_AFTER)
+
+        self.assertEqual(outcome, [self.client])
+
+    def test_an_incremental_refresh_waits_for_a_change(self) -> None:
+        self.held()
+        outcome = self.refresh(incremental=True)
+
+        self.clock.advance(60)
+
+        self.assertEqual(outcome, [])
+
+    def test_another_server_is_waited_for(self) -> None:
+        self.connect(b"QEMU")
+        self.held()
+        outcome = self.refresh()
+
+        self.clock.advance(60)
+
+        self.assertEqual(outcome, [])
 
 
 class TestScreenSharingInputWait(TestCase):

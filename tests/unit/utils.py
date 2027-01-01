@@ -56,12 +56,12 @@ def make_client(
     return client
 
 
-def handshake(client: VNCDoToolClient, width: int, height: int) -> None:
+def handshake(client: VNCDoToolClient, width: int, height: int, name: bytes = b"") -> None:
     """Drive an RFB 3.3 / AuthTypes.NONE handshake + ServerInit through dataReceived."""
     client.dataReceived(b"RFB 003.003\n")
     client.dataReceived(pack("!I", AuthTypes.NONE))
-    server_init = pack("!HH16sI", width, height, PIXEL_FORMAT.to_bytes(), 0)
-    client.dataReceived(server_init)
+    server_init = pack("!HH16sI", width, height, PIXEL_FORMAT.to_bytes(), len(name))
+    client.dataReceived(server_init + name)
 
 
 def rect(x: int, y: int, w: int, h: int, encoding: Encoding, body: bytes = b"") -> bytes:

@@ -1,0 +1,3 @@
+Fix a second capture hanging on a still screen of a macOS virtual machine run
+by Tart or another tool that uses Apple's Virtualization framework; it now takes
+about two seconds, so give `--timeout` more than that (@sibson, #708)

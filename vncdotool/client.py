@@ -283,6 +283,7 @@ class VNCDoToolClient(rfb.RFBClient):
     _raw_mode_format: PixelFormat | None = None
     _raw_mode = ""
     _refresh: _PendingRefresh | None = None
+    name = b""
 
     cursor: Image.Image | None = None
     cmask: Image.Image | None = None
@@ -297,6 +298,15 @@ class VNCDoToolClient(rfb.RFBClient):
 
     SPECIAL_KEYS_US = '~!@#$%^&*()_+{}|:"<>?'
     MAX_DESKTOP_SIZE = 0x10000
+
+    # Apple's Virtualization framework, which serves the screen of a Tart or
+    # lume guest, leaves a non-incremental request unanswered until the screen
+    # next changes. It can spend most of a second compressing a busy 4K screen
+    # before sending any of it.
+    APPLE_VIRTUALIZATION_NAME = b"Virtualization"
+    UNCHANGED_AFTER = 2.0
+    _held: _FullScreenReceived | None = None
+    _updated_in_wait = False
 
     # A server can report a pointer position from before the move it has
     # already acted on. How long one is given to catch up before its reports
@@ -529,8 +539,24 @@ class VNCDoToolClient(rfb.RFBClient):
         else:
             received = _FullScreenReceived.awaiting(self.width, self.height)
         self.framebufferUpdateRequest(incremental=incremental)
+        return self._awaitRefresh(received)
+
+    def _awaitRefresh(self, received: _FullScreenReceived) -> Deferred[VNCDoToolClient]:
         refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
-        return refresh.deferred
+        if not received.pending or self._held is None:
+            return refresh.deferred
+
+        self._updated_in_wait = False
+        d = _with_timeout(refresh.deferred, self.UNCHANGED_AFTER, "refresh: no screen update")
+        return d.addErrback(self._unanswered, refresh)
+
+    def _unanswered(self, reason: Failure, refresh: _PendingRefresh) -> Deferred[VNCDoToolClient]:
+        reason.trap(TimeoutError)
+        reading = self._expected_handler != self._handleConnection
+        if reading or self._updated_in_wait or self._held is None or not self._held.complete:
+            return self._awaitRefresh(refresh.received)
+        log.debug("%s: the screen has not changed", reason.getErrorMessage())
+        return succeed(self)
 
     def _abandonRefresh(self, d: Deferred[VNCDoToolClient]) -> None:
         if self._refresh is not None and self._refresh.deferred is d:
@@ -993,6 +1019,8 @@ class VNCDoToolClient(rfb.RFBClient):
     def vncConnectionMade(self) -> None:
         if self._version_server == screensharing.VERSION:
             self._keyboard = MacKeyboard()
+        if self.name == self.APPLE_VIRTUALIZATION_NAME:
+            self._held = _FullScreenReceived.awaiting(self.width, self.height)
         try:
             self.setImageMode()
         except pixelformat.UnsupportedPixelFormat as exc:
@@ -1066,6 +1094,8 @@ class VNCDoToolClient(rfb.RFBClient):
     def _paintRect(self, x: int, y: int, width: int, height: int) -> None:
         if self._refresh is not None:
             self._refresh.received.paintRect(x, y, width, height)
+        if self._held is not None:
+            self._held.paintRect(x, y, width, height)
 
     def copyRectangle(self, srcx: int, srcy: int, x: int, y: int, width: int, height: int) -> None:
         if self.screen is None:
@@ -1076,6 +1106,7 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def beginUpdate(self) -> None:
         self._saw_extended_desktop_size = False
+        self._updated_in_wait = True
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
         refresh = self._refresh
@@ -1123,6 +1154,8 @@ class VNCDoToolClient(rfb.RFBClient):
             raise ValueError((width, height))
         if self.screen is not None:
             self.screen = self._screenResizedTo((width, height))
+        if self._held is not None and (self.width, self.height) != (width, height):
+            self._held = _FullScreenReceived.awaiting(width, height)
         self.width, self.height = width, height
         if self._refresh is not None and self._refresh.received.pending:
             self._refresh.received = _FullScreenReceived.awaiting(width, height)
