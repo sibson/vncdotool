@@ -1,4 +1,3 @@
 Add `vncdo clipboard` and `client.readClipboard()`, which return text copied
 on the server, and `vncdo paste TEXT`, which puts TEXT on its clipboard.
-`pastefile` with text outside Latin-1 now exits 2 before connecting instead of
-30 after, and `--json` has a `clipboard` list (@sibson, #716)
+`--json` has a `clipboard` list (@sibson, #716)

@@ -1,0 +1,2 @@
+[WARNING] `pastefile` with text outside Latin-1 exits 2 before connecting,
+instead of 30 once the script reaches it (@sibson, #716)

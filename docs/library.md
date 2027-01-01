@@ -57,6 +57,7 @@ client.paste('Grace Hopper')
 client.keyPress('ctrl-v')
 
 client.keyPress('ctrl-c')
+client.pause(0.5)
 text = client.readClipboard(timeout=5)
 ```
 
