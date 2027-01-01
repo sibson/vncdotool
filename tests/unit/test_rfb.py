@@ -5,6 +5,7 @@ from unittest import TestCase, mock
 from twisted.internet.error import ConnectionDone
 from twisted.python.failure import Failure
 
+from tests.unit.utils import framebuffer_update, handshake, rect
 from vncdotool import rfb
 from vncdotool.keys import Key
 
@@ -13,50 +14,52 @@ class TestRFB(TestCase):
     def setUp(self) -> None:
         self.client = rfb.RFBClient()
         self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock()
+        self.client.factory = mock.Mock(shared=0)
 
     def test_auth_invalid(self):
-        self.client._packet += b"X"
-        self.client._handler()
+        self.client.dataReceived(b"X")
         self.client.transport.loseConnection.assert_called_once()
 
     def test_invalid_server_response_reports_protocol_error(self):
         self.client.vncProtocolError = mock.Mock()
-        self.client._packet += b"X"
-        self.client._handler()
+        self.client.dataReceived(b"X")
         self.client.vncProtocolError.assert_called_once()
         assert self.client._aborted
 
     def test_unknown_security_types_reports_protocol_error(self):
         self.client.vncProtocolError = mock.Mock()
-        self.client._packet += (
+        self.client.dataReceived(
             b"RFB 003.007\n"  # header
             b"\x01"  # num-auth-types
             b"\x7f"  # an auth type we do not support
         )
-        self.client._handler()
         self.client.vncProtocolError.assert_called_once()
         assert self.client._aborted
 
     def test_unknown_auth_type_reports_protocol_error(self):
         self.client.vncProtocolError = mock.Mock()
-        self.client._packet += (
+        self.client.dataReceived(
             b"RFB 003.003\n"  # header
             b"\x00\x00\x00\x7f"  # an auth type we do not support
         )
-        self.client._handler()
         self.client.vncProtocolError.assert_called_once()
         assert self.client._aborted
 
     def test_unknown_message_reports_protocol_error(self):
         self.client.vncProtocolError = mock.Mock()
-        self.client._handleConnection(b"\x7f")
+        handshake(self.client, 800, 600)
+        self.client.dataReceived(b"\x7f")
         self.client.vncProtocolError.assert_called_once()
         assert self.client._aborted
 
     def test_connection_refused_reports_protocol_error(self):
         self.client.vncProtocolError = mock.Mock()
-        self.client._handleConnMessage(b"Too many security failures")
+        self.client.dataReceived(
+            b"RFB 003.008\n"
+            b"\x00"  # no security types: refused
+            b"\x00\x00\x00\x1a"  # reason-length
+            b"Too many security failures"
+        )
         self.client.vncProtocolError.assert_called_once_with(
             "the server refused the connection: Too many security failures"
         )
@@ -65,43 +68,33 @@ class TestRFB(TestCase):
 
     def test_unknown_encoding_stops_processing_buffered_rectangles(self):
         self.client.vncProtocolError = mock.Mock()
-        self.client._handler = self.client._handleExpected
-        self.client.rectangles = 3
-        self.client.expect(self.client._handleRectangle, 12)
+        handshake(self.client, 800, 600)
         unknown_encoding = 0x7F
-        header = pack("!HHHHi", 0, 0, 1, 1, unknown_encoding)
-        self.client._packet += header * 3
-        self.client._handler()
+        self.client.dataReceived(framebuffer_update([rect(0, 0, 1, 1, unknown_encoding)] * 3))
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
         assert self.client._aborted
         assert not self.client._packet
 
     def test_auth_incmplete(self):
-        self.client._packet += b"RFB 000.000"
-        self.client._handler()
+        self.client.dataReceived(b"RFB 000.000")
         self.client.transport.loseConnection.assert_not_called()
 
     def test_auth_invalid33(self):
-        self.client._packet += (
+        self.client.dataReceived(
             b"RFB 003.003\n"  # header
             b"\x00\x00\x00\x00"  # AuthTypes.INVALID
             b"\x00\x00\x00\x1a"  # length
             b"Too many security failures"
         )
-        self.client._handler()
-        assert self.client._version_server == (3, 3)
-        assert self.client._version == (3, 3)
+        self.client.transport.write.assert_called_once_with(b"RFB 003.003\n")
         self.client.transport.loseConnection.assert_called_once()
 
     def test_auth_none33(self):
-        self.client._packet += (
+        self.client.dataReceived(
             b"RFB 003.003\n"  # header
             b"\x00\x00\x00\x01"  # AuthTypes.NONE
         )
-        self.client.factory.shared = 0
-        self.client._handler()
-        assert self.client._version_server == (3, 3)
         self.client.transport.write.assert_has_calls(
             [
                 mock.call(b"RFB 003.003\n"),
@@ -110,14 +103,11 @@ class TestRFB(TestCase):
         )
 
     def test_auth_none37(self):
-        self.client._packet += (
+        self.client.dataReceived(
             b"RFB 003.007\n"  # header
             b"\x01"  # num-auth-types
             b"\x01"  # AuthTypes.NONE
         )
-        self.client.factory.shared = 0
-        self.client._handler()
-        assert self.client._version_server == (3, 7)
         self.client.transport.write.assert_has_calls(
             [
                 mock.call(b"RFB 003.007\n"),
@@ -126,10 +116,14 @@ class TestRFB(TestCase):
             ]
         )
 
-    def test_server_fence_dispatches_from_handleConnection(self):
-        self.client._handleConnection(b"\xf8")  # SERVER_FENCE
-        assert self.client._expected_handler == self.client._pump
-        assert self.client._expected_len == 8
+    def test_server_fence_is_answered(self):
+        handshake(self.client, 800, 600)
+        self.client.dataReceived(
+            b"\xf8\x00\x00\x00"  # SERVER_FENCE, padding
+            b"\x80\x00\x00\x01"  # REQUEST | BLOCK_BEFORE
+            b"\x01x"  # length, payload
+        )
+        self.client.transport.write.assert_called_with(b"\xf8\x00\x00\x00\x00\x00\x00\x01\x01x")
 
     def test_clientFence(self):
         self.client.clientFence(rfb.FenceFlags.SYNC_NEXT, b"abc")
@@ -194,15 +188,12 @@ class TestRFB(TestCase):
         self.client.updateDesktopSize.assert_called_once_with(800, 600)
 
     def test_auth_none38(self):
-        self.client._packet += (
+        self.client.dataReceived(
             b"RFB 003.008\n"  # header
             b"\x01"  # num-auth-types
             b"\x01"  # AuthTypes.NONE
             b"\x00\x00\x00\x00"  # OK
         )
-        self.client.factory.shared = 0
-        self.client._handler()
-        assert self.client._version_server == (3, 8)
         self.client.transport.write.assert_has_calls(
             [
                 mock.call(b"RFB 003.008\n"),
@@ -213,11 +204,9 @@ class TestRFB(TestCase):
 
     def test_oversized_server_cut_text_length_is_a_diagnosed_disconnect(self):
         self.client.vncProtocolError = mock.Mock()
-        self.client._handler = self.client._handleExpected
-        self.client.expect(self.client._handleConnection, 1)
+        handshake(self.client, 800, 600)
         oversized = self.client.MAX_MESSAGE_PAYLOAD + 1
-        self.client._packet += bytes([rfb.MsgS2C.SERVER_CUT_TEXT]) + pack("!xxxI", oversized)
-        self.client._handler()
+        self.client.dataReceived(bytes([rfb.MsgS2C.SERVER_CUT_TEXT]) + pack("!xxxI", oversized))
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
         assert self.client._aborted
@@ -227,12 +216,11 @@ class TestRFB(TestCase):
     def test_oversized_connection_failed_reason_is_a_diagnosed_disconnect(self):
         self.client.vncProtocolError = mock.Mock()
         oversized = self.client.MAX_MESSAGE_PAYLOAD + 1
-        self.client._packet += (
+        self.client.dataReceived(
             b"RFB 003.008\n"  # header
             b"\x00"  # no security types on offer, so the connection is refused
             + pack("!I", oversized)
         )
-        self.client._handler()
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
         assert self.client._aborted
@@ -242,13 +230,12 @@ class TestRFB(TestCase):
     def test_oversized_desktop_name_is_a_diagnosed_disconnect(self):
         self.client.vncProtocolError = mock.Mock()
         self.client.vncConnectionMade = mock.Mock()
-        self.client.factory.shared = 0
         pixel_format = rfb.PixelFormat(32, 24, False, True, 255, 255, 255, 16, 8, 0)
         oversized = self.client.MAX_MESSAGE_PAYLOAD + 1
-        self.client._packet += b"RFB 003.008\n\x01\x01\x00\x00\x00\x00" + pack(
-            "!HH16sI", 640, 480, pixel_format.to_bytes(), oversized
+        self.client.dataReceived(
+            b"RFB 003.008\n\x01\x01\x00\x00\x00\x00"
+            + pack("!HH16sI", 640, 480, pixel_format.to_bytes(), oversized)
         )
-        self.client._handler()
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
         self.client.vncConnectionMade.assert_not_called()
@@ -257,16 +244,14 @@ class TestRFB(TestCase):
 
     def test_auth_vnc38(self):
         challenge = bytes(range(16))
-        self.client._packet += (
+        self.client.factory.password = "secret"
+        self.client.dataReceived(
             b"RFB 003.008\n"  # header
             b"\x01"  # num-auth-types
             b"\x02"  # AuthTypes.VNC_AUTHENTICATION
         )
-        self.client._packet += challenge
-        self.client._packet += b"\x00\x00\x00\x00"  # OK
-        self.client.factory.password = "secret"
-        self.client.factory.shared = 0
-        self.client._handler()
+        self.client.dataReceived(challenge)
+        self.client.dataReceived(bytes(4))  # SecurityResult: OK
         self.client.transport.write.assert_has_calls(
             [
                 mock.call(b"RFB 003.008\n"),
@@ -278,14 +263,13 @@ class TestRFB(TestCase):
 
     def test_password_sent_after_the_handshake_still_answers_the_challenge(self):
         challenge = bytes(range(16))
-        self.client._packet += (
+        self.client.factory.password = None
+        self.client.dataReceived(
             b"RFB 003.008\n"  # header
             b"\x01"  # num-auth-types
             b"\x02"  # AuthTypes.VNC_AUTHENTICATION
         )
-        self.client._packet += challenge
-        self.client.factory.password = None
-        self.client._handler()
+        self.client.dataReceived(challenge)
         self.client.sendPassword("secret")
         self.client.transport.write.assert_called_with(
             rfb.des_encrypt(rfb._vnc_des("secret"), challenge)
@@ -294,23 +278,21 @@ class TestRFB(TestCase):
     def test_security_type_without_a_handler_reports_protocol_error(self):
         self.client.vncProtocolError = mock.Mock()
         self.client.SUPPORTED_AUTHS = {rfb.AuthTypes.TIGHT}
-        self.client._packet += (
+        self.client.dataReceived(
             b"RFB 003.008\n"  # header
             b"\x01"  # num-auth-types
             b"\x10"  # AuthTypes.TIGHT
         )
-        self.client._handler()
         self.client.vncProtocolError.assert_called_once()
         assert self.client._aborted
 
     def test_no_common_security_type_names_both_sides_of_the_mismatch(self):
         self.client.vncProtocolError = mock.Mock()
-        self.client._packet += (
+        self.client.dataReceived(
             b"RFB 003.008\n"
             b"\x03"  # num-auth-types
             b"\x05\x81\x10"
         )
-        self.client._handler()
 
         (reason,), _ = self.client.vncProtocolError.call_args
         assert "RSA-AES (5), RSA-AES-256 (129), Tight (16)" in reason
@@ -449,8 +431,7 @@ class TestVeNCrypt(TestCase):
         self.client.vncAuthFailed = mock.Mock()
 
     def feed(self, data: bytes) -> None:
-        self.client._packet += data
-        self.client._handler()
+        self.client.dataReceived(data)
 
     def written(self) -> bytes:
         return b"".join(call.args[0] for call in self.client.transport.write.call_args_list)
@@ -611,7 +592,8 @@ class TestVeNCrypt(TestCase):
 
         assert self.written().endswith(b"\x13")
         # the 2-byte VeNCrypt version, not a 16-byte VNC challenge
-        assert self.client._expected_len == 2
+        self.feed(b"\x00\x02")
+        assert self.written().endswith(b"\x00\x02")
 
     def reason(self) -> str:
         self.client.vncProtocolError.assert_called_once()
