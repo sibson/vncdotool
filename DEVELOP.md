@@ -115,8 +115,9 @@ make bench-link ARGS="--rtt 20 --mbit 50"     # another link
 
 To compare a change, run it in a worktree of each commit on the same
 machine and put both tables in the pull request. Read `correct` first: a
-wait that ends too soon looks faster. Bytes are comparable anywhere, times
-only on one machine. Setting up the TCP connection is not slowed.
+wait that ends too soon looks faster. Times are comparable only on
+one machine. Bytes are comparable anywhere, except in the scroll row, where
+they vary with how many frames were asked for. Setting up the TCP connection is not slowed.
 
 ## Blame and reformatting commits
 
