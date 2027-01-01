@@ -1871,6 +1871,12 @@ class TestStableScreen(ClockedClient):
 
         assert not self.client.framebufferUpdateRequest.called
 
+    def test_a_region_running_off_the_screen_is_refused_before_a_frame_arrives(self) -> None:
+        self.client.screen = None
+        self.client.updateDesktopSize(4, 4)
+        with self.assertRaises(RegionError):
+            self.client.stableRegion(1.0, 2, 2, 3, 2)
+
     def test_a_region_ignores_a_change_outside_it(self) -> None:
         self.client.screen = Image.new("RGB", (8, 8), "black")
         settled = self.waitStable(1.0, 0, region=(0, 0, 4, 4))
@@ -2336,19 +2342,29 @@ class JpegQualityLevel:
         assert offered[-1] == -32 + self.level
 
 
-# RFC 6143 section 7.5.4.
-RFC_KEYSYMS = {
+# X.Org's keysymdef.h, which RFC 6143 section 7.5.4 takes its key values from.
+KEYSYMS = {
     "bsp": 0xFF08, "tab": 0xFF09, "return": 0xFF0D, "enter": 0xFF0D, "esc": 0xFF1B,
-    "ins": 0xFF63, "del": 0xFFFF, "home": 0xFF50, "end": 0xFF57, "pgup": 0xFF55,
-    "pgdn": 0xFF56, "left": 0xFF51, "up": 0xFF52, "right": 0xFF53, "down": 0xFF54,
-    "shift": 0xFFE1, "ctrl": 0xFFE3, "alt": 0xFFE9,
-    **{f"f{n}": 0xFFBD + n for n in range(1, 13)},
+    "ins": 0xFF63, "delete": 0xFFFF, "del": 0xFFFF, "home": 0xFF50, "end": 0xFF57,
+    "pgup": 0xFF55, "pgdn": 0xFF56, "left": 0xFF51, "up": 0xFF52, "right": 0xFF53,
+    "down": 0xFF54, "slash": 0x2F, "fslash": 0x2F, "bslash": 0x5C, "minus": 0x2D,
+    "spacebar": 0x20, "space": 0x20, "sb": 0x20,
+    "lshift": 0xFFE1, "shift": 0xFFE1, "rshift": 0xFFE2,
+    "lctrl": 0xFFE3, "ctrl": 0xFFE3, "rctrl": 0xFFE4,
+    "lmeta": 0xFFE7, "meta": 0xFFE7, "rmeta": 0xFFE8,
+    "lalt": 0xFFE9, "alt": 0xFFE9, "ralt": 0xFFEA,
+    "lsuper": 0xFFEB, "super": 0xFFEB, "rsuper": 0xFFEC,
+    "lhyper": 0xFFED, "hyper": 0xFFED, "rhyper": 0xFFEE,
+    "scrlk": 0xFF14, "sysrq": 0xFF15, "numlk": 0xFF7F, "caplk": 0xFFE5, "pause": 0xFF13,
+    "kpenter": 0xFF8D,
+    **{f"kp{n}": 0xFFB0 + n for n in range(10)},
+    **{f"f{n}": 0xFFBD + n for n in range(1, 21)},
 }  # fmt: skip
 
 
 class TestKeymap(TestCase):
-    def test_named_keys_are_the_rfc_keysyms(self) -> None:
-        self.assertEqual({name: int(keys.KEYMAP[name]) for name in RFC_KEYSYMS}, RFC_KEYSYMS)
+    def test_every_named_key_is_its_x11_keysym(self) -> None:
+        self.assertEqual(keys.KEYMAP, KEYSYMS)
 
 
 class TestKeymapImport(TestCase):
