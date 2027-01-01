@@ -151,7 +151,8 @@ class Server:
         self.port = self.listener.getsockname()[1]
         self.lock = threading.Lock()
         self.scrolled = 0
-        self.dirty: Box | None = None
+        # Whether the screen holds anything the client has not been sent.
+        self.dirty = True
         self.wanted: Box | None = None
         self.encodings: tuple[int, ...] = ()
         self.pointer_reported = False
@@ -169,7 +170,12 @@ class Server:
             try:
                 self._handshake()
                 while True:
-                    self.HANDLERS[self.link.receive(1)[0]](self)
+                    message = self.link.receive(1)[0]
+                    if message not in self.HANDLERS:
+                        # Its length is unknown, so nothing after it can be read.
+                        self.input.append(("unknown message", message))
+                        raise ConnectionError
+                    self.HANDLERS[message](self)
             except (EOFError, ConnectionError):
                 self.link.close()
 
@@ -183,6 +189,10 @@ class Server:
         pixel_format = PIXEL_FORMATS["bgrx8888"].to_bytes()
         self.link.send(pack("!HH16sI", *SIZE, pixel_format, 5) + b"bench")
 
+    def _set_pixel_format(self) -> None:
+        # No scenario asks for one, and the page is only ever sent as bgrx8888.
+        self.input.append(("pixel format", self.link.receive(19)[3:]))
+
     def _set_encodings(self) -> None:
         (count,) = unpack("!xH", self.link.receive(3))
         self.encodings = unpack(f"!{count}i", self.link.receive(4 * count))
@@ -191,16 +201,15 @@ class Server:
         incremental, x, y, w, h = unpack("!BHHHH", self.link.receive(9))
         with self.lock:
             self.wanted = (x, y, x + w, y + h)
-            if not incremental:
-                self.dirty = self.wanted
-            self._answer()
+            if self.dirty or not incremental:
+                self._answer()
 
     def _key(self) -> None:
         down, keysym = unpack("!B2xI", self.link.receive(7))
         self.input.append(("key", keysym, down))
         with self.lock:
             if self.settled_for is None:
-                finished = self.scrolled == SCROLL_FRAMES and self.dirty is None
+                finished = self.scrolled == SCROLL_FRAMES and not self.dirty
                 self.settled_for = self.link.quiet_for() if finished else 0.0
 
     def _pointer(self) -> None:
@@ -214,6 +223,7 @@ class Server:
         self.input.append(("paste", self.link.receive(length)))
 
     HANDLERS: dict[int, Callable[[Server], None]] = {
+        MsgC2S.SET_PIXEL_FORMAT: _set_pixel_format,
         MsgC2S.SET_ENCODING: _set_encodings,
         MsgC2S.FRAMEBUFFER_UPDATE_REQUEST: _update_request,
         MsgC2S.KEY_EVENT: _key,
@@ -225,15 +235,16 @@ class Server:
         for _ in range(SCROLL_FRAMES):
             with self.lock:
                 self.scrolled += 1
-                self.dirty = (0, 0, *SIZE)
+                self.dirty = True
                 self._answer()
             time.sleep(SCROLL_FRAME_SECONDS)
 
     def _answer(self) -> None:
-        if self.wanted is None or self.dirty is None:
+        if self.wanted is None:
             return
         rects = [tight(self.scrolled, band) for band in bands(self.wanted)]
-        self.wanted = self.dirty = None
+        self.dirty = self.dirty and self.wanted != (0, 0, *SIZE)
+        self.wanted = None
         if Encoding.PSEUDO_POINTER_POS in self.encodings and not self.pointer_reported:
             self.pointer_reported = True
             rects.insert(0, rect(*POINTER, 0, 0, Encoding.PSEUDO_POINTER_POS))
