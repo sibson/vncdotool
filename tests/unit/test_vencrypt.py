@@ -112,6 +112,24 @@ class TestClientOptions(TestCase):
         ciphers = SSL.Connection(options.getContext(), None).get_cipher_list()
         assert any(name.startswith(("ADH-", "AECDH-")) for name in ciphers)
 
+    def test_an_anonymous_tunnel_refuses_tls_1_1(self):
+        context = SSL.Context(SSL.TLS_SERVER_METHOD)
+        context.set_min_proto_version(SSL.TLS1_1_VERSION)
+        context.set_max_proto_version(SSL.TLS1_1_VERSION)
+        context.set_cipher_list(b"AECDH:@SECLEVEL=0")
+        server = SSL.Connection(context, None)
+        server.set_accept_state()
+        options = vencrypt.client_options(VeNCryptSubtypes.TLS_NONE, VERIFYING)
+        client = SSL.Connection(options.getContext(), None)
+        client.set_connect_state()
+
+        for sender, receiver in ((client, server), (server, client)):
+            with self.assertRaises(SSL.WantReadError):
+                sender.do_handshake()
+            receiver.bio_write(sender.bio_read(4096))
+        with self.assertRaisesRegex(SSL.Error, "unsupported protocol"):
+            client.do_handshake()
+
     def test_a_ca_bundle_contributes_every_certificate_it_holds(self):
         with tempfile.TemporaryDirectory() as tmp:
             bundle = Path(tmp) / "ca.pem"

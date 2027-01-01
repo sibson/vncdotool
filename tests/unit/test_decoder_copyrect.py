@@ -47,6 +47,15 @@ class TestCopyRect(unittest.TestCase):
         )
         client.vncProtocolError.assert_called_once()
 
+    def test_a_source_touching_the_bottom_and_right_edges_is_copied(self) -> None:
+        client = self.client
+        handshake(client, 8, 8)
+        client.copyRectangle = mock.Mock()
+        client.dataReceived(
+            framebuffer_update([rect(0, 0, 4, 4, Encoding.COPY_RECTANGLE, pack("!HH", 4, 4))])
+        )
+        client.copyRectangle.assert_called_once_with(4, 4, 0, 0, 4, 4)
+
 
 if __name__ == "__main__":
     unittest.main()
