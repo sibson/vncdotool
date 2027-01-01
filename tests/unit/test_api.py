@@ -74,16 +74,26 @@ class TestConnectAddress(unittest.TestCase):
         self.assertEqual((factory.username, factory.password), ("you", "other"))
 
 
-class TestShutdown(unittest.TestCase):
-    def test_connecting_afterwards_raises(self) -> None:
+class TestReactorThread(unittest.TestCase):
+    def test_connecting_after_it_stopped_raises(self) -> None:
+        stopped = threading.Thread()
+        stopped.start()
+        stopped.join()
+        with mock.patch.object(api, "_THREAD", stopped):
+            with self.assertRaises(ReactorNotRestartable):
+                api.connect("127.0.0.1")
+
+    def test_it_starts_once_for_connects_that_outrun_it(self) -> None:
         with (
-            mock.patch.object(api, "reactor", mock.MagicMock(running=True)),
-            mock.patch.object(api, "IReactorThreads"),
-            mock.patch.object(api, "_SHUT_DOWN", False),
+            mock.patch.object(api, "reactor", mock.Mock(running=False)),
+            mock.patch.object(api, "PythonLoggingObserver"),
+            mock.patch.object(api.sys, "excepthook"),
+            mock.patch.object(api, "_THREAD", None),
+            mock.patch.object(api.threading, "Thread") as thread,
         ):
-            api.shutdown()
-            with self.assertRaisesRegex(ReactorNotRestartable, "shutdown"):
-                api.connect("127.0.0.1", proxy=mock.Mock())
+            api.connect("127.0.0.1", proxy=mock.Mock())
+            api.connect("127.0.0.1", proxy=mock.Mock())
+        thread.return_value.start.assert_called_once_with()
 
 
 class TestThreadedVNCClientProxy(unittest.TestCase):
