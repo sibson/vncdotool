@@ -421,6 +421,15 @@ BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
 PAUSE_COMMANDS = ("pause", "sleep")
 
 
+def _needs_no_gap(args: list[str], button: int) -> bool:
+    wheel = [str(b) for b in SCROLL_BUTTONS.values()]
+    while args[:1] == ["click"] and args[1:2] and args[1] in wheel:
+        args = args[2:]
+    if args[:1] == ["click"] and len(args) > 1:
+        return int(args[1]) != button
+    return bool(args) and args[0] in PAUSE_COMMANDS
+
+
 KEY_ACTIONS: dict[str, Callable[..., object]] = {
     "key": VNCDoToolClient.keyPress,
     "kdown": VNCDoToolClient.keyDown,
@@ -484,9 +493,7 @@ def build_command_list(
             *actions, last = BUTTON_ACTIONS[cmd]
             for action in actions:
                 factory.deferred.addCallback(action, button)
-            paused = bool(args) and args[0] in PAUSE_COMMANDS
-            other_button = args[:1] == ["click"] and args[1:2] != [str(button)]
-            if last is VNCDoToolClient.mouseUp and (paused or other_button):
+            if last is VNCDoToolClient.mouseUp and _needs_no_gap(args, button):
                 factory.deferred.addCallback(last, button, 0.0)
             else:
                 factory.deferred.addCallback(last, button)

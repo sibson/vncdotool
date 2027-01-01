@@ -139,9 +139,10 @@ Press mouse BUTTON and leave it held, for dragging or for chording with
 Release mouse BUTTON, at X,Y if given, as for `click`. `mup` is an alias.
 
 It then pauses 0.15 seconds, because a Linux guest on QEMU can drop a press
-that follows a release sooner than that. A `pause` straight after it replaces
-those 0.15 seconds, and a `click` of another button needs none, so a recorded
-script keeps its timing. The wheel's buttons, 4 to 7, have none either.
+that follows a release sooner than that. A `pause` next in the script
+replaces those 0.15 seconds, and a `click` of another button needs none, so a
+recorded script keeps its timing. The wheel's buttons, 4 to 7, have none, and
+a `click` of one in between changes nothing.
 
 ## move X Y, mousemove X Y
 
