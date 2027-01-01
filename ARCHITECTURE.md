@@ -172,7 +172,9 @@ What a dialect can override depends on when the front end looks the method up:
   `build_command_list` runs, before the dialect is mixed in, so a dialect
   may override hooks only.
 - Commands in `KEY_ACTIONS`, `BUTTON_ACTIONS` and `type` bind
-  `VNCDoToolClient` methods directly and see no override at all.
+  `VNCDoToolClient` methods directly and see no override of those methods.
+  `type` binds `typeText`, which calls `typeSecret` on the connected client,
+  so an override of `typeSecret` does apply.
 - `api` declares each command on `ThreadedVNCClientProxy` with `blocking`, which
   looks the method up on `factory.protocol` at call time, so a dialect reaches it.
   A new client command needs its line there.

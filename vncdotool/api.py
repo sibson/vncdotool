@@ -74,6 +74,7 @@ class ThreadedVNCClientProxy:
     keyPress = blocking(VNCDoToolClient.keyPress)
     keyDown = blocking(VNCDoToolClient.keyDown)
     keyUp = blocking(VNCDoToolClient.keyUp)
+    typeText = blocking(VNCDoToolClient.typeText)
     typeSecret = blocking(VNCDoToolClient.typeSecret)
     paste = blocking(VNCDoToolClient.paste)
     mouseMove = blocking(VNCDoToolClient.mouseMove)

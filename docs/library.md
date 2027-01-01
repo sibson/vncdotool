@@ -49,6 +49,17 @@ client.keyPress('enter')
 client.expectScreen('login_success.png', fuzz=16)
 ```
 
+`typeText` types a string, sending the same keys as [`vncdo type`](commands.md#type-text):
+
+```python
+client.typeText('Dear Grace,\n\tthank you', delay=0.02)
+```
+
+`delay` is the pause between keypresses in seconds, 0 by default. The text
+appears in the debug log; `typeSecret` takes the same arguments, sends the
+same keys and logs nothing. A long text with a `delay` counts against
+`client.timeout` as one call.
+
 What a capture does about the mouse pointer can only be set here, at
 connect time: `cursor` takes a `CursorMode` or the string
 [`vncdo --cursor`](vncdo.md#-cursor) takes (`none` is
@@ -189,12 +200,8 @@ The synchronous API can be used to automate the starting of a Virtual Machine or
 vmtool.start('myvirtualmachine.img')
 client = api.connect('vmaddress::5950')
 client.expectScreen('booted.png')
-for k in 'username':
-    client.keyPress(k)
-client.keyPress('enter')
-for k in 'password':
-    client.keyPress(k)
-client.keyPress('enter')
+client.typeText('username\n')
+client.typeSecret('password\n')
 client.expectScreen('loggedin.png')
 client.disconnect()
 
