@@ -62,7 +62,7 @@ class TestCheck(unittest.TestCase):
                 return fleet.main(["fleet.py", "check"]), stderr.getvalue()
 
     def test_names_a_taken_port_and_its_holder(self) -> None:
-        code, message = self.check("other\tother-qemu-1\t/src/other/tests/servers\n")
+        code, message = self.check("other-qemu-1 /src/other/tests/servers\n")
         assert code == 1
         assert f"port {self.port} (qemu) is taken by container other-qemu-1" in message
         assert "/src/other/tests/servers" in message
@@ -73,7 +73,7 @@ class TestCheck(unittest.TestCase):
         assert f"port {self.port} (qemu) is taken by a process outside Docker" in message
 
     def test_accepts_its_own_running_fleet(self) -> None:
-        assert self.check(f"{fleet.PROJECT}\tqemu-1\t/here\n") == (0, "")
+        assert self.check(f"{fleet.PROJECT}-qemu-1 /here\n") == (0, "")
 
 
 class TestBlock(unittest.TestCase):

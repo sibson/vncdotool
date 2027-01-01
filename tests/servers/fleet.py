@@ -46,20 +46,21 @@ def claim(repo: Path = REPO) -> None:
     env_file.write_text(f"FLEET_PORTS={block}\n")
 
 
-def holder(port: int) -> Optional[str]:
+def holder(port: int, service: str) -> Optional[str]:
     try:
         socket.create_connection(("127.0.0.1", port), timeout=1).close()
     except OSError:
         return None
-    label = '{{.Label "com.docker.compose.project%s"}}'
     container = output(
         "docker", "ps", "--filter", f"publish={port}",
-        "--format", "\t".join([label % "", "{{.Names}}", label % ".working_dir"]),
+        "--format", '{{.Names}} {{.Label "com.docker.compose.project.working_dir"}}',
     ).strip()  # fmt: skip
     if not container:
         return "a process outside Docker"
-    project, name, started_from = container.split("\t")
-    return None if project == PROJECT else f"container {name}, started from {started_from or '?'}"
+    name, _, started_from = container.partition(" ")
+    if name == f"{PROJECT}-{service}-1":
+        return None
+    return f"container {name}" + (f", started from {started_from}" if started_from else "")
 
 
 def taken_ports() -> Iterator[str]:
@@ -68,7 +69,7 @@ def taken_ports() -> Iterator[str]:
     )
     for service, definition in config["services"].items():
         for mapping in definition["ports"]:
-            held_by = holder(int(mapping["published"]))
+            held_by = holder(int(mapping["published"]), service)
             if held_by:
                 yield f"port {mapping['published']} ({service}) is taken by {held_by}"
 
