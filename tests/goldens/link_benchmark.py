@@ -12,19 +12,22 @@ import queue
 import random
 import socket
 import statistics
-import subprocess
 import sys
 import tempfile
 import threading
 import time
 import zlib
+from functools import cache
 from pathlib import Path
 from struct import pack, unpack
 from typing import Callable, NamedTuple
 
 from PIL import Image, ImageDraw
 
+from tests.functional.utils import VNCServer, run_vncdo
+from tests.unit.utils import framebuffer_update, rect
 from vncdotool.const import Encoding, MsgC2S
+from vncdotool.decoders.tight import MIN_TO_COMPRESS
 from vncdotool.pixelformat import PIXEL_FORMATS
 
 SIZE = (1920, 1080)
@@ -32,6 +35,7 @@ POINTER = (700, 500)
 BAND = 120
 WHEEL_DOWN = 1 << 4
 SCROLL_FRAMES = 3
+SCROLL_PIXELS = 100
 SCROLL_FRAME_SECONDS = 0.05
 PASTE_BYTES = 8_000_000
 CHUNK = 16384
@@ -40,6 +44,7 @@ TIMEOUT = 60
 Box = tuple[int, int, int, int]
 
 
+@cache
 def draw_page() -> Image.Image:
     """Text, flat colour and a photo's worth of noise: about 0.9 MB in Tight."""
     image = Image.new("RGB", (SIZE[0], SIZE[1] * 2), "white")
@@ -51,6 +56,27 @@ def draw_page() -> Image.Image:
     for top in (300, 1000, 1600):
         image.paste(Image.frombytes("RGB", (600, 450), noise), (1200, top))
     return image
+
+
+def bands(box: Box) -> list[Box]:
+    left, top, right, bottom = box
+    return [(left, y, right, min(bottom, y + BAND)) for y in range(top, bottom, BAND)]
+
+
+@cache
+def tight(scrolled: int, box: Box) -> bytes:
+    """One rectangle of the page. Cached, so that no run is timed encoding it."""
+    left, top, right, bottom = box
+    offset = SCROLL_PIXELS * scrolled
+    pixels = draw_page().crop((left, top + offset, right, bottom + offset)).tobytes()
+    if len(pixels) < MIN_TO_COMPRESS:
+        body = b"\0" + pixels
+    else:
+        # Each rectangle resets stream 0, so any order of them decodes.
+        data = zlib.compress(pixels, 1)
+        size = len(data)
+        body = bytes((1, size & 0x7F | 0x80, size >> 7 & 0x7F | 0x80, size >> 14)) + data
+    return rect(left, top, right - left, bottom - top, Encoding.TIGHT, body)
 
 
 class Link:
@@ -75,6 +101,9 @@ class Link:
             self._free_at += len(chunk) / self.bytes_per_second
             self._queue.put((self._free_at, chunk))
 
+    def close(self) -> None:
+        self._queue.put((0.0, b""))
+
     @property
     def idle(self) -> bool:
         return self._queue.unfinished_tasks == 0
@@ -82,6 +111,8 @@ class Link:
     def _deliver(self) -> None:
         while True:
             due, chunk = self._queue.get()
+            if not chunk:
+                return
             time.sleep(max(0.0, due - time.monotonic()))
             try:
                 self.sock.sendall(chunk)
@@ -97,16 +128,14 @@ class Link:
             if not chunk:
                 raise EOFError
             data += chunk
-            if size > CHUNK:
-                time.sleep(len(chunk) / self.bytes_per_second)
+            time.sleep(len(chunk) / self.bytes_per_second)
         return bytes(data)
 
 
 class Server:
     """Serves one client, and remembers what it asked for."""
 
-    def __init__(self, page: Image.Image, rtt: float, bytes_per_second: float) -> None:
-        self.page = page
+    def __init__(self, rtt: float, bytes_per_second: float) -> None:
         self.rtt = rtt
         self.bytes_per_second = bytes_per_second
         self.listener = socket.create_server(("127.0.0.1", 0))
@@ -114,16 +143,16 @@ class Server:
         # faster than the link is meant to carry it.
         self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
         self.port = self.listener.getsockname()[1]
-        self.lock = threading.RLock()
+        self.lock = threading.Lock()
         self.link: Link
-        self.zlib = zlib.compressobj(1)
         self.scrolled = 0
         self.dirty: Box | None = None
         self.wanted: Box | None = None
         self.encodings: tuple[int, ...] = ()
         self.pointer_reported = False
-        self.keys = 0
-        self.key_saw_final_screen = False
+        # For each key event, the frames scrolled by then and whether the
+        # client had been sent all of them.
+        self.keys: list[tuple[int, bool]] = []
         self.presses: list[tuple[int, int]] = []
         self.pasted = 0
         self.thread = threading.Thread(target=self._serve, daemon=True)
@@ -139,7 +168,7 @@ class Server:
                 while True:
                     self.HANDLERS[self.link.receive(1)[0]](self)
             except (EOFError, ConnectionError):
-                pass
+                self.link.close()
 
     def _handshake(self) -> None:
         self.link.send(b"RFB 003.008\n")
@@ -166,10 +195,7 @@ class Server:
     def _key(self) -> None:
         self.link.receive(7)
         with self.lock:
-            self.keys += 1
-            self.key_saw_final_screen = (
-                self.scrolled == SCROLL_FRAMES and self.dirty is None and self.link.idle
-            )
+            self.keys.append((self.scrolled, self.dirty is None and self.link.idle))
 
     def _pointer(self) -> None:
         buttons, x, y = unpack("!BHH", self.link.receive(5))
@@ -180,8 +206,7 @@ class Server:
 
     def _cut_text(self) -> None:
         (length,) = unpack("!3xI", self.link.receive(7))
-        while self.pasted < length:
-            self.pasted += len(self.link.receive(min(4 * CHUNK, length - self.pasted)))
+        self.pasted = len(self.link.receive(length))
 
     HANDLERS: dict[int, Callable[[Server], None]] = {
         MsgC2S.SET_ENCODING: _set_encodings,
@@ -202,27 +227,12 @@ class Server:
     def _answer(self) -> None:
         if self.wanted is None or self.dirty is None:
             return
-        left, top, right, bottom = self.wanted
+        rects = [tight(self.scrolled, band) for band in bands(self.wanted)]
         self.wanted = self.dirty = None
-        rects = [
-            self._tight((left, y, right, min(bottom, y + BAND))) for y in range(top, bottom, BAND)
-        ]
         if Encoding.PSEUDO_POINTER_POS in self.encodings and not self.pointer_reported:
             self.pointer_reported = True
-            rects.insert(0, pack("!HHHHi", *POINTER, 0, 0, Encoding.PSEUDO_POINTER_POS))
-        self.link.send(pack("!BxH", 0, len(rects)) + b"".join(rects))
-
-    def _tight(self, box: Box) -> bytes:
-        left, top, right, bottom = box
-        offset = 100 * self.scrolled
-        pixels = self.page.crop((left, top + offset, right, bottom + offset)).tobytes()
-        header = pack("!HHHHi", left, top, right - left, bottom - top, Encoding.TIGHT)
-        if len(pixels) < 12:
-            return header + b"\0" + pixels
-        data = self.zlib.compress(pixels) + self.zlib.flush(zlib.Z_SYNC_FLUSH)
-        size = len(data)
-        length = bytes((size & 0x7F | 0x80, size >> 7 & 0x7F | 0x80, size >> 14))
-        return header + b"\0" + length + data
+            rects.insert(0, rect(*POINTER, 0, 0, Encoding.PSEUDO_POINTER_POS))
+        self.link.send(framebuffer_update(rects))
 
 
 class Scenario(NamedTuple):
@@ -237,22 +247,22 @@ def _same_image(path: Path, page: Image.Image, box: Box) -> bool:
 
 
 SCENARIOS = [
-    Scenario("one key", "key a", lambda server, _: server.keys == 2),
+    Scenario("one key", "key a", lambda server, _: len(server.keys) == 2),
     Scenario(
         "capture",
         "capture out.png",
-        lambda server, cwd: _same_image(cwd / "out.png", server.page, (0, 0, *SIZE)),
+        lambda server, cwd: _same_image(cwd / "out.png", draw_page(), (0, 0, *SIZE)),
     ),
     Scenario(
         "rcapture 520x40",
         "rcapture out.png 1200 280 520 40",
-        lambda server, cwd: _same_image(cwd / "out.png", server.page, (1200, 280, 1720, 320)),
+        lambda server, cwd: _same_image(cwd / "out.png", draw_page(), (1200, 280, 1720, 320)),
     ),
     Scenario("click, no move", "click 1", lambda server, _: server.presses == [POINTER]),
     Scenario(
         "scroll, stable 0.5",
         "move 300 300 capture out.png click 5 stable 0.5 key a",
-        lambda server, _: server.key_saw_final_screen,
+        lambda server, _: server.keys[-1:] == [(SCROLL_FRAMES, True)],
     ),
     Scenario(
         f"paste {PASTE_BYTES // 1_000_000} MB",
@@ -268,18 +278,23 @@ class Result(NamedTuple):
     correct: bool
 
 
-def run(scenario: Scenario, page: Image.Image, rtt: float, bytes_per_second: float) -> Result:
-    server = Server(page, rtt, bytes_per_second)
-    vncdo = Path(sys.executable).parent / "vncdo"
+def run(scenario: Scenario, rtt: float, bytes_per_second: float) -> Result:
+    server = Server(rtt, bytes_per_second)
     with tempfile.TemporaryDirectory() as directory:
         cwd = Path(directory)
         (cwd / "paste.txt").write_bytes(b"a" * PASTE_BYTES)
-        argv = [str(vncdo), "-s", f"127.0.0.1::{server.port}", *scenario.commands.split()]
         start = time.perf_counter()
-        status = subprocess.run(argv, cwd=cwd, timeout=TIMEOUT).returncode
+        done = run_vncdo(
+            VNCServer(scenario.name, server.port),
+            *scenario.commands.split(),
+            timeout=TIMEOUT,
+            cwd=directory,
+        )
         seconds = time.perf_counter() - start
         server.thread.join(TIMEOUT)
-        return Result(seconds, server.link.sent, status == 0 and scenario.correct(server, cwd))
+        sys.stderr.write(done.stderr)
+        correct = done.returncode == 0 and scenario.correct(server, cwd)
+        return Result(seconds, server.link.sent, correct)
 
 
 def main() -> int:
@@ -289,14 +304,14 @@ def main() -> int:
     parser.add_argument("--repeat", type=int, default=3)
     args = parser.parse_args()
 
-    page = draw_page()
+    for scrolled in range(SCROLL_FRAMES + 1):
+        for band in bands((0, 0, *SIZE)):
+            tight(scrolled, band)
     print(f"{args.rtt:g} ms round trip, {args.mbit:g} Mbit/s, median of {args.repeat}\n")
     print("| scenario | ms | kB received | correct |")
     print("|---|---:|---:|---:|")
     for scenario in SCENARIOS:
-        results = [
-            run(scenario, page, args.rtt / 1000, args.mbit * 1e6 / 8) for _ in range(args.repeat)
-        ]
+        results = [run(scenario, args.rtt / 1000, args.mbit * 1e6 / 8) for _ in range(args.repeat)]
         print(
             f"| {scenario.name}"
             f" | {statistics.median(r.seconds for r in results) * 1000:.0f}"
