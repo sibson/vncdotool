@@ -244,27 +244,35 @@ class Scenario(NamedTuple):
     name: str
     commands: str
     input: list[Input]
-    correct: Callable[[Server, Path], bool] = lambda server, cwd: True
+    capture: Box | None = None
+    settled_for: float = 0.0
+
+    def correct(self, server: Server, cwd: Path) -> bool:
+        return (
+            server.input == self.input
+            and (server.settled_for or 0.0) >= self.settled_for
+            and (self.capture is None or shows(cwd / "out.png", self.capture))
+        )
 
 
-def captured(box: Box) -> Callable[[Server, Path], bool]:
-    def correct(_: Server, cwd: Path) -> bool:
-        with Image.open(cwd / "out.png") as image:
+def shows(path: Path, box: Box) -> bool:
+    try:
+        with Image.open(path) as image:
             return image.convert("RGB").tobytes() == draw_page().crop(box).tobytes()
-
-    return correct
+    except OSError:
+        return False
 
 
 KEY_A: list[Input] = [("key", ord("a"), 1), ("key", ord("a"), 0)]
 
 SCENARIOS = [
     Scenario("one key", "key a", KEY_A),
-    Scenario("capture", "capture out.png", [], captured((0, 0, *SIZE))),
+    Scenario("capture", "capture out.png", [], (0, 0, *SIZE)),
     Scenario(
         "rcapture 520x40",
         "rcapture out.png 1200 280 520 40",
         [],
-        captured((1200, 280, 1720, 320)),
+        (1200, 280, 1720, 320),
     ),
     Scenario("click, no move", "click 1", [("pointer", 1, *POINTER), ("pointer", 0, *POINTER)]),
     Scenario(
@@ -276,7 +284,8 @@ SCENARIOS = [
             ("pointer", 0, 300, 300),
             *KEY_A,
         ],
-        lambda server, _: (server.settled_for or 0) >= 0.5,
+        (0, 0, *SIZE),
+        settled_for=0.5,
     ),
     Scenario(f"paste {len(PASTE) // 1_000_000} MB", "pastefile paste.txt", [("paste", PASTE)]),
 ]
@@ -290,6 +299,7 @@ class Result(NamedTuple):
 
 def run(scenario: Scenario, rtt: float, bytes_per_second: float) -> Result:
     server = Server(rtt, bytes_per_second)
+    paste_seconds = len(PASTE) / bytes_per_second
     with tempfile.TemporaryDirectory() as directory:
         cwd = Path(directory)
         (cwd / "paste.txt").write_bytes(PASTE)
@@ -298,17 +308,18 @@ def run(scenario: Scenario, rtt: float, bytes_per_second: float) -> Result:
             done = run_vncdo(
                 VNCServer(scenario.name, server.port),
                 *scenario.commands.split(),
-                timeout=TIMEOUT,
+                timeout=TIMEOUT + paste_seconds,
                 cwd=directory,
             )
             succeeded, complaint = done.returncode == 0, done.stderr
         except AssertionError as hung:
             succeeded, complaint = False, f"{hung}\n"
         seconds = time.perf_counter() - start
-        # It is still waiting for a client if vncdo never connected.
-        server.thread.join(5)
+        # The server may still be taking in a paste that vncdo has sent. It is
+        # waiting for a client if vncdo never connected.
+        server.thread.join(5 + paste_seconds)
         sys.stderr.write(complaint)
-        correct = succeeded and server.input == scenario.input and scenario.correct(server, cwd)
+        correct = succeeded and scenario.correct(server, cwd)
         return Result(seconds, server.link.sent, correct)
 
 
