@@ -84,7 +84,9 @@ A mouse button, scroll or drag sent before any `mouseMove` on a new connection
 [waits for the pointer's position](commands.md#click-button-x-y). Without
 chaining, a key or a move sent meanwhile goes out ahead of it, and a second
 button event or a `refreshScreen` replaces it, so the first is never sent.
-Chain them, or call `mouseMove` first.
+Chain them, or call `mouseMove` first. Two clicks always need chaining, to get
+the [pause after a release](commands.md#mouseup-button-x-y-mup-button-x-y)
+between them.
 
 A subclass that overrides `mouseDown`, `mouseUp` or `mousePress` must return
 the Deferred too.

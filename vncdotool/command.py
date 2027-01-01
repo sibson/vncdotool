@@ -407,14 +407,18 @@ def _parse_scroll(args: list[str]) -> tuple[str, int, tuple[int, int] | None]:
     return direction, amount, position
 
 
+CLICK = (VNCDoToolClient.mouseDown, VNCDoToolClient.mouseUp)
+
 BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
-    "click": (VNCDoToolClient.mouseDown, VNCDoToolClient.mouseUp),
-    "dclick": (VNCDoToolClient.mouseDown, VNCDoToolClient.mouseUp) * 2,
+    "click": CLICK,
+    "dclick": CLICK * 2,
     "mdown": (VNCDoToolClient.mouseDown,),
     "mousedown": (VNCDoToolClient.mouseDown,),
     "mup": (VNCDoToolClient.mouseUp,),
     "mouseup": (VNCDoToolClient.mouseUp,),
 }
+
+PAUSE_COMMANDS = ("pause", "sleep")
 
 
 KEY_ACTIONS: dict[str, Callable[..., object]] = {
@@ -480,7 +484,7 @@ def build_command_list(
             *actions, last = BUTTON_ACTIONS[cmd]
             for action in actions:
                 factory.deferred.addCallback(action, button)
-            if last is VNCDoToolClient.mouseUp and args[:1] in (["pause"], ["sleep"]):
+            if last is VNCDoToolClient.mouseUp and args and args[0] in PAUSE_COMMANDS:
                 factory.deferred.addCallback(last, button, 0.0)
             else:
                 factory.deferred.addCallback(last, button)
@@ -561,7 +565,7 @@ def build_command_list(
             factory.deferred.addCallback(
                 client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd)
             )
-        elif cmd in ("pause", "sleep"):
+        elif cmd in PAUSE_COMMANDS:
             duration = float(args.pop(0)) / warp
             factory.deferred.addCallback(client.pause, duration)
         elif cmd == "resize":

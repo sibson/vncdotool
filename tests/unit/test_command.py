@@ -170,7 +170,7 @@ class TestBuildCommandList(unittest.TestCase):
             ],
         )
 
-    def test_a_pause_in_the_script_replaces_the_one_after_a_release(self) -> None:
+    def test_pause_after_release_replaces_gap(self) -> None:
         self.call_build_commands_list("dclick 1 pause 0.01")
         self.assertEqual(
             self.added(),
