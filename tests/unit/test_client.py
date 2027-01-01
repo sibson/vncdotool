@@ -12,6 +12,7 @@ import warnings
 from fractions import Fraction
 
 from PIL import Image, PngImagePlugin
+from twisted.internet import tcp
 from twisted.internet.address import IPv4Address, UNIXAddress
 from twisted.internet.defer import Deferred, maybeDeferred, succeed
 from twisted.internet.endpoints import HostnameEndpoint
@@ -19,6 +20,7 @@ from twisted.internet.error import ConnectionDone
 from twisted.internet.task import Clock
 from twisted.internet.testing import MemoryReactorClock, StringTransport
 from twisted.python.failure import Failure
+from zope.interface import directlyProvides, implementedBy
 
 from tests.unit.utils import handshake, make_client
 from vncdotool import decoders, keys, pixelformat, rfb, screensharing
@@ -75,6 +77,22 @@ class TestVNCDoToolClient(TestCase):
         self.client.pointerEvent = mock.Mock()
         self.client.keyEvent = mock.Mock()
         self.client.setEncodings = mock.Mock()
+
+    def connect_over(self, transport_class: type) -> mock.Mock:
+        transport = mock.Mock()
+        directlyProvides(transport, implementedBy(transport_class))
+        self.client.transport = transport
+        self.client.connectionMade()
+        return transport
+
+    def test_a_tcp_connection_sends_without_waiting_for_acks(self) -> None:
+        self.connect_over(tcp.Client).setTcpNoDelay.assert_called_once_with(True)
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "no unix sockets here")
+    def test_a_unix_socket_has_no_tcp_option_to_set(self) -> None:
+        from twisted.internet import unix
+
+        self.connect_over(unix.Client).setTcpNoDelay.assert_not_called()
 
     def test_mouseScroll_presses_and_releases_the_wheel_button_per_notch(self) -> None:
         self.client.mouseMove(7, 8)

@@ -21,7 +21,13 @@ from PIL import Image, PngImagePlugin
 from twisted.internet import reactor
 from twisted.internet.defer import CancelledError, Deferred, inlineCallbacks, succeed
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
-from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport, ITransport
+from twisted.internet.interfaces import (
+    IAddress,
+    IConnector,
+    ITCPTransport,
+    ITransport,
+    IUNIXTransport,
+)
 from twisted.internet.protocol import connectionDone
 from twisted.python.failure import Failure
 from zope.interface import implementer
@@ -311,8 +317,9 @@ class VNCDoToolClient(rfb.RFBClient):
     def connectionMade(self) -> None:
         super().connectionMade()
 
-        if isinstance(self.transport, ITCPTransport):
-            self.transport.setTcpNoDelay(True)
+        transport = self.transport
+        if ITCPTransport.providedBy(transport) and not IUNIXTransport.providedBy(transport):
+            transport.setTcpNoDelay(True)
 
     def _doClientInitialization(self) -> None:
         super()._doClientInitialization()
