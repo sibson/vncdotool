@@ -60,6 +60,8 @@ log = logging.getLogger(__name__)
 SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
 DRAG_STEPS = 10
 DRAG_STEP_PAUSE = 0.02
+# Debian 12 guests on QEMU 7.2 lost presses sent within 0.1 s of a release, none at 0.12 s.
+# xterm stops counting two clicks as a double-click after 0.25 s.
 CLICK_GAP = 0.15
 
 
@@ -319,6 +321,7 @@ class VNCDoToolClient(rfb.RFBClient):
         super().connectionMade()
 
         transport = self.transport
+        # Twisted's Unix sockets provide ITCPTransport too, and older releases raise on the option.
         if ITCPTransport.providedBy(transport) and not IUNIXTransport.providedBy(transport):
             transport.setTcpNoDelay(True)
 
