@@ -29,7 +29,7 @@ from twisted.internet.address import IPv4Address, IPv6Address
 from twisted.internet.abstract import FileDescriptor
 from twisted.internet.defer import Deferred
 from twisted.internet.error import CannotListenError, ConnectError, ConnectionClosed, DNSLookupError
-from twisted.internet.interfaces import IConnector, IListeningPort
+from twisted.internet.interfaces import IConnector, IListeningPort, ISSLTransport, ITransport
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
@@ -129,6 +129,12 @@ def has_terminal() -> bool:
         return False
 
 
+def unsent(transport: ITransport) -> bool:
+    # Twisted moves what is written from the second buffer to the first as it sends.
+    fd = cast(FileDescriptor, transport)
+    return bool(fd.dataBuffer or fd._tempDataLen)
+
+
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
@@ -207,20 +213,25 @@ class VNCDoCLIFactory(VNCDoToolFactory):
 
         def closed(_: None) -> None:
             # The reason for the close cannot tell: a TLS server that skips the
-            # closing alert looks lost. Twisted moves what is written from the
-            # second buffer to the first as it sends.
-            transport = cast(FileDescriptor, client.transport)
-            if transport.dataBuffer or transport._tempDataLen:
+            # closing alert looks lost.
+            if unsent(client.transport):
                 raise ConnectionLostError("connection lost with input still to send")
             self.done(ExitStatus.SUCCESS)
 
         d.addCallback(closed)
         client.transport.loseConnection()
-        if isinstance(client.transport, FileDescriptor):
-            # TLS has queued its closing alert by now and would wait for the
-            # server's, which wayvnc never sends. This closes once all is sent.
-            FileDescriptor.loseConnection(client.transport)
+        if ISSLTransport.providedBy(client.transport):
+            reactor.callLater(0.1, self._closeSocket, client.transport)
         return d
+
+    def _closeSocket(self, transport: ITransport) -> None:
+        """End a TLS close that the server has had time to answer; wayvnc never does."""
+        if unsent(transport):
+            # FileDescriptor stops reading when it closes, and a server that
+            # cannot finish an update may never read the rest of the input.
+            reactor.callLater(0.1, self._closeSocket, transport)
+        else:
+            FileDescriptor.loseConnection(cast(FileDescriptor, transport))
 
     def done(self, exit_code: ExitStatus) -> None:
         # first outcome wins; the expected close follows a completed run

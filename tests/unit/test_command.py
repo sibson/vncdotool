@@ -22,8 +22,10 @@ from twisted.internet.error import (
     ConnectionRefusedError,
     DNSLookupError,
 )
+from twisted.internet.interfaces import ISSLTransport
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
+from zope.interface import directlyProvides
 
 from vncdotool import command, pixelformat, screensharing
 from vncdotool.client import (
@@ -912,17 +914,24 @@ class TestBuildTool(unittest.TestCase):
 
         assert factory.exit_status == command.ExitStatus.CONNECTION_LOST
 
-    def test_a_tls_server_that_never_answers_the_close_is_not_waited_for(
+    def test_a_tls_server_that_never_answers_the_close_is_given_time_to_read(
         self, reactor, connect
     ) -> None:
+        clock = Clock()
+        reactor.callLater = clock.callLater
         factory = command.build_tool(self.options, [])
         client = mock.Mock(transport=FileDescriptor(mock.Mock()))
+        directlyProvides(client.transport, ISSLTransport)
         client.transport.connected = 1
+        client.transport.write(b"input")
         client.transport.loseConnection = mock.Mock()
-
         factory.deferred.callback(client)
 
-        client.transport.loseConnection.assert_called_once_with()
+        clock.advance(0.1)
+        assert not client.transport.disconnecting
+
+        client.transport._tempDataLen = 0
+        clock.advance(0.1)
         assert client.transport.disconnecting
 
     def test_a_close_that_looks_lost_after_sending_everything_is_success(
