@@ -213,7 +213,8 @@ flowchart LR
   was given its own `timeout=`. A front end sets the number and never cancels
   or closes an attempt itself.
 - `factory.disconnected` fires when the transport has closed, which after
-  `loseConnection` is once everything written has been sent.
+  `loseConnection` is once everything written has been sent and, over TLS or
+  a WebSocket, the server has answered the close.
   `VNCDoCLIFactory.disconnect` waits on it before reporting success.
 
 MCP sets the proxy's wait to the command's window plus `factory.server_timeout`

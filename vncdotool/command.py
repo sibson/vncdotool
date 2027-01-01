@@ -204,7 +204,8 @@ class VNCDoCLIFactory(VNCDoToolFactory):
             "disconnect: the server did not take all the input",
         )
         d.addCallback(lambda _: self.done(ExitStatus.SUCCESS))
-        # the transport reports itself closed only once its buffer is flushed
+        # plain TCP closes once its buffer is flushed; TLS and WebSocket also
+        # wait for the server's half of the close
         client.transport.loseConnection()
         return d
 

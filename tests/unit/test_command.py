@@ -2027,9 +2027,7 @@ class TestVncdoJsonOption(CLIParsingTestCase):
 def closing_transport(client: command.VNCDoToolClient) -> mock.Mock:
     """A transport that reports itself closed as soon as it is asked to close."""
     transport = mock.Mock()
-    transport.loseConnection.side_effect = lambda: client.factory.clientConnectionLost(
-        client, Failure(ConnectionDone())
-    )
+    transport.loseConnection.side_effect = client.connectionLost
     return transport
 
 
