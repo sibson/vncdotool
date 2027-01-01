@@ -102,6 +102,22 @@ one in the tree: check `tests/goldens` out of a recent ref at the top of
 the predicate, since only `vncdotool/` needs to be the commit under
 test.
 
+## Slow-link performance
+
+`make bench` leaves out the network, start-up and every wait. This runs
+the real `vncdo` against a fake server behind a simulated link, and prints
+time, bytes received and whether each scenario did what was asked:
+
+```
+make bench-link                               # 100 ms round trip, 10 Mbit/s
+make bench-link ARGS="--rtt 20 --mbit 50"     # another link
+```
+
+To compare a change, run it in a worktree of each commit on the same
+machine and put both tables in the pull request. Read `correct` first: a
+wait that ends too soon looks faster. Bytes are comparable anywhere, times
+only on one machine. Setting up the TCP connection is not slowed.
+
 ## Blame and reformatting commits
 
 `.git-blame-ignore-revs` lists the reformatting commits.

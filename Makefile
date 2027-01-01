@@ -19,6 +19,7 @@ help:
 	@echo "goldens:	capture decoder golden fixtures from the fleet"
 	@echo "scenes:		regenerate the committed scene PNGs from tests/goldens/scenes.py"
 	@echo "bench:		time a decoder against a committed golden fixture"
+	@echo "bench-link:	time vncdo over a simulated slow link"
 	@echo "bench-record:	time it and append the run to the tracked bench.jsonl"
 	@echo "bench-report:	tabulate bench.jsonl, or diff two runs' call counts"
 	@echo "eval:		run agents against the eval desktop (EVAL_ARGS=--help); costs money"
@@ -63,6 +64,10 @@ test-unit:
 .PHONY: bench
 bench:
 	uv run python -m tests.goldens.benchmark $(ARGS)
+
+.PHONY: bench-link
+bench-link:
+	uv run python -m tests.goldens.link_benchmark $(ARGS)
 
 .PHONY: bench-record
 bench-record:
