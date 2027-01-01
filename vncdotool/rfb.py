@@ -716,6 +716,11 @@ def des_encrypt(key: bytes, data: bytes) -> bytes:
     return encryptor.update(data) + encryptor.finalize()
 
 
+def des_decrypt(key: bytes, data: bytes) -> bytes:
+    decryptor = Cipher(TripleDES(key * 3), modes.ECB()).decryptor()
+    return decryptor.update(data) + decryptor.finalize()
+
+
 def reverse_bits(data: bytes) -> bytes:
     """The bit-reversal the VNC family applies to a DES key before using it,
     both for the authentication challenge response here and for the

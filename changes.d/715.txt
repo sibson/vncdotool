@@ -1,0 +1,2 @@
+Add `--password-file` to `vncdo` and `vncdo-mcp`, which reads the VNC
+password from a file `vncpasswd` wrote (@sibson, #715)

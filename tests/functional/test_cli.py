@@ -48,6 +48,18 @@ class TestCLI(FleetTestCase):
             f"vncdo exited 0 against a wrong password, stderr:\n{result.stderr}",
         )
 
+    def test_a_vncpasswd_file_logs_in(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            passwd = Path(tmp) / "passwd"
+            passwd.write_bytes(bytes.fromhex("f222e6b1d3df5ca83b33820a27ba4dd0"))
+            result = run_vncdo(
+                _SERVER._replace(password=None),
+                "pause",
+                "0",
+                options=("--password-file", str(passwd)),
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_unknown_command_exits_nonzero(self) -> None:
         """An unrecognised command is a parse error, not a hang or a crash."""
         result = run_vncdo(_SERVER, "not-a-real-command")

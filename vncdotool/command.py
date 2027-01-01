@@ -54,6 +54,7 @@ from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
 from .loggingproxy import VNCLoggingServerFactory
 from .recorder import Recorder, RecorderClient
 from .replay import DEFAULT_BIND, Capture
+from .rfb import des_decrypt, reverse_bits
 from .secret import SecretError, Secrets
 
 log = logging.getLogger()
@@ -63,6 +64,8 @@ SUPPORTED_FORMATS = ("png", "jpg", "jpeg", "gif", "bmp")
 # A JPEG frame is further from its target than any per-pixel bound can
 # separate from a wrong screen; asking for a quality level asks for this too.
 LOSSY_BLUR = 2
+
+VNCPASSWD_KEY = reverse_bits(bytes([23, 82, 107, 6, 35, 78, 88, 7]))
 
 
 class ExitStatus(enum.IntEnum):
@@ -765,12 +768,33 @@ def parse_downscale(text: str) -> tuple[int, int] | None:
     )
 
 
+def read_password_file(path: str) -> str:
+    try:
+        data = Path(os.path.expanduser(path)).read_bytes()
+    except OSError as exc:
+        raise argparse.ArgumentTypeError(f"{path}: {exc.strerror}") from None
+    if len(data) in (8, 16):
+        password = des_decrypt(VNCPASSWD_KEY, data[:8]).partition(b"\0")[0]
+        if password.isascii():
+            return password.decode("ascii")
+    raise argparse.ArgumentTypeError(
+        f"{path}: does not hold an ASCII password written by vncpasswd"
+    )
+
+
 def check_timeout(parser: argparse.ArgumentParser, options: argparse.Namespace) -> None:
     if options.timeout < 0:
         parser.error(f"--timeout takes 0 (wait forever) or more seconds, not {options.timeout:g}")
 
 
 def add_session_options(parser: argparse.ArgumentParser, downscale: str | None = None) -> None:
+    parser.add_argument(
+        "--password-file",
+        dest="password",
+        type=read_password_file,
+        metavar="FILE",
+        help="read the password from FILE, as vncpasswd writes it",
+    )
     parser.add_argument(
         "-t",
         "--timeout",

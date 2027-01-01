@@ -1292,6 +1292,56 @@ class CLIParsingTestCase(unittest.TestCase):
         return stderr.getvalue()
 
 
+class TestPasswordFile(CLIParsingTestCase):
+    VNCDOTOOL = bytes.fromhex("f222e6b1d3df5ca8")
+    VIEWONLY = bytes.fromhex("3b33820a27ba4dd0")
+    SEKRIT = bytes.fromhex("e4e7414d27b2c887")
+    NON_ASCII = bytes.fromhex("2d7104fd6b179730")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.build_tool = self.patch("vncdotool.command.build_tool")
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory()), "passwd")
+
+    def password(self, data, *argv, env=None) -> str:
+        self.path.write_bytes(data)
+        with mock.patch.dict("os.environ", env or {}), self.assertRaises(SystemExit):
+            command.vncdo([*argv, "--password-file", str(self.path), "key", "a"])
+        return self.build_tool.call_args.args[0].password
+
+    def usage_error(self) -> str:
+        return self.assertUsageError(
+            lambda: command.vncdo(["--password-file", str(self.path), "key", "a"])
+        )
+
+    def test_a_password_is_cut_to_eight_characters(self) -> None:
+        self.assertEqual(self.password(self.VNCDOTOOL), "vncdotoo")
+
+    def test_a_short_password_loses_its_padding(self) -> None:
+        self.assertEqual(self.password(self.SEKRIT), "sekrit")
+
+    def test_the_view_only_password_is_ignored(self) -> None:
+        self.assertEqual(self.password(self.VNCDOTOOL + self.VIEWONLY), "vncdotoo")
+
+    def test_it_beats_the_address_and_the_environment(self) -> None:
+        env = {"VNCDOTOOL_PASSWORD": "env"}
+        self.assertEqual(self.password(self.SEKRIT, "-s", "vnc://:url@h", env=env), "sekrit")
+
+    def test_it_beats_an_earlier_password_option(self) -> None:
+        self.assertEqual(self.password(self.SEKRIT, "-p", "flag"), "sekrit")
+
+    def test_a_missing_file_is_a_usage_error(self) -> None:
+        self.assertIn("No such file", self.usage_error())
+
+    def test_a_plain_text_file_is_a_usage_error_without_its_content(self) -> None:
+        self.path.write_bytes(b"hunter2\n")
+        self.assertNotIn("hunter2", self.usage_error())
+
+    def test_a_password_that_is_not_ascii_is_a_usage_error(self) -> None:
+        self.path.write_bytes(self.NON_ASCII)
+        self.assertIn("ASCII", self.usage_error())
+
+
 class TestVncdoArgumentParsing(CLIParsingTestCase):
     """Where `vncdo` stops reading options and starts reading commands.
 

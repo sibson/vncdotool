@@ -69,6 +69,25 @@ asks for none is not sent. When the server asks for a password and none
 was given, vncdo prompts for it, or exits 3 with no terminal to prompt on:
 see [Credentials Without a Terminal](#credentials-without-a-terminal).
 
+### `--password-file`
+
+`--password-file FILE` reads the password from a file that `vncpasswd`
+wrote, such as the one a TigerVNC or TightVNC server uses:
+
+```
+> vncdo --password-file ~/.vnc/passwd capture screen.png
+```
+
+The file is only as safe as its permissions. The password in it is
+scrambled with a key that is public, so anyone who can read the file has the
+password. Keep it readable by you alone, with `chmod 600`.
+
+`--password-file` wins over a password in a `vnc://` address and over
+`VNCDOTOOL_PASSWORD`. If `-p` is given too, the later of the two wins.
+`vncpasswd` keeps only the first eight characters of a password, and vncdo
+ignores a second, view-only password in the file. A file that is missing, or
+that is not in the format `vncpasswd` writes, exits 2.
+
 ### `-u`, `--username`
 
 `-u USERNAME` is for servers that ask for a username as well as a password:
