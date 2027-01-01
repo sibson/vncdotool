@@ -191,15 +191,6 @@ class TestVNCDoToolClient(TestCase):
 
         self.client.factory.clientConnectionLost.assert_called_once()
 
-    def test_connectionLost_fails_a_pending_refreshScreen(self) -> None:
-        fired: list = []
-        self.client.refreshScreen().addErrback(fired.append)
-
-        self.client.connectionLost(mock.Mock())
-
-        (failure,) = fired
-        self.assertIsInstance(failure.value, ConnectionLostError)
-
     def test_connectionLost_fails_every_overlapping_refreshScreen(self) -> None:
         fired: list = []
         self.client.refreshScreen().addErrback(fired.append)
@@ -677,15 +668,6 @@ class TestVNCDoToolClient(TestCase):
         assert client.screen.size == (300, 200)
         assert client.screen.getpixel((50, 30)) == color
         assert client.screen.getpixel((0, 0)) == (0, 135, 0)
-
-    def test_commitUpdate(self) -> None:
-        fired: list = []
-        self.client.refreshScreen(incremental=True).addCallback(fired.append)
-        self.client.screen = Image.new("RGB", (100, 100))
-
-        self.client.commitUpdate([(0, 0, 1, 1)])
-
-        self.assertEqual(fired, [self.client])
 
     # A framebuffer update whose only rectangle is the DesktopSize
     # pseudo-encoding carries no pixel data.
@@ -1451,10 +1433,12 @@ class TestFullScreenRefresh(TestCase):
         self.client.framebufferUpdateRequest.reset_mock()
         return outcome
 
+    @staticmethod
+    def message(*rects: bytes) -> bytes:
+        return struct.pack("!BxH", rfb.MsgS2C.FRAMEBUFFER_UPDATE, len(rects)) + b"".join(rects)
+
     def update(self, *rects: bytes) -> None:
-        self.client.dataReceived(
-            struct.pack("!BxH", rfb.MsgS2C.FRAMEBUFFER_UPDATE, len(rects)) + b"".join(rects)
-        )
+        self.client.dataReceived(self.message(*rects))
 
     @staticmethod
     def raw(x: int, y: int, width: int, height: int) -> bytes:
@@ -1605,9 +1589,9 @@ class TestFullScreenRefresh(TestCase):
         self.assertEqual(second, [self.client])
 
     def test_a_refresh_does_not_count_what_the_update_under_way_already_painted(self) -> None:
-        raw = self.raw(0, 0, self.WIDTH, 2), self.raw(0, 2, self.WIDTH, 2)
-        update = struct.pack("!BxH", rfb.MsgS2C.FRAMEBUFFER_UPDATE, 2) + b"".join(raw)
-        half = len(update) - len(raw[1])
+        bottom = self.raw(0, 2, self.WIDTH, 2)
+        update = self.message(self.raw(0, 0, self.WIDTH, 2), bottom)
+        half = len(update) - len(bottom)
         self.client.dataReceived(update[:half])
         outcome = self.refresh()
 
@@ -1842,6 +1826,13 @@ class TestStableScreen(ClockedClient):
         assert self.client.screen is not None
         self.client.screen.paste(Image.new("RGB", size, colour), at)
         self.client.commitUpdate([(at[0], at[1], size[0], size[1])])
+
+    def test_a_settled_wait_leaves_no_refresh_pending(self) -> None:
+        settled = self.waitStable(1.5, 0)
+
+        self.clock.advance(1.5)
+
+        self.assertEqual((settled, self.client._refreshes), ([self.client], []))
 
     def test_settles_once_the_window_passes_with_no_change(self) -> None:
         settled = self.waitStable(1.5, 0)

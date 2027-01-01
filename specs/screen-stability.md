@@ -223,9 +223,9 @@ State for one call lives in a `_StableWatch`, not on the client: a baseline
 frame, a timer and the caller's `settled` Deferred are driven by two events, an
 update and the timer, where `_expectCompare` is a loop waiting on one.
 
-`_update` returns early once `settled.called` is true. A commit can still
-arrive against the last armed deferred after the window fires, and without that
-early return the watch would re-arm and request forever.
+`_settle` fires `settled`, then cancels the refresh still armed; otherwise the
+next commit would re-arm the watch and it would request forever. That order
+matters: `_disconnected` ignores the cancellation only once `settled.called`.
 
 ## Out of scope
 

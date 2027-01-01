@@ -136,8 +136,6 @@ class _StableWatch:
         self.settled.errback(failure)
 
     def _update(self, _: object) -> None:
-        if self.settled.called:
-            return
         frame = self.render()
         if self.baseline is None:
             self.baseline = frame
@@ -171,6 +169,7 @@ class _StableWatch:
 
     def _settle(self) -> None:
         self.settled.callback(self.client)
+        self.refresh.cancel()
 
 
 class _FullScreenReceived:
@@ -322,9 +321,9 @@ class VNCDoToolClient(rfb.RFBClient):
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
         self.transport = _ClosedTransport(self.transport)
-        waiting: list[_PendingRefresh | _PendingResize] = [*self._refreshes]
-        if self._resize is not None:
-            waiting.append(self._resize)
+        waiting: filter[_PendingRefresh | _PendingResize] = filter(
+            None, (*self._refreshes, self._resize)
+        )
         self._refreshes, self._resize = [], None
         for pending in waiting:
             if not pending.deferred.called:
