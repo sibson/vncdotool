@@ -11,7 +11,7 @@ import shlex
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -27,7 +27,6 @@ from .client import (
     RegionError,
     VNCDoToolClient,
     VNCDoToolFactory,
-    apply_dialect,
 )
 from .command import (
     CommandParseError,
@@ -36,6 +35,7 @@ from .command import (
     add_session_options,
     build_command_list,
     check_timeout,
+    configure_factory,
     connect_failure_message,
     declared_secrets,
     exit_status_for,
@@ -253,30 +253,18 @@ class Session:
         self.recorder: Recorder | None = None
 
     def factory_class(self) -> type[VNCDoToolFactory]:
-        config = self.config
-        factory = type(
-            "MCPSessionFactory",
-            (VNCDoToolFactory,),
-            {
-                "protocol": SessionClient,
-                "tls_ca_certs": config.tls_ca_cert,
-                "tls_allow_unverified": config.tls_insecure_skip_verify,
-                "force_caps": config.force_caps,
-                "server_timeout": config.timeout or None,
-                "downscale": config.downscale,
-            },
-        )
-        apply_dialect(factory, config.dialect)
-        return factory
+        class MCPSessionFactory(VNCDoToolFactory):
+            protocol = SessionClient
+
+        configure_factory(MCPSessionFactory, self.config)
+        return MCPSessionFactory
 
     def connect(self) -> SessionProxy:
         return api.connect(
             self.config.server,
-            self.config.password,
-            self.factory_class(),
+            factory_class=self.factory_class(),
             proxy=SessionProxy,
             timeout=self.proxy_timeout(0),
-            username=self.config.username,
             cursor=CursorMode.OMIT,
         )
 
@@ -672,29 +660,17 @@ def parse_args(argv: list[str] | None = None) -> Config:
         help="append each tool call and its result to FILE as a line of JSON, typed text included",
     )
     options = parser.parse_args(argv)
-    secrets = declared_secrets(parser, options.secret)
+    options.secrets = declared_secrets(parser, options.secret)
     check_timeout(parser, options)
     resolve_server(parser, options)
     if options.workdir is not None and not os.path.isdir(options.workdir):
         parser.error(f"--workdir {options.workdir}: no such directory")
     try:
-        session_log = None if options.session_log is None else SessionLog(options.session_log)
+        if options.session_log is not None:
+            options.session_log = SessionLog(options.session_log)
     except OSError as exc:
         parser.error(f"--session-log {options.session_log}: {exc.strerror}")
-    return Config(
-        server=options.server,
-        password=options.password,
-        username=options.username,
-        timeout=options.timeout,
-        downscale=options.downscale,
-        tls_ca_cert=options.tls_ca_cert,
-        tls_insecure_skip_verify=options.tls_insecure_skip_verify,
-        dialect=options.dialect,
-        force_caps=options.force_caps,
-        workdir=options.workdir,
-        secrets=secrets,
-        session_log=session_log,
-    )
+    return Config(**{f.name: getattr(options, f.name) for f in fields(Config)})
 
 
 def main(argv: list[str] | None = None) -> None:

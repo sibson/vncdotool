@@ -30,6 +30,20 @@ if BYPP != 4:  # every fixture below hard-codes 4-byte pixels
         f"default PixelFormat is no longer 32bpp (bypp={BYPP}); rewrite the fixtures"
     )
 
+SESSION_ARGV = (
+    "-s host::5900 -u al -p hunter2 --timeout 7 --downscale 800x600 --force-caps "
+    "--tls-ca-cert roots.pem --tls-insecure-skip-verify --dialect kasmvnc"
+).split()
+SESSION_SETTINGS = {
+    "username": "al",
+    "password": "hunter2",
+    "server_timeout": 7.0,
+    "downscale": (800, 600),
+    "force_caps": True,
+    "tls_ca_certs": "roots.pem",
+    "tls_allow_unverified": True,
+}
+
 GRID_4X4 = [
     (10, 20, 30), (40, 50, 60), (70, 80, 90), (100, 110, 120),
     (130, 140, 150), (160, 170, 180), (190, 200, 210), (220, 230, 240),

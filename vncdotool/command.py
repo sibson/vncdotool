@@ -20,7 +20,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn, cast
+from typing import TYPE_CHECKING, NoReturn, cast
 from types import TracebackType
 
 from PIL import Image
@@ -55,6 +55,9 @@ from .loggingproxy import VNCLoggingServerFactory
 from .recorder import Recorder, RecorderClient
 from .replay import DEFAULT_BIND, Capture
 from .secret import SecretError, Secrets
+
+if TYPE_CHECKING:
+    from .mcp import Config
 
 log = logging.getLogger()
 
@@ -588,11 +591,22 @@ def build_command_list(
             factory.deferred.addCallback(client.pause, delay)
 
 
+def configure_factory(
+    factory: VNCDoToolFactory | type[VNCDoToolFactory], settings: argparse.Namespace | Config
+) -> None:
+    """Set factory.protocol first: the dialect is mixed into it."""
+    factory.username = settings.username
+    factory.password = settings.password
+    factory.tls_ca_certs = settings.tls_ca_cert
+    factory.tls_allow_unverified = settings.tls_insecure_skip_verify
+    factory.server_timeout = settings.timeout or None
+    factory.downscale = settings.downscale
+    factory.force_caps = settings.force_caps
+    apply_dialect(factory, settings.dialect)
+
+
 def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory = VNCDoCLIFactory()
-    factory.tls_ca_certs = options.tls_ca_cert
-    factory.tls_allow_unverified = options.tls_insecure_skip_verify
-    factory.server_timeout = options.timeout or None
 
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)
@@ -603,7 +617,6 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
         except OSError as exc:
             usage_exit(options.report, f"--workdir {options.workdir}: {exc.strerror}")
         factory.save_unmatched = True
-    factory.downscale = options.downscale
     factory.report = options.report
     factory.server = options.server
     factory.deferred.addCallback(factory.report.connected)
@@ -618,6 +631,8 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
         factory.protocol = RecorderClient
         recording = cast("Deferred[RecorderClient]", factory.deferred)
         recording.addCallback(RecorderClient.startVideo, factory.recorder)
+
+    configure_factory(factory, options)
 
     if args == ["-"]:
         lex = shlex.shlex(posix=True)
@@ -1163,20 +1178,13 @@ def vncdo(argv: list[str] | None = None) -> None:
     log.info("connecting to %s", format_address(options.host, options.port, options.address_family))
 
     factory = build_tool(options, args)
-    factory.username = options.username
-    factory.password = options.password
     factory.apple_input_wait = options.quirk_apple_input_wait
-
-    apply_dialect(factory, options.dialect)
 
     if options.cursor is not None:
         factory.cursor = options.cursor
 
     if options.disable_desktop_resizing:
         factory.pseudodesktop = False
-
-    if options.force_caps:
-        factory.force_caps = True
 
     if options.encodings:
         try:

@@ -168,22 +168,21 @@ replaces `factory.protocol` with a subclass of `(dialect, factory.protocol)`.
 
 What a dialect can override depends on when the front end looks the method up:
 
-- `vncdo` takes command methods from `factory.protocol` as
-  `build_command_list` runs, before the dialect is mixed in, so a dialect
-  may override hooks only.
+- `vncdo` and MCP mix the dialect in before `build_command_list` takes
+  command methods from `factory.protocol`, so an override there is seen.
 - Commands in `KEY_ACTIONS`, `BUTTON_ACTIONS` and `type` bind
   `VNCDoToolClient` methods directly and see no override at all.
 - `api` declares each command on `ThreadedVNCClientProxy` with `blocking`, which
   looks the method up on `factory.protocol` at call time, so a dialect reaches it.
   A new client command needs its line there.
-- MCP mixes the dialect in before it runs `build_command_list`, and takes
-  every other method through the `api` proxy.
+- MCP takes every method that is not in a `.vdo` line through the `api` proxy.
 
 ## Settings
 
 A connection setting travels option → factory → protocol. Each has a
-class-attribute default on `VNCDoToolFactory`; a front end sets it on its
-factory instance or on a generated subclass (MCP). The protocol receives
+class-attribute default on `VNCDoToolFactory`. `configure_factory` sets the
+ones `vncdo` and `vncdo-mcp` share, on a factory instance or, for MCP, on a
+subclass; `vncdo()` sets its own after it. The protocol receives
 it in `buildProtocol` or reads `self.factory.<attr>` when it needs it.
 `vnclog`'s observer client gets a plain `VNCDoToolFactory`, one for each
 viewer: no `vnclog` option reaches it.
@@ -275,10 +274,10 @@ are for.
 | encoding | `decoders.DECODERS` | `specs/decoder-architecture.md` |
 | security type | `security.HANDLERS` | `specs/security-handler-architecture.md` |
 | server message | `messages.HANDLERS` | |
-| server quirk | `client.DIALECTS`, hooks only (see Variants) | |
+| server quirk | `client.DIALECTS` (see Dialects, above) | |
 | `vncdo` command | a `VNCDoToolClient` method and `build_command_list` | `docs/commands.md` |
 | MCP tool | a `Session` method, through `Session.run` if it sends input, and `build_server` | `specs/agent-friendly.md` |
-| connection option | `add_session_options`, which `vncdo` and `vncdo-mcp` share, or `add_server_options`, which `vnclog` takes too; then Settings, above | |
+| connection option | `add_session_options`, which `vncdo` and `vncdo-mcp` share, or `add_server_options`, which `vnclog` takes too; then `configure_factory`, and `mcp.Config` for `vncdo-mcp` | |
 | exit status | `EXIT_STATUS_FOR_ERROR` | `docs/vncdo.md` |
 
 These facts are written in two places that no test ties together, so a

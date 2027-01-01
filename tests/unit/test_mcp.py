@@ -24,7 +24,7 @@ from twisted.internet.error import ConnectionRefusedError
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
-from tests.unit.utils import WatchedVideo, watch_videos
+from tests.unit.utils import SESSION_ARGV, SESSION_SETTINGS, WatchedVideo, watch_videos
 from vncdotool.api import ProxyTimeoutError
 from vncdotool.client import (
     AuthenticationError,
@@ -612,15 +612,13 @@ class TestParseArgs(unittest.TestCase):
             Session(Config()).factory_class().protocol.pointerEvent, VNCDoToolClient.pointerEvent
         )
 
-    def test_downscale_reaches_the_factory(self) -> None:
+    def test_every_setting_reaches_the_factory(self) -> None:
+        with mock.patch("vncdotool.mcp.api.connect") as connect:
+            Session(parse_args(SESSION_ARGV)).connect()
+        factory = connect.call_args.kwargs["factory_class"]()
         self.assertEqual(
-            Session(parse_args(["--downscale", "800x600"])).factory_class().downscale, (800, 600)
+            {name: getattr(factory, name) for name in SESSION_SETTINGS}, SESSION_SETTINGS
         )
-
-    def test_force_caps_reaches_the_factory(self) -> None:
-        config = parse_args(["--force-caps"])
-        self.assertTrue(Session(config).factory_class().force_caps)
-        self.assertFalse(Session(Config()).factory_class().force_caps)
 
     def test_secrets_are_declared_by_flag_and_by_environment(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_SECRET_CI_LOGIN": "hunter2"}, clear=True):

@@ -23,10 +23,12 @@ from twisted.internet.error import (
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
+from tests.unit.utils import SESSION_ARGV, SESSION_SETTINGS
 from vncdotool import command, pixelformat, screensharing
 from vncdotool.client import (
     AuthenticationError,
     ConnectionLostError,
+    KasmVNCDialect,
     ProtocolError,
     RegionError,
 )
@@ -34,6 +36,7 @@ from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
 from vncdotool.keys import UnsupportedKeyError
 from vncdotool.loggingproxy import VNCLoggingServerProxy
+from vncdotool.recorder import RecorderClient
 from vncdotool.replay import Capture
 from vncdotool.secret import Secrets
 from vncdotool.security import SecurityError
@@ -865,6 +868,7 @@ class TestBuildTool(unittest.TestCase):
             downscale=None,
             workdir=None,
             video=None,
+            dialect="standard",
         )
 
     def test_failure_to_connect_names_the_server(self, reactor, connect) -> None:
@@ -1081,6 +1085,30 @@ class TestVncdoArgvParameter(unittest.TestCase):
 
         serve.assert_called_once_with(["-s", "vncserver", "--downscale", "off"])
         connect.assert_not_called()
+
+
+@mock.patch("vncdotool.command.factory_connect")
+@mock.patch("vncdotool.command.reactor", new_callable=mock.MagicMock)
+class TestVncdoSessionOptions(unittest.TestCase):
+    def test_every_setting_reaches_the_factory_before_it_connects(self, reactor, connect) -> None:
+        seen = {}
+        connect.side_effect = lambda factory, *_: seen.update(
+            {name: getattr(factory, name) for name in SESSION_SETTINGS}
+        )
+        with self.assertRaises(SystemExit):
+            command.vncdo([*SESSION_ARGV, "key", "a"])
+
+        assert seen == SESSION_SETTINGS
+        assert issubclass(connect.call_args.args[0].protocol, KasmVNCDialect)
+
+    def test_a_recording_client_still_speaks_the_dialect(self, reactor, connect) -> None:
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(SystemExit):
+            video = os.path.join(tmp, "run.webm")
+            command.vncdo(["--dialect", "kasmvnc", "--video", video, "key", "a"])
+
+        protocol = connect.call_args.args[0].protocol
+        assert issubclass(protocol, KasmVNCDialect)
+        assert issubclass(protocol, RecorderClient)
 
 
 @mock.patch("vncdotool.command.factory_connect")
@@ -1875,6 +1903,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
             downscale=None,
             workdir=None,
             video=None,
+            dialect="standard",
         )
 
     def test_a_script_is_read_from_the_workdir(self, reactor, connect) -> None:
@@ -2031,6 +2060,7 @@ class TestPerWaitTimeout(unittest.TestCase):
             downscale=None,
             workdir=workdir,
             video=None,
+            dialect="standard",
             report=report or command.Report(),
         )
         factory = command.build_tool(options, args)
@@ -2130,6 +2160,7 @@ class TestScreenSharingInputWait(unittest.TestCase):
             downscale=None,
             workdir=None,
             video=None,
+            dialect="standard",
             report=command.Report(),
         )
 
@@ -2180,6 +2211,7 @@ class TestHandshakeTimeout(unittest.TestCase):
             verbose=False,
             workdir=None,
             video=None,
+            dialect="standard",
             delay=None,
             warp=1.0,
             host="10.0.0.5",
