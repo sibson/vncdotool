@@ -57,17 +57,12 @@ suppresses the PR comment, so Codecov observes and never votes.
 runs. It writes `combined/summary.md` and prints it, so the same report
 can be produced locally.
 
-## Test history
-
-https://app.codecov.io/gh/sibson/vncdotool/tests lists each test's failure
-rate and the tests that are flaky on `main`, which is where to look before
-blaming a diff for a fleet failure. CI runs the unit and fleet suites with
-`xmlrunner`, a `unittest` runner that also writes JUnit XML, and the Coverage
-job uploads the results under the `unit` and `fleet` flags, whether or not
-the tests passed.
-
-Run times are only meaningful for `unit`. The parallel fleet runner reports
-each test once it has finished, so its times come out as zero.
+The per-test view, with failure rates and tests flaky on `main`, is at
+https://app.codecov.io/gh/sibson/vncdotool/tests. CI uploads each tier's
+JUnit results under its `unit` or `fleet` flag whether or not the tests
+passed. Look there before blaming a diff for a fleet failure. Run times are
+only meaningful for `unit`: the parallel fleet runner reports each test once
+it has finished, so nearly all its times come out as zero.
 
 ## Decode performance
 
