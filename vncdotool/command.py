@@ -218,6 +218,9 @@ class Report:
         print(*client.pointer, flush=True)
         return client
 
+    def clipboard(self, text: str) -> None:
+        print(text, flush=True)
+
     def failed(self, status: ExitStatus, message: str) -> None:
         print(message, file=sys.stderr)
 
@@ -230,6 +233,7 @@ class JSONReport(Report):
         self.client: VNCDoToolClient | None = None
         self.command: str | None = None
         self.captures: list[dict[str, object]] = []
+        self.copied: list[str] = []
         self.error: dict[str, object] | None = None
 
     def connected(self, client: VNCDoToolClient) -> VNCDoToolClient:
@@ -248,6 +252,9 @@ class JSONReport(Report):
 
     def pointer(self, client: VNCDoToolClient) -> VNCDoToolClient:
         return client
+
+    def clipboard(self, text: str) -> None:
+        self.copied.append(text)
 
     def failed(self, status: ExitStatus, message: str) -> None:
         super().failed(status, message)
@@ -272,6 +279,7 @@ class JSONReport(Report):
                 "desktop": desktop,
                 "pointer": pointer,
                 "captures": self.captures,
+                "clipboard": self.copied,
                 "error": self.error,
             }
         )
@@ -311,6 +319,9 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  type TEXT\t\tsend alphanumeric string of TEXT\n"
             "  typefile FILENAME\t\ttype out the contents of FILENAME\n"
             "  typesecret NAME\t\ttype the secret --secret declared as NAME\n"
+            "  paste TEXT\t\tput TEXT on the server's clipboard\n"
+            "  pastefile FILENAME\tput the contents of FILENAME on the server's clipboard\n"
+            "  clipboard\t\tprint the text last copied on the server, or wait for some\n"
             "  move X Y\t\tmove the mouse cursor to position X,Y\n"
             "  click BUTTON [X Y]\tsend a mouse BUTTON click, at X,Y if given\n"
             "  scroll DIR [N] [X Y]\tturn the wheel N notches up, down, left or right\n"
@@ -436,6 +447,21 @@ def _type_text(factory: VNCDoToolFactory, text: str, delay: float | None) -> Non
             factory.deferred.addCallback(VNCDoToolClient.pause, delay)
 
 
+def _paste_text(factory: VNCDoToolFactory, cmd: str, text: str) -> None:
+    text = text.replace("\r\n", "\n")
+    try:
+        text.encode("iso-8859-1")
+    except UnicodeEncodeError as exc:
+        raise CommandParseError(
+            f"{cmd} cannot send {text[exc.start]!r}: a VNC clipboard carries only Latin-1 text"
+        ) from exc
+    factory.deferred.addCallback(factory.protocol.paste, text)
+
+
+def _read_clipboard(client: VNCDoToolClient, report: Report) -> Deferred[VNCDoToolClient]:
+    return client.readClipboard().addCallback(report.clipboard).addCallback(lambda _: client)
+
+
 def build_command_list(
     factory: VNCDoToolFactory,
     args: list[str],
@@ -450,7 +476,7 @@ def build_command_list(
     if delay:
         delay = float(delay) / 1000.0
 
-    typed_text: str | None = None
+    quotable: list[str] = []
     while args:
         unparsed = list(args)
         label: list[str] = []
@@ -512,8 +538,11 @@ def build_command_list(
         elif cmd == "pastefile":
             filename = args.pop(0)
             with open(filename) if filename != "-" else sys.stdin as f:
-                content = f.read().replace("\r\n", "\n")
-                factory.deferred.addCallback(client.paste, content)
+                _paste_text(factory, cmd, f.read())
+        elif cmd == "paste":
+            _paste_text(factory, cmd, args.pop(0))
+        elif cmd == "clipboard":
+            factory.deferred.addCallback(_read_clipboard, report)
         elif cmd == "capture":
             filename = args.pop(0)
             imgformat = os.path.splitext(filename)[1][1:]
@@ -573,14 +602,14 @@ def build_command_list(
             unparsed = [cmd] + args
         elif cmd.startswith("-"):
             raise CommandParseError(f'unknown cmd "{cmd}": options go before the commands')
-        elif typed_text is not None:
-            quoted = f"{typed_text} {cmd}".replace("\\", "\\\\").replace('"', '\\"')
-            raise CommandParseError(f'unknown cmd "{cmd}". Did you mean type "{quoted}"')
+        elif quotable:
+            quoted = f"{quotable[1]} {cmd}".replace("\\", "\\\\").replace('"', '\\"')
+            raise CommandParseError(f'unknown cmd "{cmd}". Did you mean {quotable[0]} "{quoted}"')
         else:
             raise CommandParseError('unknown cmd "%s"' % cmd)
-        typed_text = unparsed[1] if cmd == "type" else None
         typed = unparsed[: len(unparsed) - len(args)]
-        if cmd == "type":
+        quotable = typed if cmd in ("type", "paste") else []
+        if quotable:
             typed = [cmd, f"<{len(typed[1])} characters>"]
         label.append(shlex.join(typed))
 

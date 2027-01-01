@@ -78,8 +78,8 @@ The default is `VNCDOTOOL_USERNAME`.
 ### `-t`, `--timeout`
 
 `-t SECONDS` bounds each wait on the server, not the whole run: the
-handshake, every `expect`, `rexpect`, `capture`, `rcapture` and
-`resize`, and a pointer action that has to
+handshake, every `expect`, `rexpect`, `capture`, `rcapture`, `resize` and
+`clipboard`, and a pointer action that has to
 [wait for the pointer's position](commands.md#click-button-x-y), gives up
 after 60 seconds by default and names itself in the message, exiting 40. `stable` and `rstable` get that long beyond their
 window. `pause` is never bounded, and a run whose waits each finish in time
@@ -445,26 +445,28 @@ stderr:
  "desktop": {"name": "x11", "width": 1280, "height": 800, "scale_factor": 1.0},
  "pointer": {"x": 640, "y": 400},
  "captures": [{"path": "s.png", "width": 1280, "height": 800}],
+ "clipboard": [],
  "error": null}
 ```
 
 (printed on one line; wrapped here). `exit_status` is the process's own exit
 status. `desktop` is null when the connection never completed, and
 `pointer` with it. `captures` lists every file written, with the size
-written. On failure `error` is `{"kind", "message", "command"}`: `kind` is
+written, and `clipboard` the text each `clipboard` command read, in order.
+On failure `error` is `{"kind", "message", "command"}`: `kind` is
 the exit status's name from [the table](#exit-status), `message` what
 stderr says, and `command` the command that failed as typed
 (`expect done.png 5`), or null when none had started, written back as a
-shell would quote it. A failing `type` gives the length of its text rather
+shell would quote it. A failing `type` or `paste` gives the length of its text rather
 than the text, which may be a password. A usage error found once the
 options are read, such as an unknown command, still prints the object, with
 `kind` `USAGE`; one in the options themselves, such as an unknown option,
 exits 2 with stdout empty, since `--json` was not yet known. With `--json`
-the `pointer` command prints nothing of its own; its answer is in the
-object.
+the `pointer` and `clipboard` commands print nothing of their own; their
+answers are in the object.
 
-Without `--json`, vncdo prints nothing on stdout but what `pointer` asks
-for, `--version` and `-h`.
+Without `--json`, vncdo prints nothing on stdout but what `pointer` and
+`clipboard` ask for, `--version` and `-h`.
 
 ### `--video`
 

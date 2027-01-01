@@ -2463,6 +2463,70 @@ class ScaledScreen:
             self.assertEqual(client.pointer, (x, y))
 
 
+class TestReadClipboard(TestCase):
+    def setUp(self) -> None:
+        self.clock = Clock()
+        self.enterContext(mock.patch("vncdotool.client.reactor", self.clock))
+        self.client = VNCDoToolClient()
+        self.client.transport = mock.Mock()
+        self.client.factory = mock.Mock(server_timeout=60)
+
+    def read(self, **kwargs) -> list:
+        read: list = []
+        self.client.readClipboard(**kwargs).addBoth(read.append)
+        return read
+
+    def test_returns_text_that_arrived_before_the_call(self) -> None:
+        self.client.copy_text("early")
+        self.assertEqual(self.read(), ["early"])
+
+    def test_waits_for_text_when_none_has_arrived(self) -> None:
+        read = self.read()
+        self.assertEqual(read, [])
+        self.client.copy_text("late")
+        self.assertEqual(read, ["late"])
+
+    def test_returns_only_the_newest_text(self) -> None:
+        self.client.copy_text("older")
+        self.client.copy_text("newer")
+        self.assertEqual(self.read(), ["newer"])
+        self.assertEqual(self.read(), [])
+
+    def test_does_not_return_the_same_text_twice(self) -> None:
+        self.client.copy_text("first")
+        self.read()
+        read = self.read()
+        self.client.copy_text("second")
+        self.assertEqual(read, ["second"])
+
+    def test_times_out_and_leaves_later_text_for_the_next_read(self) -> None:
+        read = self.read(timeout=5)
+        self.clock.advance(5)
+        self.assertIsInstance(read[0].value, TimeoutError)
+        self.assertEqual(
+            read[0].getErrorMessage(), "clipboard: the server copied no text within 5s"
+        )
+        self.client.copy_text("late")
+        self.assertEqual(self.read(), ["late"])
+
+    def test_waits_for_the_factorys_server_timeout(self) -> None:
+        read = self.read()
+        self.clock.advance(59)
+        self.assertEqual(read, [])
+        self.clock.advance(1)
+        self.assertIsInstance(read[0].value, TimeoutError)
+
+    def test_a_lost_connection_ends_the_wait(self) -> None:
+        read = self.read()
+        self.client.connectionLost(mock.Mock())
+        self.assertIsInstance(read[0].value, ConnectionLostError)
+
+    def test_text_received_before_the_connection_was_lost_can_still_be_read(self) -> None:
+        self.client.copy_text("early")
+        self.client.connectionLost(mock.Mock())
+        self.assertEqual(self.read(), ["early"])
+
+
 COMMANDS_AFTER_CONNECTION_LOST = (
     ("refreshScreen", ()),
     ("captureScreen", (io.BytesIO(),)),
@@ -2479,6 +2543,7 @@ COMMANDS_AFTER_CONNECTION_LOST = (
     ("mouseMove", (10, 20)),
     ("mouseDrag", (10, 20)),
     ("paste", ("text",)),
+    ("readClipboard", ()),
 )
 
 

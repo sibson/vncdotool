@@ -19,7 +19,13 @@ from typing import IO, Any, Callable, Generator, Iterable, NoReturn, Sequence, T
 
 from PIL import Image, PngImagePlugin
 from twisted.internet import reactor
-from twisted.internet.defer import CancelledError, Deferred, inlineCallbacks, succeed
+from twisted.internet.defer import (
+    CancelledError,
+    Deferred,
+    DeferredQueue,
+    inlineCallbacks,
+    succeed,
+)
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
 from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport, ITransport
 from twisted.internet.protocol import connectionDone
@@ -307,6 +313,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def __init__(self) -> None:
         super().__init__()
         self.handshake: Deferred[None] = Deferred(lambda _: self.transport.loseConnection())
+        self._copied: DeferredQueue[str] = DeferredQueue()
 
     def connectionMade(self) -> None:
         super().connectionMade()
@@ -321,14 +328,14 @@ class VNCDoToolClient(rfb.RFBClient):
     def connectionLost(self, reason: Failure = connectionDone) -> None:
         super().connectionLost(reason)
         self.transport = _ClosedTransport(self.transport)
-        waiting: filter[_PendingRefresh | _PendingResize] = filter(
-            None, (self._refresh, self._resize)
-        )
+        waiting: list[Deferred[Any]] = [
+            pending.deferred for pending in (self._refresh, self._resize) if pending is not None
+        ]
+        waiting += self._copied.waiting
         self._refresh = self._resize = None
-        for pending in waiting:
-            pending.deferred.errback(
-                Failure(ConnectionLostError("connection lost while waiting for the server"))
-            )
+        self._copied.waiting = []
+        for d in waiting:
+            d.errback(Failure(ConnectionLostError("connection lost while waiting for the server")))
         self._endHandshake()
         self.factory.clientConnectionLost(self, reason)
 
@@ -465,8 +472,8 @@ class VNCDoToolClient(rfb.RFBClient):
         )
 
     def _withServerTimeout(
-        self, d: Deferred[VNCDoToolClient], timeout: float | None, step: str, window: float = 0
-    ) -> Deferred[VNCDoToolClient]:
+        self, d: Deferred[T], timeout: float | None, step: str, window: float = 0
+    ) -> Deferred[T]:
         if timeout is None:
             timeout = self.factory.server_timeout
         return _with_timeout(d, None if timeout is None else window + timeout, step)
@@ -1024,6 +1031,16 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def copy_text(self, text: str) -> None:
         log.info(f"clipboard copy {text!r}")
+        self._copied.pending.clear()
+        self._copied.put(text)
+
+    def readClipboard(self, timeout: float | None = None) -> Deferred[str]:
+        log.debug("readClipboard")
+        if isinstance(self.transport, _ClosedTransport) and not self._copied.pending:
+            raise ConnectionLostError("connection lost with no clipboard text left to read")
+        return self._withServerTimeout(
+            self._copied.get(), timeout, "clipboard: the server copied no text"
+        )
 
     def paste(self, message: str) -> Deferred[VNCDoToolClient]:
         self.clientCutText(message)

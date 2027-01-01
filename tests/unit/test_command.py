@@ -218,6 +218,27 @@ class TestBuildCommandList(unittest.TestCase):
             self.assertIs(report.pointer(client), client)
         self.assertEqual(out.getvalue(), "12 34\n")
 
+    def test_paste_sends_its_text_with_lf_line_ends(self) -> None:
+        command.build_command_list(self.factory, ["paste", "caf\xe9\r\n"])
+        self.assertCalled(self.client.paste, "caf\xe9\n")
+
+    def test_paste_outside_latin_1_is_a_parse_error(self) -> None:
+        with self.assertRaisesRegex(command.CommandParseError, "paste cannot send '€'.*Latin-1"):
+            self.call_build_commands_list("paste 5€")
+
+    def test_pastefile_outside_latin_1_is_a_parse_error(self) -> None:
+        with (
+            mock.patch("sys.stdin", io.StringIO("5€")),
+            self.assertRaisesRegex(command.CommandParseError, "pastefile cannot send '€'"),
+        ):
+            self.call_build_commands_list("pastefile -")
+
+    def test_an_unquoted_paste_suggests_quotes(self) -> None:
+        with self.assertRaisesRegex(
+            command.CommandParseError, r'^unknown cmd "Hopper". Did you mean paste "Grace Hopper"$'
+        ):
+            self.call_build_commands_list("paste Grace Hopper")
+
     def test_pointer_under_scale_prints_the_scaled_position(self) -> None:
         client = scaled_cli_client((1000, 1000))
         client.updateDesktopSize(2000, 1000)
@@ -1816,6 +1837,7 @@ class TestJSONReport(unittest.TestCase):
                 "desktop": None,
                 "pointer": None,
                 "captures": [],
+                "clipboard": [],
                 "error": None,
             },
         )
@@ -1974,6 +1996,40 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             factory.deferred.callback(mock.Mock(name="client"))
         self.assertEqual(out.getvalue(), "")
+
+    def run_clipboard(self, report, args, *copied) -> str:
+        factory = command.build_tool(self.options(report), args)
+        client = factory.buildProtocol(None)
+        client.transport = mock.Mock()
+        client.name = b"desk"
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            factory.deferred.callback(client)
+            for text in copied:
+                client.copy_text(text)
+        self.assertEqual(factory.exit_status, command.ExitStatus.SUCCESS)
+        return out.getvalue()
+
+    def test_clipboard_prints_the_text_then_runs_the_next_command(self, reactor, connect) -> None:
+        printed = self.run_clipboard(command.Report(), ["clipboard", "pointer"], "two\nlines")
+        self.assertEqual(printed, "two\nlines\n0 0\n")
+
+    def test_each_clipboard_adds_its_text_to_the_object(self, reactor, connect) -> None:
+        report = command.JSONReport()
+        printed = self.run_clipboard(report, ["clipboard", "clipboard"], "a", "b")
+        self.assertEqual(printed, "")
+        self.assertEqual(
+            json.loads(report.render(command.ExitStatus.SUCCESS))["clipboard"], ["a", "b"]
+        )
+
+    def test_a_failing_paste_does_not_repeat_its_text(self, reactor, connect) -> None:
+        report = command.JSONReport()
+        factory = command.build_tool(self.options(report), ["paste", "hunter2"])
+        with (
+            mock.patch.object(command.VNCDoToolClient, "clientCutText", side_effect=OSError),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            factory.deferred.callback(factory.buildProtocol(None))
+        self.assertEqual(report.error["command"], "paste '<7 characters>'")  # type: ignore[index]
 
     def test_an_unparsable_command_still_prints_the_object(self, reactor, connect) -> None:
         with (
