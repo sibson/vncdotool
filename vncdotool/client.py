@@ -842,9 +842,9 @@ class VNCDoToolClient(rfb.RFBClient):
         while True:
             unmatched: list[Image.Image] = []
             if self.screen:
-                for index, (expected, render) in enumerate(references):
+                for index, (target, (expected, render)) in enumerate(zip(targets, references)):
                     actual = render()
-                    if imagematch.matches(actual, expected, self._fuzz(targets[index].fuzz), blur):
+                    if imagematch.matches(actual, expected, self._fuzz(target.fuzz), blur):
                         return index
                     unmatched.append(actual)
             try:
