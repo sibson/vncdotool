@@ -41,14 +41,16 @@ jobs:
         run: uv sync --locked
 
       - name: Run unittests
-        run: uv run coverage run --parallel-mode -m unittest discover tests/unit
+        run: uv run coverage run --parallel-mode -m xmlrunner discover --output-file junit-${{ matrix.python-version }}.xml tests/unit
 
       - name: Upload coverage data
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: coverage-unit-${{ matrix.python-version }}
-          path: .coverage.*
+          path: |
+            .coverage.*
+            junit-*.xml
           include-hidden-files: true
           if-no-files-found: ignore
           # A handoff to the coverage job minutes later, not a record: it is
@@ -161,7 +163,7 @@ jobs:
         run: docker compose -f tests/servers/docker-compose.yml ps
 
       - name: Run functional tests
-        run: uv run coverage run --parallel-mode -m unittest discover -v -s tests/functional -t .
+        run: uv run coverage run --parallel-mode -m xmlrunner discover -v --output-file junit-fleet.xml -s tests/functional -t .
 
       - name: Check that goldens can still be captured
         run: |
@@ -186,7 +188,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: coverage-fleet
-          path: .coverage.*
+          path: |
+            .coverage.*
+            junit-*.xml
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
@@ -376,5 +380,27 @@ jobs:
           files: combined/xml/fleet.xml
           flags: fleet
           disable_search: true
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Upload unit test results to Codecov
+        if: always() && env.CODECOV_TOKEN != ''
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          report_type: test_results
+          directory: data/unit
+          flags: unit
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Upload fleet test results to Codecov
+        if: always() && env.CODECOV_TOKEN != ''
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          report_type: test_results
+          directory: data/fleet
+          flags: fleet
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
