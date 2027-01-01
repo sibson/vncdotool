@@ -106,7 +106,8 @@ class RFBClient(Protocol):
     transport: ITransport
 
     _challenge: bytes
-    rectangles: int
+    # Still to finish in the update being received; 0 between updates.
+    rectangles = 0
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -332,7 +333,6 @@ class RFBClient(Protocol):
             self.rectangles = 0
 
         if self.rectangles:
-            self.rectangles -= 1
             if _LOG.isEnabledFor(logging.DEBUG):
                 log.msg(
                     f"Received {Encoding.lookup(encoding)} rectangle {width}x{height}+{x}+{y}",
@@ -377,6 +377,7 @@ class RFBClient(Protocol):
             self.updateRectangle(x, y, width, height, pixels, output_format)
         if outcome.changed:
             self.rectanglePos.append(rect)
+        self.rectangles -= 1
         self._doConnection()
 
     # ---  what a decoder may ask of the pump

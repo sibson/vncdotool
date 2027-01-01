@@ -20,7 +20,7 @@ from twisted.internet.task import Clock
 from twisted.internet.testing import MemoryReactorClock, StringTransport
 from twisted.python.failure import Failure
 
-from tests.unit.utils import handshake, make_client
+from tests.unit.utils import _pixel, framebuffer_update, handshake, make_client, rect
 from vncdotool import decoders, keys, pixelformat, rfb, screensharing
 from vncdotool.client import (
     AuthenticationError,
@@ -1746,6 +1746,11 @@ class ClockedClient(TestCase):
         self.client.screen = Image.new("RGB", (4, 4), "black")
 
 
+WHITE_UPDATE = framebuffer_update([rect(0, 0, 4, 4, rfb.Encoding.RAW, _pixel(255, 255, 255) * 16)])
+BLACK_UPDATE = framebuffer_update([rect(0, 0, 4, 4, rfb.Encoding.RAW, _pixel(0, 0, 0) * 16)])
+CURSOR_UPDATE = framebuffer_update([rect(0, 0, 1, 1, rfb.Encoding.PSEUDO_CURSOR, bytes(5))])
+
+
 class TestStableScreen(ClockedClient):
     """`stable` waits out a window in which nothing changed.
 
@@ -1787,6 +1792,85 @@ class TestStableScreen(ClockedClient):
 
         self.clock.advance(0.2)
         assert settled == [self.client]
+
+    def startReceiving(self) -> None:
+        self.client._handler = self.client._handleExpected
+        self.client.expect(self.client._handleConnection, 1)
+
+    def test_waits_for_an_update_that_is_still_arriving(self) -> None:
+        self.startReceiving()
+        settled = self.waitStable(1.0, 0)
+
+        self.client.dataReceived(WHITE_UPDATE[:-1])
+        self.clock.advance(1.5)
+        assert settled == []
+
+        self.client.dataReceived(WHITE_UPDATE[-1:])
+        self.clock.advance(0.9)
+        assert settled == []
+
+        self.clock.advance(0.2)
+        assert settled == [self.client]
+
+    def test_settles_after_an_arriving_update_that_changes_nothing(self) -> None:
+        self.startReceiving()
+        settled = self.waitStable(1.0, 0)
+
+        self.client.dataReceived(BLACK_UPDATE[:20])
+        self.clock.advance(1.5)
+        self.client.dataReceived(BLACK_UPDATE[20:])
+        self.clock.advance(0)
+
+        assert settled == [self.client]
+
+    def test_settles_after_an_arriving_update_that_paints_nothing(self) -> None:
+        self.startReceiving()
+        settled = self.waitStable(1.0, 0)
+
+        self.client.dataReceived(CURSOR_UPDATE[:-1])
+        self.clock.advance(1.5)
+        assert settled == []
+        self.client.dataReceived(CURSOR_UPDATE[-1:])
+        self.clock.advance(0)
+
+        assert settled == [self.client]
+
+    def test_settles_though_the_next_update_follows_at_once(self) -> None:
+        # Recording asks for updates of its own, so they can run back to back.
+        self.startReceiving()
+        settled = self.waitStable(1.0, 0)
+
+        self.client.dataReceived(BLACK_UPDATE[:-1])
+        self.clock.advance(1.5)
+        self.client.dataReceived(BLACK_UPDATE[-1:] + BLACK_UPDATE[:-1])
+        self.clock.advance(0)
+
+        assert settled == [self.client]
+
+    def test_an_update_that_never_finishes_fails_at_the_timeout(self) -> None:
+        self.startReceiving()
+        failed: list = []
+        self.client.stableScreen(1.0, 0, timeout=1.0).addErrback(failed.append)
+
+        self.client.dataReceived(WHITE_UPDATE[:-1])
+        self.clock.advance(1.5)
+        self.clock.advance(0.6)
+
+        assert len(failed) == 1 and failed[0].check(TimeoutError)
+        assert not self.clock.getDelayedCalls()
+
+    def test_an_update_that_finishes_after_the_timeout_is_ignored(self) -> None:
+        self.startReceiving()
+        failed: list = []
+        self.client.stableScreen(1.0, 0, timeout=1.0).addErrback(failed.append)
+
+        self.client.dataReceived(WHITE_UPDATE[:-1])
+        self.clock.advance(1.5)
+        self.clock.advance(0.6)
+        self.client.dataReceived(WHITE_UPDATE[-1:])
+        self.clock.advance(0)
+
+        assert len(failed) == 1
 
     def test_a_repaint_within_the_fuzz_does_not_restart_the_window(self) -> None:
         settled = self.waitStable(1.0, 20)
