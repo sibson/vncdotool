@@ -1108,7 +1108,8 @@ class VNCDoToolClient(rfb.RFBClient):
             self._pointer_answered = True
         refresh = self._refresh
         awaiting_whole = refresh is not None and refresh.received.pending
-        if self._screen_partial and not awaiting_whole:
+        only_pixel = self._screen_partial and not awaiting_whole
+        if only_pixel:
             # Anything that finds a screen takes it for a whole one.
             self.screen = None
         if refresh is not None:
@@ -1116,7 +1117,7 @@ class VNCDoToolClient(rfb.RFBClient):
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
                 incremental = self._saw_extended_desktop_size
-                if self._screen_partial and not awaiting_whole:
+                if only_pixel:
                     self._requestPixel(incremental)
                 else:
                     self.framebufferUpdateRequest(incremental=incremental)

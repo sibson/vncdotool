@@ -323,6 +323,16 @@ class TestFirstClick(unittest.TestCase):
 
         self.client.framebufferUpdateRequest.assert_called_with(incremental=False)
 
+    def test_a_capture_that_times_out_leaves_no_pixel_behind(self) -> None:
+        self.client.width = self.client.height = 200
+        self.client.mousePress(1).addErrback(lambda _: None).cancel()
+        capture = self.client.captureScreen(io.BytesIO(), format="PNG")
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+
+        capture.addErrback(lambda _: None).cancel()
+
+        self.assertIsNone(self.client.screen)
+
     def test_vmware_asks_for_the_whole_screen(self) -> None:
         self.client = make_client(VMWareClient)
         handshake(self.client, 1, 1)
