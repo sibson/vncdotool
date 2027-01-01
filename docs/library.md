@@ -76,7 +76,7 @@ which does what [`vncdo --force-caps`](vncdo.md#-force-caps) does:
 
 ```python
 client = api.connect('vncserver', force_caps=True)
-client.keyPress('A')
+client.typeText('Ada@example.com')
 ```
 
 After connecting, `client.name` holds the desktop name the server declared
