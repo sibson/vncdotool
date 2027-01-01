@@ -1,0 +1,2 @@
+Add `typeText(text, delay=0.0)` to the Python API: it types a string as
+`vncdo type` does, newlines and tabs included (@sibson, #710)

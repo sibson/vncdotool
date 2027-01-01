@@ -50,7 +50,7 @@ from .client import (
     apply_dialect,
     factory_connect,
 )
-from .keys import TYPED_KEY_NAMES, Keyboard, UnknownKeyError
+from .keys import Keyboard, UnknownKeyError
 from .loggingproxy import VNCLoggingServerFactory
 from .recorder import Recorder, RecorderClient
 from .replay import DEFAULT_BIND, Capture
@@ -427,13 +427,9 @@ KEY_ACTIONS: dict[str, Callable[..., object]] = {
 
 
 def _type_text(factory: VNCDoToolFactory, text: str, delay: float | None) -> None:
-    for char in text:
-        if char == "\r":
-            continue
-        key = TYPED_KEY_NAMES.get(char, char)
-        factory.deferred.addCallback(VNCDoToolClient.keyPress, key)
-        if delay:
-            factory.deferred.addCallback(VNCDoToolClient.pause, delay)
+    factory.deferred.addCallback(VNCDoToolClient.typeText, text, delay or 0.0)
+    if delay and text.strip("\r"):
+        factory.deferred.addCallback(VNCDoToolClient.pause, delay)
 
 
 def build_command_list(

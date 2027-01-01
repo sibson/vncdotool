@@ -426,9 +426,23 @@ class TestVNCDoToolClient(TestCase):
 
     def test_typeSecret_sends_what_typing_each_character_sends(self):
         typed = self.presses(
-            lambda: [self.client.keyPress(key) for key in ("p", "minus", "W", "enter")]
+            lambda: [self.client.keyPress(key) for key in ("p", "minus", "tab", "W", "enter")]
         )
-        self.assertEqual(self.presses(lambda: self.client.typeSecret("p-W\r\n")), typed)
+        self.assertEqual(self.presses(lambda: self.client.typeSecret("p-\tW\r\n")), typed)
+
+    def test_typeText_sends_what_typeSecret_sends(self):
+        typed = self.presses(lambda: self.client.typeSecret("p-\tW\r\n"))
+        self.assertEqual(self.presses(lambda: self.client.typeText("p-\tW\r\n")), typed)
+
+    def test_typeText_logs_its_arguments_and_waits_the_delay(self):
+        clock = Clock()
+        with (
+            mock.patch("vncdotool.client.reactor", clock),
+            self.assertLogs("vncdotool.client", "DEBUG") as logs,
+        ):
+            self.client.typeText("a\n", 0.5)
+        self.assertEqual(logs.output, [r"DEBUG:vncdotool.client:typeText 'a\n',0.5"])
+        self.assertEqual([call.getTime() for call in clock.getDelayedCalls()], [0.5])
 
     def test_typeSecret_logs_no_key(self):
         with self.assertLogs("vncdotool.client", "DEBUG") as logs:
@@ -2472,6 +2486,7 @@ COMMANDS_AFTER_CONNECTION_LOST = (
     ("keyPress", ("a",)),
     ("keyDown", ("shift",)),
     ("keyUp", ("shift",)),
+    ("typeText", ("ab",)),
     ("mousePress", (1,)),
     ("mouseScroll", ("down",)),
     ("mouseDown", (1,)),
@@ -2512,6 +2527,7 @@ INPUT_COMMANDS = (
     ("keyPress", ("a",)),
     ("keyDown", ("shift",)),
     ("keyUp", ("shift",)),
+    ("typeText", ("ab",)),
     ("typeSecret", ("ab",)),
     ("mouseMove", (10, 20)),
     ("mousePress", (1,)),

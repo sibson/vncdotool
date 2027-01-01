@@ -286,14 +286,23 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_type(self) -> None:
         self.call_build_commands_list("type foobar")
-        call = self.factory.deferred.addCallback
-        for key in "foobar":
-            call.assert_any_call(self.client.keyPress, key)
+        self.assertEqual(self.added(), [(self.client.typeText, "foobar", 0.0)])
 
-    def test_type_sends_newline_and_tab_as_their_keys(self) -> None:
-        command.build_command_list(self.factory, ["type", "a\tb\r\n-"])
-        keys = [args[1] for args in self.added()]
-        self.assertEqual(keys, ["a", "tab", "b", "enter", "minus"])
+    def test_type_pauses_after_its_last_key_given_a_delay(self) -> None:
+        self.call_build_commands_list("type ab key c", delay=100)
+        self.assertEqual(
+            self.added(),
+            [
+                (self.client.typeText, "ab", 0.1),
+                (self.client.pause, 0.1),
+                (self.client.pause, 0.1),
+                (self.client.keyPress, "c"),
+            ],
+        )
+
+    def test_type_of_no_keys_does_not_pause(self) -> None:
+        command.build_command_list(self.factory, ["type", "\r"], delay=100)
+        self.assertEqual(self.added(), [(self.client.typeText, "\r", 0.1)])
 
     def test_typesecret_types_the_declared_value(self) -> None:
         secrets = Secrets(values={"LOGIN": "hunter2"})
@@ -391,18 +400,20 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_chain_key_commands(self) -> None:
         self.call_build_commands_list("type foobar key enter")
-        call = self.factory.deferred.addCallback
-        for key in "foobar":
-            call.assert_any_call(self.client.keyPress, key)
-        call.assert_any_call(self.client.keyPress, "enter")
+        self.assertEqual(
+            self.added(),
+            [(self.client.typeText, "foobar", 0.0), (self.client.keyPress, "enter")],
+        )
 
     def test_chain_type_expect(self) -> None:
         self.call_build_commands_list("type username expect password.png 0")
-        call = self.factory.deferred.addCallback
-        for key in "username":
-            call.assert_any_call(self.client.keyPress, key)
-
-        call.assert_any_call(self.client.expectScreen, "password.png", 0)
+        self.assertEqual(
+            self.added(),
+            [
+                (self.client.typeText, "username", 0.0),
+                (self.client.expectScreen, "password.png", 0),
+            ],
+        )
 
     def test_pause(self) -> None:
         self.call_build_commands_list("pause 0.3")
@@ -1920,7 +1931,8 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         client = mock.Mock()
         client.name = b"desk"
         client.toNative.return_value = (1, 2)
-        client._keyboard.decode.side_effect = [[0x61], [0x20], [0x62], ValueError("no such key")]
+        client.typeSecret.return_value = client
+        client._keyboard.decode.side_effect = ValueError("no such key")
 
         with contextlib.redirect_stderr(io.StringIO()):
             factory.deferred.callback(client)
@@ -1934,7 +1946,7 @@ class TestJSONReportThroughBuildTool(unittest.TestCase):
         report = command.JSONReport()
         factory = command.build_tool(self.options(report), ["type", "hunter2"])
         client = mock.Mock()
-        client._keyboard.decode.side_effect = ValueError("no such key")
+        client.typeSecret.side_effect = ValueError("no such key")
 
         with contextlib.redirect_stderr(io.StringIO()):
             factory.deferred.callback(client)
