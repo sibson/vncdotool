@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import os
+import re
 import socket
 import tempfile
 from pathlib import Path
@@ -303,6 +304,13 @@ class TestBuildCommandList(unittest.TestCase):
         keys = [args[1] for args in self.added()]
         self.assertEqual(keys, ["a", "tab", "b", "enter", "minus"])
 
+    def test_pastefile_sends_the_text_with_unix_line_endings(self) -> None:
+        with tempfile.NamedTemporaryFile("wb", suffix=".txt") as text:
+            text.write(b"a\r\nb")
+            text.flush()
+            self.call_build_commands_list(f"pastefile {text.name}")
+        self.assertCalled(self.client.paste, "a\nb")
+
     def test_typesecret_types_the_declared_value(self) -> None:
         secrets = Secrets(values={"LOGIN": "hunter2"})
         command.build_command_list(
@@ -502,6 +510,41 @@ class TestBuildCommandList(unittest.TestCase):
                 (self.client.keyPress, "a"),
             ],
         )
+
+
+SAMPLE_WORDS = {
+    "BUTTON": "1", "DIR": "up", "FILE": "a.png", "FUZZ": "3", "H": "4", "KEY": "a", "N": "2",
+    "NAME": "LOGIN", "SECONDS": "1", "TEXT": "hi", "W": "3", "WxH|off": "off", "X": "1", "Y": "2",
+}  # fmt: skip
+
+
+class UsageMatchesParser:
+    entry: command.Command
+
+    def parse(self, usage: str) -> None:
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as text:
+            samples = {**SAMPLE_WORDS, "FILENAME": text.name}
+            cmd, *words = usage.split()
+            line = [cmd, *(samples[word] for word in words), "pointer"]
+            factory = mock.Mock(protocol=command.VNCDoToolClient, downscale=None)
+            report = command.Report()
+            secrets = Secrets(values={"LOGIN": "x"})
+            command.build_command_list(factory, line, report=report, secrets=secrets)
+        factory.deferred.addCallback.assert_called_with(report.pointer)
+
+    def test_every_argument_is_read(self) -> None:
+        self.parse(self.entry.usage.translate(str.maketrans("", "", "[]")))
+
+    def test_bracketed_arguments_are_optional(self) -> None:
+        self.parse(re.sub(r"\[.*?\]", "", self.entry.usage))
+
+
+def load_tests(loader, standard_tests, pattern):
+    for entry in command.COMMON_COMMANDS + command.OTHER_COMMANDS:
+        name = f"TestUsage_{entry.usage.split()[0]}"
+        case = type(name, (UsageMatchesParser, unittest.TestCase), {"entry": entry})
+        standard_tests.addTests(loader.loadTestsFromTestCase(case))
+    return standard_tests
 
 
 class TestSessionVdoRoundTrip(unittest.TestCase):
