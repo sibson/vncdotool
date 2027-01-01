@@ -315,6 +315,37 @@ class TestClientCutText(ProxyPair):
         self.server_proxy.handle_clientCutText.assert_called_once_with(text)
 
 
+class TestRecordedPointer(ProxyPair):
+    def pointer(self, x: int, y: int, mask: int) -> None:
+        self.server_proxy.dataReceived(pack("!BBHH", MsgC2S.POINTER_EVENT, mask, x, y))
+
+    def recorded_actions(self) -> list[str]:
+        return [line.split(maxsplit=2)[2] for line in self.recorded().splitlines()]
+
+    def test_a_drag_is_one_press_and_one_release(self) -> None:
+        self.pointer(10, 20, 0b001)
+        self.pointer(15, 25, 0b001)
+        self.pointer(30, 40, 0b000)
+        self.assertEqual(
+            self.recorded_actions(),
+            ["move 10 20 mousedown 1 ", "move 15 25 ", "move 30 40 mouseup 1 "],
+        )
+
+    def test_each_button_is_recorded_on_its_own(self) -> None:
+        self.pointer(10, 20, 0b0000001)
+        self.pointer(10, 20, 0b10000001)
+        self.pointer(10, 20, 0b10000100)
+        self.assertEqual(
+            self.recorded_actions(),
+            ["move 10 20 mousedown 1 ", "mousedown 8 ", "mouseup 1 mousedown 3 "],
+        )
+
+    def test_a_button_held_at_disconnect_is_released(self) -> None:
+        self.pointer(10, 20, 0b001)
+        self.server_proxy.connectionLost()
+        self.assertEqual(self.recorded_actions(), ["move 10 20 mousedown 1 ", "mouseup 1 "])
+
+
 class TestQemuClientMessage(ProxyPair):
     def test_extended_key_event_parses_without_raising(self) -> None:
         self.server_proxy.handle_keyEventExtended = mock.Mock()

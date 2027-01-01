@@ -38,12 +38,12 @@ or start the viewer yourself, pointed at vnclog's port:
 
 Each key the viewer presses or releases is a `keydown` or `keyup` line, and
 each pointer event a `move` to where it happened, if the pointer moved,
-followed by a `click` for every button held at that moment. Every line
-starts with a `pause` for the time since the event before it, so a replay
-keeps the recorded timing; [`vncdo --warp`](vncdo.md#-w-warp) replays it
-faster. Nothing about the screen is recorded: a script made this way has no
-`expect`, so add one wherever the replay should wait for a screen before
-going on.
+followed by a `mousedown` or `mouseup` for each button that was pressed or
+released, so a drag replays as a drag. Every line starts with a `pause` for
+the time since the event before it, so a replay keeps the recorded timing;
+[`vncdo --warp`](vncdo.md#-w-warp) replays it faster. Nothing about the
+screen is recorded: a script made this way has no `expect`, so add one
+wherever the replay should wait for a screen before going on.
 
 The viewer authenticates with the server through the proxy, as it would
 directly. vnclog reads the session as it passes, and a part it cannot
