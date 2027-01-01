@@ -178,20 +178,16 @@ class _FullScreenReceived:
     FramebufferUpdate messages as it likes.
     """
 
-    def __init__(self, width: int, height: int, ahead: int = 0) -> None:
+    def __init__(self, width: int, height: int) -> None:
         self.painted = False
-        self.ahead = ahead
         self.requests = 1
         self.remaining = Image.new("1", (width, height), 1)
         self._unpainted_at_last_request = self._unpainted()
 
     @classmethod
-    def awaiting(cls, width: int, height: int, ahead: int) -> "_FullScreenReceived":
-        """For a non-incremental refresh, which is promised the whole area.
-
-        :param ahead: how many refreshes the server may answer first.
-        """
-        return cls(width, height, ahead)
+    def awaiting(cls, width: int, height: int) -> "_FullScreenReceived":
+        """For a non-incremental refresh, which is promised the whole area."""
+        return cls(width, height)
 
     @classmethod
     def satisfied(cls) -> "_FullScreenReceived":
@@ -205,10 +201,9 @@ class _FullScreenReceived:
         """Whether the server is worth asking again, counting this attempt."""
         if self.painted:
             unpainted = self._unpainted()
-            if unpainted >= self._unpainted_at_last_request and not self.ahead:
+            if unpainted >= self._unpainted_at_last_request:
                 return False
             self._unpainted_at_last_request = unpainted
-        self.ahead = max(0, self.ahead - 1)
         self.requests += 1
         return True
 
@@ -533,9 +528,7 @@ class VNCDoToolClient(rfb.RFBClient):
         if incremental:
             received = _FullScreenReceived.satisfied()
         else:
-            received = _FullScreenReceived.awaiting(
-                self.width, self.height, ahead=len(self._refreshes)
-            )
+            received = _FullScreenReceived.awaiting(self.width, self.height)
         # Any update completes an incremental refresh, whichever request it answers.
         if not incremental or not self._refreshes:
             self.framebufferUpdateRequest(incremental=incremental)
@@ -1134,9 +1127,7 @@ class VNCDoToolClient(rfb.RFBClient):
         self.width, self.height = width, height
         for refresh in self._refreshes:
             if refresh.received.pending:
-                refresh.received = _FullScreenReceived.awaiting(
-                    width, height, refresh.received.ahead
-                )
+                refresh.received = _FullScreenReceived.awaiting(width, height)
 
 
 class KasmVNCDialect(rfb.RFBClient):

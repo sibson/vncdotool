@@ -1611,18 +1611,6 @@ class TestFullScreenRefresh(TestCase):
         self.update(self.raw(0, 0, self.WIDTH, 2))
         self.assertEqual(outcome, [self.client])
 
-    def test_answers_to_earlier_refreshes_do_not_count_as_a_short_answer(self) -> None:
-        self.refresh(incremental=True)
-        self.refresh(incremental=True)
-        full = self.refresh()
-
-        self.update(self.raw(0, 0, 1, 1))
-        self.update(self.raw(0, 0, 1, 1))
-        self.assertEqual(full, [])
-
-        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
-        self.assertEqual(full, [self.client])
-
     def test_looping_refreshes_share_one_request_per_update(self) -> None:
         def again(client: VNCDoToolClient) -> None:
             client.refreshScreen(incremental=True).addCallback(again)
@@ -1639,7 +1627,7 @@ class TestFullScreenRefresh(TestCase):
         first, second = self.refresh(), self.refresh()
 
         with self.assertLogs("vncdotool.client", "WARNING"):
-            for _ in range(3):
+            for _ in range(2):
                 self.update(self.raw(0, 0, self.WIDTH, 2))
 
         self.assertEqual((first, second), ([self.client], [self.client]))
