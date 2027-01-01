@@ -71,6 +71,14 @@ from vncdotool.cursor import CursorMode
 client = api.connect('vncserver', cursor=CursorMode.LOCAL)
 ```
 
+If capitals or symbols such as `@` arrive unshifted, pass `force_caps=True`,
+which does what [`vncdo --force-caps`](vncdo.md#-force-caps) does:
+
+```python
+client = api.connect('vncserver', force_caps=True)
+client.typeText('Ada@example.com')
+```
+
 After connecting, `client.name` holds the desktop name the server declared
 during the handshake, as `bytes` -- decode it yourself, e.g.
 `client.name.decode()`. `client.width` and `client.height` hold the size of

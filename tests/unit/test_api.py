@@ -54,7 +54,7 @@ class TestPackage(unittest.TestCase):
         self.assertTrue(files("vncdotool").joinpath("py.typed").is_file())
 
 
-class TestConnectAddress(unittest.TestCase):
+class TestConnect(unittest.TestCase):
     def connect(self, server: str, **kwargs: Any) -> mock.Mock:
         proxy = mock.Mock()
         with mock.patch.object(api, "reactor", mock.Mock(running=True)):
@@ -71,6 +71,16 @@ class TestConnectAddress(unittest.TestCase):
     def test_an_argument_beats_the_url(self) -> None:
         factory = self.connect("vnc://me:secret@127.0.0.1:5901", password="other", username="you")
         self.assertEqual((factory.username, factory.password), ("you", "other"))
+
+    def test_force_caps_reaches_the_factory(self) -> None:
+        self.assertTrue(self.connect("127.0.0.1::5901", force_caps=True).force_caps)
+        self.assertFalse(self.connect("127.0.0.1::5901").force_caps)
+
+    def test_a_factory_class_keeps_its_own_force_caps(self) -> None:
+        class Factory(VNCDoToolFactory):
+            force_caps = True
+
+        self.assertTrue(self.connect("127.0.0.1::5901", factory_class=Factory).force_caps)
 
 
 class TestThreadedVNCClientProxy(unittest.TestCase):
