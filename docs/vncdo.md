@@ -79,7 +79,7 @@ The default is `VNCDOTOOL_USERNAME`.
 
 `-t SECONDS` bounds each wait on the server, not the whole run: the
 handshake, every `expect`, `rexpect`, `capture`, `rcapture` and
-`resize`, and a pointer action that has to
+`resize`, sending the last of the input before the run ends, and a pointer action that has to
 [wait for the pointer's position](commands.md#click-button-x-y), gives up
 after 60 seconds by default and names itself in the message, exiting 40. `stable` and `rstable` get that long beyond their
 window. `pause` is never bounded, and a run whose waits each finish in time
@@ -549,7 +549,7 @@ a script can tell a server that is down from one that rejected the password:
 | 2    | `USAGE` | bad command line or unknown action |
 | 3    | `AUTHENTICATION_FAILED` | authentication failed, or no terminal to ask for credentials on |
 | 10   | `CONNECTION_FAILED` | could not connect: refused, unreachable, or name lookup failed |
-| 11   | `CONNECTION_LOST` | connection closed before the actions finished |
+| 11   | `CONNECTION_LOST` | connection closed before the actions finished or their input was all sent |
 | 20   | `PROTOCOL_ERROR` | server spoke something vncdo could not understand |
 | 30   | `COMMAND_FAILED` | an action failed, such as writing a capture to an unwritable path |
 | 40   | `TIMEOUT` | connecting, or a wait on the server, took longer than [`--timeout`](#-t-timeout) |

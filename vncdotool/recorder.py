@@ -103,7 +103,9 @@ class RecorderClient(VNCDoToolClient):
         if self.recorder is None:
             return self
         for loop in self._loops:
-            loop.stop()
+            # Asking a closed WebSocket for an update raises, which ends the loop.
+            if loop.running:
+                loop.stop()
         self._draw(self.recorder)
         self.recorder = None
         return self

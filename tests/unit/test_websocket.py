@@ -2,6 +2,7 @@
 
 import base64
 import unittest
+from typing import Any
 from unittest import mock
 
 from twisted.internet.defer import succeed
@@ -191,12 +192,37 @@ class TestHandshakeOffer(unittest.TestCase):
 
 
 class TestTunnel(unittest.TestCase):
-    def test_losing_the_connection_before_the_upgrade_drops_the_socket(self) -> None:
+    def build(self) -> Any:
         tunnel = websocket._wrapping_factory_class()(
             mock.Mock(), "ws://h:5942/vnc/s", reactor=mock.Mock(), enableCompression=False
         ).buildProtocol(None)
-        tunnel.state = tunnel.STATE_CONNECTING
+        tunnel.transport = mock.Mock(spec=["loseConnection", "abortConnection"])
+        return tunnel
+
+    def test_a_close_the_server_has_yet_to_answer_keeps_unsent_input(self) -> None:
+        tunnel = self.build()
+        tunnel.onCloseHandshakeTimeout()
+
+        tunnel.transport.loseConnection.assert_called_once_with()
+        tunnel.transport.abortConnection.assert_not_called()
+
+    def test_what_the_socket_has_yet_to_send_shows_through(self) -> None:
+        tunnel = self.build()
+        tunnel.transport = mock.Mock(dataBuffer=b"sending", _tempDataLen=7)
+
+        assert (tunnel.dataBuffer, tunnel._tempDataLen) == (b"sending", 7)
+
+    def test_a_close_over_tls_waits_for_the_server_only_once(self) -> None:
+        tunnel = self.build()
         tunnel.transport = mock.Mock()
+        tunnel.onCloseHandshakeTimeout()
+
+        tunnel.transport.transport.loseConnection.assert_called_once_with()
+        tunnel.transport.loseConnection.assert_not_called()
+
+    def test_losing_the_connection_before_the_upgrade_drops_the_socket(self) -> None:
+        tunnel = self.build()
+        tunnel.state = tunnel.STATE_CONNECTING
 
         tunnel.loseConnection()
 

@@ -26,9 +26,10 @@ from types import TracebackType
 from PIL import Image
 from twisted.internet import protocol, reactor
 from twisted.internet.address import IPv4Address, IPv6Address
+from twisted.internet.abstract import FileDescriptor
 from twisted.internet.defer import Deferred
 from twisted.internet.error import CannotListenError, ConnectError, ConnectionClosed, DNSLookupError
-from twisted.internet.interfaces import IConnector, IListeningPort
+from twisted.internet.interfaces import IConnector, IListeningPort, ISSLTransport, ITransport
 from twisted.python.failure import Failure
 from twisted.python.log import PythonLoggingObserver
 
@@ -47,6 +48,7 @@ from .client import (
     TFile,
     VNCDoToolClient,
     VNCDoToolFactory,
+    _with_timeout,
     apply_dialect,
     factory_connect,
 )
@@ -127,6 +129,12 @@ def has_terminal() -> bool:
         return False
 
 
+def unsent(transport: ITransport) -> bool:
+    # Twisted moves what is written from the second buffer to the first as it sends.
+    fd = cast(FileDescriptor, transport)
+    return bool(fd.dataBuffer or fd._tempDataLen)
+
+
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
@@ -158,9 +166,9 @@ class VNCDoCLIFactory(VNCDoToolFactory):
     def clientConnectionLost(
         self, connector: IConnector | VNCDoToolClient, reason: Failure
     ) -> None:
-        # losing the connection is never itself a success: the command chain
-        # reports the outcome, and closing the transport is its last step, so
-        # a close arriving first means the commands never finished
+        # a finished run waits on disconnected and reports its outcome from it; an
+        # outcome still missing after that means the commands never finished
+        self.disconnected.callback(None)
         self.error(reason, ExitStatus.CONNECTION_LOST)
 
     def clientConnectionFailed(
@@ -196,12 +204,42 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         log.debug(reason.getTraceback())
         self.done(status)
 
+    def disconnect(self, client: VNCDoToolClient) -> Deferred[None]:
+        d = _with_timeout(
+            self.disconnected,
+            self.server_timeout,
+            "disconnect: the server did not take all the input",
+        )
+
+        def closed(_: None) -> None:
+            # The reason for the close cannot tell: a TLS server that skips the
+            # closing alert looks lost.
+            if unsent(client.transport):
+                raise ConnectionLostError("connection lost with input still to send")
+            self.done(ExitStatus.SUCCESS)
+
+        d.addCallback(closed)
+        client.transport.loseConnection()
+        if ISSLTransport.providedBy(client.transport):
+            reactor.callLater(0.1, self._closeSocket, client.transport)
+        return d
+
+    def _closeSocket(self, transport: ITransport) -> None:
+        """End a TLS close that the server has had time to answer; wayvnc never does."""
+        if unsent(transport):
+            # FileDescriptor stops reading when it closes, and a server that
+            # cannot finish an update may never read the rest of the input.
+            reactor.callLater(0.1, self._closeSocket, transport)
+        else:
+            FileDescriptor.loseConnection(cast(FileDescriptor, transport))
+
     def done(self, exit_code: ExitStatus) -> None:
         # first outcome wins; the expected close follows a completed run
         if self.exit_status is not None:
             return
         self.exit_status = exit_code
-        reactor.callLater(0.1, reactor.stop)
+        # a failed run may stop with its connection open and input still to send
+        reactor.callLater(0 if self.disconnected.called else 0.1, reactor.stop)
 
 
 class Report:
@@ -642,8 +680,10 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
 
     factory_connect(factory, options.host, options.port, options.address_family)
 
-    factory.deferred.addCallback(lambda client: client.transport.loseConnection())
-    factory.deferred.addCallback(lambda _: factory.done(ExitStatus.SUCCESS))
+    if factory.recorder is not None:
+        recording = cast("Deferred[RecorderClient]", factory.deferred)
+        recording.addCallback(RecorderClient.stopVideo)
+    factory.deferred.addCallback(factory.disconnect)
     factory.deferred.addErrback(factory.error)
 
     return factory

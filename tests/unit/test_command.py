@@ -12,16 +12,20 @@ from struct import pack
 from unittest import mock
 
 from PIL import Image
+from twisted.internet.abstract import FileDescriptor
 from twisted.internet.defer import Deferred
 from twisted.internet.address import IPv4Address
 from twisted.internet.error import (
     CannotListenError,
     ConnectionDone,
+    ConnectionLost,
     ConnectionRefusedError,
     DNSLookupError,
 )
+from twisted.internet.interfaces import ISSLTransport
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
+from zope.interface import directlyProvides
 
 from vncdotool import command, pixelformat, screensharing
 from vncdotool.client import (
@@ -888,9 +892,71 @@ class TestBuildTool(unittest.TestCase):
         client = mock.Mock()
 
         factory.deferred.callback(client)
-
         client.transport.loseConnection.assert_called_once_with()
+        assert factory.exit_status is None
+
+        client.transport.dataBuffer = b""
+        client.transport._tempDataLen = 0
+        factory.clientConnectionLost(client, Failure(ConnectionDone()))
         assert factory.exit_status == command.ExitStatus.SUCCESS
+        reactor.callLater.assert_called_once_with(0, reactor.stop)
+
+    def test_a_connection_closed_before_sending_exits_connection_lost(
+        self, reactor, connect
+    ) -> None:
+        factory = command.build_tool(self.options, [])
+        client = mock.Mock(transport=FileDescriptor(mock.Mock()))
+        client.transport.connected = 1
+        client.transport.write(b"unsent")
+        factory.deferred.callback(client)
+
+        factory.clientConnectionLost(client, Failure(ConnectionDone()))
+
+        assert factory.exit_status == command.ExitStatus.CONNECTION_LOST
+
+    def test_a_tls_server_that_never_answers_the_close_is_given_time_to_read(
+        self, reactor, connect
+    ) -> None:
+        clock = Clock()
+        reactor.callLater = clock.callLater
+        factory = command.build_tool(self.options, [])
+        client = mock.Mock(transport=FileDescriptor(mock.Mock()))
+        directlyProvides(client.transport, ISSLTransport)
+        client.transport.connected = 1
+        client.transport.write(b"input")
+        client.transport.loseConnection = mock.Mock()
+        factory.deferred.callback(client)
+
+        clock.advance(0.1)
+        assert not client.transport.disconnecting
+
+        client.transport._tempDataLen = 0
+        clock.advance(0.1)
+        assert client.transport.disconnecting
+
+    def test_a_close_that_looks_lost_after_sending_everything_is_success(
+        self, reactor, connect
+    ) -> None:
+        factory = command.build_tool(self.options, [])
+        client = mock.Mock()
+        client.transport.dataBuffer = b""
+        client.transport._tempDataLen = 0
+        factory.deferred.callback(client)
+
+        factory.clientConnectionLost(client, Failure(ConnectionLost()))
+
+        assert factory.exit_status == command.ExitStatus.SUCCESS
+
+    def test_a_server_that_never_takes_the_input_exits_timeout(self, reactor, connect) -> None:
+        self.options.timeout = 5
+        clock = Clock()
+        factory = command.build_tool(self.options, [])
+
+        with mock.patch("vncdotool.client.reactor", clock):
+            factory.deferred.callback(mock.Mock())
+            clock.advance(5)
+
+        assert factory.exit_status == command.ExitStatus.TIMEOUT
 
     def test_failed_command_exits_command_failed(self, reactor, connect) -> None:
         factory = command.build_tool(self.options, [])
@@ -898,6 +964,7 @@ class TestBuildTool(unittest.TestCase):
         factory.deferred.errback(Failure(IOError("cannot write capture")))
 
         assert factory.exit_status == command.ExitStatus.COMMAND_FAILED
+        reactor.callLater.assert_called_once_with(0.1, reactor.stop)
 
     def test_a_key_the_server_cannot_receive_exits_command_failed(self, reactor, connect) -> None:
         factory = command.build_tool(self.options, [])
@@ -2009,6 +2076,15 @@ class TestVncdoJsonOption(CLIParsingTestCase):
         self.assertEqual(json.loads(out.getvalue())["exit_status"], int(command.ExitStatus.ERROR))
 
 
+def closing_transport(client: command.VNCDoToolClient) -> mock.Mock:
+    """A transport that reports itself closed as soon as it is asked to close."""
+    transport = mock.Mock()
+    transport.dataBuffer = b""
+    transport._tempDataLen = 0
+    transport.loseConnection.side_effect = client.connectionLost
+    return transport
+
+
 class ClockReactor(Clock):
     def stop(self) -> None:
         pass
@@ -2035,7 +2111,7 @@ class TestPerWaitTimeout(unittest.TestCase):
         )
         factory = command.build_tool(options, args)
         client = factory.buildProtocol(None)
-        client.transport = mock.Mock()
+        client.transport = closing_transport(client)
         client.width, client.height = 800, 600
         client.screen = screen
         client.vncConnectionMade()
@@ -2136,7 +2212,7 @@ class TestScreenSharingInputWait(unittest.TestCase):
     def connect(self, args):
         factory = command.build_tool(self.options, args)
         client = factory.buildProtocol(None)
-        client.transport = mock.Mock()
+        client.transport = closing_transport(client)
         client._packet = bytearray(b"RFB 003.889\n")
         client._handleInitial()
         client._handleServerInit(self.SERVER_INIT)
@@ -2201,7 +2277,7 @@ class TestHandshakeTimeout(unittest.TestCase):
 
     def connected(self, factory):
         client = factory.buildProtocol(None)
-        client.transport = mock.Mock()
+        client.transport = closing_transport(client)
         self.attempt.callback(client)
         return client
 
@@ -2224,6 +2300,20 @@ class TestHandshakeTimeout(unittest.TestCase):
         assert factory.exit_status == command.ExitStatus.TIMEOUT
         assert "video: no screen update within 60s" in stderr.getvalue()
         assert not [c for c in client.transport.write.call_args_list if c.args[0][0] == 4]
+
+    def test_a_video_stops_before_the_connection_closes(self) -> None:
+        self.options.video = "run.webm"
+        order = mock.Mock()
+        with (
+            mock.patch.object(command.RecorderClient, "startVideo", lambda client, _: client),
+            mock.patch.object(command.RecorderClient, "stopVideo", lambda c: (order.stop(), c)[1]),
+        ):
+            factory = command.build_tool(self.options, [])
+            client = self.connected(factory)
+            client.transport.loseConnection.side_effect = order.close
+            client.vncConnectionMade()
+
+        assert order.mock_calls == [mock.call.stop(), mock.call.close()]
 
     def test_the_apple_input_wait_does_not_count_as_handshake_time(self) -> None:
         self.options.timeout = 2

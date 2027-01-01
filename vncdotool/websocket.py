@@ -11,9 +11,10 @@ import enum
 import re
 import socket
 from functools import lru_cache
-from typing import Any, Union
+from typing import Any, Union, cast
 from urllib.parse import unquote_to_bytes, urlsplit, urlunsplit
 
+from twisted.internet.abstract import FileDescriptor
 from twisted.internet.defer import Deferred
 from twisted.internet.endpoints import HostnameEndpoint, wrapClientTLS
 from twisted.internet.error import ConnectionDone, ConnectionLost
@@ -144,6 +145,14 @@ def _wrapping_factory_class() -> type:
         transport: ITCPTransport
         log = handshake_log
 
+        @property
+        def dataBuffer(self) -> bytes:
+            return cast(FileDescriptor, self.transport).dataBuffer
+
+        @property
+        def _tempDataLen(self) -> int:
+            return cast(FileDescriptor, self.transport)._tempDataLen
+
         def loseConnection(self) -> None:
             # autobahn's sendClose raises before the WebSocket upgrade completes.
             if self.state == self.STATE_CONNECTING:
@@ -152,6 +161,14 @@ def _wrapping_factory_class() -> type:
             # The wrapper closes with no status code, and autobahn then rejects
             # the peer's echo of it as an invalid close code 1005.
             self.sendClose(code=self.CLOSE_STATUS_CODE_NORMAL)
+
+        def onCloseHandshakeTimeout(self) -> None:
+            # autobahn allows 1 s from asking to close, then aborts, losing what
+            # is still to be sent. This sends the rest before closing.
+            self.closeHandshakeTimeoutCall = None
+            # Over TLS, loseConnection waits for the server all over again.
+            tcp = getattr(self.transport, "transport", self.transport)
+            tcp.loseConnection()
 
         # portforward.ProxyClient registers a peer's transport as a producer.
         # Twisted calls producer.stopProducing() from connectionLost before

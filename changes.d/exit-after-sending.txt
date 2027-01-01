@@ -1,0 +1,4 @@
+Fix `vncdo` exiting 0 with part of a large `pastefile` or `type` unsent on a
+slow link; it now waits up to `--timeout` for the input to go out, exits 11 if
+the connection closes first, and ends a successful run up to 0.1 s sooner.
+The Python API no longer drops unsent input 1 s after closing a WebSocket (@sibson)
