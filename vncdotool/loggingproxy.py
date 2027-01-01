@@ -505,7 +505,7 @@ class VNCLoggingServerFactory(portforward.ProxyFactory):
             while os.path.exists(path):
                 number += 1
                 path = f"{started}-{number}.vdo"
-            client.vdo = open(path, "w", encoding="utf-8")
+            client.vdo = open(path, "w")
             return client.vdo.write
         else:
             return self.output.write
