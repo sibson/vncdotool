@@ -1,0 +1,5 @@
+Fix `dclick`, and clicks sent one straight after another, reaching a Linux
+guest on QEMU as a single click: releasing a mouse button now pauses 0.15
+seconds, in `click`, `mouseup`, `mousePress` and `mouseUp`. Input is also no
+longer held back by about 40 ms on some connections, because TCP_NODELAY was
+never set (@sibson, #713)

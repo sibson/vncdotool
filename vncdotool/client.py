@@ -60,6 +60,7 @@ log = logging.getLogger(__name__)
 SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
 DRAG_STEPS = 10
 DRAG_STEP_PAUSE = 0.02
+CLICK_GAP = 0.15
 
 
 class VNCDoException(Exception):
@@ -458,7 +459,10 @@ class VNCDoToolClient(rfb.RFBClient):
         """
         log.debug("mouseUp %s", button)
         mask = self._buttonMask(button)
-        return self._waitForPointer().addCallback(self._setButtons, mask, False)
+        released = self._waitForPointer().addCallback(self._setButtons, mask, False)
+        if button in SCROLL_BUTTONS.values():
+            return released
+        return released.addCallback(lambda _: self.pause(CLICK_GAP))
 
     def _waitForPointer(self) -> Deferred[VNCDoToolClient]:
         if (

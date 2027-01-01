@@ -244,7 +244,7 @@ class TestFirstClick(unittest.TestCase):
         self.client.mousePress(1)
         self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
 
-        self.assertIs(self.client.mousePress(1).result, self.client)
+        self.client.mousePress(1)
 
         self.assertEqual(self.clicks(), [(0, 0), (0, 0)])
         self.client.framebufferUpdateRequest.assert_called_once()
@@ -265,7 +265,7 @@ class TestFirstClick(unittest.TestCase):
         self.client.mouseMove(10, 20)
         self.client.pointerEvent.reset_mock()
 
-        self.assertIs(self.client.mousePress(1).result, self.client)
+        self.client.mousePress(1)
 
         self.assertEqual(self.clicks(), [(10, 20)])
         self.client.framebufferUpdateRequest.assert_not_called()
@@ -273,7 +273,7 @@ class TestFirstClick(unittest.TestCase):
     def test_cursor_server_does_not_wait_for_a_position_it_never_asked_for(self) -> None:
         self.client.factory.cursor = CursorMode.SERVER
 
-        self.assertIs(self.client.mousePress(1).result, self.client)
+        self.client.mousePress(1)
 
         self.assertEqual(self.clicks(), [(0, 0)])
         self.client.framebufferUpdateRequest.assert_not_called()

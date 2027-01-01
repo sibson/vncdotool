@@ -28,6 +28,7 @@ from vncdotool.client import (
     AuthenticationError,
     ConnectionLostError,
     DesktopResizeError,
+    CLICK_GAP,
     DRAG_STEP_PAUSE,
     DRAG_STEPS,
     JPEG_QUALITY_ENCODINGS,
@@ -77,6 +78,19 @@ class TestVNCDoToolClient(TestCase):
         self.client.pointerEvent = mock.Mock()
         self.client.keyEvent = mock.Mock()
         self.client.setEncodings = mock.Mock()
+
+    def test_mouseUp_leaves_a_gap_before_the_next_press(self) -> None:
+        clock = Clock()
+        self.client.mouseMove(7, 8)
+        self.client.pointerEvent.reset_mock()
+
+        with mock.patch("vncdotool.client.reactor", clock):
+            self.client.mousePress(1).addCallback(lambda client: client.mousePress(1))
+            clock.advance(CLICK_GAP / 2)
+            self.assertEqual(self.client.pointerEvent.call_count, 2)
+            clock.advance(CLICK_GAP / 2)
+
+        self.assertEqual(self.client.pointerEvent.call_count, 4)
 
     def connect_over(self, transport_class: type) -> mock.Mock:
         transport = mock.Mock()
@@ -2551,10 +2565,13 @@ class InputCommand:
         client.mouseMove(1, 1)
         client.transport.reset_mock()
 
-        returned = getattr(client, self.command)(*self.args)
+        clock = Clock()
+        with mock.patch("vncdotool.client.reactor", clock):
+            returned = getattr(client, self.command)(*self.args)
 
         client.transport.write.assert_called()
         self.assertIsInstance(returned, Deferred)
+        clock.advance(CLICK_GAP)
         self.assertIs(returned.result, client)
 
 
