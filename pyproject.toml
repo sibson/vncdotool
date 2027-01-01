@@ -71,6 +71,7 @@ dev = [
     "mypy-zope",  # understands zope.interface, which Twisted is built on
     "ruff>=0.17.8",
     "testtools>=2.9.2",
+    "unittest-xml-reporting>=4.0.0",
     "vncdotool[docs,keyring,mcp]",
 ]
 

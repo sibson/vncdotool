@@ -57,6 +57,13 @@ suppresses the PR comment, so Codecov observes and never votes.
 runs. It writes `combined/summary.md` and prints it, so the same report
 can be produced locally.
 
+The per-test view, with failure rates and tests flaky on `main`, is at
+https://app.codecov.io/gh/sibson/vncdotool/tests. CI uploads each tier's
+JUnit results under its `unit` or `fleet` flag whether or not the tests
+passed. Look there before blaming a diff for a fleet failure. Run times are
+only meaningful for `unit`: the parallel fleet runner reports each test once
+it has finished, so nearly all its times come out as zero.
+
 ## Decode performance
 
 Replaying a captured frame against the decode path gives two numbers:
