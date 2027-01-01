@@ -86,9 +86,9 @@ earlier. The match is exact:
 > vncdo expect somescreen.png
 ```
 
-Erase a clock, or anything else that varies, from the image: `expect` ignores
-what is transparent. An image from another tool or color depth may need a
-[`--fuzz`](vncdo.md#-fuzz).
+Anything that varies, such as a clock, can be
+[erased from the image](commands.md#expect-filename-fuzz). An image from
+another tool or color depth may need a [`--fuzz`](vncdo.md#-fuzz).
 
 When you do not know yet what the screen will look like, wait for it to
 stop changing with [`stable`](commands.md#stable-seconds-fuzz), giving the

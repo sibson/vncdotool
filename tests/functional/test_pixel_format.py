@@ -80,7 +80,7 @@ class RendersTheScene(TestCaseMixin):
         )
 
 
-class Negotiation(TestCaseMixin):
+class EachFormat(TestCaseMixin):
     server: VNCServer
     pixel_format: str
 
@@ -106,11 +106,6 @@ class Negotiation(TestCaseMixin):
             "than its own quantization allows",
         )
 
-
-class CapturedReference(TestCaseMixin):
-    server: VNCServer
-    pixel_format: str
-
     def run_ok(self, *args: str) -> None:
         result = run_vncdo(self.server, *args, options=("--pixel-format", self.pixel_format))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -130,19 +125,13 @@ def load_tests(
     for server in SCENE_SERVERS:
         label = server.name.replace("-", "_")
         for pixel_format in sorted(pixelformat.PIXEL_FORMATS):
-            name = f"TestNegotiation_{label}_{pixel_format}"
+            name = f"TestEachFormat_{label}_{pixel_format}"
             case = type(
                 name,
-                (Negotiation, FleetTestCase),
+                (EachFormat, FleetTestCase),
                 {"server": server, "pixel_format": pixel_format},
             )
             suite.addTest(case("test_the_server_sends_the_format_it_is_asked_for"))
-            name = f"TestCapturedReference_{label}_{pixel_format}"
-            case = type(
-                name,
-                (CapturedReference, FleetTestCase),
-                {"server": server, "pixel_format": pixel_format},
-            )
             suite.addTest(case("test_a_capture_matches_exactly_when_its_scene_returns"))
         for pixel_format in FORMATS:
             for scene in SCENES:

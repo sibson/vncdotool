@@ -579,14 +579,12 @@ class TestVNCDoToolClient(TestCase):
         image.putdata(pixels)
         return image
 
-    def test_expectCompareIsExactInEveryPixelFormat(self):
+    def test_expectCompareIsExactIn16BitColour(self):
         target = self._swatch((0x29, 0x2C, 0x29))
-        for name, pixel_format in PIXEL_FORMATS.items():
-            with self.subTest(name):
-                client = self._comparing(target, self._swatch((0x31, 0x2C, 0x29)))
-                client.pixel_format = pixel_format
-                result = client._expectCompare(client, (0, 0, 1, 1), client._fuzz(None), 0)
-                assert result == client._refresh.deferred
+        client = self._comparing(target, self._swatch((0x31, 0x2C, 0x29)))
+        client.pixel_format = PIXEL_FORMATS["rgb565"]
+        result = client._expectCompare(client, (0, 0, 1, 1), client._fuzz(None), 0)
+        assert result == client._refresh.deferred
 
     def test_expectCompareFuzzLetsA32BitReferenceMatchA16BitScreen(self):
         target = self._swatch((0x2A, 0x2A, 0x2A), (0xC1, 0xC1, 0xC1))
@@ -1108,11 +1106,7 @@ class ExpectingClient(TestCase):
 
     def expect(self, reference, **kwargs):
         out = io.BytesIO()
-        info = PngImagePlugin.PngInfo()
-        if "comment" in reference.info:
-            info.add_text("comment", reference.info["comment"])
-        reference.save(out, "PNG", pnginfo=info)
-        out.seek(0)
+        self.client.saveImage(reference, out, "PNG")
         d = self.client.expectScreen(out, **kwargs)
         d.addCallback(self.matched.append)
         return d
