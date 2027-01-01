@@ -20,7 +20,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, NoReturn, cast
+from typing import Any, NoReturn, cast
 from types import TracebackType
 
 from PIL import Image
@@ -55,9 +55,6 @@ from .loggingproxy import VNCLoggingServerFactory
 from .recorder import Recorder, RecorderClient
 from .replay import DEFAULT_BIND, Capture
 from .secret import SecretError, Secrets
-
-if TYPE_CHECKING:
-    from .mcp import Config
 
 log = logging.getLogger()
 
@@ -591,9 +588,7 @@ def build_command_list(
             factory.deferred.addCallback(client.pause, delay)
 
 
-def configure_factory(
-    factory: VNCDoToolFactory | type[VNCDoToolFactory], settings: argparse.Namespace | Config
-) -> None:
+def configure_factory(factory: VNCDoToolFactory | type[VNCDoToolFactory], settings: Any) -> None:
     """Set factory.protocol first: the dialect is mixed into it."""
     factory.username = settings.username
     factory.password = settings.password
