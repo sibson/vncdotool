@@ -879,7 +879,10 @@ class VNCDoToolClient(rfb.RFBClient):
             or height >= self.MAX_DESKTOP_SIZE
             or width * height > self.MAX_DESKTOP_PIXELS
         ):
-            raise ValueError((width, height))
+            raise ValueError(
+                f"cannot resize to {width}x{height}: a side is 1 to {self.MAX_DESKTOP_SIZE - 1}, "
+                f"and a desktop at most {self.MAX_DESKTOP_PIXELS} pixels"
+            )
         if self._resize is not None:
             raise DesktopResizeError("a resize is already in flight")
 

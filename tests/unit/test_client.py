@@ -1496,7 +1496,7 @@ class TestDesktopPixelLimit(TestCase):
 
     def test_asking_for_a_desktop_over_the_limit_raises(self) -> None:
         handshake(self.client, 10, 10)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "11x10.* 100 pixels"):
             self.client.resizeScreen(11, 10)
 
 

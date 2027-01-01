@@ -1,0 +1,2 @@
+`vncdo resize` with a size the client can't hold now names the limits,
+instead of printing only the size (@sibson)
