@@ -351,8 +351,12 @@ class VNCDoToolClient(rfb.RFBClient):
 
     @property
     def size(self) -> tuple[int, int]:
-        scale_factor = self.scale_factor
-        return int(self.width / scale_factor), int(self.height / scale_factor)
+        return self._scaledSize((self.width, self.height), self.scale_factor)
+
+    @staticmethod
+    def _scaledSize(size: tuple[int, int], scale_factor: Fraction) -> tuple[int, int]:
+        w, h = size
+        return int(w / scale_factor), int(h / scale_factor)
 
     def toNative(self, x: int, y: int) -> tuple[int, int]:
         scale_factor = self.scale_factor
@@ -626,12 +630,7 @@ class VNCDoToolClient(rfb.RFBClient):
     ) -> Image.Image:
         assert self.screen is not None
         if region is None:
-            region = (
-                0,
-                0,
-                int(self.screen.width / scale_factor),
-                int(self.screen.height / scale_factor),
-            )
+            region = (0, 0, *self._scaledSize(self.screen.size, scale_factor))
         box = self._nativeBox(region, scale_factor)
         self._requireOnScreen(box)
         image = self._render(box)

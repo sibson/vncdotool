@@ -85,6 +85,8 @@ class FakeClient:
         self.calls: list[tuple[Any, ...]] = []
         self.protocol: Any = RecordingClient(self.calls)
         self.scale_factor = self.protocol.scale_factor
+        self.size = self.protocol.size
+        self.width, self.height = self.protocol.width, self.protocol.height
         self.factory = SimpleNamespace(disconnected=Deferred())
         self.timeout: float | None = 60.0
         self.timeouts_seen: list[float | None] = []
@@ -92,18 +94,6 @@ class FakeClient:
     @property
     def pointer(self) -> tuple[int, int]:
         return self.protocol.pointer
-
-    @property
-    def size(self) -> tuple[int, int]:
-        return self.protocol.size
-
-    @property
-    def width(self) -> int:
-        return self.protocol.width
-
-    @property
-    def height(self) -> int:
-        return self.protocol.height
 
     @property
     def typed(self) -> list[int]:
@@ -128,7 +118,7 @@ class FakeClient:
         self.calls.append(("stableRegion", seconds, x, y, w, h))
 
     def captureScreen(self, fp: Any) -> None:
-        self._capture(fp, self.protocol.width // 2, self.protocol.height // 2)
+        self._capture(fp, *self.size)
 
     def captureRegion(self, fp: Any, x: int, y: int, w: int, h: int) -> None:
         self._capture(fp, w, h)
