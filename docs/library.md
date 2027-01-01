@@ -222,3 +222,107 @@ changed; when you need an answer straight away, refresh without
 client.mouseMove(100, 200)
 client.refreshScreen(incremental=True)  # returns once the hover redraws
 ```
+
+## Returning a Value from Your Own Command
+
+A command declared with `api.blocking` can return any value, a Deferred or a
+coroutine, and the caller gets the result:
+
+```python
+import pytesseract
+from twisted.internet.threads import deferToThread
+
+class Client(VNCDoToolClient):
+    async def readText(self):
+        await self.refreshScreen()
+        return await deferToThread(pytesseract.image_to_string, self.screen.copy())
+
+class Factory(VNCDoToolFactory):
+    protocol = Client
+
+class Proxy(api.ThreadedVNCClientProxy):
+    readText = api.blocking(Client.readText)
+
+client = api.connect('vncserver', factory_class=Factory, proxy=Proxy)
+print(client.readText())
+```
+
+- The command runs in the reactor thread, where slow code holds up the
+  connection: hand it to `deferToThread`. Call other commands on `self`, never on
+  the proxy, which would wait for the thread it is blocking.
+- An exception is raised from the call that caused it, and the next call runs
+  normally. If the connection could not be made, every call raises that error.
+- Commands are looked up on the factory's `protocol` class. Override one in a
+  subclass, as above; a function assigned to `client.protocol.keyPress` is ignored.
+- Leave `client.factory.deferred` alone. The proxy queues its calls on it, so a
+  callback of yours that raises, or returns anything but the client, breaks every
+  later call.
+
+## Calling the Client from Twisted
+
+An application that already runs the Twisted reactor can skip `api` and use
+`VNCDoToolClient` itself. Every command returns a
+[Deferred](https://docs.twisted.org/en/stable/core/howto/defer.html) that fires
+with the client once the command has finished, and the factory's `deferred`
+fires with the client once it has connected:
+
+```python
+import socket
+
+from twisted.internet import task
+from vncdotool.client import VNCDoToolFactory, factory_connect
+
+async def main(reactor):
+    factory = VNCDoToolFactory()
+    factory_connect(factory, 'vncserver', 5900, socket.AF_INET)
+    client = await factory.deferred
+
+    await client.keyPress('enter')
+    try:
+        await client.expectScreen('login.png', timeout=30)
+    except TimeoutError:
+        await client.captureScreen('unexpected.png')
+
+    client.transport.loseConnection()
+    await factory.disconnected
+
+task.react(main)
+```
+
+Wait for each command before starting the next. A second wait on the screen
+replaces the first, whose Deferred then never fires.
+
+### Chaining callbacks
+
+Commands can also be chained with `addCallback`, even before connecting:
+
+```python
+from vncdotool.client import VNCDoToolClient
+
+def report(client):
+    print('pointer at', client.pointer)
+    return client
+
+def failed(failure):
+    print('stopped:', failure.getErrorMessage())
+
+factory.deferred.addCallback(VNCDoToolClient.mouseMove, 100, 200)
+factory.deferred.addCallback(report)
+factory.deferred.addCallback(VNCDoToolClient.keyPress, 'enter')
+factory.deferred.addErrback(failed)
+```
+
+- **What a callback receives:** whatever the previous one returned, or the
+  result of the Deferred it returned. For the first callback, and after any
+  command, that is the client. `VNCDoToolClient.keyPress` is looked up on the
+  class, so the client the chain passes in becomes its `self`. To call your own
+  subclass's commands, name that class instead.
+- **What it must return:** the client, or a Deferred that fires with it, if a
+  command follows. Without its `return`, `report` passes on `None` and
+  `keyPress` fails with `'NoneType' object has no attribute ...`. To pass other
+  values around, hold on to the client and call it directly, as `main` does.
+- **What an exception does:** every later callback is skipped until an errback.
+  An errback receives a `Failure`, not the client; return the client from it to
+  carry on with the commands after it. With no errback the rest of the chain
+  never runs, the connection stays open, and Twisted logs `Unhandled error in
+  Deferred` only once the Deferred is garbage collected.

@@ -1,0 +1,3 @@
+Document how commands chain on a Deferred, what a callback must return, and
+what an exception does to later commands, from Twisted and from `api.connect()`
+(@sibson, #266)
