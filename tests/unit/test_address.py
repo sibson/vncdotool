@@ -240,7 +240,6 @@ class TestFormatAddress(unittest.TestCase):
     def test_ipv6_host_is_bracketed(self) -> None:
         assert format_address("::1", 5933, socket.AF_INET6) == "[::1]:5933"
 
+    @skipUnless(hasattr(socket, "AF_UNIX"), reason="Python has no AF_UNIX on Windows")
     def test_unix_socket_is_its_path(self) -> None:
-        assert (
-            format_address("/tmp/vnc.skt", 5900, getattr(socket, "AF_UNIX", None)) == "/tmp/vnc.skt"
-        )
+        assert format_address("/tmp/vnc.skt", 5900, socket.AF_UNIX) == "/tmp/vnc.skt"
