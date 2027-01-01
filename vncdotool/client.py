@@ -231,11 +231,17 @@ class _FullScreenReceived:
 
 
 class _PendingRefresh:
+    """`area` limits the request to part of the screen; empty means all of it."""
+
     def __init__(
-        self, received: _FullScreenReceived, canceller: Callable[[Deferred[VNCDoToolClient]], None]
+        self,
+        received: _FullScreenReceived,
+        canceller: Callable[[Deferred[VNCDoToolClient]], None],
+        **area: int,
     ) -> None:
         self.deferred: Deferred[VNCDoToolClient] = Deferred(canceller)
         self.received = received
+        self.area = area
 
 
 class _PendingResize:
@@ -303,7 +309,7 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
-    _position: _PendingRefresh | None = None
+    _pointer_asked = False
 
     def __init__(self) -> None:
         super().__init__()
@@ -459,16 +465,14 @@ class VNCDoToolClient(rfb.RFBClient):
             self._moved_at is not None
             or self.screen is not None
             or self.factory.cursor is CursorMode.SERVER
-            or (self._position is not None and self._position.deferred.called)
+            or self._pointer_asked
         ):
             return succeed(self)
-        self.framebufferUpdateRequest(incremental=False, width=1, height=1)
-        self._refresh = self._position = _PendingRefresh(
-            _FullScreenReceived.satisfied(), self._abandonRefresh
+        refresh = self._refresh = _PendingRefresh(
+            _FullScreenReceived.satisfied(), self._abandonRefresh, width=1, height=1
         )
-        return self._withServerTimeout(
-            self._position.deferred, None, "pointer position: no screen update"
-        )
+        self.framebufferUpdateRequest(incremental=False, **refresh.area)
+        return self._withServerTimeout(refresh.deferred, None, "pointer position: no screen update")
 
     def _withServerTimeout(
         self, d: Deferred[VNCDoToolClient], timeout: float | None, step: str, window: float = 0
@@ -541,8 +545,6 @@ class VNCDoToolClient(rfb.RFBClient):
     def _abandonRefresh(self, d: Deferred[VNCDoToolClient]) -> None:
         if self._refresh is not None and self._refresh.deferred is d:
             self._refresh = None
-        if self._position is not None and self._position.deferred is d:
-            self._position = None
 
     def _capture(
         self,
@@ -1091,8 +1093,9 @@ class VNCDoToolClient(rfb.RFBClient):
             if not rectangles or self.screen is None:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
-                area = {"width": 1, "height": 1} if refresh is self._position else {}
-                self.framebufferUpdateRequest(incremental=self._saw_extended_desktop_size, **area)
+                self.framebufferUpdateRequest(
+                    incremental=self._saw_extended_desktop_size, **refresh.area
+                )
                 return
             if not refresh.received.complete:
                 if refresh.received.retry():
@@ -1100,9 +1103,10 @@ class VNCDoToolClient(rfb.RFBClient):
                     return
                 log.warning("%s", refresh.received)
             self._refresh = None
-            if refresh is self._position:
+            if refresh.area:
                 # Anything else that finds a screen takes it for a whole one.
                 self.screen = None
+                self._pointer_asked = True
             refresh.deferred.callback(self)
 
     def updateCursor(
