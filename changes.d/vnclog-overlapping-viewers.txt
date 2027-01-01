@@ -1,0 +1,3 @@
+Keep each viewer's recording under `vnclog --file-per-client` when viewers
+overlap: one leaving no longer stops the recording of another, and two that
+connect in the same second no longer write to the same file (@sibson)
