@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import os
+import re
 import socket
 import tempfile
 from pathlib import Path
@@ -228,6 +229,9 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_commands_run_on_the_factorys_protocol_class(self) -> None:
         class Subclass(command.VNCDoToolClient):
+            keyPress = mock.Mock()
+            mousePress = mock.Mock()
+            typeSecret = mock.Mock()
             mouseMove = mock.Mock()
             mouseDrag = mock.Mock()
             captureRegion = mock.Mock()
@@ -235,10 +239,15 @@ class TestBuildCommandList(unittest.TestCase):
 
         self.factory.protocol = Subclass
         self.call_build_commands_list(
-            "move 1 2 click 1 3 4 drag 5 6 rcapture r.png 1 2 3 4 rstable 1 1 2 3 4"
+            "key a typesecret S move 1 2 click 1 3 4 drag 5 6 rcapture r.png 1 2 3 4 "
+            "rstable 1 1 2 3 4",
+            secrets=Secrets(values={"S": "x"}),
         )
         called = [c.args[0] for c in self.deferred.addCallback.call_args_list]
         for overridden in (
+            Subclass.keyPress,
+            Subclass.mousePress,
+            Subclass.typeSecret,
             Subclass.mouseMove,
             Subclass.mouseDrag,
             Subclass.captureRegion,
@@ -294,6 +303,13 @@ class TestBuildCommandList(unittest.TestCase):
         command.build_command_list(self.factory, ["type", "a\tb\r\n-"])
         keys = [args[1] for args in self.added()]
         self.assertEqual(keys, ["a", "tab", "b", "enter", "minus"])
+
+    def test_pastefile_sends_the_text_with_unix_line_endings(self) -> None:
+        with tempfile.NamedTemporaryFile("wb", suffix=".txt") as text:
+            text.write(b"a\r\nb")
+            text.flush()
+            self.call_build_commands_list(f"pastefile {text.name}")
+        self.assertCalled(self.client.paste, "a\nb")
 
     def test_typesecret_types_the_declared_value(self) -> None:
         secrets = Secrets(values={"LOGIN": "hunter2"})
@@ -494,6 +510,41 @@ class TestBuildCommandList(unittest.TestCase):
                 (self.client.keyPress, "a"),
             ],
         )
+
+
+SAMPLE_WORDS = {
+    "BUTTON": "1", "DIR": "up", "FILE": "a.png", "FUZZ": "3", "H": "4", "KEY": "a", "N": "2",
+    "NAME": "LOGIN", "SECONDS": "1", "TEXT": "hi", "W": "3", "WxH|off": "off", "X": "1", "Y": "2",
+}  # fmt: skip
+
+
+class UsageMatchesParser:
+    entry: command.Command
+
+    def parse(self, usage: str) -> None:
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as text:
+            samples = {**SAMPLE_WORDS, "FILENAME": text.name}
+            cmd, *words = usage.split()
+            line = [cmd, *(samples[word] for word in words), "pointer"]
+            factory = mock.Mock(protocol=command.VNCDoToolClient, downscale=None)
+            report = command.Report()
+            secrets = Secrets(values={"LOGIN": "x"})
+            command.build_command_list(factory, line, report=report, secrets=secrets)
+        factory.deferred.addCallback.assert_called_with(report.pointer)
+
+    def test_every_argument_is_read(self) -> None:
+        self.parse(self.entry.usage.translate(str.maketrans("", "", "[]")))
+
+    def test_bracketed_arguments_are_optional(self) -> None:
+        self.parse(re.sub(r"\[.*?\]", "", self.entry.usage))
+
+
+def load_tests(loader, standard_tests, pattern):
+    for entry in command.COMMON_COMMANDS + command.OTHER_COMMANDS:
+        name = f"TestUsage_{entry.usage.split()[0]}"
+        case = type(name, (UsageMatchesParser, unittest.TestCase), {"entry": entry})
+        standard_tests.addTests(loader.loadTestsFromTestCase(case))
+    return standard_tests
 
 
 class TestSessionVdoRoundTrip(unittest.TestCase):
@@ -1546,6 +1597,8 @@ class TestVncdoArgumentParsing(CLIParsingTestCase):
         assert "Common Commands (CMD):" in help_text
         assert "key KEY" in help_text
         assert "rstable SECONDS X Y W H [FUZZ]" in help_text
+        assert "pastefile FILENAME" in help_text
+        assert "(also kup)" in help_text
 
     def test_help_lists_every_exit_status(self) -> None:
         help_text = self.output_of(["--help"])

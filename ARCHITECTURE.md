@@ -171,8 +171,6 @@ What a dialect can override depends on when the front end looks the method up:
 - `vncdo` takes command methods from `factory.protocol` as
   `build_command_list` runs, before the dialect is mixed in, so a dialect
   may override hooks only.
-- Commands in `KEY_ACTIONS`, `BUTTON_ACTIONS` and `type` bind
-  `VNCDoToolClient` methods directly and see no override at all.
 - `api` declares each command on `ThreadedVNCClientProxy` with `blocking`, which
   looks the method up on `factory.protocol` at call time, so a dialect reaches it.
   A new client command needs its line there.
@@ -276,14 +274,11 @@ are for.
 | security type | `security.HANDLERS` | `specs/security-handler-architecture.md` |
 | server message | `messages.HANDLERS` | |
 | server quirk | `client.DIALECTS`, hooks only (see Variants) | |
-| `vncdo` command | a `VNCDoToolClient` method and `build_command_list` | `docs/commands.md` |
+| `vncdo` command | a `VNCDoToolClient` method and a `command.COMMON_COMMANDS` or `OTHER_COMMANDS` entry | `docs/commands.md` |
 | MCP tool | a `Session` method, through `Session.run` if it sends input, and `build_server` | `specs/agent-friendly.md` |
 | connection option | `add_session_options`, which `vncdo` and `vncdo-mcp` share, or `add_server_options`, which `vnclog` takes too; then Settings, above | |
 | exit status | `EXIT_STATUS_FOR_ERROR` | `docs/vncdo.md` |
 
-These facts are written in two places that no test ties together, so a
-change to one silently misses the other:
-
-- the command list in `VNCDoToolArgumentParser.format_help` and the
-  branches of `build_command_list`;
-- a `DECODERS` entry, its `const.Encoding` member and `ENCODING_NAMES`.
+A `DECODERS` entry, its `const.Encoding` member and its `ENCODING_NAMES` entry
+are written separately and no test ties them together, so a change to one
+silently misses the others.

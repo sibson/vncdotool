@@ -19,6 +19,7 @@ import shlex
 import sys
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn, cast
 from types import TracebackType
@@ -307,33 +308,9 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
         result += (
             "\n"
             "Common Commands (CMD):\n"
-            "  key KEY [N]\t\tpress KEY N times, alphanumeric or keysym: ctrl-c, del\n"
-            "  type TEXT\t\tsend alphanumeric string of TEXT\n"
-            "  typefile FILENAME\t\ttype out the contents of FILENAME\n"
-            "  typesecret NAME\t\ttype the secret --secret declared as NAME\n"
-            "  move X Y\t\tmove the mouse cursor to position X,Y\n"
-            "  click BUTTON [X Y]\tsend a mouse BUTTON click, at X,Y if given\n"
-            "  scroll DIR [N] [X Y]\tturn the wheel N notches up, down, left or right\n"
-            "  capture FILE\t\tsave current screen as FILE\n"
-            "  expect FILE [FUZZ]\twait until screen matches FILE\n"
-            "  stable SECONDS [FUZZ]\twait until screen stops changing\n"
-            "  pause SECONDS\t\twait SECONDS before sending next command\n"
-            "\n"
+            f"{''.join(map(str, COMMON_COMMANDS))}\n"
             "Other Commands (CMD):\n"
-            "  keyup KEY\t\tsend KEY released\n"
-            "  keydown KEY\t\tsend KEY pressed\n"
-            "  dclick BUTTON [X Y]\tdouble-click BUTTON, at X,Y if given\n"
-            "  mousedown BUTTON [X Y]\tsend BUTTON down\n"
-            "  mousemove X Y\t\talias for move\n"
-            "  mouseup BUTTON [X Y]\tsend BUTTON up\n"
-            "  pointer\t\tprint where this client last put or saw the pointer, as X Y\n"
-            "  drag X Y\t\tmove the mouse to X,Y in steps, so a held button drags\n"
-            "  resize W H\t\task the server for a W x H desktop\n"
-            "  downscale WxH|off\trun the whole script as --downscale does\n"
-            "  rcapture FILE X Y W H\tcapture a region of the screen\n"
-            "  rexpect FILE X Y [FUZZ]\texpect that matches a region of the screen\n"
-            "  rstable SECONDS X Y W H [FUZZ]\tstable for a region of the screen\n"
-            "\n"
+            f"{''.join(map(str, OTHER_COMMANDS))}\n"
             "If a filename is given commands will be read from it, or stdin `-`\n"
             "\n"
             "Each invocation is a new connection that forgets where the pointer was:\n"
@@ -357,7 +334,7 @@ class CommandParseError(RuntimeError):
     pass
 
 
-def _trailing_fuzz(args: list[str], cmd: str = "expect") -> int | None:
+def _trailing_fuzz(args: list[str], cmd: str) -> int | None:
     if not args:
         return None
     try:
@@ -386,14 +363,100 @@ def _leading_ints(args: list[str], most: int) -> list[int]:
     return found
 
 
-def _trailing_position(args: list[str], cmd: str) -> tuple[int, int] | None:
+def _trailing_position(args: list[str], cmd: str) -> list[int]:
     position = _leading_ints(args, 2)
     if len(position) == 1:
         raise CommandParseError(f"{cmd} takes a position as X Y, not just {position[0]}")
-    return (position[0], position[1]) if position else None
+    return position
 
 
-def _parse_scroll(args: list[str]) -> tuple[str, int, tuple[int, int] | None]:
+@dataclass
+class CommandQueue:
+    factory: VNCDoToolFactory
+    report: Report
+    secrets: Secrets
+    delay: float | None
+    warp: float
+
+    def call(self, method: Callable[..., object], *args: object) -> None:
+        override = getattr(self.factory.protocol, method.__name__)
+        self.factory.deferred.addCallback(override, *args)
+
+    def type(self, text: str) -> None:
+        for char in text:
+            if char == "\r":
+                continue
+            self.call(VNCDoToolClient.keyPress, TYPED_KEY_NAMES.get(char, char))
+            if self.delay:
+                self.call(VNCDoToolClient.pause, self.delay)
+
+
+Parser = Callable[[CommandQueue, str, list[str]], None]
+
+
+def _calls(
+    method: Callable[..., object], *types: Callable[[str], object], fuzz: bool = False
+) -> Parser:
+    def parse(queue: CommandQueue, cmd: str, args: list[str]) -> None:
+        values = [convert(args.pop(0)) for convert in types]
+        if fuzz:
+            values.append(_trailing_fuzz(args, cmd))
+        queue.call(method, *values)
+
+    return parse
+
+
+def _image_name(filename: str) -> str:
+    imgformat = os.path.splitext(filename)[1][1:]
+    if imgformat not in SUPPORTED_FORMATS:
+        raise CommandParseError(
+            f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
+        )
+    return filename
+
+
+def _captures(method: Callable[..., object], *region: Callable[[str], object]) -> Parser:
+    capture = _calls(method, _image_name, *region)
+
+    def parse(queue: CommandQueue, cmd: str, args: list[str]) -> None:
+        filename = args[0]
+        capture(queue, cmd, args)
+        queue.factory.deferred.addCallback(queue.report.captured, filename)
+
+    return parse
+
+
+def _keys(method: Callable[..., object], counted: bool = False) -> Parser:
+    def parse(queue: CommandQueue, cmd: str, args: list[str]) -> None:
+        key = args.pop(0)
+        try:
+            Keyboard().decode(key)
+        except UnknownKeyError as exc:
+            raise CommandParseError(str(exc)) from exc
+        count = (_leading_ints(args, 1) or [1])[0] if counted else 1
+        if count < 1:
+            raise CommandParseError(f"{cmd} takes a count of 1 or more, not {count}")
+        for press in range(count):
+            if press and queue.delay:
+                queue.call(VNCDoToolClient.pause, queue.delay)
+            queue.call(method, key)
+
+    return parse
+
+
+def _buttons(*methods: Callable[..., object]) -> Parser:
+    def parse(queue: CommandQueue, cmd: str, args: list[str]) -> None:
+        button = int(args.pop(0))
+        position = _trailing_position(args, cmd)
+        if position:
+            queue.call(VNCDoToolClient.mouseMove, *position)
+        for method in methods:
+            queue.call(method, button)
+
+    return parse
+
+
+def _scroll(queue: CommandQueue, cmd: str, args: list[str]) -> None:
     direction = args.pop(0)
     if direction not in SCROLL_BUTTONS:
         raise CommandParseError(
@@ -403,37 +466,129 @@ def _parse_scroll(args: list[str]) -> tuple[str, int, tuple[int, int] | None]:
     amount = numbers.pop(0) if len(numbers) in (1, 3) else 1
     if amount < 1:
         raise CommandParseError(f"scroll takes a count of 1 or more, not {amount}")
-    position = (numbers[0], numbers[1]) if numbers else None
-    return direction, amount, position
+    if numbers:
+        queue.call(VNCDoToolClient.mouseMove, *numbers)
+    queue.call(VNCDoToolClient.mouseScroll, direction, amount)
 
 
-BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
-    "click": (VNCDoToolClient.mousePress,),
-    "dclick": (VNCDoToolClient.mousePress, VNCDoToolClient.mousePress),
-    "mdown": (VNCDoToolClient.mouseDown,),
-    "mousedown": (VNCDoToolClient.mouseDown,),
-    "mup": (VNCDoToolClient.mouseUp,),
-    "mouseup": (VNCDoToolClient.mouseUp,),
+def _downscale(queue: CommandQueue, cmd: str, args: list[str]) -> None:
+    text = args.pop(0) if args else ""
+    try:
+        downscale = parse_downscale(text)
+    except argparse.ArgumentTypeError as exc:
+        raise CommandParseError(f"downscale {exc}") from exc
+    if queue.factory.downscale not in (None, downscale):
+        raise CommandParseError(
+            f"downscale {text} contradicts --downscale, VNCDOTOOL_DOWNSCALE or an earlier downscale line"
+        )
+    queue.factory.downscale = downscale
+
+
+def _pointer(queue: CommandQueue, cmd: str, args: list[str]) -> None:
+    queue.factory.deferred.addCallback(queue.report.pointer)
+
+
+def _pause(queue: CommandQueue, cmd: str, args: list[str]) -> None:
+    queue.call(VNCDoToolClient.pause, float(args.pop(0)) / queue.warp)
+
+
+def _read_text(filename: str) -> str:
+    with open(filename) if filename != "-" else sys.stdin as f:
+        return f.read()
+
+
+def _type(queue: CommandQueue, cmd: str, args: list[str]) -> None:
+    queue.type(args.pop(0))
+
+
+def _typefile(queue: CommandQueue, cmd: str, args: list[str]) -> None:
+    queue.type(_read_text(args.pop(0)))
+
+
+def _pastefile(queue: CommandQueue, cmd: str, args: list[str]) -> None:
+    queue.call(VNCDoToolClient.paste, _read_text(args.pop(0)).replace("\r\n", "\n"))
+
+
+def _typesecret(queue: CommandQueue, cmd: str, args: list[str]) -> None:
+    try:
+        secret = queue.secrets.value(args.pop(0))
+    except SecretError as exc:
+        raise CommandParseError(f"typesecret: {exc}") from None
+    queue.call(VNCDoToolClient.typeSecret, secret, queue.delay or 0.0)
+
+
+@dataclass
+class Command:
+    usage: str
+    help: str
+    parse: Parser
+    alias: str | None = None
+
+    def __str__(self) -> str:
+        alias = f" (also {self.alias})" if self.alias else ""
+        return f"  {self.usage:<32}{self.help}{alias}\n"
+
+
+COMMON_COMMANDS = [
+    Command("key KEY [N]", "press KEY N times, alphanumeric or keysym: ctrl-c, del",
+            _keys(VNCDoToolClient.keyPress, counted=True)),
+    Command("type TEXT", "send alphanumeric string of TEXT",
+            _type),
+    Command("typefile FILENAME", "type out the contents of FILENAME",
+            _typefile),
+    Command("typesecret NAME", "type the secret --secret declared as NAME",
+            _typesecret),
+    Command("move X Y", "move the mouse cursor to position X,Y",
+            _calls(VNCDoToolClient.mouseMove, int, int), alias="mousemove"),
+    Command("click BUTTON [X Y]", "send a mouse BUTTON click, at X,Y if given",
+            _buttons(VNCDoToolClient.mousePress)),
+    Command("scroll DIR [N] [X Y]", "turn the wheel N notches up, down, left or right",
+            _scroll),
+    Command("capture FILE", "save current screen as FILE",
+            _captures(VNCDoToolClient.captureScreen)),
+    Command("expect FILE [FUZZ]", "wait until screen matches FILE",
+            _calls(VNCDoToolClient.expectScreen, str, fuzz=True)),
+    Command("stable SECONDS [FUZZ]", "wait until screen stops changing",
+            _calls(VNCDoToolClient.stableScreen, float, fuzz=True)),
+    Command("pause SECONDS", "wait SECONDS before sending next command",
+            _pause, alias="sleep"),
+]  # fmt: skip
+
+OTHER_COMMANDS = [
+    Command("keyup KEY", "send KEY released",
+            _keys(VNCDoToolClient.keyUp), alias="kup"),
+    Command("keydown KEY", "send KEY pressed",
+            _keys(VNCDoToolClient.keyDown), alias="kdown"),
+    Command("dclick BUTTON [X Y]", "double-click BUTTON, at X,Y if given",
+            _buttons(VNCDoToolClient.mousePress, VNCDoToolClient.mousePress)),
+    Command("mousedown BUTTON [X Y]", "send BUTTON down",
+            _buttons(VNCDoToolClient.mouseDown), alias="mdown"),
+    Command("mouseup BUTTON [X Y]", "send BUTTON up",
+            _buttons(VNCDoToolClient.mouseUp), alias="mup"),
+    Command("pointer", "print where this client last put or saw the pointer, as X Y",
+            _pointer),
+    Command("drag X Y", "move the mouse to X,Y in steps, so a held button drags",
+            _calls(VNCDoToolClient.mouseDrag, int, int)),
+    Command("pastefile FILENAME", "send the contents of FILENAME to the server's clipboard",
+            _pastefile),
+    Command("resize W H", "ask the server for a W x H desktop",
+            _calls(VNCDoToolClient.resizeScreen, int, int)),
+    Command("downscale WxH|off", "run the whole script as --downscale does",
+            _downscale),
+    Command("rcapture FILE X Y W H", "capture a region of the screen",
+            _captures(VNCDoToolClient.captureRegion, int, int, int, int)),
+    Command("rexpect FILE X Y [FUZZ]", "expect that matches a region of the screen",
+            _calls(VNCDoToolClient.expectRegion, str, int, int, fuzz=True)),
+    Command("rstable SECONDS X Y W H [FUZZ]", "stable for a region of the screen",
+            _calls(VNCDoToolClient.stableRegion, float, int, int, int, int, fuzz=True)),
+]  # fmt: skip
+
+COMMANDS = {
+    name: command
+    for command in COMMON_COMMANDS + OTHER_COMMANDS
+    for name in (command.usage.split()[0], command.alias)
+    if name
 }
-
-
-KEY_ACTIONS: dict[str, Callable[..., object]] = {
-    "key": VNCDoToolClient.keyPress,
-    "kdown": VNCDoToolClient.keyDown,
-    "keydown": VNCDoToolClient.keyDown,
-    "kup": VNCDoToolClient.keyUp,
-    "keyup": VNCDoToolClient.keyUp,
-}
-
-
-def _type_text(factory: VNCDoToolFactory, text: str, delay: float | None) -> None:
-    for char in text:
-        if char == "\r":
-            continue
-        key = TYPED_KEY_NAMES.get(char, char)
-        factory.deferred.addCallback(VNCDoToolClient.keyPress, key)
-        if delay:
-            factory.deferred.addCallback(VNCDoToolClient.pause, delay)
 
 
 def build_command_list(
@@ -444,11 +599,9 @@ def build_command_list(
     report: Report = Report(),
     secrets: Secrets | None = None,
 ) -> None:
-    client = factory.protocol
-    secrets = secrets or Secrets()
-
     if delay:
         delay = float(delay) / 1000.0
+    queue = CommandQueue(factory, report, secrets or Secrets(), delay, warp)
 
     typed_text: str | None = None
     while args:
@@ -456,115 +609,9 @@ def build_command_list(
         label: list[str] = []
         factory.deferred.addCallback(report.running, label)
         cmd = args.pop(0)
-        if cmd in KEY_ACTIONS:
-            key = args.pop(0)
-            try:
-                Keyboard().decode(key)
-            except UnknownKeyError as exc:
-                raise CommandParseError(str(exc)) from exc
-            count = (_leading_ints(args, 1) or [1]) if cmd == "key" else [1]
-            if count[0] < 1:
-                raise CommandParseError(f"key takes a count of 1 or more, not {count[0]}")
-            for press in range(count[0]):
-                if press and delay:
-                    factory.deferred.addCallback(client.pause, delay)
-                factory.deferred.addCallback(KEY_ACTIONS[cmd], key)
-        elif cmd in ("move", "mousemove"):
-            x, y = int(args.pop(0)), int(args.pop(0))
-            factory.deferred.addCallback(client.mouseMove, x, y)
-        elif cmd in BUTTON_ACTIONS:
-            button = int(args.pop(0))
-            position = _trailing_position(args, cmd)
-            if position is not None:
-                factory.deferred.addCallback(client.mouseMove, position[0], position[1])
-            for action in BUTTON_ACTIONS[cmd]:
-                factory.deferred.addCallback(action, button)
-        elif cmd == "scroll":
-            direction, amount, position = _parse_scroll(args)
-            if position is not None:
-                factory.deferred.addCallback(client.mouseMove, position[0], position[1])
-            factory.deferred.addCallback(client.mouseScroll, direction, amount)
-        elif cmd == "downscale":
-            text = args.pop(0) if args else ""
-            try:
-                downscale = parse_downscale(text)
-            except argparse.ArgumentTypeError as exc:
-                raise CommandParseError(f"downscale {exc}") from exc
-            if factory.downscale not in (None, downscale):
-                raise CommandParseError(
-                    f"downscale {text} contradicts --downscale, VNCDOTOOL_DOWNSCALE or an earlier downscale line"
-                )
-            factory.downscale = downscale
-        elif cmd == "pointer":
-            factory.deferred.addCallback(report.pointer)
-        elif cmd == "type":
-            _type_text(factory, args.pop(0), delay)
-        elif cmd == "typesecret":
-            try:
-                secret = secrets.value(args.pop(0))
-            except SecretError as exc:
-                raise CommandParseError(f"typesecret: {exc}") from None
-            factory.deferred.addCallback(VNCDoToolClient.typeSecret, secret, delay or 0.0)
-        elif cmd == "typefile":
-            filename = args.pop(0)
-            with open(filename) if filename != "-" else sys.stdin as f:
-                _type_text(factory, f.read(), delay)
-        elif cmd == "pastefile":
-            filename = args.pop(0)
-            with open(filename) if filename != "-" else sys.stdin as f:
-                content = f.read().replace("\r\n", "\n")
-                factory.deferred.addCallback(client.paste, content)
-        elif cmd == "capture":
-            filename = args.pop(0)
-            imgformat = os.path.splitext(filename)[1][1:]
-            if imgformat not in SUPPORTED_FORMATS:
-                raise CommandParseError(
-                    f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
-                )
-            factory.deferred.addCallback(client.captureScreen, filename)
-            factory.deferred.addCallback(report.captured, filename)
-        elif cmd == "expect":
-            filename = args.pop(0)
-            factory.deferred.addCallback(client.expectScreen, filename, _trailing_fuzz(args))
-        elif cmd == "rcapture":
-            filename = args.pop(0)
-            x = int(args.pop(0))
-            y = int(args.pop(0))
-            w = int(args.pop(0))
-            h = int(args.pop(0))
-            imgformat = os.path.splitext(filename)[1][1:]
-            if imgformat not in SUPPORTED_FORMATS:
-                raise CommandParseError(
-                    f'unsupported image format "{imgformat}", choose one of {SUPPORTED_FORMATS}'
-                )
-            factory.deferred.addCallback(client.captureRegion, filename, x, y, w, h)
-            factory.deferred.addCallback(report.captured, filename)
-        elif cmd == "rexpect":
-            filename = args.pop(0)
-            x = int(args.pop(0))
-            y = int(args.pop(0))
-            factory.deferred.addCallback(client.expectRegion, filename, x, y, _trailing_fuzz(args))
-        elif cmd == "stable":
-            seconds = float(args.pop(0))
-            factory.deferred.addCallback(client.stableScreen, seconds, _trailing_fuzz(args, cmd))
-        elif cmd == "rstable":
-            seconds = float(args.pop(0))
-            x = int(args.pop(0))
-            y = int(args.pop(0))
-            w = int(args.pop(0))
-            h = int(args.pop(0))
-            factory.deferred.addCallback(
-                client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd)
-            )
-        elif cmd in ("pause", "sleep"):
-            duration = float(args.pop(0)) / warp
-            factory.deferred.addCallback(client.pause, duration)
-        elif cmd == "resize":
-            width, height = int(args.pop(0)), int(args.pop(0))
-            factory.deferred.addCallback(client.resizeScreen, width, height)
-        elif cmd == "drag":
-            x, y = int(args.pop(0)), int(args.pop(0))
-            factory.deferred.addCallback(client.mouseDrag, x, y)
+        command = COMMANDS.get(cmd)
+        if command is not None:
+            command.parse(queue, cmd, args)
         elif os.path.isfile(cmd):
             with open(cmd) as script:
                 lex = shlex.shlex(script, posix=True)
@@ -585,7 +632,7 @@ def build_command_list(
         label.append(shlex.join(typed))
 
         if delay and args:
-            factory.deferred.addCallback(client.pause, delay)
+            queue.call(VNCDoToolClient.pause, delay)
 
 
 def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
