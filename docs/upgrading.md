@@ -82,7 +82,7 @@ client.mousePress(1).addCallback(lambda client: client.keyPress("a"))
 
 A mouse button, scroll or drag sent before any `mouseMove` on a new connection
 [waits for the pointer's position](commands.md#click-button-x-y). Without
-chaining, a key or a move sent meanwhile goes out ahead of it, and a second
+chaining, a key or a move sent meanwhile goes out ahead of it, and in 2.1.0 a second
 button event or a `refreshScreen` replaces it, so the first is never sent.
 Chain them, or call `mouseMove` first.
 

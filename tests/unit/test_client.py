@@ -13,7 +13,7 @@ from fractions import Fraction
 
 from PIL import Image, PngImagePlugin
 from twisted.internet.address import IPv4Address, UNIXAddress
-from twisted.internet.defer import Deferred, maybeDeferred, succeed
+from twisted.internet.defer import CancelledError, Deferred, maybeDeferred, succeed
 from twisted.internet.endpoints import HostnameEndpoint
 from twisted.internet.error import ConnectionDone
 from twisted.internet.task import Clock
@@ -200,6 +200,25 @@ class TestVNCDoToolClient(TestCase):
         (failure,) = fired
         self.assertIsInstance(failure.value, ConnectionLostError)
 
+    def test_connectionLost_fails_every_overlapping_refreshScreen(self) -> None:
+        fired: list = []
+        self.client.refreshScreen().addErrback(fired.append)
+        self.client.refreshScreen().addErrback(fired.append)
+
+        self.client.connectionLost(mock.Mock())
+
+        self.assertEqual([f.type for f in fired], [ConnectionLostError] * 2)
+
+    def test_overlapping_clicks_waiting_for_the_pointer_are_all_sent(self) -> None:
+        self._connect()
+        self.client.mouseDown(1)
+        self.client.mouseDown(2)
+
+        self.client.dataReceived(self.MSG_FBU_DESKTOP_SIZE_ONLY + self.MSG_FBU_WHOLE_SCREEN)
+
+        masks = [c.kwargs["buttonmask"] for c in self.client.pointerEvent.call_args_list]
+        self.assertEqual(masks, [0b01, 0b11])
+
     def test_connectionLost_fails_a_pending_captureScreen(self) -> None:
         client = self.client
         client._packet = bytearray(self.MSG_HANDSHAKE)
@@ -237,7 +256,7 @@ class TestVNCDoToolClient(TestCase):
 
         self.client.connectionLost(mock.Mock())
 
-        assert self.client._refresh is None
+        assert self.client._refreshes == []
 
     def test_vncConnectionMade(self):
         client = self.client
@@ -488,95 +507,59 @@ class TestVNCDoToolClient(TestCase):
         assert r == client
 
     @mock.patch("PIL.Image.open")
-    @mock.patch("vncdotool.client.Deferred")
-    def test_expectScreen(self, Deferred, image_open):
-        client = self.client
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
-        client.vncConnectionMade()
-        fname = "something.png"
+    def test_expectScreen(self, image_open):
+        client = self._screenOf((11, 22))
+        opened = image_open.return_value.__enter__.return_value = Image.new("RGB", (11, 22))
 
-        region = (0, 0, 11, 22)
-        image = image_open.return_value.__enter__.return_value
-        image.size = region[2:]
-        image.info = {}
+        with mock.patch.object(client, "_expectCompare") as compare:
+            client.expectScreen("something.png", 5)
 
-        _ = client.expectScreen(fname, 5)
-        assert client.framebufferUpdateRequest.called
-
-        image_open.assert_called_once_with(fname)
+        image_open.assert_called_once_with("something.png")
         image_open.return_value.__exit__.assert_called_once()
+        compare.assert_called_once_with(opened, (0, 0, 11, 22), 5, 0, 1, "something.png")
 
-        assert client.expected_image == image.convert.return_value
-        Deferred.return_value.addCallback.assert_called_once_with(
-            client._expectCompare, region, 5, 0, 1, fname
-        )
-
-    def _comparing(self, target, screen):
-        client = self.client
-        client._refresh = mock.Mock()
-        client.framebufferUpdateRequest = mock.Mock()
-        client.expected_image = target
-        client.screen = screen
-        return client
+    def _compare(self, target, screen, region, fuzz, blur=0) -> list:
+        self.client.screen = screen
+        matched: list = []
+        self.client._expectCompare(target, region, fuzz, blur).addCallback(matched.append)
+        return matched
 
     def test_expectCompareSuccess(self) -> None:
         target = self._swatch((0x2A, 0x2A, 0x2A))
-        client = self._comparing(target, self._swatch((0x2C, 0x2A, 0x2A)))
-        result = client._expectCompare(client, (0, 0, 1, 1), 5, 0)
-        assert result == client
+        screen = self._swatch((0x2C, 0x2A, 0x2A))
+        assert self._compare(target, screen, (0, 0, 1, 1), 5) == [self.client]
 
     def test_expectCompareExactSuccess(self) -> None:
         target = self._swatch((0x2A, 0x2A, 0x2A))
-        client = self._comparing(target, target.copy())
-        result = client._expectCompare(client, (0, 0, 1, 1), 0, 0)
-        assert result == client
+        assert self._compare(target, target.copy(), (0, 0, 1, 1), 0) == [self.client]
 
-    @mock.patch("vncdotool.client.Deferred")
-    def test_expectCompareFails(self, Deferred):
+    def test_expectCompareFails(self):
         target = self._swatch((0x2A, 0x2A, 0x2A))
-        client = self._comparing(target, self._swatch((0x2B, 0x2A, 0x2A)))
+        screen = self._swatch((0x2B, 0x2A, 0x2A))
 
-        result = client._expectCompare(client, (0, 0, 1, 1), 0, 0)
+        assert self._compare(target, screen, (0, 0, 1, 1), 0) == []
 
-        assert result != client
-        assert result == client._refresh.deferred
-        assert not client._refresh.deferred.callback.called
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=True)
 
-        client.framebufferUpdateRequest.assert_called_once_with(incremental=1)
-        client._refresh.deferred.addCallback.assert_called_once_with(
-            client._expectCompare, (0, 0, 1, 1), 0, 0, 1, ""
-        )
-
-    @mock.patch("vncdotool.client.Deferred")
-    def test_expectCompareMismatch(self, Deferred):
+    def test_expectCompareMismatch(self):
         """A target the screen is not the size of never matches, however lax
         the fuzz."""
-        client = self._comparing(
-            self._swatch((0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A)), self._swatch((0x2A, 0x2A, 0x2A))
-        )
+        target = self._swatch((0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A))
+        screen = self._swatch((0x2A, 0x2A, 0x2A))
 
-        result = client._expectCompare(client, (0, 0, 1, 1), 255, 0)
+        assert self._compare(target, screen, (0, 0, 1, 1), 255) == []
 
-        assert result != client
-        assert result == client._refresh.deferred
-        assert not client._refresh.deferred.callback.called
-
-        client.framebufferUpdateRequest.assert_called_once_with(incremental=1)
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=True)
 
     def test_expectCompareBlurLetsALossyFrameThrough(self):
         target = self._swatch((0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A), (0x2A, 0x2A, 0x2A))
         screen = self._swatch((0x2A, 0x2A, 0x2A), (0x6A, 0x6A, 0x6A), (0x2A, 0x2A, 0x2A))
-        client = self._comparing(target, screen)
-        assert client._expectCompare(client, (0, 0, 3, 1), 20, 0) == client._refresh.deferred
-        client._refresh = mock.Mock()
-        assert client._expectCompare(client, (0, 0, 3, 1), 20, 2) == client
+        assert self._compare(target, screen, (0, 0, 3, 1), 20, 0) == []
+        assert self._compare(target, screen, (0, 0, 3, 1), 20, 2) == [self.client]
 
     def _expectAgainst(self, pixel_format, target, screen):
-        client = self._comparing(target, screen)
-        client.pixel_format = pixel_format
-        return client._expectCompare(client, (0, 0) + target.size, client._fuzz(None), 0)
+        self.client.pixel_format = pixel_format
+        return self._compare(target, screen, (0, 0) + target.size, self.client._fuzz(None))
 
     @staticmethod
     def _swatch(*pixels):
@@ -591,19 +574,19 @@ class TestVNCDoToolClient(TestCase):
         target = self._swatch((0x2A, 0x2A, 0x2A), (0xC1, 0xC1, 0xC1))
         screen = self._swatch((0x29, 0x29, 0x29), (0xC6, 0xC3, 0xC6))
         result = self._expectAgainst(PIXEL_FORMATS["rgb565"], target, screen)
-        assert result == self.client
+        assert result == [self.client]
 
     def test_expectCompareStillRejectsASwappedChannel(self):
         target = self._swatch((0xB4, 0x28, 0x28))
         screen = self._swatch((0x28, 0x28, 0xB4))
         result = self._expectAgainst(PIXEL_FORMATS["rgb565"], target, screen)
-        assert result == self.client._refresh.deferred
+        assert result == []
 
     def test_expectCompareTolerates_nothing_at_8_bits_per_channel(self):
         target = self._swatch((0x2A, 0x2A, 0x2A))
         screen = self._swatch((0x2B, 0x2A, 0x2A))
         result = self._expectAgainst(PIXEL_FORMATS["bgrx8888"], target, screen)
-        assert result == self.client._refresh.deferred
+        assert result == []
 
     def _screenOf(self, size):
         client = self.client
@@ -641,10 +624,14 @@ class TestVNCDoToolClient(TestCase):
 
     def test_expectRegionRejectsARegionADesktopResizeShrankOff(self):
         client = self._screenOf((100, 100))
-        client.expected_image = Image.new("RGB", (100, 100), (1, 2, 3))
+        target = Image.new("RGB", (100, 100), (1, 2, 3))
+        failures: list = []
+        client._expectCompare(target, (0, 0, 100, 100), 0, 0).addErrback(failures.append)
         client.updateDesktopSize(50, 50)
-        with self.assertRaises(RegionError):
-            client._expectCompare(client, (0, 0, 100, 100), 0, 0)
+
+        client.commitUpdate([(0, 0, 50, 50)])
+
+        self.assertEqual([f.type for f in failures], [RegionError])
 
     def test_captureRegionRejectsARegionPastTheEdge(self):
         client = self._screenOf((100, 100))
@@ -692,13 +679,13 @@ class TestVNCDoToolClient(TestCase):
         assert client.screen.getpixel((0, 0)) == (0, 135, 0)
 
     def test_commitUpdate(self) -> None:
-        rects = mock.Mock()
-        self.deferred = mock.Mock()
-        self.client._refresh = mock.Mock(deferred=self.deferred)
+        fired: list = []
+        self.client.refreshScreen(incremental=True).addCallback(fired.append)
         self.client.screen = Image.new("RGB", (100, 100))
-        self.client.commitUpdate(rects)
 
-        self.deferred.callback.assert_called_once_with(self.client)
+        self.client.commitUpdate([(0, 0, 1, 1)])
+
+        self.assertEqual(fired, [self.client])
 
     # A framebuffer update whose only rectangle is the DesktopSize
     # pseudo-encoding carries no pixel data.
@@ -1590,6 +1577,81 @@ class TestFullScreenRefresh(TestCase):
 
         self.client.framebufferUpdateRequest.assert_called_once_with()
 
+    def test_one_update_completes_every_overlapping_refresh(self) -> None:
+        first, second = self.refresh(), self.refresh(incremental=True)
+
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+
+        self.assertEqual((first, second), ([self.client], [self.client]))
+
+    def test_an_incremental_refresh_does_not_complete_an_unpainted_full_one(self) -> None:
+        full, incremental = self.refresh(), self.refresh(incremental=True)
+
+        self.update(self.raw(0, 0, 1, 1))
+        self.assertEqual((full, incremental), ([], [self.client]))
+
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+        self.assertEqual(full, [self.client])
+
+    def test_overlapping_refreshes_each_wait_for_the_whole_area(self) -> None:
+        first = self.refresh()
+        self.update(self.raw(0, 0, self.WIDTH, 2))
+        second = self.refresh()
+
+        self.update(self.raw(0, 2, self.WIDTH, 2))
+        self.assertEqual((first, second), ([self.client], []))
+
+        self.update(self.raw(0, 0, self.WIDTH, 2))
+        self.assertEqual(second, [self.client])
+
+    def test_overlapping_short_refreshes_share_one_re_request(self) -> None:
+        self.refresh()
+        self.refresh()
+
+        self.update(self.raw(0, 0, self.WIDTH, 2))
+
+        self.client.framebufferUpdateRequest.assert_called_once_with()
+
+    def test_a_desktop_resize_restarts_every_overlapping_refresh(self) -> None:
+        first, second = self.refresh(), self.refresh()
+
+        self.update(self.desktop_size(self.WIDTH, 8), self.raw(0, 0, self.WIDTH, 4))
+        self.assertEqual((first, second), ([], []))
+
+        self.update(self.raw(0, 4, self.WIDTH, 4))
+        self.assertEqual((first, second), ([self.client], [self.client]))
+
+    def test_cancelling_one_overlapping_refresh_leaves_the_other(self) -> None:
+        d = self.client.refreshScreen().addErrback(lambda _: None)
+        other = self.refresh()
+
+        d.cancel()
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+
+        self.assertEqual(other, [self.client])
+
+    def test_a_refresh_may_cancel_another_finished_by_the_same_update(self) -> None:
+        outcome: list = []
+        first = self.client.refreshScreen()
+        second = self.client.refreshScreen()
+        first.addCallback(lambda _: second.cancel())
+        second.addBoth(outcome.append)
+
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+
+        self.assertEqual([f.type for f in outcome], [CancelledError])
+
+    def test_a_refresh_asked_for_by_a_callback_waits_for_the_next_update(self) -> None:
+        again: list = []
+        d = self.client.refreshScreen()
+        d.addCallback(lambda client: client.refreshScreen()).addCallback(again.append)
+
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+        self.assertEqual(again, [])
+
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+        self.assertEqual(again, [self.client])
+
     def test_a_covered_framebuffer_warns_about_nothing(self) -> None:
         outcome = self.refresh()
 
@@ -2001,10 +2063,28 @@ class TestWaitTimeout(ClockedClient):
     def repaint(self) -> None:
         self.client.commitUpdate([(0, 0, 4, 4)])
 
+    @mock.patch("vncdotool.client.Image.open")
+    def test_overlapping_waits_time_out_and_match_on_their_own(self, image_open) -> None:
+        image_open.side_effect = [Image.new("RGB", (4, 4), c) for c in ("white", "red")]
+        white = self.outcome(self.client.expectScreen("white.png", 0))
+        red = self.outcome(self.client.expectScreen("red.png", 0, timeout=1))
+        stable = self.outcome(self.client.stableScreen(9, 0, timeout=1))
+
+        self.clock.advance(1)
+        self.assertEqual([f.type for f in red], [TimeoutError])
+        self.assertEqual((white, stable), ([], []))
+
+        self.client.screen.paste("white", (0, 0, 4, 4))
+        self.repaint()
+        self.assertEqual((white, stable), ([self.client], []))
+
+        self.clock.advance(9)
+        self.assertEqual(stable, [self.client])
+
     def assertTimedOut(self, fired, message) -> None:
         assert len(fired) == 1 and fired[0].check(TimeoutError), fired
         self.assertEqual(fired[0].getErrorMessage(), message)
-        assert self.client._refresh is None
+        assert self.client._refreshes == []
         self.assertEqual(self.clock.getDelayedCalls(), [])
 
     @mock.patch("vncdotool.client.Image.open")
