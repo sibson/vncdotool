@@ -198,7 +198,9 @@ class PositionlessCommand:
 
     def test_waits_for_the_position_the_server_reports(self) -> None:
         done = self.send()
-        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+        self.client.framebufferUpdateRequest.assert_called_once_with(
+            incremental=False, width=1, height=1
+        )
         self.assertEqual(self.sent(), [])
 
         self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
@@ -260,6 +262,40 @@ class TestFirstClick(unittest.TestCase):
         self.client.dataReceived(framebuffer_update([POINTER_POS, whole_screen]))
 
         self.assertEqual(self.clicks(), [(150, 120)])
+
+    def test_the_pixel_asked_for_is_not_kept_as_a_screen(self) -> None:
+        self.client.mousePress(1)
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertIsNone(self.client.screen)
+
+    def test_a_desktop_size_first_still_asks_for_one_pixel(self) -> None:
+        self.client.mousePress(1)
+        size = rect(0, 0, 200, 200, Encoding.PSEUDO_DESKTOP_SIZE)
+        self.client.dataReceived(framebuffer_update([size]))
+        self.client.framebufferUpdateRequest.assert_called_with(
+            incremental=False, width=1, height=1
+        )
+
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+        self.assertEqual(self.clicks(), [(150, 120)])
+
+    def test_a_click_after_one_that_timed_out_asks_again(self) -> None:
+        self.client.mousePress(1).addErrback(lambda _: None).cancel()
+
+        self.client.mousePress(1)
+        self.assertEqual(self.clicks(), [])
+
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+        self.assertEqual(self.clicks(), [(150, 120)])
+
+    def test_a_capture_overtaking_a_click_does_not_send_the_next_to_the_origin(self) -> None:
+        self.client.mousePress(1)
+        self.client.captureScreen(io.BytesIO(), format="PNG")
+
+        self.client.mousePress(1)
+
+        self.assertEqual(self.clicks(), [])
 
     def test_a_click_after_a_move_does_not_wait(self) -> None:
         self.client.mouseMove(10, 20)

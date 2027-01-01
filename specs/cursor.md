@@ -162,8 +162,9 @@ wants it elsewhere moves the pointer there first.
 
 A new connection has neither moved the pointer nor heard where it is, and a
 PointerEvent cannot leave the position out (RFC 6143 7.5.5). So the first
-button, scroll or drag asks for the whole screen and waits for it
-(`_waitForPointer`), since `-232` arrives inside a FramebufferUpdate. One
+button, scroll or drag asks for one pixel of the screen and waits for it
+(`_waitForPointer`), since `-232` arrives inside a FramebufferUpdate. The pixel
+is then dropped, so nothing later takes it for a screen. One
 update is the whole wait: a server that never sends `-232` answers the
 request all the same, and nothing on the wire says it will not report later.
 Under `--cursor server` `-232` was never offered, so there is nothing to

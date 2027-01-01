@@ -191,7 +191,7 @@ class _FullScreenReceived:
 
     @classmethod
     def satisfied(cls) -> "_FullScreenReceived":
-        """For an incremental refresh, which is promised no area."""
+        """For a refresh that any painted rectangle completes."""
         return cls(0, 0)
 
     def _unpainted(self) -> int:
@@ -303,6 +303,7 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
+    _position: _PendingRefresh | None = None
 
     def __init__(self) -> None:
         super().__init__()
@@ -458,10 +459,15 @@ class VNCDoToolClient(rfb.RFBClient):
             self._moved_at is not None
             or self.screen is not None
             or self.factory.cursor is CursorMode.SERVER
+            or (self._position is not None and self._position.deferred.called)
         ):
             return succeed(self)
+        self.framebufferUpdateRequest(incremental=False, width=1, height=1)
+        self._refresh = self._position = _PendingRefresh(
+            _FullScreenReceived.satisfied(), self._abandonRefresh
+        )
         return self._withServerTimeout(
-            self.refreshScreen(), None, "pointer position: no screen update"
+            self._position.deferred, None, "pointer position: no screen update"
         )
 
     def _withServerTimeout(
@@ -535,6 +541,8 @@ class VNCDoToolClient(rfb.RFBClient):
     def _abandonRefresh(self, d: Deferred[VNCDoToolClient]) -> None:
         if self._refresh is not None and self._refresh.deferred is d:
             self._refresh = None
+        if self._position is not None and self._position.deferred is d:
+            self._position = None
 
     def _capture(
         self,
@@ -1083,7 +1091,8 @@ class VNCDoToolClient(rfb.RFBClient):
             if not rectangles or self.screen is None:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
-                self.framebufferUpdateRequest(incremental=self._saw_extended_desktop_size)
+                area = {"width": 1, "height": 1} if refresh is self._position else {}
+                self.framebufferUpdateRequest(incremental=self._saw_extended_desktop_size, **area)
                 return
             if not refresh.received.complete:
                 if refresh.received.retry():
@@ -1091,6 +1100,9 @@ class VNCDoToolClient(rfb.RFBClient):
                     return
                 log.warning("%s", refresh.received)
             self._refresh = None
+            if refresh is self._position:
+                # Anything else that finds a screen takes it for a whole one.
+                self.screen = None
             refresh.deferred.callback(self)
 
     def updateCursor(
