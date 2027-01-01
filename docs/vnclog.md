@@ -114,7 +114,8 @@ anything, such as a port probe, does not count as the session.
 ### `--file-per-client`
 
 `--file-per-client` writes each session to its own file in OUTPUT, which
-must be a directory, named for the time it started (`241213-093000.vdo`).
+must be a directory, named for the time it started (`241213-093000.vdo`, then
+`241213-093000-2.vdo` for another that started in the same second).
 It cannot be combined with `--one-shot` or `--capture-raw`, which serve a
 single session.
 
