@@ -171,7 +171,6 @@ class TestBuildCommandList(unittest.TestCase):
         )
 
     def releases(self, commands: str) -> list[tuple]:
-        self.deferred.reset_mock()
         self.call_build_commands_list(commands)
         return [added[1:] for added in self.added() if added[0] is self.client.mouseUp]
 
@@ -180,7 +179,7 @@ class TestBuildCommandList(unittest.TestCase):
         self.assertEqual(released, [(1, 0.0), (3, 0.0), (4, 0.0)])
 
     def test_a_wheel_click_between_two_clicks_does_not_drop_the_gap(self) -> None:
-        self.assertEqual(self.releases("click 1 click 4 click 1")[0], (1,))
+        self.assertEqual(self.releases("click 1 click 4 click 1"), [(1,), (4, 0.0), (1,)])
 
     def test_pause_after_release_replaces_gap(self) -> None:
         self.call_build_commands_list("dclick 1 pause 0.01")
