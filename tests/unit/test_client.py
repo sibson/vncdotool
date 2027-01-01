@@ -200,6 +200,16 @@ class TestVNCDoToolClient(TestCase):
 
         self.assertEqual([f.type for f in fired], [ConnectionLostError] * 2)
 
+    def test_a_refresh_may_cancel_another_when_the_connection_is_lost(self) -> None:
+        fired: list = []
+        first, second = self.client.refreshScreen(), self.client.refreshScreen()
+        first.addErrback(lambda _: second.cancel())
+        second.addErrback(fired.append)
+
+        self.client.connectionLost(mock.Mock())
+
+        self.assertEqual([f.type for f in fired], [CancelledError])
+
     def test_overlapping_clicks_waiting_for_the_pointer_are_all_sent(self) -> None:
         self._connect()
         self.client.mouseDown(1)
@@ -1600,6 +1610,27 @@ class TestFullScreenRefresh(TestCase):
 
         self.update(self.raw(0, 0, self.WIDTH, 2))
         self.assertEqual(outcome, [self.client])
+
+    def test_answers_to_earlier_refreshes_do_not_count_as_a_short_answer(self) -> None:
+        self.refresh(incremental=True)
+        self.refresh(incremental=True)
+        full = self.refresh()
+
+        self.update(self.raw(0, 0, 1, 1))
+        self.update(self.raw(0, 0, 1, 1))
+        self.assertEqual(full, [])
+
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+        self.assertEqual(full, [self.client])
+
+    def test_a_server_that_stays_short_completes_overlapping_refreshes_anyway(self) -> None:
+        first, second = self.refresh(), self.refresh()
+
+        with self.assertLogs("vncdotool.client", "WARNING"):
+            for _ in range(3):
+                self.update(self.raw(0, 0, self.WIDTH, 2))
+
+        self.assertEqual((first, second), ([self.client], [self.client]))
 
     def test_overlapping_short_refreshes_share_one_re_request(self) -> None:
         self.refresh()
