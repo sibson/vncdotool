@@ -1604,6 +1604,19 @@ class TestFullScreenRefresh(TestCase):
         self.update(self.raw(0, 0, self.WIDTH, 2))
         self.assertEqual(second, [self.client])
 
+    def test_a_refresh_does_not_count_what_the_update_under_way_already_painted(self) -> None:
+        raw = self.raw(0, 0, self.WIDTH, 2), self.raw(0, 2, self.WIDTH, 2)
+        update = struct.pack("!BxH", rfb.MsgS2C.FRAMEBUFFER_UPDATE, 2) + b"".join(raw)
+        half = len(update) - len(raw[1])
+        self.client.dataReceived(update[:half])
+        outcome = self.refresh()
+
+        self.client.dataReceived(update[half:])
+        self.assertEqual(outcome, [])
+
+        self.update(self.raw(0, 0, self.WIDTH, 2))
+        self.assertEqual(outcome, [self.client])
+
     def test_overlapping_short_refreshes_share_one_re_request(self) -> None:
         self.refresh()
         self.refresh()
