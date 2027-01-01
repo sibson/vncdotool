@@ -436,7 +436,7 @@ def _type_text(factory: VNCDoToolFactory, text: str, delay: float | None) -> Non
             factory.deferred.addCallback(VNCDoToolClient.pause, delay)
 
 
-def build_command_list(
+def build_command_list(  # noqa: C901
     factory: VNCDoToolFactory,
     args: list[str],
     delay: float | None = None,
@@ -998,7 +998,7 @@ def vnclog() -> None:
     sys.exit(ExitStatus.SUCCESS)
 
 
-def vncdo(argv: list[str] | None = None) -> None:
+def vncdo(argv: list[str] | None = None) -> None:  # noqa: C901
     from vncdotool import __version__
 
     if argv is None:
