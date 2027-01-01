@@ -20,7 +20,7 @@ from twisted.internet.task import Clock
 from twisted.internet.testing import MemoryReactorClock, StringTransport
 from twisted.python.failure import Failure
 
-from tests.unit.utils import handshake, make_client
+from tests.unit.utils import _pixel, framebuffer_update, handshake, make_client, rect
 from vncdotool import decoders, keys, pixelformat, rfb, screensharing
 from vncdotool.client import (
     AuthenticationError,
@@ -1746,13 +1746,9 @@ class ClockedClient(TestCase):
         self.client.screen = Image.new("RGB", (4, 4), "black")
 
 
-def rawUpdate(colour: bytes) -> bytes:
-    return struct.pack("!BxHHHHHi", 0, 1, 0, 0, 4, 4, rfb.Encoding.RAW) + colour * 16
-
-
-WHITE_UPDATE = rawUpdate(b"\xff\xff\xff\x00")
-BLACK_UPDATE = rawUpdate(bytes(4))
-CURSOR_UPDATE = struct.pack("!BxHHHHHi", 0, 1, 0, 0, 1, 1, rfb.Encoding.PSEUDO_CURSOR) + bytes(5)
+WHITE_UPDATE = framebuffer_update([rect(0, 0, 4, 4, rfb.Encoding.RAW, _pixel(255, 255, 255) * 16)])
+BLACK_UPDATE = framebuffer_update([rect(0, 0, 4, 4, rfb.Encoding.RAW, _pixel(0, 0, 0) * 16)])
+CURSOR_UPDATE = framebuffer_update([rect(0, 0, 1, 1, rfb.Encoding.PSEUDO_CURSOR, bytes(5))])
 
 
 class TestStableScreen(ClockedClient):
