@@ -81,6 +81,14 @@ class WebMWriter:
         frame = vp8_key_frame(image)
         self._cues: list[bytes] = []
         self._file = open(path, "w+b", opener=lambda name, flags: os.open(name, flags, 0o600))
+        try:
+            self._write_header(image, started_ns)
+            self._write_frame(frame, 0)
+        except OSError:
+            self.abandon()
+            raise
+
+    def _write_header(self, image: Image.Image, started_ns: int) -> None:
         self._file.write(
             _element(
                 EBML,
@@ -121,7 +129,6 @@ class WebMWriter:
                 ),
             )
         )
-        self._write_frame(frame, 0)
 
     def write(self, image: Image.Image, milliseconds: int) -> None:
         self._write_frame(vp8_key_frame(image), milliseconds)

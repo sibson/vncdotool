@@ -4,6 +4,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
@@ -68,3 +69,12 @@ class TestWhatPlaybackDoesNotShow(unittest.TestCase):
         with self.assertRaises(ValueError):
             WebMWriter(self.path, Image.new("RGB", (16400, 10)), started_ns=0)
         self.assertEqual(self.path.read_bytes(), b"an older video")
+
+    def test_a_first_write_that_fails_closes_the_file(self) -> None:
+        file = mock.Mock(**{"write.side_effect": OSError(28, "No space left on device")})
+        with (
+            mock.patch("vncdotool.webm.open", create=True, return_value=file),
+            self.assertRaisesRegex(OSError, "No space"),
+        ):
+            WebMWriter(self.path, Image.new("RGB", (160, 120)), started_ns=0)
+        file.close.assert_called_once_with()
