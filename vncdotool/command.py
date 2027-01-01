@@ -202,7 +202,7 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         d = _with_timeout(
             self.disconnected,
             self.server_timeout,
-            "disconnect: the server did not take all the input and close",
+            "disconnect: the server did not take all the input",
         )
 
         def closed(_: None) -> None:
@@ -215,9 +215,11 @@ class VNCDoCLIFactory(VNCDoToolFactory):
             self.done(ExitStatus.SUCCESS)
 
         d.addCallback(closed)
-        # plain TCP closes once its buffer is flushed; TLS and WebSocket also
-        # wait for the server's half of the close
         client.transport.loseConnection()
+        if isinstance(client.transport, FileDescriptor):
+            # TLS has queued its closing alert by now and would wait for the
+            # server's, which wayvnc never sends. This closes once all is sent.
+            FileDescriptor.loseConnection(client.transport)
         return d
 
     def done(self, exit_code: ExitStatus) -> None:

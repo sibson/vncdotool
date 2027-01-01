@@ -912,6 +912,19 @@ class TestBuildTool(unittest.TestCase):
 
         assert factory.exit_status == command.ExitStatus.CONNECTION_LOST
 
+    def test_a_tls_server_that_never_answers_the_close_is_not_waited_for(
+        self, reactor, connect
+    ) -> None:
+        factory = command.build_tool(self.options, [])
+        client = mock.Mock(transport=FileDescriptor(mock.Mock()))
+        client.transport.connected = 1
+        client.transport.loseConnection = mock.Mock()
+
+        factory.deferred.callback(client)
+
+        client.transport.loseConnection.assert_called_once_with()
+        assert client.transport.disconnecting
+
     def test_a_close_that_looks_lost_after_sending_everything_is_success(
         self, reactor, connect
     ) -> None:

@@ -214,9 +214,9 @@ flowchart LR
   or closes an attempt itself.
 - `factory.disconnected` fires when the transport has closed, which after
   `loseConnection` is once everything written has been sent and, over TLS or
-  a WebSocket, the server has answered the close.
-  `VNCDoCLIFactory.disconnect` waits on it, then reports success if the
-  transport had nothing left to send.
+  a WebSocket, the server has answered the close. Some never do:
+  `VNCDoCLIFactory.disconnect` skips that wait over TLS, and a WebSocket gives
+  up on it after 1 s. It then reports success if nothing was left to send.
 
 MCP sets the proxy's wait to the command's window plus `factory.server_timeout`
 plus `PROXY_MARGIN`, so the command's `TimeoutError` arrives before `ProxyTimeoutError`.
