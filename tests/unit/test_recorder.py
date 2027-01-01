@@ -95,6 +95,16 @@ class TestAsking(RecordsAScreen):
         self.ticks()
         self.assertEqual(self.requests(), [True, True])
 
+    def test_losing_a_connection_that_refused_a_request_ends_the_session(self) -> None:
+        self.record()
+        self.client.transport.write.side_effect = ConnectionLostError("closed")
+        self.client.commitUpdate([])
+        self.ticks()
+
+        self.client.connectionLost()
+
+        self.assertTrue(self.client.factory.disconnected.called)
+
     def test_nothing_is_asked_after_the_recording_stops(self) -> None:
         self.record()
         self.client.commitUpdate([])

@@ -667,6 +667,9 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
 
     factory_connect(factory, options.host, options.port, options.address_family)
 
+    if factory.recorder is not None:
+        recording = cast("Deferred[RecorderClient]", factory.deferred)
+        recording.addCallback(RecorderClient.stopVideo)
     factory.deferred.addCallback(factory.disconnect)
     factory.deferred.addErrback(factory.error)
 

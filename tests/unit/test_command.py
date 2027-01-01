@@ -2279,6 +2279,20 @@ class TestHandshakeTimeout(unittest.TestCase):
         assert "video: no screen update within 60s" in stderr.getvalue()
         assert not [c for c in client.transport.write.call_args_list if c.args[0][0] == 4]
 
+    def test_a_video_stops_before_the_connection_closes(self) -> None:
+        self.options.video = "run.webm"
+        order = mock.Mock()
+        with (
+            mock.patch.object(command.RecorderClient, "startVideo", lambda client, _: client),
+            mock.patch.object(command.RecorderClient, "stopVideo", lambda c: (order.stop(), c)[1]),
+        ):
+            factory = command.build_tool(self.options, [])
+            client = self.connected(factory)
+            client.transport.loseConnection.side_effect = order.close
+            client.vncConnectionMade()
+
+        assert order.mock_calls == [mock.call.stop(), mock.call.close()]
+
     def test_the_apple_input_wait_does_not_count_as_handshake_time(self) -> None:
         self.options.timeout = 2
         factory = command.build_tool(self.options, [])
