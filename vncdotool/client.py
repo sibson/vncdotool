@@ -191,11 +191,6 @@ class _FullScreenReceived:
         self._unpainted_at_last_request = self._unpainted()
 
     @classmethod
-    def awaiting(cls, width: int, height: int, after_pixel: bool) -> "_FullScreenReceived":
-        """For a non-incremental refresh, which is promised the whole area."""
-        return cls(width, height, after_pixel)
-
-    @classmethod
     def satisfied(cls) -> "_FullScreenReceived":
         """For a refresh that any painted rectangle completes."""
         return cls(0, 0)
@@ -210,6 +205,8 @@ class _FullScreenReceived:
             if unpainted >= self._unpainted_at_last_request:
                 return False
             self._unpainted_at_last_request = unpainted
+            # A late pixel can also come between the parts of an answer.
+            self.painted = not self.after_pixel
         self.requests += 1
         return True
 
@@ -547,7 +544,7 @@ class VNCDoToolClient(rfb.RFBClient):
         if incremental:
             received = _FullScreenReceived.satisfied()
         else:
-            received = _FullScreenReceived.awaiting(self.width, self.height, self._screen_partial)
+            received = _FullScreenReceived(self.width, self.height, self._screen_partial)
         self.framebufferUpdateRequest(incremental=incremental)
         refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
         return refresh.deferred
@@ -1157,9 +1154,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self.screen = self._screenResizedTo((width, height))
         self.width, self.height = width, height
         if self._refresh is not None and self._refresh.received.pending:
-            self._refresh.received = _FullScreenReceived.awaiting(
-                width, height, self._screen_partial
-            )
+            self._refresh.received = _FullScreenReceived(width, height, self._screen_partial)
 
 
 class KasmVNCDialect(rfb.RFBClient):

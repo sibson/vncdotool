@@ -377,8 +377,26 @@ class TestFirstClickFromOnePixel(unittest.TestCase):
             self.client.dataReceived(framebuffer_update([late]))
         self.assertEqual(captured, [])
 
-        whole = rect(0, 0, 200, 200, Encoding.RAW, _pixel(0, 0, 0) * 200 * 200)
-        self.client.dataReceived(framebuffer_update([whole]))
+        half = _pixel(0, 0, 0) * 200 * 100
+        self.client.dataReceived(framebuffer_update([rect(0, 0, 200, 100, Encoding.RAW, half)]))
+        for late in (BLACK_PIXEL_AT_ORIGIN, tile, cursor_rect()):
+            self.client.dataReceived(framebuffer_update([late]))
+        self.assertEqual(captured, [])
+
+        self.client.dataReceived(framebuffer_update([rect(0, 100, 200, 100, Encoding.RAW, half)]))
+        self.assertEqual(captured, [self.client])
+
+    def test_a_capture_after_a_click_gives_up_on_a_server_that_stays_short(self) -> None:
+        self.client.mousePress(1)
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+        captured: list = []
+        self.client.captureScreen(io.BytesIO(), format="PNG").addCallback(captured.append)
+
+        half = rect(0, 0, 200, 100, Encoding.RAW, _pixel(0, 0, 0) * 200 * 100)
+        self.client.dataReceived(framebuffer_update([half]))
+        with self.assertLogs("vncdotool.client", "WARNING"):
+            self.client.dataReceived(framebuffer_update([half]))
+
         self.assertEqual(captured, [self.client])
 
 
