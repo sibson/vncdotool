@@ -59,6 +59,7 @@ def run_script(repo: Path, env: Mapping[str, str] = CLEAN_ENV) -> subprocess.Com
     )
 
 
+@unittest.skipIf(os.name == "nt", "a bash script, which Windows cannot run")
 class FleetTagTestCase(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -170,6 +171,7 @@ class FleetTagTestCase(unittest.TestCase):
         self.assertNotEqual(run_script(self.repo).returncode, 0)
 
 
+@unittest.skipIf(os.name == "nt", "a bash script, which Windows cannot run")
 class RepositoryDockerfileTests(unittest.TestCase):
     def test_the_checked_in_dockerfile_yields_a_tag(self) -> None:
         """Every COPY form the real Dockerfile uses is one the awk can read."""

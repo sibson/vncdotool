@@ -1,0 +1,2 @@
+Fix `vncdo-mcp` on Windows answering a saved screenshot with a `vdo` line that
+only runs on Windows; the path in it now uses `/` (@sibson)

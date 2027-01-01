@@ -1,0 +1,2 @@
+Fix a video recording that stops on a write error keeping its file open until
+the process ends, which on Windows left the file impossible to delete (@sibson)

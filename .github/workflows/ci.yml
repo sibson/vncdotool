@@ -16,15 +16,22 @@ defaults:
 
 jobs:
   test:
-    name: Tests (Python ${{ matrix.python-version }})
+    name: Tests (${{ matrix.label }}Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       max-parallel: 4
       matrix:
-        os: [ubuntu-latest] #, windows-latest] tests fail on windows
+        os: [ubuntu-latest]
         python-version: ['3.11', '3.12', '3.13', '3.14']
+        include:
+          - os: windows-latest
+            label: 'Windows, '
+            python-version: '3.13'
+          - os: macos-latest
+            label: 'macOS, '
+            python-version: '3.13'
     env:
       UV_PYTHON: ${{ matrix.python-version }}
 
@@ -47,7 +54,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-unit-${{ matrix.python-version }}
+          name: coverage-unit-${{ matrix.os }}-${{ matrix.python-version }}
           path: .coverage.*
           include-hidden-files: true
           if-no-files-found: ignore
