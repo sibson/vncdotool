@@ -9,7 +9,7 @@ from PIL import Image, ImageChops
 from twisted.internet.defer import Deferred, maybeDeferred, succeed
 from twisted.internet.task import Clock
 
-from vncdotool.client import ConnectionLostError, VNCDoToolClient
+from vncdotool.client import ConnectionLostError, VMWareDialect, VNCDoToolClient
 from vncdotool.const import Encoding
 from vncdotool.cursor import CursorMode
 
@@ -268,6 +268,33 @@ class TestFirstClick(unittest.TestCase):
         self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
 
         self.assertIsNone(self.client.screen)
+
+    def test_a_pixel_that_arrives_after_the_timeout_is_not_kept(self) -> None:
+        self.client.mousePress(1).addErrback(lambda _: None).cancel()
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertIsNone(self.client.screen)
+
+    def test_a_second_answer_is_not_kept(self) -> None:
+        self.client.mousePress(1)
+        for _ in range(2):
+            self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertIsNone(self.client.screen)
+
+    def test_an_incremental_capture_next_asks_for_the_whole_screen(self) -> None:
+        self.client.mousePress(1)
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+
+        self.client.captureScreen(io.BytesIO(), incremental=True, format="PNG")
+
+        self.client.framebufferUpdateRequest.assert_called_with(incremental=False)
+
+    def test_vmware_asks_for_the_whole_screen(self) -> None:
+        self.client.ONE_PIXEL_FINDS_POINTER = VMWareDialect.ONE_PIXEL_FINDS_POINTER
+        self.client.mousePress(1)
+
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
 
     def test_a_desktop_size_first_still_asks_for_one_pixel(self) -> None:
         self.client.mousePress(1)

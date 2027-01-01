@@ -310,6 +310,9 @@ class VNCDoToolClient(rfb.RFBClient):
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
     _pointer_asked = False
+    # Set from asking for the pointer's one pixel until the whole screen is asked for.
+    _only_pixel_asked = False
+    ONE_PIXEL_FINDS_POINTER = True
 
     def __init__(self) -> None:
         super().__init__()
@@ -468,11 +471,16 @@ class VNCDoToolClient(rfb.RFBClient):
             or self._pointer_asked
         ):
             return succeed(self)
+        d = self._refreshPixel() if self.ONE_PIXEL_FINDS_POINTER else self.refreshScreen()
+        return self._withServerTimeout(d, None, "pointer position: no screen update")
+
+    def _refreshPixel(self) -> Deferred[VNCDoToolClient]:
+        self._only_pixel_asked = True
         refresh = self._refresh = _PendingRefresh(
             _FullScreenReceived.satisfied(), self._abandonRefresh, width=1, height=1
         )
         self.framebufferUpdateRequest(incremental=False, **refresh.area)
-        return self._withServerTimeout(refresh.deferred, None, "pointer position: no screen update")
+        return refresh.deferred
 
     def _withServerTimeout(
         self, d: Deferred[VNCDoToolClient], timeout: float | None, step: str, window: float = 0
@@ -534,9 +542,11 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._withServerTimeout(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred[VNCDoToolClient]:
-        if incremental:
+        if incremental and not self._only_pixel_asked:
             received = _FullScreenReceived.satisfied()
         else:
+            # A server need not send the pixel again, so an increment would lack it.
+            incremental = self._only_pixel_asked = False
             received = _FullScreenReceived.awaiting(self.width, self.height)
         self.framebufferUpdateRequest(incremental=incremental)
         refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
@@ -1088,9 +1098,13 @@ class VNCDoToolClient(rfb.RFBClient):
         self._saw_extended_desktop_size = False
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
+        painted = bool(rectangles) and self.screen is not None
+        if self._only_pixel_asked:
+            # Anything that finds a screen takes it for a whole one.
+            self.screen = None
         refresh = self._refresh
         if refresh is not None:
-            if not rectangles or self.screen is None:
+            if not painted:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
                 self.framebufferUpdateRequest(
@@ -1104,8 +1118,6 @@ class VNCDoToolClient(rfb.RFBClient):
                 log.warning("%s", refresh.received)
             self._refresh = None
             if refresh.area:
-                # Anything else that finds a screen takes it for a whole one.
-                self.screen = None
                 self._pointer_asked = True
             refresh.deferred.callback(self)
 
@@ -1162,6 +1174,8 @@ class KasmVNCDialect(rfb.RFBClient):
 
 
 class VMWareDialect(rfb.RFBClient):
+    # dataReceived discards a one-pixel answer.
+    ONE_PIXEL_FINDS_POINTER = False
     SINGLE_PIXEL_UPDATE = pack(
         "!BxHHHHHixxxx",
         MsgS2C.FRAMEBUFFER_UPDATE,  # message-type
