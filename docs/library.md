@@ -164,8 +164,8 @@ the limit has passed, whether or not the connection has closed.
 It limits connecting and the handshake too, but `api.connect()` starts those
 before it returns. Setting `client.timeout` or the factory's `server_timeout`
 afterwards may come too late for them, so set it on the factory class. To connect
-without a limit, pass `timeout=None`: a class whose `server_timeout` is `None`
-still gets the 60 seconds.
+without a limit, pass `timeout=None`; otherwise a factory class with no
+`server_timeout` gets 60 seconds.
 
 ```python
 from vncdotool.client import VNCDoToolFactory
