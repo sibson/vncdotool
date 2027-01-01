@@ -386,6 +386,10 @@ class VNCDoToolClient(rfb.RFBClient):
         for k in reversed(keys):
             self.keyEvent(k, down=False)
 
+    def typeText(self, text: str, delay: float = 0.0) -> Deferred[VNCDoToolClient]:
+        log.debug("typeText %r,%s", text, delay)
+        return self.typeSecret(text, delay)
+
     def typeSecret(self, text: str, delay: float = 0.0) -> Deferred[VNCDoToolClient]:
         presses = [
             self._keyboard.decode(self._forceCaps(TYPED_KEY_NAMES.get(char, char)))
