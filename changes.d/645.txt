@@ -1,0 +1,4 @@
+Fix `vncdo` and `vnclog` hanging or exiting 120 when nothing reads their
+stderr, and printing errors on stdout when it is closed. An unexpected error
+now prints its `--json` object, and one line on stderr with `--logfile`
+(@sibson, #645)

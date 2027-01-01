@@ -233,6 +233,13 @@ matched in order, and the first match decides the status. `mcp.error_kind`
 checks its own cases, then the same table. `docs/vncdo.md` owns the
 exit-status table.
 
+An exception nothing caught reaches the same `Report` through
+`Report.unhandled`, which `setup_logging` installs as `sys.excepthook`.
+Each console entry point in `command.py` calls `prepare_stderr` first, so
+`sys.stderr` is never None and text that could not be written does not
+change the exit status. A direct write to `sys.stderr` still has to suppress
+`OSError`; `argparse` and `logging` already do.
+
 ## Recording and replay
 
 `vnclog` dials the real server once for each viewer that connects, and
