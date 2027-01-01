@@ -188,7 +188,9 @@ and one that offers it is still free to refuse every request. A server that
 refuses fails with a message naming the reason, exit 30. Asking for the size
 the desktop already has sends nothing and succeeds. A server that never
 answers at all gives up after `--timeout` seconds, exit 40, the same as
-`expect`.
+`expect`. A screen past
+[the client's pixel limit](library.md#embedding-in-python-applications) is
+never asked for, exit 30.
 
 A single screen covering the whole framebuffer is requested, so a multi-head
 layout collapses to one head.
