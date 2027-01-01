@@ -212,8 +212,9 @@ flowchart LR
   `VNCDoToolClient._withServerTimeout` ends any later wait that does, unless the call
   was given its own `timeout=`. A front end sets the number and never cancels
   or closes an attempt itself.
-- `factory.disconnected` never fires under `VNCDoCLIFactory`, which reports an
-  exit status instead.
+- `factory.disconnected` fires when the transport has closed, which after
+  `loseConnection` is once everything written has been sent.
+  `VNCDoCLIFactory.disconnect` waits on it before reporting success.
 
 MCP sets the proxy's wait to the command's window plus `factory.server_timeout`
 plus `PROXY_MARGIN`, so the command's `TimeoutError` arrives before `ProxyTimeoutError`.

@@ -47,6 +47,7 @@ from .client import (
     TFile,
     VNCDoToolClient,
     VNCDoToolFactory,
+    _with_timeout,
     apply_dialect,
     factory_connect,
 )
@@ -158,9 +159,9 @@ class VNCDoCLIFactory(VNCDoToolFactory):
     def clientConnectionLost(
         self, connector: IConnector | VNCDoToolClient, reason: Failure
     ) -> None:
-        # losing the connection is never itself a success: the command chain
-        # reports the outcome, and closing the transport is its last step, so
-        # a close arriving first means the commands never finished
+        # a finished run waits on disconnected and reports success from it; an
+        # outcome still missing after that means the commands never finished
+        self.disconnected.callback(None)
         self.error(reason, ExitStatus.CONNECTION_LOST)
 
     def clientConnectionFailed(
@@ -196,12 +197,24 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         log.debug(reason.getTraceback())
         self.done(status)
 
+    def disconnect(self, client: VNCDoToolClient) -> Deferred[None]:
+        d = _with_timeout(
+            self.disconnected,
+            self.server_timeout,
+            "disconnect: the server did not take all the input",
+        )
+        d.addCallback(lambda _: self.done(ExitStatus.SUCCESS))
+        # the transport reports itself closed only once its buffer is flushed
+        client.transport.loseConnection()
+        return d
+
     def done(self, exit_code: ExitStatus) -> None:
         # first outcome wins; the expected close follows a completed run
         if self.exit_status is not None:
             return
         self.exit_status = exit_code
-        reactor.callLater(0.1, reactor.stop)
+        # a failed run may stop with its connection open and input still to send
+        reactor.callLater(0 if self.disconnected.called else 0.1, reactor.stop)
 
 
 class Report:
@@ -642,8 +655,7 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
 
     factory_connect(factory, options.host, options.port, options.address_family)
 
-    factory.deferred.addCallback(lambda client: client.transport.loseConnection())
-    factory.deferred.addCallback(lambda _: factory.done(ExitStatus.SUCCESS))
+    factory.deferred.addCallback(factory.disconnect)
     factory.deferred.addErrback(factory.error)
 
     return factory

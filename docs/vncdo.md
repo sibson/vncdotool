@@ -79,7 +79,7 @@ The default is `VNCDOTOOL_USERNAME`.
 
 `-t SECONDS` bounds each wait on the server, not the whole run: the
 handshake, every `expect`, `rexpect`, `capture`, `rcapture` and
-`resize`, and a pointer action that has to
+`resize`, sending the last of the input before the run ends, and a pointer action that has to
 [wait for the pointer's position](commands.md#click-button-x-y), gives up
 after 60 seconds by default and names itself in the message, exiting 40. `stable` and `rstable` get that long beyond their
 window. `pause` is never bounded, and a run whose waits each finish in time

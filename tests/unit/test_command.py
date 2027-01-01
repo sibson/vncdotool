@@ -888,9 +888,23 @@ class TestBuildTool(unittest.TestCase):
         client = mock.Mock()
 
         factory.deferred.callback(client)
-
         client.transport.loseConnection.assert_called_once_with()
+        assert factory.exit_status is None
+
+        factory.clientConnectionLost(client, Failure(ConnectionDone()))
         assert factory.exit_status == command.ExitStatus.SUCCESS
+        reactor.callLater.assert_called_once_with(0, reactor.stop)
+
+    def test_a_server_that_never_takes_the_input_exits_timeout(self, reactor, connect) -> None:
+        self.options.timeout = 5
+        clock = Clock()
+        factory = command.build_tool(self.options, [])
+
+        with mock.patch("vncdotool.client.reactor", clock):
+            factory.deferred.callback(mock.Mock())
+            clock.advance(5)
+
+        assert factory.exit_status == command.ExitStatus.TIMEOUT
 
     def test_failed_command_exits_command_failed(self, reactor, connect) -> None:
         factory = command.build_tool(self.options, [])
@@ -898,6 +912,7 @@ class TestBuildTool(unittest.TestCase):
         factory.deferred.errback(Failure(IOError("cannot write capture")))
 
         assert factory.exit_status == command.ExitStatus.COMMAND_FAILED
+        reactor.callLater.assert_called_once_with(0.1, reactor.stop)
 
     def test_a_key_the_server_cannot_receive_exits_command_failed(self, reactor, connect) -> None:
         factory = command.build_tool(self.options, [])
@@ -2009,6 +2024,15 @@ class TestVncdoJsonOption(CLIParsingTestCase):
         self.assertEqual(json.loads(out.getvalue())["exit_status"], int(command.ExitStatus.ERROR))
 
 
+def closing_transport(client: command.VNCDoToolClient) -> mock.Mock:
+    """A transport that reports itself closed as soon as it is asked to close."""
+    transport = mock.Mock()
+    transport.loseConnection.side_effect = lambda: client.factory.clientConnectionLost(
+        client, Failure(ConnectionDone())
+    )
+    return transport
+
+
 class ClockReactor(Clock):
     def stop(self) -> None:
         pass
@@ -2035,7 +2059,7 @@ class TestPerWaitTimeout(unittest.TestCase):
         )
         factory = command.build_tool(options, args)
         client = factory.buildProtocol(None)
-        client.transport = mock.Mock()
+        client.transport = closing_transport(client)
         client.width, client.height = 800, 600
         client.screen = screen
         client.vncConnectionMade()
@@ -2136,7 +2160,7 @@ class TestScreenSharingInputWait(unittest.TestCase):
     def connect(self, args):
         factory = command.build_tool(self.options, args)
         client = factory.buildProtocol(None)
-        client.transport = mock.Mock()
+        client.transport = closing_transport(client)
         client._packet = bytearray(b"RFB 003.889\n")
         client._handleInitial()
         client._handleServerInit(self.SERVER_INIT)
@@ -2201,7 +2225,7 @@ class TestHandshakeTimeout(unittest.TestCase):
 
     def connected(self, factory):
         client = factory.buildProtocol(None)
-        client.transport = mock.Mock()
+        client.transport = closing_transport(client)
         self.attempt.callback(client)
         return client
 
