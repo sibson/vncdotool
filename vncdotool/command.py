@@ -593,6 +593,8 @@ def build_tool(options: argparse.Namespace, args: list[str]) -> VNCDoCLIFactory:
     factory.tls_ca_certs = options.tls_ca_cert
     factory.tls_allow_unverified = options.tls_insecure_skip_verify
     factory.server_timeout = options.timeout or None
+    # VMWareDialect.dataReceived discards a one-pixel answer.
+    factory.pointer_from_pixel = options.dialect != "vmware"
 
     if options.verbose:
         factory.deferred.addCallbacks(log_connected)

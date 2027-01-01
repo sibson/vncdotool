@@ -178,20 +178,21 @@ class _FullScreenReceived:
     FramebufferUpdate messages as it likes.
     """
 
-    def __init__(self, width: int, height: int) -> None:
+    # A server can widen a pixel to a whole tile, 64 wide at the most known.
+    TILE = 64
+
+    def __init__(self, width: int, height: int, after_pixel: bool = False) -> None:
         self.painted = False
+        # RFB never says which request an update answers, so a pixel asked for
+        # to find the pointer can turn up in the middle of this refresh.
+        self.after_pixel = after_pixel
         self.requests = 1
         self.remaining = Image.new("1", (width, height), 1)
         self._unpainted_at_last_request = self._unpainted()
 
     @classmethod
-    def awaiting(cls, width: int, height: int) -> "_FullScreenReceived":
-        """For a non-incremental refresh, which is promised the whole area."""
-        return cls(width, height)
-
-    @classmethod
     def satisfied(cls) -> "_FullScreenReceived":
-        """For an incremental refresh, which is promised no area."""
+        """For a refresh that any painted rectangle completes."""
         return cls(0, 0)
 
     def _unpainted(self) -> int:
@@ -204,11 +205,14 @@ class _FullScreenReceived:
             if unpainted >= self._unpainted_at_last_request:
                 return False
             self._unpainted_at_last_request = unpainted
+            # A late pixel can also come between the parts of an answer.
+            self.painted = not self.after_pixel
         self.requests += 1
         return True
 
     def paintRect(self, x: int, y: int, width: int, height: int) -> None:
-        self.painted = True
+        if not self.after_pixel or x + width > self.TILE or y + height > self.TILE:
+            self.painted = True
         # Image.paste clips a box that runs off the mask.
         self.remaining.paste(0, (x, y, x + width, y + height))
 
@@ -303,6 +307,8 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
+    # Set from asking for a pixel until a whole screen has arrived.
+    _screen_partial = False
 
     def __init__(self) -> None:
         super().__init__()
@@ -458,11 +464,22 @@ class VNCDoToolClient(rfb.RFBClient):
             self._moved_at is not None
             or self.screen is not None
             or self.factory.cursor is CursorMode.SERVER
+            or self._screen_partial
         ):
             return succeed(self)
-        return self._withServerTimeout(
-            self.refreshScreen(), None, "pointer position: no screen update"
+        d = self._refreshPixel() if self.factory.pointer_from_pixel else self.refreshScreen()
+        return self._withServerTimeout(d, None, "pointer position: no screen update")
+
+    def _refreshPixel(self) -> Deferred[VNCDoToolClient]:
+        self._requestPixel(incremental=False)
+        refresh = self._refresh = _PendingRefresh(
+            _FullScreenReceived.satisfied(), self._abandonRefresh
         )
+        return refresh.deferred
+
+    def _requestPixel(self, incremental: bool) -> None:
+        self._screen_partial = True
+        self.framebufferUpdateRequest(incremental=incremental, width=1, height=1)
 
     def _withServerTimeout(
         self, d: Deferred[VNCDoToolClient], timeout: float | None, step: str, window: float = 0
@@ -527,7 +544,7 @@ class VNCDoToolClient(rfb.RFBClient):
         if incremental:
             received = _FullScreenReceived.satisfied()
         else:
-            received = _FullScreenReceived.awaiting(self.width, self.height)
+            received = _FullScreenReceived(self.width, self.height, self._screen_partial)
         self.framebufferUpdateRequest(incremental=incremental)
         refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
         return refresh.deferred
@@ -1078,18 +1095,30 @@ class VNCDoToolClient(rfb.RFBClient):
         self._saw_extended_desktop_size = False
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
+        painted = bool(rectangles) and self.screen is not None
         refresh = self._refresh
+        awaiting_whole = refresh is not None and refresh.received.pending
+        only_pixel = self._screen_partial and not awaiting_whole
+        if only_pixel:
+            # Anything that finds a screen takes it for a whole one.
+            self.screen = None
         if refresh is not None:
-            if not rectangles or self.screen is None:
+            if not painted:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
-                self.framebufferUpdateRequest(incremental=self._saw_extended_desktop_size)
+                incremental = self._saw_extended_desktop_size
+                if only_pixel:
+                    self._requestPixel(incremental)
+                else:
+                    self.framebufferUpdateRequest(incremental=incremental)
                 return
             if not refresh.received.complete:
                 if refresh.received.retry():
                     self.framebufferUpdateRequest()
                     return
                 log.warning("%s", refresh.received)
+            if awaiting_whole:
+                self._screen_partial = False
             self._refresh = None
             refresh.deferred.callback(self)
 
@@ -1125,7 +1154,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self.screen = self._screenResizedTo((width, height))
         self.width, self.height = width, height
         if self._refresh is not None and self._refresh.received.pending:
-            self._refresh.received = _FullScreenReceived.awaiting(width, height)
+            self._refresh.received = _FullScreenReceived(width, height, self._screen_partial)
 
 
 class KasmVNCDialect(rfb.RFBClient):
@@ -1227,6 +1256,9 @@ class VNCDoToolFactory(rfb.RFBFactory):
     fuzz: int | None = None
     blur: int = 0
     downscale: tuple[int, int] | None = None
+    # Learn where the pointer is from one pixel, not the whole screen. Unsafe for
+    # a session that outlives a timeout or refreshes incrementally.
+    pointer_from_pixel = False
     apple_input_wait: float = screensharing.INPUT_WAIT_SECONDS
     server_timeout: float | None = None
 

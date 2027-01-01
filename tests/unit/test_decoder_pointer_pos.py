@@ -261,6 +261,11 @@ class TestFirstClick(unittest.TestCase):
 
         self.assertEqual(self.clicks(), [(150, 120)])
 
+    def test_a_client_that_outlives_a_timeout_asks_for_the_whole_screen(self) -> None:
+        self.client.mousePress(1)
+
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
+
     def test_a_click_after_a_move_does_not_wait(self) -> None:
         self.client.mouseMove(10, 20)
         self.client.pointerEvent.reset_mock()
@@ -299,6 +304,100 @@ def load_tests(loader, tests, pattern):
         )
         suite.addTests(loader.loadTestsFromTestCase(case))
     return suite
+
+
+class TestFirstClickFromOnePixel(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client = make_client()
+        handshake(self.client, 200, 200)
+        self.client.factory.pointer_from_pixel = True
+        self.client.framebufferUpdateRequest = mock.Mock()
+        self.client.pointerEvent = mock.Mock()
+
+    def clicks(self) -> list[tuple[int, int]]:
+        return [c.args for c in self.client.pointerEvent.call_args_list if c.kwargs["buttonmask"]]
+
+    def test_a_click_asks_for_one_pixel(self) -> None:
+        self.client.mousePress(1)
+        self.client.framebufferUpdateRequest.assert_called_once_with(
+            incremental=False, width=1, height=1
+        )
+
+        self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
+        self.assertEqual(self.clicks(), [(150, 120)])
+        self.assertIsNone(self.client.screen)
+
+    def test_the_next_click_does_not_ask_again(self) -> None:
+        self.client.mousePress(1)
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+
+        self.client.mousePress(1)
+
+        self.assertEqual(self.clicks(), [(0, 0), (0, 0)])
+        self.client.framebufferUpdateRequest.assert_called_once()
+
+    def test_a_desktop_size_first_still_asks_for_one_pixel(self) -> None:
+        self.client.mousePress(1)
+        size = rect(0, 0, 200, 200, Encoding.PSEUDO_DESKTOP_SIZE)
+        self.client.dataReceived(framebuffer_update([size]))
+
+        self.client.framebufferUpdateRequest.assert_called_with(
+            incremental=False, width=1, height=1
+        )
+
+    def test_a_second_answer_is_not_kept_as_a_screen(self) -> None:
+        self.client.mousePress(1)
+        for _ in range(2):
+            self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertIsNone(self.client.screen)
+
+    def test_a_whole_screen_after_a_click_is_kept(self) -> None:
+        self.client.mousePress(1)
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+        self.client.refreshScreen()
+        whole = rect(0, 0, 200, 200, Encoding.RAW, _pixel(0, 0, 0) * 200 * 200)
+        self.client.dataReceived(framebuffer_update([whole]))
+
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertIsNotNone(self.client.screen)
+
+    def test_a_capture_waits_past_pixels_still_to_come(self) -> None:
+        self.client.mousePress(1)
+        # Each of these asks for the pixel again.
+        for _ in range(2):
+            self.client.dataReceived(framebuffer_update([POINTER_POS]))
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+        captured: list = []
+        self.client.captureScreen(io.BytesIO(), format="PNG").addCallback(captured.append)
+
+        tile = rect(0, 0, 16, 16, Encoding.RAW, _pixel(0, 0, 0) * 16 * 16)
+        for late in (BLACK_PIXEL_AT_ORIGIN, tile, tile, cursor_rect()):
+            self.client.dataReceived(framebuffer_update([late]))
+        self.assertEqual(captured, [])
+
+        half = _pixel(0, 0, 0) * 200 * 100
+        self.client.dataReceived(framebuffer_update([rect(0, 0, 200, 100, Encoding.RAW, half)]))
+        for late in (BLACK_PIXEL_AT_ORIGIN, tile, cursor_rect()):
+            self.client.dataReceived(framebuffer_update([late]))
+        self.assertEqual(captured, [])
+
+        self.client.dataReceived(framebuffer_update([rect(0, 100, 200, 100, Encoding.RAW, half)]))
+        self.assertEqual(captured, [self.client])
+
+    def test_a_capture_after_a_click_gives_up_on_a_server_that_stays_short(self) -> None:
+        self.client.mousePress(1)
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+        captured: list = []
+        self.client.captureScreen(io.BytesIO(), format="PNG").addCallback(captured.append)
+
+        half = rect(0, 0, 200, 100, Encoding.RAW, _pixel(0, 0, 0) * 200 * 100)
+        self.client.dataReceived(framebuffer_update([half]))
+        with self.assertLogs("vncdotool.client", "WARNING"):
+            self.client.dataReceived(framebuffer_update([half]))
+
+        self.assertEqual(captured, [self.client])
 
 
 if __name__ == "__main__":
