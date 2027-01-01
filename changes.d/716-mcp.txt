@@ -1,0 +1,2 @@
+Add `paste` and `clipboard` tools to `vncdo-mcp`, which put text on the
+machine's clipboard and return text copied there (@sibson, #716)

@@ -61,6 +61,7 @@ STABLE_SECONDS = 0.5
 # Text typed after the click that focused its field arrived 10 times in 10 with
 # this gap and 9 in 10 with 20 ms, on the eval desktop held to a quarter of a CPU.
 ACTION_GAP = 0.05
+CLIPBOARD_SECONDS = 5.0
 # Tool metadata from Claude Code's MCP docs: it loads the tool at session start.
 # Without it, Claude Code hides the tool until the model searches for it.
 ALWAYS_LOAD = {"anthropic/alwaysLoad": True}
@@ -94,6 +95,10 @@ DESCRIPTIONS = {
     "without its value passing through this conversation, the vdo line or the log.",
     "key": "Press a key or combination count times: enter, tab, esc, f5, Page_Down, ctrl-c, ctrl+shift+t, "
     "ctrl-alt-del.",
+    "paste": "Put text on the machine's clipboard, Latin-1 only. It presses no key: follow it with the key that "
+    "pastes there, such as ctrl-v.",
+    "clipboard": "The newest text copied on the machine that this tool has not returned yet, or a TIMEOUT error when "
+    "none arrives in 5 seconds. Give the copy before it stable=0.5, or this can return older text.",
     "stable": "Wait until the screen, or the region, has gone seconds without changing; then screenshot it.",
     "video": "Record the screen to a video, when the user asks for one: save starts it, writing a .webm under the "
     "server's --workdir, and a call without save stops it. The end of the session stops it too.",
@@ -187,6 +192,7 @@ def error_kind(exc: BaseException) -> ExitStatus:
 
 SHOWN_ARGUMENTS = {
     "type": {"screenshot", "stable"},
+    "paste": set(),
     "type_secret": {"name", "screenshot", "stable"},
 }
 
@@ -448,6 +454,13 @@ class Session:
     def key(self, combo: str, count: int) -> str:
         return self.run(["key", combo] if count == 1 else ["key", combo, count])
 
+    def paste(self, text: str) -> Reply:
+        return self.act(lambda: self.run(["paste", text.replace("\r\n", "\n")]))
+
+    def clipboard(self) -> Reply:
+        text = self.client().readClipboard(timeout=CLIPBOARD_SECONDS)
+        return None, {"text": text, "vdo": vdo_line(["clipboard"])}
+
     def stable(self, seconds: float, region: list[int] | None) -> Reply:
         self.wait_for_quiet(seconds, region)
         png, summary = self.shot(region)
@@ -635,6 +648,14 @@ def build_server(session: Session) -> Server:
         return await act(lambda: session.key(combo, count), stable, screenshot)
 
     @tool
+    async def paste(text: str) -> CallToolResult:
+        return await call(lambda: session.paste(text))
+
+    @tool
+    async def clipboard() -> CallToolResult:
+        return await call(session.clipboard)
+
+    @tool
     async def stable(seconds: float = 1.0, region: list[int] | None = None) -> CallToolResult:
         return await call(lambda: session.stable(seconds, region))
 
@@ -669,7 +690,7 @@ def parse_args(argv: list[str] | None = None) -> Config:
     parser.add_argument(
         "--session-log",
         metavar="FILE",
-        help="append each tool call and its result to FILE as a line of JSON, typed text included",
+        help="append each tool call and its result to FILE as a line of JSON, typed and clipboard text included",
     )
     options = parser.parse_args(argv)
     secrets = declared_secrets(parser, options.secret)

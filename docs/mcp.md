@@ -43,7 +43,7 @@ with the same environment variables, and mean what
 | [`-s`, `--server`](vncdo.md#-s-server) | `VNCDOTOOL_SERVER` | |
 | [`-p`, `--password`](vncdo.md#-p-password) | `VNCDOTOOL_PASSWORD` | never prompted for; see [Errors](#errors) |
 | [`-u`, `--username`](vncdo.md#-u-username) | `VNCDOTOOL_USERNAME` | never prompted for |
-| [`-t`, `--timeout`](vncdo.md#-t-timeout) | `VNCDOTOOL_TIMEOUT` | bounds each wait a tool makes |
+| [`-t`, `--timeout`](vncdo.md#-t-timeout) | `VNCDOTOOL_TIMEOUT` | bounds each wait a tool makes, except `clipboard`'s 5 seconds |
 | [`--downscale`](vncdo.md#-downscale) | `VNCDOTOOL_DOWNSCALE` | `1920x1080` by default, where `vncdo`'s is off |
 | [`--tls-ca-cert`](vncdo.md#-tls-ca-cert) | | |
 | [`--tls-insecure-skip-verify`](vncdo.md#-tls-insecure-skip-verify) | | |
@@ -65,6 +65,8 @@ with the same environment variables, and mean what
 | `type` | `text` | `vdo`; a screenshot with `screenshot=true` |
 | `type_secret` | `name` | `vdo`; a screenshot with `screenshot=true` |
 | `key` | `combo` (`enter`, `Page_Down`, `ctrl-c`, `ctrl+s`, `ctrl-alt-del`), `count=1` | `vdo`; a screenshot with `screenshot=true` |
+| `paste` | `text` | `vdo` |
+| `clipboard` | | `{text}`, `vdo` |
 | `stable` | `seconds=1, region?` | screenshot, `vdo` |
 | `resize` | `width, height` | `{width, height, scale_factor}`, `vdo` |
 | `video` | `save?` | `{saved}` when it starts, `{saved, seconds}` when it stops; only with `-C` |
@@ -86,8 +88,16 @@ into the field meant for it.
 claude mcp add vncdotool -e VNCDOTOOL_SECRET_LOGIN=hunter2 -- uvx --from 'vncdotool[mcp]' vncdo-mcp -s vncserver
 ```
 
-A region is `[x, y, width, height]`. Every acting tool also takes
-`screenshot=false` and `stable`, in seconds:
+`paste` and `clipboard` work as the commands
+[`paste`](commands.md#paste-text) and [`clipboard`](commands.md#clipboard)
+do. `paste` presses no key, so follow it with `key("ctrl-v")` or whatever
+pastes there. `clipboard` fails with `TIMEOUT` when no new text arrives within 5
+seconds; text that arrives later is kept for the next call. Give the copy
+`stable=0.5`, as in `key("ctrl-c", stable=0.5)`, or `clipboard` can return
+text from before it.
+
+A region is `[x, y, width, height]`. Each tool that returns a screenshot with
+`screenshot=true` also takes `stable`, in seconds:
 
 | Call | Waits | Returns |
 |---|---|---|
@@ -96,7 +106,7 @@ A region is `[x, y, width, height]`. Every acting tool also takes
 | `click(x, y, screenshot=true)` | the same, for 0.5 seconds | the screenshot, `stable` and `vdo` |
 | `click(x, y, screenshot=true, stable=0)` | no wait | the screenshot and `vdo` |
 
-`move` leaves the same 50 ms. On a slowed test desktop that was long enough
+`move` and `paste` leave the same 50 ms. On a slowed test desktop that was long enough
 for a click to move the focus, but not for a dropdown to open.
 
 To batch, call several tools in one turn, with `screenshot=true` on the last.
@@ -132,7 +142,7 @@ A failed tool returns an error result whose text is
 `{"kind": ..., "message": ..., "command": ...}`, the `error` object of
 [`vncdo --json`](vncdo.md#-json): `kind` is the name of
 the [exit status](vncdo.md#exit-status) `vncdo` would give for the same
-failure, and `command` the tool call, with `type`'s text left out. After a connection failure, or once the
+failure, and `command` the tool call, with the text of `type` and `paste` left out. After a connection failure, or once the
 server closes the connection, the next call connects again. The exception is
 a connection the server closes when no screenshot has come back since the
 last action or `move`. That action may never have arrived, so the next call
@@ -143,7 +153,7 @@ The server never prompts, since stdin carries MCP. A server that asks for
 a credential the configuration lacks, such as the username macOS Screen
 Sharing wants, fails the call with `AUTHENTICATION_FAILED`. A point off
 the screen, a button other than 1-3, a `click` `count` other than 1-3, a
-negative `stable`, a tool that does not exist, an argument that is missing, misspelled or of the wrong
+negative `stable`, a `paste` of text outside Latin-1, a tool that does not exist, an argument that is missing, misspelled or of the wrong
 type, or a `type_secret` name that was not declared or whose source fails, is
 a `USAGE` error and sends nothing. The error never carries a secret's value,
 nor the names of the other secrets.
@@ -170,8 +180,9 @@ Every tool that acts adds `vdo` to its result: the step as a `.vdo` line
 under the same `--downscale` value. `click(x=640, y=400, stable=0.5)` returns
 `"vdo": "click 1 640 400 stable 0.5"`. The line has no `stable` when the
 call did not wait for a quiet screen, or the screen never settled. `move`,
-`stable` and `resize` return theirs too; a plain `screenshot` has none.
-A `type` line carries the text it typed, in plain text, so type a password
+`paste`, `clipboard`, `stable` and `resize` return theirs too; a plain
+`screenshot` has none.
+A `type` or `paste` line carries its text, in plain text, so type a password
 with `type_secret`: its line is `typesecret LOGIN`, which replays under
 `vncdo` with `LOGIN` declared there too.
 
@@ -238,7 +249,8 @@ holds up the calls behind it. A line is
 written when its call finishes, so a refused call can come out ahead of
 earlier ones still running; sort on `seqno` for the order they arrived in.
 
-The file holds what `type` typed, in plain text. A secret typed with
+The file holds what `type` typed, `paste` sent and `clipboard` returned, in
+plain text. A secret typed with
 `type_secret` appears only by name. The file is created readable by its owner alone, and
 is added to, never emptied. A relative FILE is under the directory the
 server starts in, not `-C`'s. If FILE cannot be opened the server does not start;
