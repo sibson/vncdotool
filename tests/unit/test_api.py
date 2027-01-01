@@ -7,9 +7,15 @@ from unittest import mock
 
 from PIL import Image
 from twisted.internet.defer import Deferred, fail, succeed
+from twisted.python.failure import Failure
 
 from vncdotool import api
-from vncdotool.client import ConnectionLostError, VNCDoToolClient, VNCDoToolFactory
+from vncdotool.client import (
+    AuthenticationError,
+    ConnectionLostError,
+    VNCDoToolClient,
+    VNCDoToolFactory,
+)
 
 
 class _Protocol:
@@ -224,6 +230,26 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
             with self.assertRaises(ConnectionRefusedError):
                 client.fast()
 
+    def test_waitConnected_raises_what_ended_the_attempt(self) -> None:
+        factory = VNCDoToolFactory()
+        factory.clientConnectionFailed(None, Failure(AuthenticationError("wrong password")))
+        self.addCleanup(factory.deferred.addErrback, lambda _: None)
+
+        with self.assertRaisesRegex(AuthenticationError, "wrong password"):
+            self.proxy(factory).waitConnected()
+
+    def test_waitConnected_times_out_while_the_handshake_is_unfinished(self) -> None:
+        with self.assertRaisesRegex(api.ProxyTimeoutError, "^waitConnected: "):
+            self.proxy(VNCDoToolFactory()).waitConnected()
+
+    def test_waitConnected_raises_once_the_connection_has_dropped(self) -> None:
+        client, protocol = self.connected()
+        client.waitConnected()
+        protocol.connectionLost()
+
+        with self.assertRaises(ConnectionLostError):
+            client.waitConnected()
+
     def test_disconnect_after_the_server_dropped_does_not_wait(self) -> None:
         client, protocol = self.connected()
         protocol.connectionLost()
@@ -244,7 +270,7 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
     def test_an_attribute_before_the_connection_says_so(self) -> None:
         client = self.proxy(_Factory(_Protocol()))
 
-        with self.assertRaisesRegex(AttributeError, "not connected yet"):
+        with self.assertRaisesRegex(AttributeError, "not connected yet: waitConnected"):
             client.screen
 
     def test_attributes_are_read_from_the_connected_client(self) -> None:
@@ -256,4 +282,5 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
             client.connect("vnchost")
 
         self.assertEqual((client.name, client.width, client.height), (b"desktop", 800, 600))
+        self.assertEqual(client.size, (800, 600))
         self.assertIs(client.screen, protocol.screen)

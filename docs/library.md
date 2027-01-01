@@ -60,12 +60,31 @@ from vncdotool.cursor import CursorMode
 client = api.connect('vncserver', cursor=CursorMode.LOCAL)
 ```
 
-After connecting, `client.name` holds the desktop name the server declared
-during the handshake, as `bytes` -- decode it yourself, e.g.
-`client.name.decode()`. `client.width` and `client.height` hold the size of
-the server's screen in pixels. `api.connect` returns before it has connected,
-and reading any of these too early raises `AttributeError`; `client.pause(0)`
-waits for the connection.
+`api.connect` returns before it has connected, so a refused connection or a
+wrong password is raised by the first command. `client.waitConnected()` waits
+for the connection and raises the error there instead:
+
+```python
+from twisted.internet.error import ConnectError
+from vncdotool.client import AuthenticationError
+
+client = api.connect('vncserver', password='secret', timeout=30)
+try:
+    client.waitConnected()
+except ConnectError as e:
+    print('No VNC server there:', e)
+except AuthenticationError as e:
+    print('Wrong password:', e)
+else:
+    width, height = client.size
+```
+
+`client.size` is the screen size in the coordinates that commands such as
+`mouseMove` and `captureRegion` take. `client.width` and `client.height` are the
+server's own pixels, which differ from it only when the factory sets `downscale`.
+`client.name` holds the desktop name the server declared during the handshake, as
+`bytes` -- decode it yourself, e.g. `client.name.decode()`. Reading any of these
+before the connection is made raises `AttributeError`.
 
 To call a command of your own `VNCDoToolClient` subclass, declare it on a proxy
 with `api.blocking`:

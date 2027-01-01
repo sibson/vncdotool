@@ -13,6 +13,7 @@ own reactor thread wedged on exit -- new in-process tests belong in
 running before any test method does -- no test depends on being first.
 """
 
+import io
 import queue
 import socket
 import subprocess
@@ -28,11 +29,13 @@ from twisted.internet.protocol import Factory, Protocol
 from twisted.python import threadable
 
 from vncdotool import api
+from vncdotool.client import AuthenticationError
 
 from .utils import (
     HOST,
     LIBVNCSERVER_EXAMPLE as LIBVNC,
     SUBPROCESS_TIMEOUT_HEADROOM,
+    TIGERVNC_AUTH,
     connect,
     port_open,
     unreachable_message,
@@ -95,6 +98,19 @@ class TestApiLifecycle(unittest.TestCase):
         with connect(LIBVNC, timeout=HAPPY_TIMEOUT) as client:
             client.mousePress(1)
             self.assertEqual(client.pointer, (35, 46))
+
+    def test_waitConnected_makes_the_size_readable(self) -> None:
+        with connect(LIBVNC, timeout=HAPPY_TIMEOUT) as client:
+            client.waitConnected()
+            size = client.size
+            client.captureScreen(io.BytesIO(), format="PNG")
+            self.assertEqual(size, client.captured_size)
+
+    def test_waitConnected_raises_a_rejected_password(self) -> None:
+        wrong = TIGERVNC_AUTH._replace(password="not-the-password")
+        with connect(wrong, timeout=HAPPY_TIMEOUT) as client:
+            with self.assertRaises(AuthenticationError):
+                client.waitConnected()
 
     def test_timeout_raises_timeout_error(self) -> None:
         """``api.connect()`` is fire-and-forget and never raises here; the
@@ -170,7 +186,7 @@ class TestApiLifecycle(unittest.TestCase):
                 client = api.connect(f"{HOST}::{closed_port}")
                 client.timeout = SHORT_TIMEOUT
                 try:
-                    client.refreshScreen()
+                    client.waitConnected()
                     outcome["result"] = "no exception"
                 except Exception as exc:  # noqa: BLE001 - captured for the assertion below
                     outcome["exception"] = exc
@@ -185,7 +201,7 @@ class TestApiLifecycle(unittest.TestCase):
 
         if worker.is_alive():
             self.fail(
-                f"connect()/refreshScreen() against a closed port did not "
+                f"connect()/waitConnected() against a closed port did not "
                 f"return within {HANG_GUARD_TIMEOUT}s -- this would have "
                 "hung the process"
             )

@@ -349,6 +349,11 @@ class VNCDoToolClient(rfb.RFBClient):
         max_width, max_height = self.downscale
         return max(Fraction(1), Fraction(self.width, max_width), Fraction(self.height, max_height))
 
+    @property
+    def size(self) -> tuple[int, int]:
+        scale_factor = self.scale_factor
+        return int(self.width / scale_factor), int(self.height / scale_factor)
+
     def toNative(self, x: int, y: int) -> tuple[int, int]:
         scale_factor = self.scale_factor
         return (2 * x + 1) * scale_factor // 2, (2 * y + 1) * scale_factor // 2
@@ -364,6 +369,12 @@ class VNCDoToolClient(rfb.RFBClient):
             math.ceil((x + w) * scale_factor),
             math.ceil((y + h) * scale_factor),
         )
+
+    def waitConnected(self) -> Deferred[VNCDoToolClient]:
+        log.debug("waitConnected")
+        if self.factory.disconnected.called:
+            raise ConnectionLostError("the connection was made, then lost")
+        return succeed(self)
 
     def pause(self, duration: float) -> Deferred[VNCDoToolClient]:
         d: Deferred[VNCDoToolClient] = Deferred()

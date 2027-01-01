@@ -125,8 +125,8 @@ class SessionLog:
                 "time": timestamp(),
                 "connected": {
                     "server": websocket.redact(server),
-                    "width": proxy.protocol.width,
-                    "height": proxy.protocol.height,
+                    "width": proxy.width,
+                    "height": proxy.height,
                     "scale_factor": float(proxy.scale_factor),
                 },
             }
@@ -291,7 +291,7 @@ class Session:
                 )
         if self.proxy is None:
             proxy = self.connect()
-            proxy.pause(0)
+            proxy.waitConnected()
             self.proxy = proxy
             if self.recorder is not None and not self.recorder.closed:
                 try:
@@ -395,9 +395,7 @@ class Session:
         return png, {**summary, "vdo": vdo}
 
     def on_screen(self, client: SessionProxy, *points: tuple[int, int]) -> None:
-        scale_factor = client.scale_factor
-        width = int(client.protocol.width / scale_factor)
-        height = int(client.protocol.height / scale_factor)
+        width, height = client.size
         for x, y in points:
             if not (0 <= x < width and 0 <= y < height):
                 raise CommandParseError(f"({x}, {y}) is not on the {width}x{height} screen")
@@ -489,10 +487,9 @@ class Session:
     def resize(self, width: int, height: int) -> Reply:
         client = self.client()
         client.resizeScreen(width, height)
-        protocol = client.protocol
         return None, {
-            "width": protocol.width,
-            "height": protocol.height,
+            "width": client.width,
+            "height": client.height,
             "scale_factor": float(client.scale_factor),
             "vdo": vdo_line(["resize", width, height]),
         }

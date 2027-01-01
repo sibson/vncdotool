@@ -872,6 +872,7 @@ class TestScale(TestCase):
         client = self.client(2560, 1440, (1280, 1280))
         client.updateDesktopSize(1280, 720)
         self.assertEqual(client.scale_factor, 1)
+        self.assertEqual(client.size, (1280, 720))
 
     def test_a_point_maps_to_the_centre_of_what_it_covers(self) -> None:
         client = self.client(3000, 1500, (1000, 1000))
@@ -897,6 +898,7 @@ class TestScale(TestCase):
         out = io.BytesIO()
         client._captureSave(None, out, format="PNG")
         self.assertEqual(Image.open(out).size, (1280, 535))
+        self.assertEqual(client.size, (1280, 535))
 
     def test_a_region_capture_is_the_same_pixels_as_in_a_whole_one(self) -> None:
         client = self.client(172, 72, (64, 64))

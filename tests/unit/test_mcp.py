@@ -94,6 +94,18 @@ class FakeClient:
         return self.protocol.pointer
 
     @property
+    def size(self) -> tuple[int, int]:
+        return self.protocol.size
+
+    @property
+    def width(self) -> int:
+        return self.protocol.width
+
+    @property
+    def height(self) -> int:
+        return self.protocol.height
+
+    @property
     def typed(self) -> list[int]:
         return [call[1] for call in self.calls if call[0] == "key" and call[2]]
 
@@ -274,7 +286,7 @@ class RefusesBadArguments:
         fake = FakeClient()
         with self.assertRaises(CommandParseError):
             self.attempt(session_for(fake))
-        self.assertEqual([call for call in fake.calls if call[0] != "pause"], [])
+        self.assertEqual([call for call in fake.calls if call[0] != "waitConnected"], [])
 
 
 ERROR_KINDS: dict[str, tuple[BaseException, ExitStatus]] = {
@@ -1012,7 +1024,7 @@ class TestConnecting(unittest.TestCase):
 
     def test_a_handshake_that_timed_out_is_tried_again_by_the_next_call(self) -> None:
         first, second = FakeClient(), FakeClient()
-        first.pause = mock.Mock(
+        first.waitConnected = mock.Mock(
             side_effect=TimeoutError("connect to vnchost:5900: no handshake within 60s")
         )
         _, timed_out, worked = call_tools(

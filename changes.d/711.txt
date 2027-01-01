@@ -1,0 +1,4 @@
+`client.waitConnected()` waits for an `api.connect()` client to connect and
+raises a refused connection or a rejected password there; `client.size` is the
+screen size in the coordinates commands take, whatever `downscale` is
+(@sibson, #711)
