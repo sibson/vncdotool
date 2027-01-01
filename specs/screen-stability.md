@@ -221,7 +221,7 @@ library. `waitStableScreen` reads better in isolation and breaks that mapping.
 
 State for one call lives in a `_StableWatch`, not on the client: a baseline
 frame, a timer and the caller's `settled` Deferred outgrow the single
-`self._refresh` slot `_expectCompare` threads its state through.
+`self._refresh` slot `_expectCompare` waits on.
 
 `_update` returns early once `settled.called` is true. A commit can still
 arrive against the last armed deferred after the window fires, and without that

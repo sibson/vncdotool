@@ -104,14 +104,6 @@ class Target(NamedTuple):
     fuzz: int | None = None
 
 
-class _Reference(NamedTuple):
-    filename: TFile
-    image: Image.Image
-    region: tuple[int, int, int, int]
-    scale_factor: Fraction
-    fuzz: int
-
-
 class _StableWatch:
     """Bookkeeping for one :meth:`VNCDoToolClient.stableScreen` call.
 
@@ -806,24 +798,18 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def _expectFramebuffer(self, targets: Sequence[Target], blur: int | None) -> Deferred[int]:
         references = [self._openReference(target) for target in targets]
-        matched: Deferred[int] = Deferred(self._cancelRefresh)
-        compared: Deferred[int] = succeed(None).addCallback(
-            self._expectCompare, references, self._blur(blur)
-        )
-        compared.chainDeferred(matched)
-        return matched
+        return self._expectCompare(targets, references, self._blur(blur))
 
-    def _openReference(self, target: Target) -> _Reference:
-        filename, x, y, fuzz = target
-        with Image.open(filename) as image:
+    def _openReference(self, target: Target) -> tuple[Image.Image, Callable[[], Image.Image]]:
+        with Image.open(target.filename) as image:
             scale_factor = self._referenceScaleFactor(image)
-            region = (x, y, *image.size)
+            region = (target.x, target.y, *image.size)
             expected = image.convert("RGB")
 
         self._requireOnScreen(self._nativeBox(region, scale_factor))
-        return _Reference(filename, expected, region, scale_factor, self._fuzz(fuzz))
+        return expected, partial(self._renderDownscaled, region, scale_factor)
 
-    def _cancelRefresh(self, _: Deferred[int]) -> None:
+    def _cancelRefresh(self, _: Deferred[VNCDoToolClient]) -> None:
         if self._refresh is not None:
             self._refresh.deferred.cancel()
 
@@ -846,29 +832,27 @@ class VNCDoToolClient(rfb.RFBClient):
     def _blur(self, blur: int | None) -> int:
         return self.blur if blur is None else blur
 
+    @inlineCallbacks
     def _expectCompare(
-        self, data: object, references: Sequence[_Reference], blur: int
-    ) -> Deferred[int] | int:
-        if self.screen:
-            unmatched = []
-            for index, (filename, image, region, scale_factor, fuzz) in enumerate(references):
-                actual = self._renderDownscaled(region, scale_factor)
-                if imagematch.matches(actual, image, fuzz, blur):
-                    return index
-                unmatched.append((filename, actual))
-            d = self.refreshScreen(incremental=True)
-            d.addErrback(self._expectFailed, unmatched)
-        else:
-            d = self.refreshScreen(incremental=False)
-        return d.addCallback(self._expectCompare, references, blur)
-
-    def _expectFailed(
-        self, reason: Failure, unmatched: Sequence[tuple[TFile, Image.Image]]
-    ) -> Failure:
-        if reason.check(CancelledError):
-            for filename, actual in unmatched:
-                self.factory.expectCancelled(self, filename, actual)
-        return reason
+        self,
+        targets: Sequence[Target],
+        references: Sequence[tuple[Image.Image, Callable[[], Image.Image]]],
+        blur: int,
+    ) -> Generator[Deferred[VNCDoToolClient], Any, int]:
+        while True:
+            unmatched: list[Image.Image] = []
+            if self.screen:
+                for index, (expected, render) in enumerate(references):
+                    actual = render()
+                    if imagematch.matches(actual, expected, self._fuzz(targets[index].fuzz), blur):
+                        return index
+                    unmatched.append(actual)
+            try:
+                yield self.refreshScreen(incremental=bool(self.screen))
+            except CancelledError:
+                for target, actual in zip(targets, unmatched):
+                    self.factory.expectCancelled(self, target.filename, actual)
+                raise
 
     @property
     def pointer(self) -> tuple[int, int]:
