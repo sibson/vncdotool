@@ -144,10 +144,11 @@ flowchart TD
 
 `VNCDoToolClient` overrides the `RFBClient` hooks and adds everything a
 caller uses. Updates are pulled, never free-running, except while a
-`RecorderClient` records: it asks again after each update, up to five times a second. There is one pending
-refresh and one pending resize at a time: a second `refreshScreen`
-overwrites the slot rather than queueing. A pointer action waiting for a
-position holds the slot too, so a caller that does not chain can lose it.
+`RecorderClient` records: it asks again after each update, up to five times a second. Refreshes
+may overlap: each `refreshScreen` tracks what has been painted since it was
+called, and completes on the first update that satisfies it, whichever request
+the server was answering. An incremental one sends no request while another
+refresh is pending, so that waits looping side by side do not build up a backlog. Only one resize may be pending at a time.
 
 `specs/expect-matching.md` and `specs/screen-stability.md` own the waits.
 

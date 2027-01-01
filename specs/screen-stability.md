@@ -164,9 +164,9 @@ silence as stability, returning early for the wrong reason. **The window is only
 valid while an incremental `FramebufferUpdateRequest` is pending throughout
 it.** Re-arm on every commit, exactly as `_expectCompare` does.
 
-The client holds a single `self._refresh` slot, a `_PendingRefresh` fired by
-`commitUpdate`, so `stable` re-arms the same way `_expectCompare` does rather than holding a
-deferred of its own across rounds.
+Each `refreshScreen` is a `_PendingRefresh` fired by `commitUpdate`, so `stable`
+re-arms the same way `_expectCompare` does rather than holding a deferred of its
+own across rounds.
 
 With no baseline (`self.screen` is `None` on a fresh connection), the first
 request is non-incremental to establish one, and the window starts after it
@@ -220,12 +220,12 @@ which is the property callers actually use when moving between `vncdo` and the
 library. `waitStableScreen` reads better in isolation and breaks that mapping.
 
 State for one call lives in a `_StableWatch`, not on the client: a baseline
-frame, a timer and the caller's `settled` Deferred outgrow the single
-`self._refresh` slot `_expectCompare` threads its state through.
+frame, a timer and the caller's `settled` Deferred are driven by two events, an
+update and the timer, where `_expectCompare` is a loop waiting on one.
 
-`_update` returns early once `settled.called` is true. A commit can still
-arrive against the last armed deferred after the window fires, and without that
-early return the watch would re-arm and request forever.
+`_settle` fires `settled`, then cancels the refresh still armed; otherwise the
+next commit would re-arm the watch and it would request forever. That order
+matters: `_disconnected` ignores the cancellation only once `settled.called`.
 
 ## Out of scope
 

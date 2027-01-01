@@ -1,0 +1,3 @@
+Fix a `refreshScreen`, capture, `expectScreen`, `stableScreen` or first click
+that never finished when a Twisted program started another before it was done;
+overlapping calls now each complete (@sibson)
