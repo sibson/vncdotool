@@ -10,10 +10,11 @@ read every section from the one after yours up to the one you are installing.
 
 ### --secret reads file: and cmd: as UTF-8
 
-On Windows, `--secret` took the contents of a file and the output of a
-command as the system code page. It now reads both as UTF-8, as it already
-did elsewhere. A password with a non-ASCII character saved in the code page
-is refused as "not UTF-8 text": save the file as UTF-8, or have the command
+`--secret` took the contents of a file and the output of a command in the
+system's encoding: the code page on Windows, and the locale's elsewhere,
+which is nearly always UTF-8 already. It now reads both as UTF-8. A password
+with a non-ASCII character in another encoding is refused as "not UTF-8
+text": save the file as UTF-8 without a byte order mark, or have the command
 print UTF-8.
 
 ## 2.1.0
