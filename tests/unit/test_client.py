@@ -1623,6 +1623,18 @@ class TestFullScreenRefresh(TestCase):
         self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
         self.assertEqual(full, [self.client])
 
+    def test_looping_refreshes_share_one_request_per_update(self) -> None:
+        def again(client: VNCDoToolClient) -> None:
+            client.refreshScreen(incremental=True).addCallback(again)
+
+        again(self.client)
+        again(self.client)
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=True)
+        self.client.framebufferUpdateRequest.reset_mock()
+
+        self.update(self.raw(0, 0, 1, 1))
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=True)
+
     def test_a_server_that_stays_short_completes_overlapping_refreshes_anyway(self) -> None:
         first, second = self.refresh(), self.refresh()
 

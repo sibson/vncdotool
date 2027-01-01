@@ -145,9 +145,10 @@ flowchart TD
 `VNCDoToolClient` overrides the `RFBClient` hooks and adds everything a
 caller uses. Updates are pulled, never free-running, except while a
 `RecorderClient` records: it asks again after each update, up to five times a second. Refreshes
-may overlap: every `refreshScreen` sends its own request, tracks what has been
-painted since, and completes on the first update that satisfies it, whichever
-request the server was answering. Only one resize may be pending at a time.
+may overlap: each `refreshScreen` tracks what has been painted since it was
+called, and completes on the first update that satisfies it, whichever request
+the server was answering. An incremental one sends no request while another
+refresh is pending, so that waits looping side by side do not build up a backlog. Only one resize may be pending at a time.
 
 `specs/expect-matching.md` and `specs/screen-stability.md` own the waits.
 

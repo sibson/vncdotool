@@ -536,7 +536,9 @@ class VNCDoToolClient(rfb.RFBClient):
             received = _FullScreenReceived.awaiting(
                 self.width, self.height, ahead=len(self._refreshes)
             )
-        self.framebufferUpdateRequest(incremental=incremental)
+        # Any update completes an incremental refresh, whichever request it answers.
+        if not incremental or not self._refreshes:
+            self.framebufferUpdateRequest(incremental=incremental)
         refresh = _PendingRefresh(received, self._abandonRefresh)
         self._refreshes.append(refresh)
         return refresh.deferred
