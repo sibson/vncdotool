@@ -15,8 +15,8 @@ point; see [the exit status table](vncdo.md#exit-status) for what the codes mean
 ## capture FILENAME
 
 Save the whole screen to FILENAME. The extension chooses the image format
-and must be one of `png`, `jpg`, `jpeg`, `gif` or `bmp`; anything
-else is rejected before connecting, exit 2. A path that cannot be written
+and must be one of `png`, `jpg`, `jpeg`, `gif` or `bmp`, in either case;
+anything else is rejected before connecting, exit 2. A path that cannot be written
 exits 30.
 
 ## click BUTTON [X Y]

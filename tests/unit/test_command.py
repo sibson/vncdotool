@@ -340,6 +340,17 @@ class TestBuildCommandList(unittest.TestCase):
         self.call_build_commands_list("capture foo.png")
         self.assertEqual(self.added(), [(self.client.captureScreen, "foo.png")])
 
+    def test_capture_takes_an_upper_case_extension(self) -> None:
+        command.os.path.splitext.return_value = "foo", ".PNG"
+        self.call_build_commands_list("capture foo.PNG rcapture foo.PNG 1 2 3 4")
+        self.assertEqual(
+            self.added(),
+            [
+                (self.client.captureScreen, "foo.PNG"),
+                (self.client.captureRegion, "foo.PNG", 1, 2, 3, 4),
+            ],
+        )
+
     def test_capture_not_supported(self):
         command.SUPPORTED_FORMATS = ("png",)
         command.os.path.splitext.return_value = "capture", ".mpeg"
