@@ -158,6 +158,12 @@ def _wrapping_factory_class() -> type:
             # the peer's echo of it as an invalid close code 1005.
             self.sendClose(code=self.CLOSE_STATUS_CODE_NORMAL)
 
+        def onCloseHandshakeTimeout(self) -> None:
+            # autobahn allows 1 s from asking to close, then aborts, losing what
+            # is still to be sent. This sends the rest before closing.
+            self.closeHandshakeTimeoutCall = None
+            self.transport.loseConnection()
+
         # portforward.ProxyClient registers a peer's transport as a producer.
         # Twisted calls producer.stopProducing() from connectionLost before
         # calling the protocol's own, so a producer missing one crashes
@@ -198,21 +204,9 @@ def _wrapping_factory_class() -> type:
     return ClosingFactory
 
 
-def connect(
-    reactor: IReactorCore,
-    factory: ClientFactory[Any],
-    url: str,
-    close_timeout: float | None = None,
-) -> Deferred[IProtocol]:
+def connect(reactor: IReactorCore, factory: ClientFactory[Any], url: str) -> Deferred[IProtocol]:
     """Connect `factory` to `url`, tunnelling its byte stream over a WebSocket."""
-    # A VNC stream is already compressed by its encoding, and permessage-deflate
-    # is one more thing for a server to disagree about.
-    tunnel_factory = _wrapping_factory_class()(
-        factory, url, reactor=reactor, enableCompression=False
-    )
-    # autobahn drops the connection, and what it has yet to send, 1 s after a
-    # close unless told otherwise; 0 waits for ever.
-    tunnel_factory.setProtocolOptions(closeHandshakeTimeout=close_timeout)
+    wrapping_factory = _wrapping_factory_class()
 
     parts = urlsplit(url)
     host = parts.hostname
@@ -226,5 +220,9 @@ def connect(
         # OpenSSL is pointed at a private CA.
         endpoint = wrapClientTLS(optionsForClientTLS(host), endpoint)
 
-    tunnelled: Deferred[Any] = endpoint.connect(tunnel_factory)
+    # A VNC stream is already compressed by its encoding, and permessage-deflate
+    # is one more thing for a server to disagree about.
+    tunnelled: Deferred[Any] = endpoint.connect(
+        wrapping_factory(factory, url, reactor=reactor, enableCompression=False)
+    )
     return tunnelled.addCallback(lambda tunnel: tunnel._proto)
