@@ -42,6 +42,9 @@ log = logging.getLogger(__name__)
 
 _THREAD: threading.Thread | None = None
 
+DEFAULT_SERVER_TIMEOUT = 60.0
+_UNSET: Any = object()
+
 
 class ProxyTimeoutError(TimeoutError):
     pass
@@ -70,6 +73,8 @@ def blocking(
 
 
 class ThreadedVNCClientProxy:
+    _limited_by_default = False
+
     pause = blocking(VNCDoToolClient.pause)
     keyPress = blocking(VNCDoToolClient.keyPress)
     keyDown = blocking(VNCDoToolClient.keyDown)
@@ -151,6 +156,17 @@ class ThreadedVNCClientProxy:
         self.factory = factory
         self.timeout = timeout
         self.protocol: VNCDoToolClient | None = None
+
+    @property
+    def timeout(self) -> float | None:
+        return self._timeout
+
+    @timeout.setter
+    def timeout(self, seconds: float | None) -> None:
+        self._timeout = seconds
+        if self._limited_by_default and self.factory.server_timeout == DEFAULT_SERVER_TIMEOUT:
+            self.factory.server_timeout = None
+        self._limited_by_default = False
 
     def __enter__(self: TProxy) -> TProxy:
         return self
@@ -238,7 +254,7 @@ def connect(
     password: str | None = None,
     factory_class: type[VNCDoToolFactory] = VNCDoToolFactory,
     proxy: type[ThreadedVNCClientProxy] = ThreadedVNCClientProxy,
-    timeout: float | None = None,
+    timeout: float | None = _UNSET,
     username: str | None = None,
     cursor: CursorMode | str = CursorMode.OMIT,
 ) -> ThreadedVNCClientProxy:
@@ -310,7 +326,11 @@ def connect(
     factory.cursor = CursorMode(cursor)
 
     family, host, port = parse_server(server)
-    client = proxy(factory, timeout)
+    limited_by_default = timeout is _UNSET and factory.server_timeout is None
+    if limited_by_default:
+        factory.server_timeout = DEFAULT_SERVER_TIMEOUT
+    client = proxy(factory, None if timeout is _UNSET else timeout)
+    client._limited_by_default = limited_by_default
     client.connect(host, port=port, family=family)
 
     return client

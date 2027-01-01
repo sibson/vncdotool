@@ -6,6 +6,30 @@ your side. [Release History](history.md) gives each of these changes one
 line, marked `[BREAKING]` or `[WARNING]`. Upgrading across several releases,
 read every section from the one after yours up to the one you are installing.
 
+## Unreleased
+
+### api.connect waits 60 seconds by default, not forever
+
+With no `timeout`, a client from `api.connect()` used to wait forever for a
+server that had stopped answering. Connecting, `expectScreen`, `expectRegion`,
+`captureScreen`, `captureRegion`, `refreshScreen` and `resizeScreen` now raise
+`TimeoutError` after 60 seconds, and `stableScreen` and `stableRegion` 60 seconds
+past their window. `pause`, drags and `refreshScreen(incremental=True)` still
+take as long as they need.
+
+Nothing changes if you pass `timeout` to `api.connect()`, or if your factory
+class sets `server_timeout`. Setting `client.timeout` keeps every call as it was,
+but connecting still gets 60 seconds. For a wait longer than a minute, such as a
+boot or an install, give that call its own limit, or remove the limit:
+
+```python
+client.expectScreen('installed.png', timeout=600)
+client = api.connect('vncserver', timeout=None)
+```
+
+From a factory that sets `server_timeout`, `refreshScreen()` is now limited by it
+too. See [timeouts](library.md).
+
 ## 2.1.0
 
 ### Pixels the server never sent are green, not black

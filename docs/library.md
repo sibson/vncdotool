@@ -112,7 +112,19 @@ image = client.screen.copy()
 `client.screen` holds the server's pixels only: the pointer that
 `cursor=CursorMode.LOCAL` draws into a capture is not on it.
 
-It is possible to set a per-client timeout in seconds to prevent calls from blocking indefinitely.
+A client from `api.connect()` gives each wait on the server 60 seconds, then
+raises `TimeoutError` naming the step. To choose the limit yourself, pass
+`timeout` to `api.connect()` or set `client.timeout`. Either one replaces the 60
+seconds, and limits every call as a whole, a `pause` or a drag included. `None`
+means no limit:
+
+```python
+client = api.connect('vncserver', timeout=300)
+client = api.connect('vncserver', timeout=None)
+```
+
+Setting `client.timeout` comes too late to change the limit on connecting, which
+has already started.
 
 ```python
 client.timeout = 10
@@ -126,9 +138,8 @@ A call that outlasts `client.timeout` raises `vncdotool.api.ProxyTimeoutError`,
 a `TimeoutError`, and is cancelled in the reactor so the next call can run;
 cancelling a `resizeScreen` closes the connection.
 
-To limit each wait on the server instead, set `server_timeout` on the factory. A
-wait that runs out raises `TimeoutError` naming the step, and frees the
-connection for the next call:
+The 60 seconds are the factory's `server_timeout`, which you can set to another
+number. A wait that runs out frees the connection for the next call:
 
 ```python
 client.factory.server_timeout = 30
@@ -139,13 +150,16 @@ except TimeoutError as e:
 client.expectScreen('installed.png', timeout=600)
 ```
 
-`server_timeout` is `None` by default, which waits forever. After connecting, it covers
+A factory you use without `api.connect()` has no `server_timeout`, and waits
+forever. After connecting, it covers
 `expectScreen`, `expectRegion`, `captureScreen`, `captureRegion`,
 `stableScreen`, `stableRegion` and `resizeScreen`. Each takes a `timeout=`
 that replaces it for one call; `timeout=None` means use the factory's.
-It also covers the [wait for the pointer's position](commands.md#click-button-x-y)
+It also covers `refreshScreen()` and the
+[wait for the pointer's position](commands.md#click-button-x-y)
 that the first mouse button, scroll or drag makes when no `mouseMove` came
-before it. `refreshScreen` and `pause` are not limited.
+before it. `pause`, the moves of a drag and `refreshScreen(incremental=True)`,
+which waits for the screen to change, are not limited.
 
 It limits connecting and the handshake too, but `api.connect()` starts those
 before it returns, so set it on the factory class:

@@ -73,6 +73,48 @@ class TestConnectAddress(unittest.TestCase):
         self.assertEqual((factory.username, factory.password), ("you", "other"))
 
 
+class TestConnectTimeout(unittest.TestCase):
+    def connect(self, **kwargs: Any) -> api.ThreadedVNCClientProxy:
+        with (
+            mock.patch.object(api, "reactor", mock.Mock(running=True)),
+            mock.patch.object(api.ThreadedVNCClientProxy, "connect"),
+        ):
+            return api.connect("vnchost", **kwargs)
+
+    def assertLimits(
+        self, client: api.ThreadedVNCClientProxy, *, server: float | None, call: float | None
+    ) -> None:
+        self.assertEqual((client.factory.server_timeout, client.timeout), (server, call))
+
+    def test_each_wait_on_the_server_is_limited_by_default(self) -> None:
+        self.assertLimits(self.connect(), server=60, call=None)
+
+    def test_None_waits_without_limit(self) -> None:
+        self.assertLimits(self.connect(timeout=None), server=None, call=None)
+
+    def test_a_timeout_argument_replaces_the_default(self) -> None:
+        self.assertLimits(self.connect(timeout=300), server=None, call=300)
+
+    def test_a_timeout_set_on_the_client_replaces_the_default(self) -> None:
+        client = self.connect()
+        client.timeout = 300
+        self.assertLimits(client, server=None, call=300)
+
+    def test_a_factory_keeps_its_own_server_timeout(self) -> None:
+        class Factory(VNCDoToolFactory):
+            server_timeout = 60
+
+        client = self.connect(factory_class=Factory)
+        client.timeout = 300
+        self.assertLimits(client, server=60, call=300)
+
+    def test_a_server_timeout_set_after_connecting_outlives_a_client_timeout(self) -> None:
+        client = self.connect()
+        client.factory.server_timeout = 30
+        client.timeout = 300
+        self.assertLimits(client, server=30, call=300)
+
+
 class TestThreadedVNCClientProxy(unittest.TestCase):
     def setUp(self) -> None:
         patcher = mock.patch.object(

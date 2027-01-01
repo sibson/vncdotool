@@ -1,0 +1,4 @@
+[BREAKING] A client from `api.connect()` with no `timeout` raises
+`TimeoutError` when the server leaves it waiting for 60 seconds, where it
+waited forever; `timeout=None` still means no limit; see Upgrading
+(@sibson, #712)

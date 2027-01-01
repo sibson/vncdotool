@@ -1446,7 +1446,7 @@ class TestFullScreenRefresh(TestCase):
     def setUp(self) -> None:
         self.client = VNCDoToolClient()
         self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock()
+        self.client.factory = mock.Mock(server_timeout=None)
         self.client.factory.nocursor = False
         self.client.framebufferUpdateRequest = mock.Mock()
         self.client.setEncodings = mock.Mock()
@@ -2064,6 +2064,24 @@ class TestWaitTimeout(ClockedClient):
         self.clock.advance(2)
 
         self.assertTimedOut(fired, "capture shot.png: no screen update within 2s")
+
+    def test_a_full_refresh_that_gets_no_update_times_out(self) -> None:
+        self.client.factory.server_timeout = 2
+        fired = self.outcome(self.client.refreshScreen())
+
+        self.clock.advance(2)
+
+        self.assertTimedOut(fired, "refresh: no screen update within 2s")
+
+    def test_an_incremental_refresh_waits_for_a_change_without_limit(self) -> None:
+        self.client.factory.server_timeout = 2
+        fired = self.outcome(self.client.refreshScreen(incremental=True))
+
+        self.clock.advance(3600)
+        self.assertEqual(fired, [])
+
+        self.repaint()
+        self.assertEqual(fired, [self.client])
 
     def test_a_limit_on_one_call_wins_over_the_factory(self) -> None:
         self.client.factory.server_timeout = 60

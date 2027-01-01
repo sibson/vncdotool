@@ -125,7 +125,7 @@ class _StableWatch:
         return self.settled
 
     def _request(self, incremental: bool) -> None:
-        self.client.refreshScreen(incremental).addCallbacks(self._update, self._disconnected)
+        self.client._requestRefresh(incremental).addCallbacks(self._update, self._disconnected)
 
     def _disconnected(self, failure: Failure) -> None:
         if self.settled.called:
@@ -461,7 +461,7 @@ class VNCDoToolClient(rfb.RFBClient):
         ):
             return succeed(self)
         return self._withServerTimeout(
-            self.refreshScreen(), None, "pointer position: no screen update"
+            self._requestRefresh(), None, "pointer position: no screen update"
         )
 
     def _withServerTimeout(
@@ -524,6 +524,12 @@ class VNCDoToolClient(rfb.RFBClient):
         return self._withServerTimeout(d, timeout, f"rcapture {fp}: no screen update")
 
     def refreshScreen(self, incremental: bool = False) -> Deferred[VNCDoToolClient]:
+        d = self._requestRefresh(incremental)
+        if incremental:
+            return d
+        return self._withServerTimeout(d, None, "refresh: no screen update")
+
+    def _requestRefresh(self, incremental: bool = False) -> Deferred[VNCDoToolClient]:
         if incremental:
             received = _FullScreenReceived.satisfied()
         else:
@@ -543,7 +549,7 @@ class VNCDoToolClient(rfb.RFBClient):
         region: tuple[int, int, int, int] | None = None,
         format: str | None = None,
     ) -> Deferred[VNCDoToolClient]:
-        d = self.refreshScreen(incremental)
+        d = self._requestRefresh(incremental)
         d.addCallback(self._captureSave, fp, region, format=format)
         return d
 
@@ -814,10 +820,10 @@ class VNCDoToolClient(rfb.RFBClient):
             actual = self._renderDownscaled(region, scale_factor)
             if imagematch.matches(actual, self.expected_image, fuzz, blur):
                 return self
-            d = self.refreshScreen(incremental=True)
+            d = self._requestRefresh(incremental=True)
             d.addErrback(self._expectFailed, reference, actual)
         else:
-            d = self.refreshScreen(incremental=False)
+            d = self._requestRefresh(incremental=False)
         d.addCallback(self._expectCompare, region, fuzz, blur, scale_factor, reference)
         return d
 

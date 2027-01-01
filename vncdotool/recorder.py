@@ -85,7 +85,7 @@ class RecorderClient(VNCDoToolClient):
 
     def startVideo(self, recorder: Recorder) -> Deferred[RecorderClient]:
         log.debug("startVideo %s", recorder.path)
-        screen = self._withServerTimeout(self.refreshScreen(), None, "video: no screen update")
+        screen = self._withServerTimeout(self._requestRefresh(), None, "video: no screen update")
         return screen.addCallback(self._record, recorder)
 
     def _record(self, _: object, recorder: Recorder) -> RecorderClient:
