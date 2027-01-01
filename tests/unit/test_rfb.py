@@ -381,7 +381,7 @@ class ClientMessage:
     def test_wire_bytes(self) -> None:
         client = rfb.RFBClient()
         client.transport = mock.Mock()
-        type(self).send(client)
+        self.send(client)
         written = b"".join(call.args[0] for call in client.transport.write.call_args_list)
         self.assertEqual(written.hex(" "), bytes.fromhex(self.wire).hex(" "))
 

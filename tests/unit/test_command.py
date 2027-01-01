@@ -692,16 +692,6 @@ class TestCLICredentials(unittest.TestCase):
 
         client.factory.clientConnectionFailed.assert_not_called()
 
-    def test_username_and_password_reach_the_factory(self) -> None:
-        with (
-            mock.patch("vncdotool.command.factory_connect") as connect,
-            mock.patch("vncdotool.command.reactor", new_callable=mock.MagicMock),
-            self.assertRaises(SystemExit),
-        ):
-            command.vncdo(["-s", "127.0.0.1", "-u", "me", "-p", "secret", "key", "a"])
-        factory = connect.call_args.args[0]
-        self.assertEqual((factory.username, factory.password), ("me", "secret"))
-
 
 class TestHasTerminal(unittest.TestCase):
     @mock.patch("builtins.open", new_callable=mock.mock_open)
@@ -1300,6 +1290,15 @@ class CLIParsingTestCase(unittest.TestCase):
                 call()
         assert raised.exception.code == command.ExitStatus.USAGE, stderr.getvalue()
         return stderr.getvalue()
+
+
+class TestVncdoCredentialOptions(CLIParsingTestCase):
+    def test_username_and_password_reach_the_factory(self) -> None:
+        connect = self.patch("vncdotool.command.factory_connect")
+        with self.assertRaises(SystemExit):
+            command.vncdo(["-s", "127.0.0.1", "-u", "me", "-p", "secret", "key", "a"])
+        factory = connect.call_args.args[0]
+        self.assertEqual((factory.username, factory.password), ("me", "secret"))
 
 
 class TestVncdoArgumentParsing(CLIParsingTestCase):

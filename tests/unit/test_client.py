@@ -1206,17 +1206,14 @@ class TestVNCDoToolFactory(TestCase):
         assert not self.factory.deferred.called
 
     def test_fuzz_and_blur_reach_the_client(self) -> None:
-        factory = VNCDoToolFactory()
-        factory.fuzz, factory.blur = 64, 2
-        client = factory.buildProtocol(None)
+        self.factory.fuzz, self.factory.blur = 64, 2
+        client = self.factory.buildProtocol(None)
         self.assertEqual((client.fuzz, client.blur), (64, 2))
 
     def test_the_dialled_name_is_the_one_a_certificate_is_checked_against(self) -> None:
-        factory = VNCDoToolFactory()
-        factory.server_timeout = None
         with mock.patch("vncdotool.client.HostnameEndpoint"):
-            factory_connect(factory, "vnc.example.com", 5900, socket.AF_INET)
-        self.assertEqual(factory.tls_hostname, "vnc.example.com")
+            factory_connect(self.factory, "vnc.example.com", 5900, socket.AF_INET)
+        self.assertEqual(self.factory.tls_hostname, "vnc.example.com")
 
 
 class TestImageMode(TestCase):

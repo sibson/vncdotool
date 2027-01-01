@@ -3,8 +3,6 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from PIL import Image
-
 from vncdotool.const import Encoding
 from vncdotool.cursor import CursorMode
 
@@ -63,10 +61,9 @@ class TestCursor(unittest.TestCase):
             ])
         )  # fmt: skip
         client.x, client.y = 2, 2
-        expected = Image.new("RGB", (4, 4))
-        expected.putpixel((1, 1), red)
-        expected.putpixel((2, 2), red)
-        self.assertEqual(client.renderScreen().convert("RGB").tobytes(), expected.tobytes())
+        expected = [(0, 0, 0)] * 16
+        expected[1 * 4 + 1] = expected[2 * 4 + 2] = red
+        assert_pixels(self, client.renderScreen(), expected)
 
 
 if __name__ == "__main__":
