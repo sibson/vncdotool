@@ -36,6 +36,7 @@ class _Protocol:
 
 class _Factory:
     protocol = _Protocol
+    server_timeout = None
 
     def __init__(self, protocol: _Protocol | VNCDoToolClient) -> None:
         self.deferred: Deferred = succeed(protocol)
@@ -110,9 +111,9 @@ class TestConnectTimeout(unittest.TestCase):
 
     def test_a_server_timeout_set_after_connecting_outlives_a_client_timeout(self) -> None:
         client = self.connect()
-        client.factory.server_timeout = 30
+        client.factory.server_timeout = 60.0
         client.timeout = 300
-        self.assertLimits(client, server=30, call=300)
+        self.assertLimits(client, server=60, call=300)
 
 
 class TestThreadedVNCClientProxy(unittest.TestCase):

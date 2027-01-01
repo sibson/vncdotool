@@ -123,8 +123,7 @@ client = api.connect('vncserver', timeout=300)
 client = api.connect('vncserver', timeout=None)
 ```
 
-Setting `client.timeout` comes too late to change the limit on connecting, which
-has already started.
+The client stays usable after a call runs out of time:
 
 ```python
 client.timeout = 10
@@ -153,16 +152,17 @@ client.expectScreen('installed.png', timeout=600)
 A factory you use without `api.connect()` has no `server_timeout`, and waits
 forever. After connecting, it covers
 `expectScreen`, `expectRegion`, `captureScreen`, `captureRegion`,
-`stableScreen`, `stableRegion` and `resizeScreen`. Each takes a `timeout=`
-that replaces it for one call; `timeout=None` means use the factory's.
-It also covers `refreshScreen()` and the
-[wait for the pointer's position](commands.md#click-button-x-y)
+`refreshScreen`, `stableScreen`, `stableRegion` and `resizeScreen`. Each takes a
+`timeout=` that replaces it for one call; `timeout=None` means use the factory's.
+It also covers the [wait for the pointer's position](commands.md#click-button-x-y)
 that the first mouse button, scroll or drag makes when no `mouseMove` came
-before it. `pause`, the moves of a drag and `refreshScreen(incremental=True)`,
-which waits for the screen to change, are not limited.
+before it. `pause` and the moves of a drag are not limited, and
+`refreshScreen(incremental=True)`, which waits for the screen to change, is
+limited only by its own `timeout=`.
 
 It limits connecting and the handshake too, but `api.connect()` starts those
-before it returns, so set it on the factory class:
+before it returns. Setting `client.timeout` or the factory's `server_timeout`
+afterwards comes too late for them, so set it on the factory class:
 
 ```python
 from vncdotool.client import VNCDoToolFactory

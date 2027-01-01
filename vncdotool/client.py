@@ -523,11 +523,13 @@ class VNCDoToolClient(rfb.RFBClient):
         d = self._capture(fp, incremental, region)
         return self._withServerTimeout(d, timeout, f"rcapture {fp}: no screen update")
 
-    def refreshScreen(self, incremental: bool = False) -> Deferred[VNCDoToolClient]:
+    def refreshScreen(
+        self, incremental: bool = False, timeout: float | None = None
+    ) -> Deferred[VNCDoToolClient]:
         d = self._requestRefresh(incremental)
-        if incremental:
+        if incremental and timeout is None:
             return d
-        return self._withServerTimeout(d, None, "refresh: no screen update")
+        return self._withServerTimeout(d, timeout, "refresh: no screen update")
 
     def _requestRefresh(self, incremental: bool = False) -> Deferred[VNCDoToolClient]:
         if incremental:

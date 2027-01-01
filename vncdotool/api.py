@@ -73,8 +73,6 @@ def blocking(
 
 
 class ThreadedVNCClientProxy:
-    _limited_by_default = False
-
     pause = blocking(VNCDoToolClient.pause)
     keyPress = blocking(VNCDoToolClient.keyPress)
     keyDown = blocking(VNCDoToolClient.keyDown)
@@ -164,9 +162,8 @@ class ThreadedVNCClientProxy:
     @timeout.setter
     def timeout(self, seconds: float | None) -> None:
         self._timeout = seconds
-        if self._limited_by_default and self.factory.server_timeout == DEFAULT_SERVER_TIMEOUT:
+        if self.factory.server_timeout is DEFAULT_SERVER_TIMEOUT:
             self.factory.server_timeout = None
-        self._limited_by_default = False
 
     def __enter__(self: TProxy) -> TProxy:
         return self
@@ -326,11 +323,9 @@ def connect(
     factory.cursor = CursorMode(cursor)
 
     family, host, port = parse_server(server)
-    limited_by_default = timeout is _UNSET and factory.server_timeout is None
-    if limited_by_default:
-        factory.server_timeout = DEFAULT_SERVER_TIMEOUT
     client = proxy(factory, None if timeout is _UNSET else timeout)
-    client._limited_by_default = limited_by_default
+    if timeout is _UNSET and factory.server_timeout is None:
+        factory.server_timeout = DEFAULT_SERVER_TIMEOUT
     client.connect(host, port=port, family=family)
 
     return client

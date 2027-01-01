@@ -2083,6 +2083,13 @@ class TestWaitTimeout(ClockedClient):
         self.repaint()
         self.assertEqual(fired, [self.client])
 
+    def test_an_incremental_refresh_takes_a_limit_of_its_own(self) -> None:
+        fired = self.outcome(self.client.refreshScreen(incremental=True, timeout=2))
+
+        self.clock.advance(2)
+
+        self.assertTimedOut(fired, "refresh: no screen update within 2s")
+
     def test_a_limit_on_one_call_wins_over_the_factory(self) -> None:
         self.client.factory.server_timeout = 60
         fired = self.outcome(self.client.captureScreen("shot.png", timeout=2))
