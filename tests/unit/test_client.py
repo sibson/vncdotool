@@ -1446,7 +1446,7 @@ class TestFullScreenRefresh(TestCase):
     def setUp(self) -> None:
         self.client = VNCDoToolClient()
         self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock()
+        self.client.factory = mock.Mock(server_timeout=None)
         self.client.factory.nocursor = False
         self.client.framebufferUpdateRequest = mock.Mock()
         self.client.setEncodings = mock.Mock()
@@ -2065,6 +2065,31 @@ class TestWaitTimeout(ClockedClient):
 
         self.assertTimedOut(fired, "capture shot.png: no screen update within 2s")
 
+    def test_a_full_refresh_that_gets_no_update_times_out(self) -> None:
+        self.client.factory.server_timeout = 2
+        fired = self.outcome(self.client.refreshScreen())
+
+        self.clock.advance(2)
+
+        self.assertTimedOut(fired, "refresh: no screen update within 2s")
+
+    def test_an_incremental_refresh_waits_for_a_change_without_limit(self) -> None:
+        self.client.factory.server_timeout = 2
+        fired = self.outcome(self.client.refreshScreen(incremental=True))
+
+        self.clock.advance(3600)
+        self.assertEqual(fired, [])
+
+        self.repaint()
+        self.assertEqual(fired, [self.client])
+
+    def test_an_incremental_refresh_takes_a_limit_of_its_own(self) -> None:
+        fired = self.outcome(self.client.refreshScreen(incremental=True, timeout=2))
+
+        self.clock.advance(2)
+
+        self.assertTimedOut(fired, "refresh: no screen update within 2s")
+
     def test_a_limit_on_one_call_wins_over_the_factory(self) -> None:
         self.client.factory.server_timeout = 60
         fired = self.outcome(self.client.captureScreen("shot.png", timeout=2))
@@ -2072,6 +2097,33 @@ class TestWaitTimeout(ClockedClient):
         self.clock.advance(2)
 
         self.assertTimedOut(fired, "capture shot.png: no screen update within 2s")
+
+    @mock.patch("vncdotool.client.Image.open")
+    def test_an_expect_may_wait_longer_than_the_factory_for_its_first_screen(
+        self, image_open
+    ) -> None:
+        image_open.return_value = Image.new("RGB", (4, 4), "white")
+        self.client.factory.server_timeout = 2
+        self.client.screen = None
+        self.client.width = self.client.height = 4
+        fired = self.outcome(self.client.expectScreen("white.png", 0, timeout=10))
+
+        self.clock.advance(9)
+        self.assertEqual(fired, [])
+
+        self.clock.advance(1)
+        self.assertTimedOut(fired, "expect white.png: no match within 10s")
+
+    def test_a_stable_wait_may_wait_longer_than_the_factory_for_its_first_screen(self) -> None:
+        self.client.factory.server_timeout = 2
+        self.client.screen = None
+        fired = self.outcome(self.client.stableScreen(1, timeout=10))
+
+        self.clock.advance(10)
+        self.assertEqual(fired, [])
+
+        self.clock.advance(1)
+        self.assertTimedOut(fired, "stable 1: never settled within 11s")
 
     def test_a_region_that_never_settles_names_rstable(self) -> None:
         self.client.factory.server_timeout = 1.0

@@ -119,6 +119,18 @@ class TestApiLifecycle(unittest.TestCase):
         # of catching one.
         self.assertLess(elapsed, SHORT_TIMEOUT + 1.0)
 
+    def test_a_silent_server_times_out_by_default(self) -> None:
+        listener = _SilentListener()
+        listener.start()
+        self.addCleanup(listener.stop)
+
+        with mock.patch.object(api, "DEFAULT_SERVER_TIMEOUT", SHORT_TIMEOUT):
+            client = api.connect(f"{HOST}::{listener.port}")
+        self.addCleanup(client.disconnect)
+
+        with self.assertRaisesRegex(TimeoutError, "no handshake within"):
+            client.keyPress("a")
+
     def test_connect_dispatches_onto_reactor_thread(self) -> None:
         """Asserts on thread identity rather than on an outcome: a connect
         dispatched off the reactor thread still succeeds in practice, so

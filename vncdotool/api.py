@@ -42,6 +42,9 @@ log = logging.getLogger(__name__)
 
 _THREAD: threading.Thread | None = None
 
+DEFAULT_SERVER_TIMEOUT = 60.0
+_UNSET: Any = object()
+
 
 class ProxyTimeoutError(TimeoutError):
     pass
@@ -152,6 +155,16 @@ class ThreadedVNCClientProxy:
         self.timeout = timeout
         self.protocol: VNCDoToolClient | None = None
 
+    @property
+    def timeout(self) -> float | None:
+        return self._timeout
+
+    @timeout.setter
+    def timeout(self, seconds: float | None) -> None:
+        self._timeout = seconds
+        if self.factory.server_timeout is DEFAULT_SERVER_TIMEOUT:
+            self.factory.server_timeout = None
+
     def __enter__(self: TProxy) -> TProxy:
         return self
 
@@ -183,7 +196,7 @@ class ThreadedVNCClientProxy:
             return self.protocol
 
         IReactorThreads(reactor).callFromThread(self.factory.deferred.addBoth, disconnector)
-        event.wait(timeout=self.timeout)
+        event.wait(timeout=self.factory.server_timeout if self.timeout is None else self.timeout)
 
     def _call(self, attr: str, /, *args: Any, **kwargs: Any) -> Any:
         method = getattr(self.factory.protocol, attr)
@@ -238,7 +251,7 @@ def connect(
     password: str | None = None,
     factory_class: type[VNCDoToolFactory] = VNCDoToolFactory,
     proxy: type[ThreadedVNCClientProxy] = ThreadedVNCClientProxy,
-    timeout: float | None = None,
+    timeout: float | None = _UNSET,
     username: str | None = None,
     cursor: CursorMode | str = CursorMode.OMIT,
 ) -> ThreadedVNCClientProxy:
@@ -310,7 +323,9 @@ def connect(
     factory.cursor = CursorMode(cursor)
 
     family, host, port = parse_server(server)
-    client = proxy(factory, timeout)
+    client = proxy(factory, None if timeout is _UNSET else timeout)
+    if timeout is _UNSET and factory.server_timeout is None:
+        factory.server_timeout = DEFAULT_SERVER_TIMEOUT
     client.connect(host, port=port, family=family)
 
     return client

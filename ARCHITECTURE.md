@@ -211,7 +211,8 @@ flowchart LR
   ends an attempt whose handshake outlasts it, and
   `VNCDoToolClient._withServerTimeout` ends any later wait that does, unless the call
   was given its own `timeout=`. A front end sets the number and never cancels
-  or closes an attempt itself.
+  or closes an attempt itself. `api.connect` sets it only when its caller gave no
+  `timeout`, and setting `ThreadedVNCClientProxy.timeout` later takes it off again.
 - `factory.disconnected` never fires under `VNCDoCLIFactory`, which reports an
   exit status instead.
 

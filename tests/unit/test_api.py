@@ -36,6 +36,7 @@ class _Protocol:
 
 class _Factory:
     protocol = _Protocol
+    server_timeout = None
 
     def __init__(self, protocol: _Protocol | VNCDoToolClient) -> None:
         self.deferred: Deferred = succeed(protocol)
@@ -71,6 +72,48 @@ class TestConnectAddress(unittest.TestCase):
     def test_an_argument_beats_the_url(self) -> None:
         factory = self.connect("vnc://me:secret@127.0.0.1:5901", password="other", username="you")
         self.assertEqual((factory.username, factory.password), ("you", "other"))
+
+
+class TestConnectTimeout(unittest.TestCase):
+    def connect(self, **kwargs: Any) -> api.ThreadedVNCClientProxy:
+        with (
+            mock.patch.object(api, "reactor", mock.Mock(running=True)),
+            mock.patch.object(api.ThreadedVNCClientProxy, "connect"),
+        ):
+            return api.connect("vnchost", **kwargs)
+
+    def assertLimits(
+        self, client: api.ThreadedVNCClientProxy, *, server: float | None, call: float | None
+    ) -> None:
+        self.assertEqual((client.factory.server_timeout, client.timeout), (server, call))
+
+    def test_each_wait_on_the_server_is_limited_by_default(self) -> None:
+        self.assertLimits(self.connect(), server=60, call=None)
+
+    def test_None_waits_without_limit(self) -> None:
+        self.assertLimits(self.connect(timeout=None), server=None, call=None)
+
+    def test_a_timeout_argument_replaces_the_default(self) -> None:
+        self.assertLimits(self.connect(timeout=300), server=None, call=300)
+
+    def test_a_timeout_set_on_the_client_replaces_the_default(self) -> None:
+        client = self.connect()
+        client.timeout = 300
+        self.assertLimits(client, server=None, call=300)
+
+    def test_a_factory_keeps_its_own_server_timeout(self) -> None:
+        class Factory(VNCDoToolFactory):
+            server_timeout = 60
+
+        client = self.connect(factory_class=Factory)
+        client.timeout = 300
+        self.assertLimits(client, server=60, call=300)
+
+    def test_a_server_timeout_set_after_connecting_outlives_a_client_timeout(self) -> None:
+        client = self.connect()
+        client.factory.server_timeout = 60.0
+        client.timeout = 300
+        self.assertLimits(client, server=60, call=300)
 
 
 class TestThreadedVNCClientProxy(unittest.TestCase):
@@ -232,6 +275,16 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
             client.disconnect()
 
         self.assertTrue(wait.call_args.args[0].is_set())
+
+    def test_disconnect_waits_no_longer_than_the_server_timeout(self) -> None:
+        client, _ = self.connected()
+        client.timeout = None
+        client.factory.server_timeout = 2
+
+        with mock.patch("threading.Event.wait") as wait:
+            client.disconnect()
+
+        wait.assert_called_once_with(timeout=2)
 
     def test_a_call_after_disconnect_raises_ConnectionLostError(self) -> None:
         client, protocol = self.connected()

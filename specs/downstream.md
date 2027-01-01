@@ -192,6 +192,7 @@ command from variables are undercounted.
 | Key, mouse and `paste` methods return a Deferred instead of the client | 2.1.0 | none found: no file of 182 chains a call on the result |
 | `api.connect()` clients pass on only declared names | 2.1.0 | antoinefink/meguri, Pranjal2041/sandweave and hailinzeng/vnc-typer call commands of their own client class, and so does univention/vnc-automate, which univention-corporate-server's tests use; trycua/cua and Milix-M/ai-desktop-agent override the proxy's `__getattr__` |
 | Type checkers read the package's annotations | 2.1.0 | mypy finds errors it could not see before in files of eight projects: the removed `maxrms=`, commands of their own client class, and values that may be `None`. hailinzeng/vnc-typer and Milix-M/ai-desktop-agent use `transport`, which mypy accepts only with mypy-zope. pyright and `mypy --strict` reject the 11 projects' `from vncdotool.client import KEYMAP`, which still runs |
+| `api.connect()` with no `timeout` limits each wait on the server to 60 seconds | Unreleased | none found waiting longer without a `timeout`: most set `client.timeout` or pass `timeout=`, which replaces the default. Python-ESXi-Utilities passes its caller's number through `client.timeout`, so an `expectScreen` of more than a minute still works. terminal-bench's edit of `api.py` tests for `timeout is None`, which a missing `timeout` no longer is |
 
 ## Repeating the survey
 
