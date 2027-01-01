@@ -1301,9 +1301,7 @@ class TestPasswordFile(CLIParsingTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.build_tool = self.patch("vncdotool.command.build_tool")
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.path = Path(tmp.name, "passwd")
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory()), "passwd")
 
     def password(self, data, *argv, env=None) -> str:
         self.path.write_bytes(data)
