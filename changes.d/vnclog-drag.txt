@@ -1,0 +1,3 @@
+[WARNING] Record a mouse button in `vnclog` as `mousedown` when it is pressed
+and `mouseup` when it is released, so a recorded drag replays as a drag. It was
+a `click` at every point the pointer passed with the button held (@sibson)

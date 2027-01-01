@@ -315,6 +315,25 @@ class TestClientCutText(ProxyPair):
         self.server_proxy.handle_clientCutText.assert_called_once_with(text)
 
 
+class TestPointerRecording(LoginPair):
+    def record(self, *events: tuple[int, int, int]) -> list[str]:
+        for x, y, mask in events:
+            self.server_proxy.handle_pointerEvent(x, y, mask)
+        return [line.split(maxsplit=2)[2].strip() for line in self.vdo.getvalue().splitlines()]
+
+    def test_a_drag_holds_the_button_between_its_ends(self) -> None:
+        self.assertEqual(
+            self.record((10, 10, 1), (20, 10, 1), (30, 10, 0)),
+            ["move 10 10 mousedown 1", "move 20 10", "move 30 10 mouseup 1"],
+        )
+
+    def test_only_the_button_that_changed_is_recorded(self) -> None:
+        self.assertEqual(
+            self.record((10, 10, 0b001), (10, 10, 0b101), (10, 10, 0b100)),
+            ["move 10 10 mousedown 1", "mousedown 3", "mouseup 1"],
+        )
+
+
 class TestQemuClientMessage(ProxyPair):
     def test_extended_key_event_parses_without_raising(self) -> None:
         self.server_proxy.handle_keyEventExtended = mock.Mock()

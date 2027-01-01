@@ -38,7 +38,8 @@ or start the viewer yourself, pointed at vnclog's port:
 
 Each key the viewer presses or releases is a `keydown` or `keyup` line, and
 each pointer event a `move` to where it happened, if the pointer moved,
-followed by a `click` for every button held at that moment. Every line
+followed by a `mousedown` or `mouseup` for every button that changed, so a
+drag replays as a drag. Every line
 starts with a `pause` for the time since the event before it, so a replay
 keeps the recorded timing; [`vncdo --warp`](vncdo.md#-w-warp) replays it
 faster. Nothing about the screen is recorded: a script made this way has no

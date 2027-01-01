@@ -455,9 +455,11 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
             cmds.append("move %d %d" % (x, y))
             self.mouse = x, y
 
+        changed, self.buttons = self.buttons ^ buttonmask, buttonmask
         for button in range(1, 9):
-            if buttonmask & (1 << (button - 1)):
-                cmds.append("click %d" % button)
+            bit = 1 << (button - 1)
+            if changed & bit:
+                cmds.append("%s %d" % ("mousedown" if buttonmask & bit else "mouseup", button))
         cmds.append("\n")
         assert self.recorder is not None
         self.recorder(" ".join(cmds))
