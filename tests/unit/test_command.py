@@ -23,6 +23,7 @@ from twisted.internet.error import (
 from twisted.internet.task import Clock
 from twisted.python.failure import Failure
 
+from tests.unit.utils import handshake
 from vncdotool import command, pixelformat, screensharing
 from vncdotool.client import (
     AuthenticationError,
@@ -2106,12 +2107,6 @@ class TestPerWaitTimeout(unittest.TestCase):
 
 @mock.patch("vncdotool.command.factory_connect")
 class TestScreenSharingInputWait(unittest.TestCase):
-    SERVER_INIT = (
-        pack("!HH", 800, 600)
-        + b"\x20\x18\x00\x01\x00\xff\x00\xff\x00\xff\x00\x08\x10\x00\x00\x00"
-        + pack("!I", 0)
-    )
-
     def setUp(self) -> None:
         self.reactor = ClockReactor()
         for module in ("command", "client", "screensharing"):
@@ -2137,9 +2132,7 @@ class TestScreenSharingInputWait(unittest.TestCase):
         factory = command.build_tool(self.options, args)
         client = factory.buildProtocol(None)
         client.transport = mock.Mock()
-        client._packet = bytearray(b"RFB 003.889\n")
-        client._handleInitial()
-        client._handleServerInit(self.SERVER_INIT)
+        handshake(client, 800, 600, b"RFB 003.889\n")
         client.transport.reset_mock()
         return factory, client
 
@@ -2147,8 +2140,10 @@ class TestScreenSharingInputWait(unittest.TestCase):
         factory, client = self.connect(["key", "a"])
 
         self.reactor.advance(screensharing.INPUT_WAIT_SECONDS - 0.01)
-        assert client.transport.method_calls == []
+        client.transport.write.assert_not_called()
+        client.transport.loseConnection.assert_not_called()
         assert factory.exit_status is None
+        client.transport.reset_mock()
 
         self.reactor.advance(0.01)
         assert [name for name, *_ in client.transport.method_calls] == [

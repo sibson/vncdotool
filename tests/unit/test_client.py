@@ -58,7 +58,6 @@ RGB24 = rfb.PixelFormat(24, 24, False, True, 255, 255, 255, 0, 8, 16)
 
 
 class TestVNCDoToolClient(TestCase):
-    MSG_HANDSHAKE = b"RFB 003.003\n"
     MSG_INIT = (
         b"\x03\x20"  # width
         b"\x02\x58"  # height
@@ -69,7 +68,7 @@ class TestVNCDoToolClient(TestCase):
     def setUp(self) -> None:
         self.client = VNCDoToolClient()
         self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock(server_timeout=None)
+        self.client.factory = mock.Mock(server_timeout=None, shared=1)
 
         self.client.framebufferUpdateRequest = mock.Mock()
         self.client.pointerEvent = mock.Mock()
@@ -202,10 +201,7 @@ class TestVNCDoToolClient(TestCase):
 
     def test_connectionLost_fails_a_pending_captureScreen(self) -> None:
         client = self.client
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
-        client.vncConnectionMade()
+        handshake(client, 800, 600)
 
         fired: list = []
         client.captureScreen(io.BytesIO()).addErrback(fired.append)
@@ -218,10 +214,7 @@ class TestVNCDoToolClient(TestCase):
     @mock.patch("PIL.Image.open")
     def test_connectionLost_fails_a_pending_expectScreen(self, image_open) -> None:
         client = self.client
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
-        client.vncConnectionMade()
+        handshake(client, 800, 600)
         image_open.return_value.__enter__.return_value = Image.new("RGB", (11, 22))
 
         fired: list = []
@@ -241,9 +234,7 @@ class TestVNCDoToolClient(TestCase):
 
     def test_vncConnectionMade(self):
         client = self.client
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
+        handshake(client, 800, 600)
         factory = client.factory
         factory.clientConnectionMade.assert_called_once_with(client)
         self.client.setEncodings.assert_called_once_with(
@@ -267,9 +258,7 @@ class TestVNCDoToolClient(TestCase):
         client = self.client
         client.factory = VNCDoToolFactory()
         client.factory.clientConnectionMade = mock.Mock()
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
+        handshake(client, 800, 600)
 
         (offered,) = client.setEncodings.call_args[0]
         self.assertNotIn(rfb.Encoding.PSEUDO_FENCE, offered)
@@ -282,9 +271,7 @@ class TestVNCDoToolClient(TestCase):
         client = self.client
         client.factory = VNCDoToolFactory()
         client.factory.clientConnectionMade = mock.Mock()
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
+        handshake(client, 800, 600)
 
         (offered,) = client.setEncodings.call_args[0]
         self.assertIn(rfb.Encoding.PSEUDO_CURSOR, offered)
@@ -294,9 +281,7 @@ class TestVNCDoToolClient(TestCase):
         client = self.client
         client.factory = VNCDoToolFactory()
         client.factory.clientConnectionMade = mock.Mock()
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
+        handshake(client, 800, 600)
 
         (offered,) = client.setEncodings.call_args[0]
         self.assertIn(rfb.Encoding.PSEUDO_POINTER_POS, offered)
@@ -329,9 +314,7 @@ class TestVNCDoToolClient(TestCase):
     def test_requested_encodings_replace_the_default_list(self):
         client = self.client
         client.requested_encodings = [rfb.Encoding.RAW]
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
+        handshake(client, 800, 600)
 
         (offered,) = client.setEncodings.call_args[0]
         self.assertNotIn(rfb.Encoding.TIGHT, offered)
@@ -344,9 +327,7 @@ class TestVNCDoToolClient(TestCase):
         client = self.client
         client.factory = VNCDoToolFactory()
         client.factory.clientConnectionMade = mock.Mock()
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
+        handshake(client, 800, 600)
 
         (offered,) = client.setEncodings.call_args[0]
         self.assertIn(rfb.Encoding.TIGHT, offered)
@@ -491,10 +472,7 @@ class TestVNCDoToolClient(TestCase):
     @mock.patch("vncdotool.client.Deferred")
     def test_expectScreen(self, Deferred, image_open):
         client = self.client
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(self.MSG_INIT)
-        client.vncConnectionMade()
+        handshake(client, 800, 600)
         fname = "something.png"
 
         region = (0, 0, 11, 22)
@@ -678,9 +656,7 @@ class TestVNCDoToolClient(TestCase):
 
     def test_updateRectangle_first_rect_not_at_origin(self) -> None:
         client = self.client
-        client._packet = bytearray(self.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(struct.pack("!HH", 300, 200) + self.MSG_INIT[4:])
+        handshake(client, 300, 200)
 
         color = (200, 150, 50)
         data = (bytes(color) + b"\x00") * (10 * 10)
@@ -731,9 +707,7 @@ class TestVNCDoToolClient(TestCase):
     )  # fmt: skip
 
     def _connect(self) -> None:
-        self.client._packet = bytearray(self.MSG_HANDSHAKE)
-        self.client._handleInitial()
-        self.client._handleServerInit(self.MSG_INIT)
+        handshake(self.client, 800, 600)
 
     def test_desktop_size_only_update_rerequests_instead_of_completing(self) -> None:
         client = self.client
@@ -1388,11 +1362,10 @@ class TestApplyDialect(TestCase):
 
 class TestVMWareClient(TestCase):
     def setUp(self) -> None:
-        self.client = VMWareClient()
-        self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock()
+        self.client = make_client(VMWareClient)
+        handshake(self.client, 800, 600)
         self.client.framebufferUpdateRequest = mock.Mock()
-        self.client._handler = mock.Mock()
+        self.client.updateRectangle = mock.Mock()
 
     def test_dataReceived_recognizes_single_pixel_update(self) -> None:
         payload = struct.pack(
@@ -1409,7 +1382,7 @@ class TestVMWareClient(TestCase):
         self.client.dataReceived(payload)
 
         self.client.framebufferUpdateRequest.assert_called_once_with()
-        self.client._handler.assert_called_once_with()
+        self.client.updateRectangle.assert_not_called()
 
 
 class TestRequestedPixelFormat(TestCase):
@@ -1446,16 +1419,12 @@ class TestFullScreenRefresh(TestCase):
     def setUp(self) -> None:
         self.client = VNCDoToolClient()
         self.client.transport = mock.Mock()
-        self.client.factory = mock.Mock()
+        self.client.factory = mock.Mock(shared=1)
         self.client.factory.nocursor = False
         self.client.framebufferUpdateRequest = mock.Mock()
         self.client.setEncodings = mock.Mock()
 
-        self.client._packet = bytearray(TestVNCDoToolClient.MSG_HANDSHAKE)
-        self.client._handleInitial()
-        self.client._handleServerInit(
-            struct.pack("!HH", self.WIDTH, self.HEIGHT) + TestVNCDoToolClient.MSG_INIT[4:]
-        )
+        handshake(self.client, self.WIDTH, self.HEIGHT)
 
     def refresh(self, incremental: bool = False) -> list:
         outcome: list = []
@@ -1621,10 +1590,8 @@ class TestScreenSharingInputWait(TestCase):
         self.client.setEncodings = mock.Mock()
         self.wait = screensharing.INPUT_WAIT_SECONDS
 
-    def connect(self, handshake: bytes) -> None:
-        self.client._packet = bytearray(handshake)
-        self.client._handleInitial()
-        self.client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
+    def connect(self, banner: bytes) -> None:
+        handshake(self.client, 800, 600, banner)
         self.wire.reset_mock()
 
     def sent(self) -> bytes:
@@ -2405,14 +2372,12 @@ class TestMacKeyboard(TestCase):
 
 
 class TestKeyboardForServer(TestCase):
-    def connected(self, handshake: bytes) -> VNCDoToolClient:
+    def connected(self, banner: bytes) -> VNCDoToolClient:
         client = VNCDoToolClient()
         client.factory = VNCDoToolFactory()
         client.transport = mock.Mock()
         client.keyEvent = mock.Mock()
-        client._packet = bytearray(handshake)
-        client._handleInitial()
-        client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
+        handshake(client, 800, 600, banner)
         return client
 
     def test_screen_sharing_gets_a_mac_keyboard(self) -> None:
@@ -2491,12 +2456,9 @@ class CommandAfterConnectionLost:
         image_open.return_value.__enter__.return_value = Image.new("RGB", (11, 22))
         client = VNCDoToolClient()
         transport = client.transport = mock.Mock()
-        client.factory = mock.Mock(server_timeout=None)
+        client.factory = mock.Mock(server_timeout=None, shared=1)
         client.factory.force_caps = False
-        client._packet = bytearray(TestVNCDoToolClient.MSG_HANDSHAKE)
-        client._handleInitial()
-        client._handleServerInit(TestVNCDoToolClient.MSG_INIT)
-        client.vncConnectionMade()
+        handshake(client, 800, 600)
         client.connectionLost(mock.Mock())
         transport.reset_mock()
 
