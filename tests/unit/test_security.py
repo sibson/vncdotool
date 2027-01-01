@@ -237,6 +237,12 @@ class TestDiffieHellmanHandler(TestCase):
         assert first[6:64] != second[6:64]
         assert first[70:128] != second[70:128]
 
+    def test_parameters_cryptography_refuses_are_a_security_error(self):
+        short_modulus = b"\xff" * 16
+        with self.assertRaisesRegex(security.SecurityError, "Diffie-Hellman parameters"):
+            drive(self.handler, self.client, pack("!HH", 2, 16), short_modulus, b"\x05" * 16)
+        self.client.transport.write.assert_not_called()
+
     def test_credentials_are_requested_before_anything_is_sent(self):
         self.client.requestCredentials.side_effect = AssertionError("asked late")
         generator = self.handler.handle(self.client)

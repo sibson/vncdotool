@@ -276,6 +276,14 @@ class TestRFB(TestCase):
             ]
         )
 
+    def test_a_password_vnc_authentication_cannot_carry_is_reported(self):
+        self.client.vncProtocolError = mock.Mock()
+        self.client.factory.password = "pässword"
+        self.client.dataReceived(b"RFB 003.008\n\x01\x02" + bytes(16))
+        self.client.vncProtocolError.assert_called_once()
+        self.assertIn("ASCII password", self.client.vncProtocolError.call_args.args[0])
+        self.client.transport.loseConnection.assert_called_once_with()
+
     def test_password_sent_after_the_handshake_still_answers_the_challenge(self):
         challenge = bytes(range(16))
         self.client._packet += (

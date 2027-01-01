@@ -731,7 +731,10 @@ def _vnc_des(password: str) -> bytes:
     bits in each byte of the password are put in reverse order before
     using it as encryption key."""
     pw = f"{password:\0<8.8}"  # make sure its 8 chars long, zero padded
-    key = pw.encode("ASCII")  # unspecified https://www.rfc-editor.org/rfc/rfc6143#section-7.2.2
+    # unspecified https://www.rfc-editor.org/rfc/rfc6143#section-7.2.2
+    if not pw.isascii():
+        raise security.SecurityError("only an ASCII password works with VNC authentication")
+    key = pw.encode("ASCII")
     return reverse_bits(key)
 
 

@@ -27,7 +27,11 @@ class DiffieHellmanHandler(SecurityHandler):
 
         client.requestCredentials(username=True)
 
-        client.transport.write(_encrypt(client, generator, key_len, modulus, server_key))
+        try:
+            response = _encrypt(client, generator, key_len, modulus, server_key)
+        except ValueError as exc:
+            raise SecurityError(f"bad Diffie-Hellman parameters: {exc}") from exc
+        client.transport.write(response)
         return (yield from security_result(client))
 
 
