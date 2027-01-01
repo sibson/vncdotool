@@ -363,11 +363,11 @@ def _leading_ints(args: list[str], most: int) -> list[int]:
     return found
 
 
-def _trailing_position(args: list[str], cmd: str) -> tuple[int, int] | None:
+def _trailing_position(args: list[str], cmd: str) -> list[int]:
     position = _leading_ints(args, 2)
     if len(position) == 1:
         raise CommandParseError(f"{cmd} takes a position as X Y, not just {position[0]}")
-    return (position[0], position[1]) if position else None
+    return position
 
 
 @dataclass
@@ -416,10 +416,12 @@ def _image_name(filename: str) -> str:
 
 
 def _captures(method: Callable[..., object], *region: Callable[[str], object]) -> Parser:
+    capture = _calls(method, _image_name, *region)
+
     def parse(queue: CommandQueue, cmd: str, args: list[str]) -> None:
-        words = list(args)
-        _calls(method, _image_name, *region)(queue, cmd, args)
-        queue.factory.deferred.addCallback(queue.report.captured, words[0])
+        filename = args[0]
+        capture(queue, cmd, args)
+        queue.factory.deferred.addCallback(queue.report.captured, filename)
 
     return parse
 
@@ -446,7 +448,7 @@ def _buttons(*methods: Callable[..., object]) -> Parser:
     def parse(queue: CommandQueue, cmd: str, args: list[str]) -> None:
         button = int(args.pop(0))
         position = _trailing_position(args, cmd)
-        if position is not None:
+        if position:
             queue.call(VNCDoToolClient.mouseMove, *position)
         for method in methods:
             queue.call(method, button)
