@@ -3,6 +3,8 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
+from PIL import Image
+
 from vncdotool.const import Encoding
 from vncdotool.cursor import CursorMode
 
@@ -48,6 +50,23 @@ class TestCursor(unittest.TestCase):
         )
 
         self.client.vncProtocolError.assert_called_once()
+
+    def test_the_hotspot_and_the_mask_place_the_shape(self) -> None:
+        client = self.client
+        handshake(client, 4, 4)
+        red, green = (255, 0, 0), (0, 255, 0)
+        body = b"".join(_pixel(*p) for p in (red, green, green, red)) + bytes([0x80, 0x40])
+        client.dataReceived(
+            framebuffer_update([
+                rect(0, 0, 4, 4, Encoding.RAW, _pixel(0, 0, 0) * 16),
+                rect(1, 1, 2, 2, Encoding.PSEUDO_CURSOR, body),
+            ])
+        )  # fmt: skip
+        client.x, client.y = 2, 2
+        expected = Image.new("RGB", (4, 4))
+        expected.putpixel((1, 1), red)
+        expected.putpixel((2, 2), red)
+        self.assertEqual(client.renderScreen().convert("RGB").tobytes(), expected.tobytes())
 
 
 if __name__ == "__main__":

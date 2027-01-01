@@ -1,12 +1,35 @@
+import unittest
 import warnings
 from struct import pack
+from typing import Callable
 from unittest import TestCase, mock
 
 from twisted.internet.error import ConnectionDone
 from twisted.python.failure import Failure
 
-from vncdotool import rfb
+from vncdotool import rfb, vencrypt
 from vncdotool.keys import Key
+
+
+# RFC 6143 section 7.5: what each client message is on the wire.
+CLIENT_MESSAGES = {
+    "setPixelFormat": (
+        lambda c: c.setPixelFormat(rfb.PixelFormat(16, 16, False, True, 31, 63, 31, 11, 5, 0)),
+        "00 000000 10 10 00 01 001f 003f 001f 0b 05 00 000000",
+    ),
+    "setEncodings": (
+        lambda c: c.setEncodings([rfb.Encoding.ZRLE, rfb.Encoding.PSEUDO_CURSOR]),
+        "02 00 0002 00000010 ffffff11",
+    ),
+    "framebufferUpdateRequest": (
+        lambda c: c.framebufferUpdateRequest(1, 2, 3, 4, incremental=True),
+        "03 01 0001 0002 0003 0004",
+    ),
+    "keyEvent_down": (lambda c: c.keyEvent(0xFF0D, down=True), "04 01 0000 0000ff0d"),
+    "keyEvent_up": (lambda c: c.keyEvent(0xFF0D, down=False), "04 00 0000 0000ff0d"),
+    "pointerEvent": (lambda c: c.pointerEvent(0x102, 0x304, 5), "05 05 0102 0304"),
+    "clientCutText": (lambda c: c.clientCutText("h\u00e9"), "06 000000 00000002 68e9"),
+}
 
 
 class TestRFB(TestCase):
@@ -351,6 +374,18 @@ class TestRFB(TestCase):
         assert self.client.factory.password == "secret"
 
 
+class ClientMessage:
+    send: Callable[[rfb.RFBClient], None]
+    wire: str
+
+    def test_wire_bytes(self) -> None:
+        client = rfb.RFBClient()
+        client.transport = mock.Mock()
+        type(self).send(client)
+        written = b"".join(call.args[0] for call in client.transport.write.call_args_list)
+        self.assertEqual(written.hex(" "), bytes.fromhex(self.wire).hex(" "))
+
+
 class TestRFBClientSubclassWarning(TestCase):
     def test_overriding_updateRectangle_warns(self):
         with self.assertWarnsRegex(FutureWarning, r"updateRectangle changed in 2\.0.*issues/385"):
@@ -616,3 +651,23 @@ class TestVeNCrypt(TestCase):
     def reason(self) -> str:
         self.client.vncProtocolError.assert_called_once()
         return self.client.vncProtocolError.call_args.args[0]
+
+    def test_the_certificate_is_checked_against_the_dialled_name(self):
+        self.feed(vencrypt_offer(261))
+        with mock.patch.object(vencrypt, "optionsForClientTLS") as options:
+            self.feed(b"\x01")  # TLS go-ahead
+
+        self.assertEqual(options.call_args.args, ("vnc.example.com",))
+
+
+def load_tests(
+    loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object
+) -> unittest.TestSuite:
+    for name, (send, wire) in CLIENT_MESSAGES.items():
+        case = type(
+            f"TestClientMessage_{name}",
+            (ClientMessage, unittest.TestCase),
+            {"send": staticmethod(send), "wire": wire},
+        )
+        tests.addTests(loader.loadTestsFromTestCase(case))
+    return tests
