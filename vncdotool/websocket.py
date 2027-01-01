@@ -149,6 +149,10 @@ def _wrapping_factory_class() -> type:
         def dataBuffer(self) -> bytes:
             return cast(FileDescriptor, self.transport).dataBuffer
 
+        @property
+        def _tempDataLen(self) -> int:
+            return cast(FileDescriptor, self.transport)._tempDataLen
+
         def loseConnection(self) -> None:
             # autobahn's sendClose raises before the WebSocket upgrade completes.
             if self.state == self.STATE_CONNECTING:
@@ -162,7 +166,9 @@ def _wrapping_factory_class() -> type:
             # autobahn allows 1 s from asking to close, then aborts, losing what
             # is still to be sent. This sends the rest before closing.
             self.closeHandshakeTimeoutCall = None
-            self.transport.loseConnection()
+            # Over TLS, loseConnection waits for the server all over again.
+            tcp = getattr(self.transport, "transport", self.transport)
+            tcp.loseConnection()
 
         # portforward.ProxyClient registers a peer's transport as a producer.
         # Twisted calls producer.stopProducing() from connectionLost before

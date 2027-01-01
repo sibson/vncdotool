@@ -196,7 +196,7 @@ class TestTunnel(unittest.TestCase):
         tunnel = websocket._wrapping_factory_class()(
             mock.Mock(), "ws://h:5942/vnc/s", reactor=mock.Mock(), enableCompression=False
         ).buildProtocol(None)
-        tunnel.transport = mock.Mock()
+        tunnel.transport = mock.Mock(spec=["loseConnection", "abortConnection"])
         return tunnel
 
     def test_a_close_the_server_has_yet_to_answer_keeps_unsent_input(self) -> None:
@@ -205,6 +205,14 @@ class TestTunnel(unittest.TestCase):
 
         tunnel.transport.loseConnection.assert_called_once_with()
         tunnel.transport.abortConnection.assert_not_called()
+
+    def test_a_close_over_tls_waits_for_the_server_only_once(self) -> None:
+        tunnel = self.build()
+        tunnel.transport = mock.Mock()
+        tunnel.onCloseHandshakeTimeout()
+
+        tunnel.transport.transport.loseConnection.assert_called_once_with()
+        tunnel.transport.loseConnection.assert_not_called()
 
     def test_losing_the_connection_before_the_upgrade_drops_the_socket(self) -> None:
         tunnel = self.build()
