@@ -1,0 +1,3 @@
+Fix a server running the client out of memory by declaring a huge desktop or
+sending a rectangle far outside it; a screen over 134 million pixels now ends
+the connection with a protocol error, and 16K still fits (@sibson)

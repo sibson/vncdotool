@@ -300,6 +300,12 @@ doing anything. `ControlDecoder` and `ExtendedDesktopSizeDecoder` are
 exempt: their fields are a new desktop size, a pointer position, a hotspot, or
 a reason code, not a rectangle that must fit the current framebuffer.
 
+**The framebuffer has a bound of its own.** Its size is server-declared too, so
+`requireDesktop` refuses more than `MAX_DESKTOP_PIXELS` wherever it is set:
+ServerInit, a desktop resize, and `updateRectangle`, which grows the screen to
+hold a rectangle that lands outside it. The limit is an area because memory is;
+a limit for each side would refuse a wide row of monitors that costs little.
+
 **Everything else is per-decoder**, checked before the read or the
 allocation it would size:
 
