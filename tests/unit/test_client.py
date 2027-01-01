@@ -424,20 +424,25 @@ class TestVNCDoToolClient(TestCase):
         act()
         return self.client.keyEvent.call_args_list
 
-    def test_typeText_sends_what_typing_each_character_sends(self):
+    def test_typeSecret_sends_what_typing_each_character_sends(self):
         typed = self.presses(
             lambda: [self.client.keyPress(key) for key in ("p", "minus", "tab", "W", "enter")]
         )
-        self.assertEqual(self.presses(lambda: self.client.typeText("p-\tW\r\n")), typed)
-
-    def test_typeSecret_sends_what_typeText_sends(self):
-        typed = self.presses(lambda: self.client.typeText("p-\tW\r\n"))
         self.assertEqual(self.presses(lambda: self.client.typeSecret("p-\tW\r\n")), typed)
 
-    def test_typeText_logs_its_text(self):
-        with self.assertLogs("vncdotool.client", "DEBUG") as logs:
+    def test_typeText_sends_what_typeSecret_sends(self):
+        typed = self.presses(lambda: self.client.typeSecret("p-\tW\r\n"))
+        self.assertEqual(self.presses(lambda: self.client.typeText("p-\tW\r\n")), typed)
+
+    def test_typeText_logs_its_arguments_and_waits_the_delay(self):
+        clock = Clock()
+        with (
+            mock.patch("vncdotool.client.reactor", clock),
+            self.assertLogs("vncdotool.client", "DEBUG") as logs,
+        ):
             self.client.typeText("a\n", 0.5)
         self.assertEqual(logs.output, [r"DEBUG:vncdotool.client:typeText 'a\n',0.5"])
+        self.assertEqual([call.getTime() for call in clock.getDelayedCalls()], [0.5])
 
     def test_typeSecret_logs_no_key(self):
         with self.assertLogs("vncdotool.client", "DEBUG") as logs:
@@ -445,17 +450,17 @@ class TestVNCDoToolClient(TestCase):
             self.client.typeSecret("hunter2")
         self.assertEqual(logs.output, ["DEBUG:vncdotool.client:marker"])
 
-    def test_typeText_shifts_a_capital_under_force_caps(self):
+    def test_typeSecret_shifts_a_capital_under_force_caps(self):
         self.client.factory.force_caps = True
         self.assertEqual(
-            self.presses(lambda: self.client.typeText("A"))[:2],
+            self.presses(lambda: self.client.typeSecret("A"))[:2],
             [mock.call(Key.ShiftLeft, down=True), mock.call(ord("A"), down=True)],
         )
 
-    def test_typeText_pauses_between_keys_given_a_delay(self):
+    def test_typeSecret_pauses_between_keys_given_a_delay(self):
         clock = Clock()
         with mock.patch("vncdotool.client.reactor", clock):
-            typed = self.client.typeText("ab", 0.5)
+            typed = self.client.typeSecret("ab", 0.5)
             self.assertEqual(
                 [c.args[0] for c in self.client.keyEvent.call_args_list], [ord("a"), ord("a")]
             )
