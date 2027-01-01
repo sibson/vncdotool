@@ -1,7 +1,9 @@
 import contextlib
 import io
+import os
 import socket
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,36 +18,52 @@ def make_worktrees(test: unittest.TestCase, *names: str) -> list:
     trees = [Path(tmp.name).resolve() / name for name in names]
     for tree in trees:
         (tree / "tests" / "servers").mkdir(parents=True)
+    main, *linked = trees
+    (main / ".git").mkdir()
+    for tree in linked:
+        (tree / ".git").write_text("gitdir: elsewhere\n")
     listing = "\n\n".join(f"worktree {tree}\nHEAD 0000\nbranch refs/heads/x" for tree in trees)
-    patcher = mock.patch.object(fleet, "output", return_value=listing + "\n")
-    patcher.start()
-    test.addCleanup(patcher.stop)
+    environ = {name: value for name, value in os.environ.items() if name != "FLEET_PORTS"}
+    for patcher in (
+        mock.patch.object(fleet, "output", return_value=listing + "\n"),
+        mock.patch.dict(os.environ, environ, clear=True),
+    ):
+        patcher.start()
+        test.addCleanup(patcher.stop)
     return trees
-
-
-def env_file(tree: Path) -> Path:
-    return tree / "tests" / "servers" / ".env"
 
 
 class TestClaim(unittest.TestCase):
     def test_main_checkout_keeps_the_defaults(self) -> None:
         main, _ = make_worktrees(self, "main", "linked")
         fleet.claim(main)
-        assert not env_file(main).exists()
+        assert not (main / fleet.ENV).exists()
 
     def test_worktree_avoids_a_block_another_claimed(self) -> None:
         _, first, second = make_worktrees(self, "main", "first", "second")
         with mock.patch.object(fleet, "WORKTREE_BLOCKS", range(200, 202)):
             fleet.claim(first)
             fleet.claim(second)
-        blocks = {fleet.read_block(env_file(tree)) for tree in (first, second)}
+        blocks = {fleet.read_block(tree / fleet.ENV) for tree in (first, second)}
         assert blocks == {"200", "201"}
+
+    def test_a_block_in_the_environment_is_not_saved(self) -> None:
+        _, linked = make_worktrees(self, "main", "linked")
+        with mock.patch.dict(os.environ, FLEET_PORTS=""):
+            fleet.claim(linked)
+        assert not (linked / fleet.ENV).exists()
+
+    def test_only_a_worktree_without_a_block_is_unclaimed(self) -> None:
+        main, linked = make_worktrees(self, "main", "linked")
+        before = fleet.unclaimed(main), fleet.unclaimed(linked)
+        fleet.claim(linked)
+        assert (*before, fleet.unclaimed(linked)) == (False, True, False)
 
     def test_worktree_keeps_its_block(self) -> None:
         _, linked = make_worktrees(self, "main", "linked")
-        env_file(linked).write_text("FLEET_PORTS=250\n")
+        (linked / fleet.ENV).write_text("FLEET_PORTS=250\n")
         fleet.claim(linked)
-        assert fleet.read_block(env_file(linked)) == "250"
+        assert fleet.read_block(linked / fleet.ENV) == "250"
 
 
 class TestCheck(unittest.TestCase):
@@ -56,10 +74,10 @@ class TestCheck(unittest.TestCase):
 
     def check(self, container: str) -> tuple:
         config = '{"services": {"qemu": {"ports": [{"published": "%d"}]}}}' % self.port
-        stderr = io.StringIO()
+        stdout = io.StringIO()
         with mock.patch.object(fleet, "output", side_effect=[config, container]):
-            with contextlib.redirect_stderr(stderr):
-                return fleet.main(["fleet.py", "check"]), stderr.getvalue()
+            with contextlib.redirect_stdout(stdout):
+                return fleet.main(["fleet.py", "check"]), stdout.getvalue()
 
     def test_names_a_taken_port_and_its_holder(self) -> None:
         code, message = self.check("other-qemu-1 /src/other/tests/servers\n")
@@ -80,8 +98,8 @@ class TestBlock(unittest.TestCase):
     def ports(self, **env: str) -> str:
         code = "from tests.servers import fleet; print(fleet.PROJECT, fleet.fleet_port(31))"
         return subprocess.run(
-            [fleet.sys.executable, "-c", code],
-            cwd=fleet.REPO, env={**fleet.os.environ, **env}, capture_output=True, text=True, check=True,
+            [sys.executable, "-c", code],
+            cwd=fleet.REPO, env={**os.environ, **env}, capture_output=True, text=True, check=True,
         ).stdout.strip()  # fmt: skip
 
     def test_no_block_is_the_default_fleet(self) -> None:

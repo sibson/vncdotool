@@ -20,7 +20,6 @@ import json
 import os
 import re
 import select
-import socket
 import subprocess
 import sys
 import tempfile
@@ -48,12 +47,11 @@ from PIL import Image, ImageChops
 
 from tests import TestCaseMixin
 from tests.servers import fleet
-from tests.servers.fleet import fleet_port
+from tests.servers.fleet import container_name, fleet_port, port_open
 from vncdotool import api
 
 HOST = "127.0.0.1"
 CONNECT_TIMEOUT = 5.0
-PORT_PROBE_TIMEOUT = 1.0
 RETRY_DELAY = 2.0
 # Readiness budget for wait_until_ready(): how long one connection attempt
 # is given before it is abandoned, and how long to keep making them.
@@ -237,7 +235,7 @@ def fetch_fleet_cert(server: VNCServer) -> None:
     staged = local.with_name(f"{local.name}.{os.getpid()}")
     try:
         result = subprocess.run(
-            ["docker", "cp", f"{fleet.PROJECT}-{server.name}-1:{path}", str(staged)],
+            ["docker", "cp", f"{container_name(server.name)}:{path}", str(staged)],
             capture_output=True,
             timeout=FLEET_PROBE_TIMEOUT,
         )
@@ -464,10 +462,9 @@ def fleet_tag() -> Optional[str]:
 
 def running_fleet_tag(server: VNCServer) -> Optional[str]:
     """The tag of the image `server`'s container was started from, or None."""
-    container = f"{fleet.PROJECT}-{server.name}-1"
     try:
         result = subprocess.run(
-            ["docker", "inspect", "--format", "{{.Config.Image}}", container],
+            ["docker", "inspect", "--format", "{{.Config.Image}}", container_name(server.name)],
             capture_output=True,
             text=True,
             timeout=FLEET_PROBE_TIMEOUT,
@@ -490,6 +487,8 @@ def fleet_mismatch(server: VNCServer) -> Optional[str]:
     the same question a hundred times, and each answer costs two
     subprocesses.
     """
+    if fleet.unclaimed() and not server.skip_when_down:
+        return f"this worktree has no servers of its own -- {server.how_to_start}"
     if server.name in _FLEET_MISMATCHES:
         return _FLEET_MISMATCHES[server.name]
 
@@ -516,15 +515,6 @@ def screenshot_dir() -> Path:
     path = Path(os.environ.get("VNCDOTOOL_SCREENSHOT_DIR", DEFAULT_SCREENSHOT_DIR))
     path.mkdir(parents=True, exist_ok=True)
     return path
-
-
-def port_open(host: str, port: int, timeout: float = PORT_PROBE_TIMEOUT) -> bool:
-    """Cheap liveness check, not readiness -- see wait_until_ready()."""
-    try:
-        with socket.create_connection((host, port), timeout=timeout):
-            return True
-    except OSError:
-        return False
 
 
 SCENES_DIR = Path(__file__).resolve().parents[1] / "goldens" / "scenes"

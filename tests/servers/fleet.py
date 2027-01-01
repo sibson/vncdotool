@@ -7,13 +7,14 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
-from typing import Iterator, List, Optional, Set
+from typing import List, Optional
 
-ENV_FILE = Path(__file__).resolve().with_name(".env")
-COMPOSE_FILE = ENV_FILE.with_name("docker-compose.yml")
-REPO = ENV_FILE.parents[2]
+REPO = Path(__file__).resolve().parents[2]
+COMPOSE_FILE = REPO / "tests" / "servers" / "docker-compose.yml"
+ENV = Path("tests", "servers", ".env")
 DEFAULT_BLOCK = "59"
 WORKTREE_BLOCKS = range(200, 300)
+PORT_PROBE_TIMEOUT = 1.0
 
 
 def read_block(env_file: Path) -> str:
@@ -23,7 +24,7 @@ def read_block(env_file: Path) -> str:
     return match[1] if match else ""
 
 
-BLOCK = os.environ.get("FLEET_PORTS", read_block(ENV_FILE))
+BLOCK = os.environ.get("FLEET_PORTS", read_block(REPO / ENV))
 PROJECT = f"vncdo-test-servers-{BLOCK}" if BLOCK else "vncdo-test-servers"
 
 
@@ -31,25 +32,40 @@ def fleet_port(number: int) -> int:
     return int(f"{BLOCK or DEFAULT_BLOCK}{number:02}")
 
 
+def container_name(service: str) -> str:
+    return f"{PROJECT}-{service}-1"
+
+
+def port_open(host: str, port: int, timeout: float = PORT_PROBE_TIMEOUT) -> bool:
+    """Cheap liveness check, not readiness -- see wait_until_ready()."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 def output(*argv: str) -> str:
-    return subprocess.run(argv, cwd=REPO, stdout=subprocess.PIPE, text=True, check=True).stdout
+    return subprocess.run(argv, stdout=subprocess.PIPE, text=True, check=True).stdout
+
+
+def unclaimed(repo: Path = REPO) -> bool:
+    linked = (repo / ".git").is_file()
+    return linked and not (repo / ENV).exists() and "FLEET_PORTS" not in os.environ
 
 
 def claim(repo: Path = REPO) -> None:
-    env_file = repo / ENV_FILE.relative_to(REPO)
-    listing = output("git", "-C", str(repo), "worktree", "list", "--porcelain")
-    main, *linked = [Path(path) for path in re.findall(r"^worktree (.+)$", listing, re.MULTILINE)]
-    if repo == main or env_file.exists():
+    if not unclaimed(repo):
         return
-    claimed: Set[str] = {read_block(tree / ENV_FILE.relative_to(REPO)) for tree in linked}
+    listing = output("git", "-C", str(repo), "worktree", "list", "--porcelain")
+    trees = re.findall(r"^worktree (.+)$", listing, re.MULTILINE)
+    claimed = {read_block(tree / ENV) for tree in map(Path, trees)}
     block = random.choice([n for n in WORKTREE_BLOCKS if str(n) not in claimed])
-    env_file.write_text(f"FLEET_PORTS={block}\n")
+    (repo / ENV).write_text(f"FLEET_PORTS={block}\n")
 
 
 def holder(port: int, service: str) -> Optional[str]:
-    try:
-        socket.create_connection(("127.0.0.1", port), timeout=1).close()
-    except OSError:
+    if not port_open("127.0.0.1", port):
         return None
     container = output(
         "docker", "ps", "--filter", f"publish={port}",
@@ -58,32 +74,32 @@ def holder(port: int, service: str) -> Optional[str]:
     if not container:
         return "a process outside Docker"
     name, _, started_from = container.partition(" ")
-    if name == f"{PROJECT}-{service}-1":
+    if name == container_name(service):
         return None
     return f"container {name}" + (f", started from {started_from}" if started_from else "")
 
 
-def taken_ports() -> Iterator[str]:
+def check() -> int:
     config = json.loads(
         output("docker", "compose", "-f", str(COMPOSE_FILE), "config", "--format", "json")
     )
+    taken = False
     for service, definition in config["services"].items():
         for mapping in definition["ports"]:
             held_by = holder(int(mapping["published"]), service)
             if held_by:
-                yield f"port {mapping['published']} ({service}) is taken by {held_by}"
+                taken = True
+                print(f"port {mapping['published']} ({service}) is taken by {held_by}")
+    if taken and BLOCK:
+        print(f"delete {REPO / ENV} to have another block picked")
+    return int(taken)
 
 
 def main(argv: List[str]) -> int:
     if argv[1:] == ["claim"]:
         claim()
         return 0
-    taken = list(taken_ports())
-    for message in taken:
-        print(message, file=sys.stderr)
-    if taken and BLOCK:
-        print(f"delete {ENV_FILE} to have another block picked", file=sys.stderr)
-    return 1 if taken else 0
+    return check()
 
 
 if __name__ == "__main__":

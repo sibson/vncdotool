@@ -87,8 +87,9 @@ other worktree has claimed. The choice is one setting, `FLEET_PORTS`, in the
 git-ignored `tests/servers/.env`. Compose reads that file whenever it is
 given `docker-compose.yml`, and derives both the project name and the ports
 from the setting; `fleet.py` does the same for the tests, `vnclog` proxy
-ports included. The main checkout and CI have no such file and get the
-defaults. `tests/servers/PORTS.md` gives the numbering.
+ports included. A test run that skips make in a worktree with no block
+fails, rather than use the main checkout's servers.
+`tests/servers/PORTS.md` gives the numbering and the defaults.
 
 **Fleet identity**: a fleet can still serve another checkout's files: the
 default one is shared by separate clones, and any fleet outlives the edits

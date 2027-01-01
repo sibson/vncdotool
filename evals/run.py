@@ -17,12 +17,12 @@ from PIL import Image, ImageChops
 REPO = Path(__file__).resolve().parents[1]
 sys.path.append(str(REPO))
 
-from tests.servers.fleet import fleet_port  # noqa: E402
+from tests.servers.fleet import COMPOSE_FILE, fleet_port  # noqa: E402
 
 BIN = Path(sys.executable).parent
 SUBJECT = Path(subprocess.run([sys.executable, "-I", "-c", "import vncdotool; print(vncdotool.__file__)"],
                               capture_output=True, text=True, check=True).stdout.strip()).parents[1]
-COMPOSE = ["docker", "compose", "-f", str(REPO / "tests" / "servers" / "docker-compose.yml"), "--profile", "eval"]
+COMPOSE = ["docker", "compose", "-f", str(COMPOSE_FILE), "--profile", "eval"]
 PORT = fleet_port(60)
 SERVER = f"127.0.0.1::{PORT}"
 WEB = f"http://127.0.0.1:{fleet_port(61)}"
