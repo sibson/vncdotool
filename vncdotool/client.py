@@ -231,17 +231,11 @@ class _FullScreenReceived:
 
 
 class _PendingRefresh:
-    """`area` limits the request to part of the screen; empty means all of it."""
-
     def __init__(
-        self,
-        received: _FullScreenReceived,
-        canceller: Callable[[Deferred[VNCDoToolClient]], None],
-        **area: int,
+        self, received: _FullScreenReceived, canceller: Callable[[Deferred[VNCDoToolClient]], None]
     ) -> None:
         self.deferred: Deferred[VNCDoToolClient] = Deferred(canceller)
         self.received = received
-        self.area = area
 
 
 class _PendingResize:
@@ -476,10 +470,10 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def _refreshPixel(self) -> Deferred[VNCDoToolClient]:
         self._only_pixel_asked = True
+        self.framebufferUpdateRequest(incremental=False, width=1, height=1)
         refresh = self._refresh = _PendingRefresh(
-            _FullScreenReceived.satisfied(), self._abandonRefresh, width=1, height=1
+            _FullScreenReceived.satisfied(), self._abandonRefresh
         )
-        self.framebufferUpdateRequest(incremental=False, **refresh.area)
         return refresh.deferred
 
     def _withServerTimeout(
@@ -1107,9 +1101,8 @@ class VNCDoToolClient(rfb.RFBClient):
             if not painted:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
-                self.framebufferUpdateRequest(
-                    incremental=self._saw_extended_desktop_size, **refresh.area
-                )
+                area = {"width": 1, "height": 1} if self._only_pixel_asked else {}
+                self.framebufferUpdateRequest(incremental=self._saw_extended_desktop_size, **area)
                 return
             if not refresh.received.complete:
                 if refresh.received.retry():
@@ -1117,7 +1110,7 @@ class VNCDoToolClient(rfb.RFBClient):
                     return
                 log.warning("%s", refresh.received)
             self._refresh = None
-            if refresh.area:
+            if self._only_pixel_asked:
                 self._pointer_asked = True
             refresh.deferred.callback(self)
 

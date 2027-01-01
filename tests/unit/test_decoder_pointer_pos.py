@@ -9,7 +9,7 @@ from PIL import Image, ImageChops
 from twisted.internet.defer import Deferred, maybeDeferred, succeed
 from twisted.internet.task import Clock
 
-from vncdotool.client import ConnectionLostError, VMWareDialect, VNCDoToolClient
+from vncdotool.client import ConnectionLostError, VMWareClient, VNCDoToolClient
 from vncdotool.const import Encoding
 from vncdotool.cursor import CursorMode
 
@@ -291,7 +291,9 @@ class TestFirstClick(unittest.TestCase):
         self.client.framebufferUpdateRequest.assert_called_with(incremental=False)
 
     def test_vmware_asks_for_the_whole_screen(self) -> None:
-        self.client.ONE_PIXEL_FINDS_POINTER = VMWareDialect.ONE_PIXEL_FINDS_POINTER
+        self.client = make_client(VMWareClient)
+        handshake(self.client, 1, 1)
+        self.client.framebufferUpdateRequest = mock.Mock()
         self.client.mousePress(1)
 
         self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
