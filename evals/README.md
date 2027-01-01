@@ -27,8 +27,9 @@ fix bugs and answer questions: see [docs/README.md](docs/README.md).
 | `script` | submit the form and leave `outputs/form.vdo` replaying it | `/state` after a restart and a replay |
 
 The web app records what was done at `GET /state` (published on host port
-5961) and clears it with `POST /reset`. The harness restarts the container
-before every run instead, which also gives Firefox a fresh profile.
+5961, or the worktree's own, see `tests/servers/PORTS.md`) and clears it with
+`POST /reset`. The harness restarts the container before every run instead,
+which also gives Firefox a fresh profile.
 
 ## The Internet tasks
 

@@ -17,6 +17,7 @@ docs/vale/styles/
 
 *~
 #*
+tests/servers/.env
 tests/servers/screenshots/
 tests/servers/qemu-tls/
 tests/servers/vencrypt-certs/

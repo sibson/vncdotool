@@ -10,12 +10,18 @@ SCREENSHOT_GROUP?=docker
 FLEET_TAG?=$(shell tests/servers/fleet-tag.sh)
 servers-up servers-down: export FLEET_TAG:=$(FLEET_TAG)
 
+.PHONY: fleet-ports
+fleet-ports:
+	@uv run python tests/servers/fleet.py claim
+servers-up servers-down test-servers test-api screenshots goldens: fleet-ports
+
 # `up --wait` only gets as far as the containers' HEALTHCHECK, which is
 # liveness: the port is bound. wait_for_servers.py is the readiness gate --
 # it captures until each server serves the content it should, the same
 # assertion the tests make, and the same gate the OS-hosted servers use.
 .PHONY: servers-up
 servers-up:
+	uv run python tests/servers/fleet.py check
 	$(DOCKER_COMPOSE) -f $(SERVERS_COMPOSE) up -d --build --wait
 	uv run python tests/functional/wait_for_servers.py docker
 

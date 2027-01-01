@@ -1,0 +1,91 @@
+import contextlib
+import io
+import socket
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tests.servers import fleet
+
+
+def make_worktrees(test: unittest.TestCase, *names: str) -> list:
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    trees = [Path(tmp.name).resolve() / name for name in names]
+    for tree in trees:
+        (tree / "tests" / "servers").mkdir(parents=True)
+    listing = "\n\n".join(f"worktree {tree}\nHEAD 0000\nbranch refs/heads/x" for tree in trees)
+    patcher = mock.patch.object(fleet, "output", return_value=listing + "\n")
+    patcher.start()
+    test.addCleanup(patcher.stop)
+    return trees
+
+
+def env_file(tree: Path) -> Path:
+    return tree / "tests" / "servers" / ".env"
+
+
+class TestClaim(unittest.TestCase):
+    def test_main_checkout_keeps_the_defaults(self) -> None:
+        main, _ = make_worktrees(self, "main", "linked")
+        fleet.claim(main)
+        assert not env_file(main).exists()
+
+    def test_worktree_avoids_a_block_another_claimed(self) -> None:
+        _, first, second = make_worktrees(self, "main", "first", "second")
+        with mock.patch.object(fleet, "WORKTREE_BLOCKS", range(200, 202)):
+            fleet.claim(first)
+            fleet.claim(second)
+        blocks = {fleet.read_block(env_file(tree)) for tree in (first, second)}
+        assert blocks == {"200", "201"}
+
+    def test_worktree_keeps_its_block(self) -> None:
+        _, linked = make_worktrees(self, "main", "linked")
+        env_file(linked).write_text("FLEET_PORTS=250\n")
+        fleet.claim(linked)
+        assert fleet.read_block(env_file(linked)) == "250"
+
+
+class TestCheck(unittest.TestCase):
+    def setUp(self) -> None:
+        listener = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listener.close)
+        self.port = listener.getsockname()[1]
+
+    def check(self, container: str) -> tuple:
+        config = '{"services": {"qemu": {"ports": [{"published": "%d"}]}}}' % self.port
+        stderr = io.StringIO()
+        with mock.patch.object(fleet, "output", side_effect=[config, container]):
+            with contextlib.redirect_stderr(stderr):
+                return fleet.main(["fleet.py", "check"]), stderr.getvalue()
+
+    def test_names_a_taken_port_and_its_holder(self) -> None:
+        code, message = self.check("other\tother-qemu-1\t/src/other/tests/servers\n")
+        assert code == 1
+        assert f"port {self.port} (qemu) is taken by container other-qemu-1" in message
+        assert "/src/other/tests/servers" in message
+
+    def test_names_a_port_taken_outside_docker(self) -> None:
+        code, message = self.check("")
+        assert code == 1
+        assert f"port {self.port} (qemu) is taken by a process outside Docker" in message
+
+    def test_accepts_its_own_running_fleet(self) -> None:
+        assert self.check(f"{fleet.PROJECT}\tqemu-1\t/here\n") == (0, "")
+
+
+class TestBlock(unittest.TestCase):
+    def ports(self, **env: str) -> str:
+        code = "from tests.servers import fleet; print(fleet.PROJECT, fleet.fleet_port(31))"
+        return subprocess.run(
+            [fleet.sys.executable, "-c", code],
+            cwd=fleet.REPO, env={**fleet.os.environ, **env}, capture_output=True, text=True, check=True,
+        ).stdout.strip()  # fmt: skip
+
+    def test_no_block_is_the_default_fleet(self) -> None:
+        assert self.ports(FLEET_PORTS="") == "vncdo-test-servers 5931"
+
+    def test_a_block_moves_the_project_and_ports(self) -> None:
+        assert self.ports(FLEET_PORTS="201") == "vncdo-test-servers-201 20131"

@@ -67,7 +67,7 @@ def tearDownModule() -> None:
 
 
 class TestApiLifecycle(unittest.TestCase):
-    """Lifecycle cases against the libvncserver-example:5935 container.
+    """Lifecycle cases against the libvncserver-example container.
 
     Independent of each other and of run order: the one case that could
     wedge the shared reactor (the closed-port case) is bounded by its own

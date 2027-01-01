@@ -7,6 +7,8 @@ from tempfile import mkdtemp
 
 from PIL import Image
 
+from tests.servers.fleet import fleet_port
+
 from .test_proxy import PROXY_SHUTDOWN_TIMEOUT, _await_capture
 from .utils import (
     HOST,
@@ -19,8 +21,8 @@ from .utils import (
     vncdo_argv,
 )
 
-ROUNDTRIP_PROXY_PORT = 5996
-REPLAY_PORT = 5997
+ROUNDTRIP_PROXY_PORT = fleet_port(96)
+REPLAY_PORT = fleet_port(97)
 REPLAY_STARTUP_DEADLINE = 10.0
 TIMEOUT = 60.0
 SCREENSHOT = "screen.png"

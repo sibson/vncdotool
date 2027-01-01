@@ -3,7 +3,7 @@
 # the Dockerfile can also pull in the committed scene PNGs from
 # tests/goldens/scenes/.
 
-name: vncdo-test-servers
+name: vncdo-test-servers${FLEET_PORTS:+-${FLEET_PORTS}}
 
 services:
   # The scene player sizes its window to the scene PNG and read_patch samples
@@ -19,7 +19,7 @@ services:
     environment:
       VNC_GEOMETRY: 256x192
     ports:
-      - "127.0.0.1:5931:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}31:5900"
 
   tigervnc-auth:
     build:
@@ -30,7 +30,7 @@ services:
     environment:
       VNC_PASSWORD: vncdotool
     ports:
-      - "127.0.0.1:5932:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}32:5900"
 
   # A resize test changes the framebuffer geometry out from under itself, so
   # it needs a server no other test reads a size from.
@@ -43,7 +43,7 @@ services:
     environment:
       VNC_GEOMETRY: 256x192
     ports:
-      - "127.0.0.1:5940:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}40:5900"
 
   tigervnc-vencrypt:
     build:
@@ -59,7 +59,7 @@ services:
     volumes:
       - ./vencrypt-certs:/certs
     ports:
-      - "127.0.0.1:5941:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}41:5900"
 
   tigervnc-vencrypt-anon:
     build:
@@ -72,7 +72,7 @@ services:
       VNC_PASSWORD: vncdotool
       VNC_SECURITY_TYPES: TLSVnc,TLSNone
     ports:
-      - "127.0.0.1:5951:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}51:5900"
 
   wayvnc:
     build:
@@ -87,7 +87,7 @@ services:
     volumes:
       - ./wayvnc-certs:/certs
     ports:
-      - "127.0.0.1:5952:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}52:5900"
 
   x11vnc:
     build:
@@ -98,7 +98,7 @@ services:
     environment:
       VNC_GEOMETRY: 256x192
     ports:
-      - "127.0.0.1:5933:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}33:5900"
 
   # Event sink, not a smoke target: prints events, renders no desktop.
   vncev:
@@ -108,7 +108,7 @@ services:
       target: vncev
     image: ${FLEET_IMAGE_PREFIX:-vncdotool-test}-vncev:${FLEET_TAG:-dev}
     ports:
-      - "127.0.0.1:5934:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}34:5900"
 
   qemu:
     build:
@@ -117,7 +117,7 @@ services:
       target: qemu
     image: ${FLEET_IMAGE_PREFIX:-vncdotool-test}-qemu:${FLEET_TAG:-dev}
     ports:
-      - "127.0.0.1:5944:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}44:5900"
 
   qemu-tls:
     build:
@@ -130,7 +130,7 @@ services:
     volumes:
       - ./qemu-tls:/tls
     ports:
-      - "127.0.0.1:5945:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}45:5900"
 
   selenoid:
     build:
@@ -141,7 +141,7 @@ services:
     environment:
       VNC_GEOMETRY: 256x192
     ports:
-      - "127.0.0.1:5946:4444"
+      - "127.0.0.1:${FLEET_PORTS:-59}46:4444"
 
   kasmvnc:
     build:
@@ -152,7 +152,7 @@ services:
     environment:
       VNC_GEOMETRY: 256x192
     ports:
-      - "127.0.0.1:5947:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}47:5900"
 
   libvncserver-example:
     build:
@@ -161,7 +161,7 @@ services:
       target: libvncserver-example
     image: ${FLEET_IMAGE_PREFIX:-vncdotool-test}-libvncserver-example:${FLEET_TAG:-dev}
     ports:
-      - "127.0.0.1:5935:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}35:5900"
 
   desktop:
     profiles: [eval]
@@ -176,8 +176,8 @@ services:
     depends_on:
       - the-internet
     ports:
-      - "127.0.0.1:5960:5900"
-      - "127.0.0.1:5961:8000"
+      - "127.0.0.1:${FLEET_PORTS:-59}60:5900"
+      - "127.0.0.1:${FLEET_PORTS:-59}61:8000"
 
   the-internet:
     profiles: [eval]
@@ -185,4 +185,4 @@ services:
       context: https://github.com/saucelabs/the-internet.git#584ffcfa3a9e1bc9925607960948d5c7751eb283
     image: ${FLEET_IMAGE_PREFIX:-vncdotool-test}-the-internet:${FLEET_TAG:-dev}
     ports:
-      - "127.0.0.1:5962:5000"
+      - "127.0.0.1:${FLEET_PORTS:-59}62:5000"

@@ -24,12 +24,13 @@ from tests.functional.utils import (
     vnclog_can_reach,
 )
 from tests.goldens import distill, scenes
+from tests.servers.fleet import fleet_port
 from vncdotool import decoders, imagematch, pixelformat
 from vncdotool.command import LOSSY_BLUR
 
 FIXTURE_ROOT = Path(__file__).resolve().parent.parent / "unit" / "fixtures" / "goldens"
 SCENE_VDO = Path(__file__).resolve().parent / "scene.vdo"
-PROXY_PORT = 5999
+PROXY_PORT = fleet_port(99)
 CAPTURE_DEADLINE = 60.0
 SCENE_DEADLINE = 30.0
 

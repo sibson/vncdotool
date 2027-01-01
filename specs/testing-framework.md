@@ -79,11 +79,22 @@ Tier 2 keeps a subclass per server for the same reason as
 libvncserver-example: beside the cursor tests, the smoke grid is the only
 coverage an OS-hosted server has.
 
-**Fleet identity**: the fleet is machine-global, fixed ports
-(`tests/servers/PORTS.md`) and one compose project, while checkouts are many, and the Dockerfile bakes
+**One fleet per worktree**: two runs on one server press keys on the same
+desktop, and a `servers-down` in one checkout stops the servers under a run
+in another. So the make targets that use the fleet have
+`tests/servers/fleet.py claim` give each linked worktree a block of ports no
+other worktree has claimed. The choice is one setting, `FLEET_PORTS`, in the
+git-ignored `tests/servers/.env`. Compose reads that file whenever it is
+given `docker-compose.yml`, and derives both the project name and the ports
+from the setting; `fleet.py` does the same for the tests, `vnclog` proxy
+ports included. The main checkout and CI have no such file and get the
+defaults. `tests/servers/PORTS.md` gives the numbering.
+
+**Fleet identity**: a fleet can still serve another checkout's files: the
+default one is shared by separate clones, and any fleet outlives the edits
+made after it started. The Dockerfile bakes
 committed files (the scene PNGs, `scene_player.py`, the entrypoints) into
-its images. So a checkout that never ran `make servers-up` tests against
-whichever checkout did, reading that checkout's baked files back off the
+its images, and a test would read the wrong ones back off the
 wire as if they were its own. `tests/servers/fleet-tag.sh` hashes the
 Dockerfile's COPY inputs, plus the Dockerfile and `docker-compose.yml`
 themselves; `servers.mk` tags the images with it, and `fleet_mismatch()` in

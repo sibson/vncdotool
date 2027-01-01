@@ -7,6 +7,7 @@ import time
 import zipfile
 from pathlib import Path
 
+from tests.servers.fleet import fleet_port
 from vncdotool.const import AuthTypes
 
 from .utils import (
@@ -22,11 +23,11 @@ from .utils import (
     terminate,
 )
 
-CAPTURE_WS_PROXY_PORT = 5992
-PROXY_PORT = 5993
-CAPTURE_PROXY_PORT = 5994
-CAPTURE_AUTH_PROXY_PORT = 5995
-AUTH_PROXY_PORT = 5998
+CAPTURE_WS_PROXY_PORT = fleet_port(92)
+PROXY_PORT = fleet_port(93)
+CAPTURE_PROXY_PORT = fleet_port(94)
+CAPTURE_AUTH_PROXY_PORT = fleet_port(95)
+AUTH_PROXY_PORT = fleet_port(98)
 PROXY_SHUTDOWN_TIMEOUT = 10.0
 
 

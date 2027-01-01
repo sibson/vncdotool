@@ -75,7 +75,7 @@ bench-report:
 FUNCTIONAL_JOBS?=4
 
 .PHONY: functional-test
-functional-test:
+functional-test: fleet-ports
 	FUNCTIONAL_JOBS=$(FUNCTIONAL_JOBS) uv run python -m unittest discover -s tests/functional -t . $(ARGS)
 
 .PHONY: typecheck
@@ -90,7 +90,7 @@ prose-lint:
 include tests/servers/servers.mk
 
 .PHONY: eval
-eval:
+eval: fleet-ports
 	FLEET_TAG=$(FLEET_TAG) $(DOCKER_COMPOSE) -f $(SERVERS_COMPOSE) --profile eval up -d --build --wait desktop
 	uv run python evals/run.py $(EVAL_ARGS)
 
@@ -112,7 +112,7 @@ coverage: coverage-unit coverage-func coverage-report
 coverage-unit:
 	uv run coverage run --parallel-mode -m unittest discover tests/unit
 
-coverage-func:
+coverage-func: fleet-ports
 	FUNCTIONAL_JOBS=$(FUNCTIONAL_JOBS) uv run coverage run --parallel-mode -m unittest discover -s tests/functional -t .
 
 coverage-report:

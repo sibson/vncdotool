@@ -12,10 +12,11 @@ import tempfile
 from pathlib import Path
 
 from tests.goldens import scenes
+from tests.servers.fleet import fleet_port
 
 from .utils import TIGERVNC, FleetTestCase, awaiting, capture_through_vnclog, run_vncdo
 
-PROXY_PORT = 5991
+PROXY_PORT = fleet_port(91)
 
 FLAT = "s"
 DENSE = "d"
