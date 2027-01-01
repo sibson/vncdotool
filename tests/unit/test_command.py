@@ -2071,6 +2071,12 @@ class TestErrorReporting(unittest.TestCase):
         assert result.returncode == command.ExitStatus.USAGE
         assert json.loads(result.stdout)["error"]["kind"] == "USAGE"
 
+    @unittest.skipIf(os.name == "nt", "Windows arguments are always Unicode")
+    def test_undecodable_argument_is_reported_when_stderr_is_closed(self) -> None:
+        result = self.run_closed("vncdo", "--json", "\udcff")
+
+        assert json.loads(result.stdout)["error"]["message"] == 'unknown cmd "\udcff"'
+
     def test_vnclog_leaves_stdout_alone_when_stderr_is_closed(self) -> None:
         result = self.run_closed("vnclog", "--listen", "0", "nodir/out.vdo")
 

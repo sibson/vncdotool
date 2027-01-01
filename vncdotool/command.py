@@ -117,7 +117,7 @@ def discard_unwritten_stderr() -> None:
 
 def prepare_stderr() -> None:
     if sys.stderr is None:
-        sys.stderr = open(os.devnull, "w")
+        sys.stderr = open(os.devnull, "w", errors="backslashreplace")
     atexit.register(discard_unwritten_stderr)
 
 
