@@ -15,7 +15,8 @@ It uses a separate thread to run the Twisted reactor and communicates with the m
 !!! note
 
     Call `vncdotool.api.shutdown()` once, when your application has finished
-    with VNC, to stop the reactor and its worker threads cleanly.
+    with VNC, to stop the reactor and its worker threads cleanly. `connect()`
+    after that raises `twisted.internet.error.ReactorNotRestartable`.
     Leaving a client's `with` block, or calling `disconnect()`, does not stop
     the reactor: a reactor cannot be restarted, so stopping it there would
     leave the process unable to connect again.
