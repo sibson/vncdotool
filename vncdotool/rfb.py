@@ -95,6 +95,9 @@ class RFBClient(Protocol):
     # narrows it.
     MAX_DESKTOP_SIZE = 0x10000
 
+    # Fits 16K, 15360x8640, which takes about 0.5 GB as a Pillow image.
+    MAX_DESKTOP_PIXELS = 1 << 27
+
     MAX_MESSAGE_PAYLOAD = 1 << 20
 
     _HEADER = b"RFB 000.000\n"
@@ -276,9 +279,10 @@ class RFBClient(Protocol):
         self.pixel_format = PixelFormat.from_bytes(pixformat)
         log.msg(f"Native {self.pixel_format} bytes={self.pixel_format.bypp}")
         try:
+            self.requireDesktop(self.width, self.height)
             self.requirePayload(namelen)
         except decoders.DecodeError as exc:
-            self.abortConnection(f"cannot read the desktop name: {exc}")
+            self.abortConnection(f"cannot accept the desktop: {exc}")
             return
         self.expect(self._handleServerName, namelen)
 
@@ -374,7 +378,11 @@ class RFBClient(Protocol):
                     f"bytes per pixel, which needs {expected}"
                 )
                 return
-            self.updateRectangle(x, y, width, height, pixels, output_format)
+            try:
+                self.updateRectangle(x, y, width, height, pixels, output_format)
+            except _DECODE_ERRORS as exc:
+                self.abortConnection(f"cannot paint this rectangle: {exc}")
+                return
         if outcome.changed:
             self.rectanglePos.append(rect)
         self._doConnection()
@@ -388,6 +396,14 @@ class RFBClient(Protocol):
         if not (0 <= width <= limit_w and 0 <= height <= limit_h):
             raise decoders.DecodeError(
                 f"{width}x{height} does not fit a {limit_w}x{limit_h} framebuffer"
+            )
+        self.requireDesktop(width, height)
+
+    def requireDesktop(self, width: int, height: int) -> None:
+        """Raise unless a framebuffer of this size is small enough to hold."""
+        if width * height > self.MAX_DESKTOP_PIXELS:
+            raise decoders.DecodeError(
+                f"{width}x{height} is more than the {self.MAX_DESKTOP_PIXELS} pixel limit"
             )
 
     def rectBuffer(self, width: int, height: int) -> decoders.RectBuffer:

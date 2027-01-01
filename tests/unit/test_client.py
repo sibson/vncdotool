@@ -20,7 +20,7 @@ from twisted.internet.task import Clock
 from twisted.internet.testing import MemoryReactorClock, StringTransport
 from twisted.python.failure import Failure
 
-from tests.unit.utils import handshake, make_client
+from tests.unit.utils import framebuffer_update, handshake, make_client, rect
 from vncdotool import decoders, keys, pixelformat, rfb, screensharing
 from vncdotool.client import (
     AuthenticationError,
@@ -1432,6 +1432,72 @@ class TestRequestedJpegQuality(TestCase):
 
     def test_clients_offer_no_level_by_default(self):
         assert VNCDoToolFactory().buildProtocol(None).requested_jpeg_quality is None
+
+
+class SmallDesktopClient(VNCDoToolClient):
+    MAX_DESKTOP_PIXELS = 100
+
+
+class TestDesktopPixelLimit(TestCase):
+    def setUp(self) -> None:
+        self.client = make_client(SmallDesktopClient)
+        self.client.vncProtocolError = mock.Mock()
+
+    def update(
+        self, x: int, y: int, w: int, h: int, encoding: rfb.Encoding, body: bytes = b""
+    ) -> None:
+        self.client.dataReceived(framebuffer_update([rect(x, y, w, h, encoding, body)]))
+
+    def assertRefused(self, size: str) -> None:
+        self.client.vncProtocolError.assert_called_once()
+        self.assertIn(
+            f"{size} is more than the 100 pixel limit", self.client.vncProtocolError.call_args[0][0]
+        )
+        self.client.transport.loseConnection.assert_called_once()
+
+    def test_16k_fits_by_default(self) -> None:
+        client = make_client()
+        client.vncProtocolError = mock.Mock()
+        handshake(client, 15360, 8640)
+        client.vncProtocolError.assert_not_called()
+
+    def test_a_desktop_at_the_limit_is_accepted(self) -> None:
+        handshake(self.client, 20, 5)
+        self.update(0, 0, 20, 5, rfb.Encoding.RAW, body=bytes(400))
+        self.client.vncProtocolError.assert_not_called()
+        self.assertEqual(self.client.screen.size, (20, 5))
+
+    def test_a_desktop_over_the_limit_is_refused_at_login(self) -> None:
+        handshake(self.client, 101, 1)
+        self.assertRefused("101x1")
+
+    def test_a_resize_over_the_limit_is_refused(self) -> None:
+        handshake(self.client, 10, 10)
+        self.update(0, 0, 11, 10, rfb.Encoding.PSEUDO_DESKTOP_SIZE)
+        self.assertRefused("11x10")
+
+    def test_a_rectangle_growing_the_screen_over_the_limit_is_refused(self) -> None:
+        handshake(self.client, 10, 5)
+        self.update(10, 10, 1, 1, rfb.Encoding.RAW, body=bytes(4))
+        self.assertRefused("11x11")
+        self.assertEqual(self.client.screen.size, (10, 5))
+
+    def test_running_out_of_memory_while_painting_ends_the_connection(self) -> None:
+        handshake(self.client, 1, 1)
+        with mock.patch.object(self.client, "updateRectangle", side_effect=MemoryError):
+            self.update(0, 0, 1, 1, rfb.Encoding.RAW, body=bytes(4))
+        self.client.vncProtocolError.assert_called_once()
+        self.client.transport.loseConnection.assert_called_once()
+
+    def test_a_rectangle_before_any_desktop_size_is_held_to_the_limit(self) -> None:
+        handshake(self.client, 0, 0)
+        self.update(0, 0, 11, 10, rfb.Encoding.RAW)
+        self.assertRefused("11x10")
+
+    def test_asking_for_a_desktop_over_the_limit_raises(self) -> None:
+        handshake(self.client, 10, 10)
+        with self.assertRaises(ValueError):
+            self.client.resizeScreen(11, 10)
 
 
 class TestFullScreenRefresh(TestCase):

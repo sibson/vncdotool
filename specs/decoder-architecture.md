@@ -282,13 +282,14 @@ own, so this costs nothing.
 
 `_pump` is the one place a `DecodeError` (or a zlib, struct or memory error) out of a
 generator becomes a diagnosed disconnect through `abortConnection`, naming
-what was being decoded.
+what was being decoded. `_finishRectangle` does the same for the paste, which
+runs once the generator is done.
 
 ### Bounding what a server declares
 
 R6 also means a server cannot make the client buffer or allocate in
-proportion to a number it chose. Two kinds of bound do that, and only one of
-them can live in a base class.
+proportion to a number it chose. Three kinds of bound do that, and the last
+cannot live in a base class.
 
 **Rectangle dimensions are checked by the base.** Every base class whose
 rectangle fields are a width and a height calls `requireFits` before the
@@ -299,6 +300,14 @@ a cursor's pixels and mask) is bounded by the framebuffer without the decoder
 doing anything. `ControlDecoder` and `ExtendedDesktopSizeDecoder` are
 exempt: their fields are a new desktop size, a pointer position, a hotspot, or
 a reason code, not a rectangle that must fit the current framebuffer.
+
+**The framebuffer has a bound of its own.** Its size is server-declared too, so
+`requireDesktop` refuses more than `MAX_DESKTOP_PIXELS` wherever it is set:
+ServerInit, a desktop resize, and `updateRectangle`, which grows the screen to
+hold a rectangle that lands outside it. `requireFits` applies it too, for a
+rectangle that arrives before any desktop size is known. The limit is an area
+because memory is; a limit for each side would refuse a wide row of monitors
+that costs little.
 
 **Everything else is per-decoder**, checked before the read or the
 allocation it would size:

@@ -877,6 +877,7 @@ class VNCDoToolClient(rfb.RFBClient):
             or width >= self.MAX_DESKTOP_SIZE
             or height <= 0
             or height >= self.MAX_DESKTOP_SIZE
+            or width * height > self.MAX_DESKTOP_PIXELS
         ):
             raise ValueError((width, height))
         if self._resize is not None:
@@ -1051,6 +1052,7 @@ class VNCDoToolClient(rfb.RFBClient):
         old_width, old_height = self.screen.size
         new_size = (max(x + width, old_width), max(y + height, old_height))
         if self.screen.size != new_size:
+            self.requireDesktop(*new_size)
             self.screen = self._screenResizedTo(new_size)
         self.screen.paste(update, (x, y))
 
@@ -1121,6 +1123,7 @@ class VNCDoToolClient(rfb.RFBClient):
     def updateDesktopSize(self, width: int, height: int) -> None:
         if not (0 <= width < self.MAX_DESKTOP_SIZE and 0 <= height < self.MAX_DESKTOP_SIZE):
             raise ValueError((width, height))
+        self.requireDesktop(width, height)
         if self.screen is not None:
             self.screen = self._screenResizedTo((width, height))
         self.width, self.height = width, height
