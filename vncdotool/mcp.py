@@ -454,8 +454,8 @@ class Session:
     def key(self, combo: str, count: int) -> str:
         return self.run(["key", combo] if count == 1 else ["key", combo, count])
 
-    def paste(self, text: str) -> Reply:
-        return self.act(lambda: self.run(["paste", text.replace("\r\n", "\n")]))
+    def paste(self, text: str) -> str:
+        return self.run(["paste", text])
 
     def clipboard(self) -> Reply:
         text = self.client().readClipboard(timeout=CLIPBOARD_SECONDS)
@@ -649,7 +649,7 @@ def build_server(session: Session) -> Server:
 
     @tool
     async def paste(text: str) -> CallToolResult:
-        return await call(lambda: session.paste(text))
+        return await act(lambda: session.paste(text), stable=None, screenshot=False)
 
     @tool
     async def clipboard() -> CallToolResult:

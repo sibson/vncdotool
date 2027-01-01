@@ -44,8 +44,7 @@ the client launched a new one; a `connected` line without that is a reconnect.
 
 ## Typed text and secrets
 
-Everything is written as the agent sent it, the text of `type` and `paste` included,
-and so is the text `clipboard` returns. A log that
+Everything is written as the agent sent it, `type`'s text included. A log that
 gave only its length could not show a typo, or text that went to the wrong field.
 
 A declared secret appears only by name: `type_secret` takes the name, its `vdo` line is

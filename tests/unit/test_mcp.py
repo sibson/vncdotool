@@ -541,7 +541,7 @@ VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
     "key": ("key", {"combo": "ctrl-c", "stable": 1.5}, "key ctrl-c stable 1.5"),
     "type": ("type", {"text": "it's #1\r\n"}, "type 'it'\"'\"'s #1\n'"),
     "type_secret": ("type_secret", {"name": "LOGIN"}, "typesecret LOGIN"),
-    "paste": ("paste", {"text": "it's\r\n"}, "paste 'it'\"'\"'s\n'"),
+    "paste": ("paste", {"text": "Grace Hopper"}, "paste 'Grace Hopper'"),
     "stable": ("stable", {"seconds": 2.0}, "stable 2"),
     "stable_region": ("stable", {"seconds": 1.0, "region": [1, 2, 3, 4]}, "rstable 1 1 2 3 4"),
     "resize": ("resize", {"width": 800, "height": 600}, "resize 800 600"),

@@ -90,11 +90,9 @@ claude mcp add vncdotool -e VNCDOTOOL_SECRET_LOGIN=hunter2 -- uvx --from 'vncdot
 
 `paste` and `clipboard` work as the commands
 [`paste`](commands.md#paste-text) and [`clipboard`](commands.md#clipboard)
-do. `paste` presses no key, so follow it with `key("ctrl-v")` or whatever
-pastes there. `clipboard` fails with `TIMEOUT` when no new text arrives within 5
-seconds; text that arrives later is kept for the next call. Give the copy
-`stable=0.5`, as in `key("ctrl-c", stable=0.5)`, or `clipboard` can return
-text from before it.
+do: follow `paste` with the key that pastes, and a copy with a pause, as in
+`key("ctrl-c", stable=0.5)`. `clipboard` fails with `TIMEOUT` when no new text
+arrives within 5 seconds.
 
 A region is `[x, y, width, height]`. Each tool that returns a screenshot with
 `screenshot=true` also takes `stable`, in seconds:

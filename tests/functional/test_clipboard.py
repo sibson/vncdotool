@@ -107,6 +107,8 @@ class TestClipboard(FleetTestCase):
                 self.start_in_server(X_COPY)
                 return read, await client.call_tool("clipboard", {})
 
-        (out, err), copied = asyncio.run(asyncio.wait_for(paste_then_copy(), 40))
+        (out, err), copied = asyncio.run(
+            asyncio.wait_for(paste_then_copy(), 20 + SUBPROCESS_TIMEOUT_HEADROOM)
+        )
         self.assertEqual(out, "b'na\\xefve'\n", err)
         self.assertEqual(json.loads(copied.content[0].text), {"text": "café", "vdo": "clipboard"})
