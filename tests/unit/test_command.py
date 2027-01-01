@@ -2053,6 +2053,21 @@ class TestErrorReporting(unittest.TestCase):
 
         assert result.returncode == command.ExitStatus.ERROR
 
+    def test_verbose_log_keeps_the_status_when_stderr_is_broken(self) -> None:
+        result = self.run_broken("vncdo", "-vv", *self.REFUSED)
+
+        assert result.returncode == command.ExitStatus.CONNECTION_FAILED
+
+    @unittest.skipIf(os.name == "nt", "the viewer is a shell command")
+    def test_viewer_outlives_a_broken_stderr(self) -> None:
+        script = "echo one >&2; sleep 0.3; echo two >&2; touch finished"
+        result = self.run_broken(
+            "vnclog", "--listen", "0", "--viewer", f"sh -c '{script}'", "out.vdo"
+        )
+
+        assert result.returncode == command.ExitStatus.SUCCESS
+        assert (self.cwd / "finished").exists()
+
     def test_json_is_all_of_stdout_when_stderr_is_closed(self) -> None:
         result = self.run_closed("vncdo", "--json", "nosuchcmd")
 

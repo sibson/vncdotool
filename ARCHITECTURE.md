@@ -234,9 +234,11 @@ checks its own cases, then the same table. `docs/vncdo.md` owns the
 exit-status table.
 
 An exception nothing caught reaches the same `Report` through
-`report_exception`, which `setup_logging` installs as `sys.excepthook`.
-Each console entry point calls `protect_stderr` first, so code after it can
-write to `sys.stderr` without handling one that is closed or broken.
+`Report.unhandled`, which `setup_logging` installs as `sys.excepthook`.
+Each console entry point calls `prepare_stderr` first, so `sys.stderr` is
+never None and text that could not be written does not change the exit
+status. A direct write to `sys.stderr` still has to suppress `OSError`;
+`argparse` and `logging` already do.
 
 ## Recording and replay
 
