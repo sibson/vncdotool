@@ -57,10 +57,10 @@ class TestCursor(unittest.TestCase):
         client.dataReceived(
             framebuffer_update([
                 rect(0, 0, 4, 4, Encoding.RAW, _pixel(0, 0, 0) * 16),
-                rect(1, 1, 2, 2, Encoding.PSEUDO_CURSOR, body),
+                rect(1, 0, 2, 2, Encoding.PSEUDO_CURSOR, body),
             ])
         )  # fmt: skip
-        client.x, client.y = 2, 2
+        client.x, client.y = 2, 1
         expected = [(0, 0, 0)] * 16
         expected[1 * 4 + 1] = expected[2 * 4 + 2] = red
         assert_pixels(self, client.renderScreen(), expected)
