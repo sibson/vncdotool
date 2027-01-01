@@ -498,8 +498,8 @@ def fleet_mismatch(server: VNCServer) -> Optional[str]:
     else:
         mismatch = (
             f"{server.name} is running image tag {running!r}, but this checkout's server sources "
-            f"hash to {expected!r}: the fleet was started from a different checkout and serves "
-            f"that checkout's files. Run `make servers-down && make servers-up`."
+            f"hash to {expected!r}: the fleet was started from another checkout, or before an "
+            f"edit here, and serves those files. Run `make servers-down && make servers-up`."
         )
     _FLEET_MISMATCHES[server.name] = mismatch
     return mismatch
