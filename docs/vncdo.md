@@ -86,7 +86,7 @@ password. Keep it readable by you alone, with `chmod 600`.
 `VNCDOTOOL_PASSWORD`. If `-p` is given too, the later of the two wins.
 `vncpasswd` keeps only the first eight characters of a password, and vncdo
 ignores a second, view-only password in the file. A file that is missing, or
-that `vncpasswd` did not write, exits 2.
+that is not in the format `vncpasswd` writes, exits 2.
 
 ### `-u`, `--username`
 
