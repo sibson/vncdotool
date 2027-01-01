@@ -283,9 +283,9 @@ async def main(reactor):
 task.react(main)
 ```
 
-Wait for each command before starting the next. If a second `captureScreen` or
-`expectScreen` starts while one is still waiting, the first never finishes, and
-if it has a timeout, that can cancel the second.
+Wait for each command before starting the next. Starting a `captureScreen` or
+`expectScreen` while another is still waiting can leave the first waiting
+forever, and the first one's timeout can cancel the second.
 
 ### Chaining callbacks
 
@@ -320,7 +320,9 @@ factory_connect(factory, 'vncserver', 5900, socket.AF_INET)
 - **What it must return:** the client, or a Deferred that fires with it, if a
   command follows. Without its `return`, `report` passes on `None` and
   `keyPress` fails with `'NoneType' object has no attribute ...`. To pass other
-  values between steps, use `await`.
+  values between steps, use `await`. An `async def` callback never runs, because
+  `addCallback` does not await it: wrap the call in `Deferred.fromCoroutine`, as in
+  `lambda client: Deferred.fromCoroutine(client.readText())`.
 - **What an exception does:** every later callback is skipped until an errback.
   An errback receives a `Failure`, not the client; return the client from it to
   carry on with the commands after it. With no errback the rest of the chain
