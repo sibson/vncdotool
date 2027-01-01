@@ -878,12 +878,12 @@ class TestBuildTool(unittest.TestCase):
             "cannot connect to 127.0.0.1:5900: Connection was refused by other side.",
         )
 
-    def test_the_pointer_is_found_from_one_pixel_unless_the_dialect_drops_it(
+    def test_part_of_the_screen_is_asked_for_unless_the_dialect_drops_it(
         self, reactor, connect
     ) -> None:
-        for dialect, one_pixel in (("standard", True), ("vmware", False)):
+        for dialect, partial in (("standard", True), ("vmware", False)):
             self.options.dialect = dialect
-            assert command.build_tool(self.options, []).pointer_from_pixel is one_pixel
+            assert command.build_tool(self.options, []).partial_refresh is partial
 
     def test_undecided_exit_status_starts_none(self, reactor, connect) -> None:
         factory = command.build_tool(self.options, [])

@@ -172,47 +172,74 @@ class _StableWatch:
         self.settled.callback(self.client)
 
 
+Region = tuple[int, int, int, int]
+
+
 class _FullScreenReceived:
     """RFC 6143 section 7.5.3 has the server answer a non-incremental
     FramebufferUpdateRequest with the entire requested area, across as many
     FramebufferUpdate messages as it likes.
+
+    `region` is the part that was asked for, None for the whole screen.
     """
 
-    # A server can widen a pixel to a whole tile, 64 wide at the most known.
+    # Servers can widen what they send to whole tiles: QEMU to 16 pixels, and
+    # none is known to use more than 64.
     TILE = 64
+    # How many updates in answer to an earlier region are waited past.
+    PATIENCE = 20
 
-    def __init__(self, width: int, height: int, after_pixel: bool = False) -> None:
+    def __init__(
+        self, width: int, height: int, region: Region | None = None, earlier: Iterable[Region] = ()
+    ) -> None:
         self.painted = False
-        # RFB never says which request an update answers, so a pixel asked for
-        # to find the pointer can turn up in the middle of this refresh.
-        self.after_pixel = after_pixel
-        self.requests = 1
-        self.remaining = Image.new("1", (width, height), 1)
+        self.requests = 0
+        self.region = region
+        self.earlier = [
+            (x // self.TILE * self.TILE, y // self.TILE * self.TILE, x + w, y + h)
+            for x, y, w, h in earlier
+        ]
+        self.patience = self.PATIENCE
+        self.beginUpdate()
+        self.remaining = Image.new("1", (width, height), 1 if region is None else 0)
+        if region is not None:
+            x, y, w, h = region
+            self.remaining.paste(1, (x, y, x + w, y + h))
         self._unpainted_at_last_request = self._unpainted()
 
     @classmethod
-    def satisfied(cls) -> "_FullScreenReceived":
+    def satisfied(cls, region: Region | None = None) -> "_FullScreenReceived":
         """For a refresh that any painted rectangle completes."""
-        return cls(0, 0)
+        return cls(0, 0, region)
 
     def _unpainted(self) -> int:
         return sum(self.remaining.histogram()[1:])
 
+    def beginUpdate(self) -> None:
+        # RFB never says which request an update answers: one that stays inside
+        # regions asked for earlier may be the rest of those answers.
+        self.late = bool(self.earlier)
+
     def retry(self) -> bool:
-        """Whether the server is worth asking again, counting this attempt."""
+        """Whether the server is worth asking again."""
         if self.painted:
             unpainted = self._unpainted()
             if unpainted >= self._unpainted_at_last_request:
-                return False
+                if not self.late or not self.patience:
+                    return False
+                self.patience -= 1
             self._unpainted_at_last_request = unpainted
-            # A late pixel can also come between the parts of an answer.
-            self.painted = not self.after_pixel
-        self.requests += 1
         return True
 
     def paintRect(self, x: int, y: int, width: int, height: int) -> None:
-        if not self.after_pixel or x + width > self.TILE or y + height > self.TILE:
-            self.painted = True
+        self.painted = True
+        self.late = self.late and any(
+            left <= x
+            and top <= y
+            and x + width < right + self.TILE
+            and y + height < bottom + self.TILE
+            for left, top, right, bottom in self.earlier
+        )
         # Image.paste clips a box that runs off the mask.
         self.remaining.paste(0, (x, y, x + width, y + height))
 
@@ -307,8 +334,11 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
-    # Set from asking for a pixel until a whole screen has arrived.
-    _screen_partial = False
+    # The regions asked for since a whole screen last arrived. While there are
+    # any, `screen` holds no more than those.
+    _regions: tuple[Region, ...] = ()
+    # A server may answer a region it has nothing for with no pixels, for ever.
+    REGION_TRIES = 5
 
     def __init__(self) -> None:
         super().__init__()
@@ -464,22 +494,14 @@ class VNCDoToolClient(rfb.RFBClient):
             self._moved_at is not None
             or self.screen is not None
             or self.factory.cursor is CursorMode.SERVER
-            or self._screen_partial
+            or self._regions
         ):
             return succeed(self)
-        d = self._refreshPixel() if self.factory.pointer_from_pixel else self.refreshScreen()
+        if self.factory.partial_refresh:
+            d = self._startRefresh(_FullScreenReceived.satisfied((0, 0, 1, 1)))
+        else:
+            d = self.refreshScreen()
         return self._withServerTimeout(d, None, "pointer position: no screen update")
-
-    def _refreshPixel(self) -> Deferred[VNCDoToolClient]:
-        self._requestPixel(incremental=False)
-        refresh = self._refresh = _PendingRefresh(
-            _FullScreenReceived.satisfied(), self._abandonRefresh
-        )
-        return refresh.deferred
-
-    def _requestPixel(self, incremental: bool) -> None:
-        self._screen_partial = True
-        self.framebufferUpdateRequest(incremental=incremental, width=1, height=1)
 
     def _withServerTimeout(
         self, d: Deferred[VNCDoToolClient], timeout: float | None, step: str, window: float = 0
@@ -544,10 +566,37 @@ class VNCDoToolClient(rfb.RFBClient):
         if incremental:
             received = _FullScreenReceived.satisfied()
         else:
-            received = _FullScreenReceived(self.width, self.height, self._screen_partial)
-        self.framebufferUpdateRequest(incremental=incremental)
+            received = self._wholeScreen()
+        return self._startRefresh(received, incremental)
+
+    def _wholeScreen(self) -> _FullScreenReceived:
+        return _FullScreenReceived(self.width, self.height, earlier=self._regions)
+
+    def _refreshRegion(self, region: Region) -> Deferred[VNCDoToolClient]:
+        received = _FullScreenReceived(self.width, self.height, region, self._regions)
+        return self._startRefresh(received)
+
+    def _startRefresh(
+        self, received: _FullScreenReceived, incremental: bool = False
+    ) -> Deferred[VNCDoToolClient]:
+        if received.region is not None and received.region not in self._regions:
+            self._regions += (received.region,)
+        self._requestRefresh(received, incremental)
         refresh = self._refresh = _PendingRefresh(received, self._abandonRefresh)
         return refresh.deferred
+
+    def _requestRefresh(self, received: _FullScreenReceived, incremental: bool = False) -> None:
+        received.requests += 1
+        if received.region is None:
+            self.framebufferUpdateRequest(incremental=incremental)
+        else:
+            self.framebufferUpdateRequest(*received.region, incremental=incremental)
+
+    def _dropPartialScreen(self: TClient, _: object) -> TClient:
+        # Anything that finds a screen takes it for a whole one.
+        if self._regions:
+            self.screen = None
+        return self
 
     def _abandonRefresh(self, d: Deferred[VNCDoToolClient]) -> None:
         if self._refresh is not None and self._refresh.deferred is d:
@@ -560,9 +609,23 @@ class VNCDoToolClient(rfb.RFBClient):
         region: tuple[int, int, int, int] | None = None,
         format: str | None = None,
     ) -> Deferred[VNCDoToolClient]:
-        d = self.refreshScreen(incremental)
+        box = self._regionWorthAsking(region) if region and not incremental else None
+        if box:
+            d = self._refreshRegion(box)
+        else:
+            d = self.refreshScreen(incremental)
         d.addCallback(self._captureSave, fp, region, format=format)
+        d.addCallback(self._dropPartialScreen)
         return d
+
+    def _regionWorthAsking(self, region: Region) -> Region | None:
+        if not self.factory.partial_refresh or self.screen is not None:
+            return None
+        x0, y0, x1, y1 = self._nativeBox(region, self.scale_factor)
+        # Nothing answers an empty request. More than half the screen saves
+        # little, and leaves too little outside it to tell a late answer by.
+        worth = x0 < x1 and y0 < y1 and 2 * (x1 - x0) * (y1 - y0) <= self.width * self.height
+        return (x0, y0, x1 - x0, y1 - y0) if worth else None
 
     def _requireOnScreen(self, box: tuple[int, int, int, int]) -> None:
         """Raise unless a region to crop lies on the screen.
@@ -1093,32 +1156,35 @@ class VNCDoToolClient(rfb.RFBClient):
 
     def beginUpdate(self) -> None:
         self._saw_extended_desktop_size = False
+        if self._refresh is not None:
+            self._refresh.received.beginUpdate()
 
     def commitUpdate(self, rectangles: list[tuple[int, int, int, int]] | None = None) -> None:
         painted = bool(rectangles) and self.screen is not None
         refresh = self._refresh
-        awaiting_whole = refresh is not None and refresh.received.pending
-        only_pixel = self._screen_partial and not awaiting_whole
-        if only_pixel:
-            # Anything that finds a screen takes it for a whole one.
-            self.screen = None
+        if refresh is None or not refresh.received.pending:
+            self._dropPartialScreen(None)
         if refresh is not None:
+            received = refresh.received
             if not painted:
                 # No rectangle in this update painted self.screen; wait for
                 # one that does before completing the refresh.
-                incremental = self._saw_extended_desktop_size
-                if only_pixel:
-                    self._requestPixel(incremental)
-                else:
-                    self.framebufferUpdateRequest(incremental=incremental)
+                if received.pending and received.region and received.requests >= self.REGION_TRIES:
+                    received = refresh.received = self._wholeScreen()
+                self._requestRefresh(received, self._saw_extended_desktop_size)
                 return
-            if not refresh.received.complete:
-                if refresh.received.retry():
-                    self.framebufferUpdateRequest()
+            if not received.complete:
+                again = received.retry()
+                if received.region and not (again and received.late):
+                    # The server answers in parts, or never paints all of it.
+                    received = refresh.received = self._wholeScreen()
+                    again = True
+                if again:
+                    self._requestRefresh(received)
                     return
-                log.warning("%s", refresh.received)
-            if awaiting_whole:
-                self._screen_partial = False
+                log.warning("%s", received)
+            if received.pending and received.region is None:
+                self._regions = ()
             self._refresh = None
             refresh.deferred.callback(self)
 
@@ -1152,9 +1218,13 @@ class VNCDoToolClient(rfb.RFBClient):
             raise ValueError((width, height))
         if self.screen is not None:
             self.screen = self._screenResizedTo((width, height))
+        resized = (self.width, self.height) != (width, height)
         self.width, self.height = width, height
-        if self._refresh is not None and self._refresh.received.pending:
-            self._refresh.received = _FullScreenReceived(width, height, self._screen_partial)
+        refresh = self._refresh
+        if refresh is not None and refresh.received.pending:
+            if refresh.received.region is None or resized:
+                # A new size can change the scale factor, which moves the region.
+                refresh.received = self._wholeScreen()
 
 
 class KasmVNCDialect(rfb.RFBClient):
@@ -1256,9 +1326,10 @@ class VNCDoToolFactory(rfb.RFBFactory):
     fuzz: int | None = None
     blur: int = 0
     downscale: tuple[int, int] | None = None
-    # Learn where the pointer is from one pixel, not the whole screen. Unsafe for
+    # Learn where the pointer is from one pixel, and capture a region from that
+    # region alone, rather than from the whole screen. Unsafe for
     # a session that outlives a timeout or refreshes incrementally.
-    pointer_from_pixel = False
+    partial_refresh = False
     apple_input_wait: float = screensharing.INPUT_WAIT_SECONDS
     server_timeout: float | None = None
 

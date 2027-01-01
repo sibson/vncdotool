@@ -34,6 +34,7 @@ from vncdotool.client import (
     KasmVNCFactory,
     ProtocolError,
     RegionError,
+    _FullScreenReceived,
     ScaleError,
     VMWareClient,
     VNCDoToolClient,
@@ -694,7 +695,8 @@ class TestVNCDoToolClient(TestCase):
     def test_commitUpdate(self) -> None:
         rects = mock.Mock()
         self.deferred = mock.Mock()
-        self.client._refresh = mock.Mock(deferred=self.deferred)
+        received = _FullScreenReceived.satisfied()
+        self.client._refresh = mock.Mock(deferred=self.deferred, received=received)
         self.client.screen = Image.new("RGB", (100, 100))
         self.client.commitUpdate(rects)
 
@@ -1434,7 +1436,7 @@ class TestRequestedJpegQuality(TestCase):
         assert VNCDoToolFactory().buildProtocol(None).requested_jpeg_quality is None
 
 
-class TestFullScreenRefresh(TestCase):
+class _RefreshCase(TestCase):
     """A non-incremental refresh waits for the whole framebuffer.
 
     RFC 6143 section 7.5.3 lets a server answer one request across several
@@ -1493,13 +1495,15 @@ class TestFullScreenRefresh(TestCase):
             + b"\x80" * height
         )
 
+
+class TestFullScreenRefresh(_RefreshCase):
     def test_a_partly_painted_framebuffer_does_not_complete_the_refresh(self) -> None:
         outcome = self.refresh()
 
         self.update(self.raw(0, 0, self.WIDTH, 2))
 
         self.assertEqual(outcome, [])
-        self.client.framebufferUpdateRequest.assert_called_once_with()
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
 
     def test_the_refresh_completes_when_a_later_update_paints_the_rest(self) -> None:
         outcome = self.refresh()
@@ -1588,7 +1592,7 @@ class TestFullScreenRefresh(TestCase):
 
         self.update(self.raw(0, 0, self.WIDTH, 2))
 
-        self.client.framebufferUpdateRequest.assert_called_once_with()
+        self.client.framebufferUpdateRequest.assert_called_once_with(incremental=False)
 
     def test_a_covered_framebuffer_warns_about_nothing(self) -> None:
         outcome = self.refresh()
@@ -1598,6 +1602,166 @@ class TestFullScreenRefresh(TestCase):
 
         self.assertEqual(outcome, [self.client])
         warned.assert_not_called()
+
+
+class TestRegionCapture(_RefreshCase):
+    REGION = (2, 1, 3, 2)
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.client.factory.partial_refresh = True
+        self.client.factory.server_timeout = None
+        tile = mock.patch.object(_FullScreenReceived, "TILE", 2)
+        tile.start()
+        self.addCleanup(tile.stop)
+        self.requests = self.client.framebufferUpdateRequest
+
+    def capture(self) -> tuple[io.BytesIO, list]:
+        out = io.BytesIO()
+        outcome: list = []
+        out.name = "region.png"
+        d = self.client.captureRegion(out, *self.REGION)
+        d.addCallbacks(outcome.append, outcome.append)
+        return out, outcome
+
+    def test_only_the_region_is_asked_for(self) -> None:
+        out, outcome = self.capture()
+        self.requests.assert_called_once_with(*self.REGION, incremental=False)
+
+        self.update(self.raw(*self.REGION))
+
+        self.assertEqual(outcome, [self.client])
+        self.assertEqual(Image.open(out).getcolors(), [(6, (255, 128, 0))])
+
+    def test_a_region_is_not_kept_as_a_screen(self) -> None:
+        self.capture()
+        self.update(self.raw(*self.REGION))
+        self.assertIsNone(self.client.screen)
+
+        self.update(self.raw(*self.REGION))
+        self.assertIsNone(self.client.screen)
+
+    def test_a_client_that_holds_the_screen_refreshes_all_of_it(self) -> None:
+        self.refresh()
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+        self.requests.reset_mock()
+
+        self.capture()
+
+        self.requests.assert_called_once_with(incremental=False)
+
+    def test_a_client_that_outlives_a_timeout_refreshes_all_of_it(self) -> None:
+        self.client.factory.partial_refresh = False
+
+        self.capture()
+
+        self.requests.assert_called_once_with(incremental=False)
+
+    def test_a_desktop_size_first_still_asks_for_the_region(self) -> None:
+        self.capture()
+
+        self.update(self.desktop_size(self.WIDTH, self.HEIGHT))
+
+        self.assertEqual(self.requests.call_args, mock.call(*self.REGION, incremental=False))
+
+    def test_a_resize_asks_for_the_whole_screen(self) -> None:
+        _, outcome = self.capture()
+
+        self.update(self.desktop_size(4, 4))
+        self.assertEqual(self.requests.call_args, mock.call(incremental=False))
+        self.update(self.raw(0, 0, 4, 4))
+
+        self.assertIsInstance(outcome[0].value, RegionError)
+
+    def test_a_region_that_comes_in_parts_asks_for_the_whole_screen(self) -> None:
+        _, outcome = self.capture()
+
+        self.update(self.raw(2, 1, 3, 1))
+        self.assertEqual(self.requests.call_args, mock.call(incremental=False))
+        self.update(self.raw(2, 2, 3, 1))
+        self.assertEqual(outcome, [])
+
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+        self.assertEqual(outcome, [self.client])
+        self.assertIsNotNone(self.client.screen)
+
+    def test_a_region_the_server_never_finishes_is_captured_with_a_warning(self) -> None:
+        _, outcome = self.capture()
+
+        self.update(self.raw(2, 1, 3, 1))
+        self.update(self.raw(0, 0, self.WIDTH, 2))
+        with self.assertLogs("vncdotool.client", "WARNING"):
+            self.update(self.raw(0, 0, self.WIDTH, 2))
+
+        self.assertEqual(outcome, [self.client])
+
+    def test_most_of_the_screen_is_captured_from_all_of_it(self) -> None:
+        self.client.captureRegion(io.BytesIO(), 0, 0, self.WIDTH, 3)
+
+        self.requests.assert_called_once_with(incremental=False)
+
+    def test_an_earlier_region_widened_to_tiles_is_waited_past(self) -> None:
+        self.capture()
+        self.update(self.raw(*self.REGION))
+        outcome = self.refresh()
+
+        for _ in range(3):
+            self.update(self.raw(2, 0, 4, 4))
+        self.assertEqual(outcome, [])
+
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+        self.assertEqual(outcome, [self.client])
+
+    def test_a_pointer_shape_after_a_late_pixel_does_not_end_a_capture(self) -> None:
+        self.client.mousePress(1)
+        self.update(self.raw(0, 0, 1, 1))
+        _, outcome = self.capture()
+
+        self.update(self.raw(0, 0, 1, 1))
+        self.update(self.cursor(2, 2))
+        self.assertEqual(outcome, [])
+
+        self.update(self.raw(*self.REGION))
+        self.assertEqual(outcome, [self.client])
+
+    def test_a_server_that_paints_only_an_earlier_region_is_given_up_on(self) -> None:
+        self.capture()
+        self.update(self.raw(*self.REGION))
+        outcome = self.refresh()
+
+        with self.assertLogs("vncdotool.client", "WARNING"):
+            for _ in range(_FullScreenReceived.PATIENCE + 2):
+                self.update(self.raw(*self.REGION))
+
+        self.assertEqual(outcome, [self.client])
+
+    def test_a_region_answered_without_pixels_asks_for_the_whole_screen(self) -> None:
+        self.capture()
+
+        for _ in range(self.client.REGION_TRIES):
+            self.update(self.cursor(2, 2))
+
+        self.assertEqual(self.requests.call_args, mock.call(incremental=False))
+
+    def test_an_empty_region_fails_without_asking_for_it(self) -> None:
+        self.client.captureRegion(io.BytesIO(), 2, 1, 0, 0)
+
+        self.requests.assert_called_once_with(incremental=False)
+
+    def test_a_capture_waits_past_regions_still_to_come(self) -> None:
+        self.capture()
+        # Each of these asks for the region again.
+        for _ in range(2):
+            self.update(self.cursor(2, 2))
+        self.update(self.raw(*self.REGION))
+        outcome = self.refresh()
+
+        for _ in range(2):
+            self.update(self.raw(*self.REGION))
+        self.assertEqual(outcome, [])
+
+        self.update(self.raw(0, 0, self.WIDTH, self.HEIGHT))
+        self.assertEqual(outcome, [self.client])
 
 
 class TestScreenSharingInputWait(TestCase):
