@@ -265,6 +265,7 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
     server: str | None = None
     buttons = 0
     recorder: Callable[[str], int] | None = None
+    vdo: IO[str] | None = None
     capture: CaptureWriter | None = None
     saw_bytes: bool = False
     # A refused connection owns nothing: it never ran ProxyServer's
@@ -310,7 +311,7 @@ class VNCLoggingServerProxy(portforward.ProxyServer, RFBServer):
         RFBServer.connectionMade(self)
         self.mouse: tuple[int | None, int | None] = (None, None)
         self.last_event = time.time()
-        self.recorder = self.factory.getRecorder()
+        self.recorder = self.factory.getRecorder(self)
         if self.factory.one_shot:
             self.factory.session_taken = True
             self.took_session = True
@@ -471,7 +472,6 @@ class VNCLoggingServerFactory(portforward.ProxyFactory):
     listen_port: int = 0
 
     output: IO[str] | str = sys.stdout
-    _out: IO[str] | None = None
 
     one_shot: bool = False
     session_taken: bool = False
@@ -493,17 +493,20 @@ class VNCLoggingServerFactory(portforward.ProxyFactory):
         except ReactorNotRunning:
             pass
 
-    def getRecorder(self) -> Callable[[str], int]:
+    def getRecorder(self, client: VNCLoggingServerProxy) -> Callable[[str], int]:
         if self.capture_path:
             # Buffered: the session log is one member of the archive, so
             # nothing lands on disk until the whole capture is writable.
             self._capture_vdo = io.StringIO()
             return self._capture_vdo.write
         elif isinstance(self.output, str):
-            now = time.strftime("%y%m%d-%H%M%S")
-            outfile = os.path.join(self.output, "%s.vdo" % now)
-            self._out = open(outfile, "w")
-            return self._out.write
+            started = os.path.join(self.output, time.strftime("%y%m%d-%H%M%S"))
+            path, number = f"{started}.vdo", 1
+            while os.path.exists(path):
+                number += 1
+                path = f"{started}-{number}.vdo"
+            client.vdo = open(path, "w")
+            return client.vdo.write
         else:
             return self.output.write
 
@@ -511,7 +514,6 @@ class VNCLoggingServerFactory(portforward.ProxyFactory):
         return self._capture_vdo.getvalue().encode() if self._capture_vdo else b""
 
     def clientConnectionLost(self, client: VNCLoggingServerProxy) -> None:
-        if self._out:
-            self._out.close()
-            self._out = None
+        if client.vdo is not None:
+            client.vdo.close()
         self._capture_vdo = None

@@ -803,7 +803,8 @@ class TestProxyCaptureWiring(TestCase):
         factory.one_shot = True
         factory.session_taken = True
         factory.capture_path = "/tmp/some-capture.zip"
-        live_recorder = factory.getRecorder()  # the live session's session.vdo
+        # the live session's session.vdo
+        live_recorder = factory.getRecorder(VNCLoggingServerProxy())
         live_recorder("pause 0.1\n")
 
         refused = VNCLoggingServerProxy()

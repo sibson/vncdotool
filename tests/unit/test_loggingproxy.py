@@ -10,7 +10,9 @@ import dataclasses
 import io
 import logging
 import socket
+import tempfile
 import unittest
+from pathlib import Path
 from struct import pack
 from unittest import TestCase, mock
 
@@ -76,6 +78,36 @@ class LoginPair(TestCase):
     def recorded_keys(self) -> list[str]:
         words = self.vdo.getvalue().split()
         return [key for action, key in zip(words, words[1:]) if action == "keydown"]
+
+
+class TestFilePerClient(TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.output = Path(directory.name)
+        self.factory = VNCLoggingServerFactory("localhost", 5900)
+        self.factory.output = directory.name
+        clock = mock.patch("vncdotool.loggingproxy.time.strftime", return_value="241213-093000")
+        clock.start()
+        self.addCleanup(clock.stop)
+
+    def viewer(self) -> VNCLoggingServerProxy:
+        viewer = VNCLoggingServerProxy()
+        viewer.factory = self.factory
+        viewer.transport = mock.Mock()
+        viewer.connectionMade()
+        return viewer
+
+    def test_overlapping_viewers_each_keep_their_own_recording(self) -> None:
+        with mock.patch.object(VNCLoggingServerProxy, "_connectOutbound"):
+            first, second = self.viewer(), self.viewer()
+        first.handle_keyEvent(ord("a"), True)
+        first.connectionLost()
+        second.handle_keyEvent(ord("b"), True)
+        second.connectionLost()
+
+        self.assertIn("keydown a", (self.output / "241213-093000.vdo").read_text())
+        self.assertIn("keydown b", (self.output / "241213-093000-2.vdo").read_text())
 
 
 class TestLogin(LoginPair):
