@@ -95,6 +95,13 @@ class TestExpect(FleetTestCase):
             f"mismatched expect exited {result.returncode}:\n{result.stderr}",
         )
 
+    def test_the_image_that_matched_chooses_the_exit_status(self) -> None:
+        result = run_vncdo(
+            TIGERVNC, "key", "0", *awaiting("0"), "key", "c",
+            *awaiting("d"), "exit", "51", "or", *awaiting("c"), "exit", "52",
+        )  # fmt: skip
+        self.assertEqual(result.returncode, 52, result.stderr)
+
 
 class PositionlessClick(TestCaseMixin):
     server: VNCServer

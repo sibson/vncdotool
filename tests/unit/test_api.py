@@ -9,7 +9,7 @@ from PIL import Image
 from twisted.internet.defer import Deferred, fail, succeed
 
 from vncdotool import api
-from vncdotool.client import ConnectionLostError, VNCDoToolClient, VNCDoToolFactory
+from vncdotool.client import ConnectionLostError, Target, VNCDoToolClient, VNCDoToolFactory
 
 
 class _Protocol:
@@ -117,6 +117,13 @@ class TestThreadedVNCClientProxy(unittest.TestCase):
         region = self.proxy(factory).renderRegion(10, 20, 30, 40)
 
         self.assertEqual(region.tobytes(), protocol.screen.crop((10, 20, 40, 60)).tobytes())
+
+    def test_expectAny_returns_which_target_matched(self) -> None:
+        client, protocol = self.connected()
+        targets = [Target("ok.png"), Target("error.png", 10, 20)]
+        with mock.patch.object(VNCDoToolClient, "expectAny", return_value=succeed(1)) as expect:
+            self.assertEqual(client.expectAny(targets, timeout=3), 1)
+        expect.assert_called_once_with(protocol, targets, None, 3)
 
     def test_a_timed_out_call_does_not_answer_the_next_one(self) -> None:
         protocol = _Protocol()

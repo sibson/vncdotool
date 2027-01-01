@@ -49,6 +49,19 @@ client.keyPress('enter')
 client.expectScreen('login_success.png', fuzz=16)
 ```
 
+`expectAny` waits for whichever of several images appears first, and returns
+its index in the list. A `Target` is a filename and, if wanted, the position
+and fuzz that `expectRegion` takes. If several match at once the lowest index
+wins:
+
+```python
+from vncdotool.client import Target
+
+seen = client.expectAny([Target('desktop.png'), Target('denied.png', 200, 150, fuzz=16)])
+if seen == 1:
+    raise SystemExit('wrong password')
+```
+
 What a capture does about the mouse pointer can only be set here, at
 connect time: `cursor` takes a `CursorMode` or the string
 [`vncdo --cursor`](vncdo.md#-cursor) takes (`none` is
@@ -140,7 +153,7 @@ client.expectScreen('installed.png', timeout=600)
 ```
 
 `server_timeout` is `None` by default, which waits forever. After connecting, it covers
-`expectScreen`, `expectRegion`, `captureScreen`, `captureRegion`,
+`expectScreen`, `expectRegion`, `expectAny`, `captureScreen`, `captureRegion`,
 `stableScreen`, `stableRegion` and `resizeScreen`. Each takes a `timeout=`
 that replaces it for one call; `timeout=None` means use the factory's.
 It also covers the [wait for the pointer's position](commands.md#click-button-x-y)

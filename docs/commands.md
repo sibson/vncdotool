@@ -81,6 +81,35 @@ of two histograms, on another scale, and cannot be converted: pick it again.
 number suggests -- a 2x2 patch changing color scores 126 where the old
 measure scored 0.4.
 
+### or, exit STATUS
+
+Join `expect` and `rexpect` commands with `or` to wait until any one of them
+matches. `exit STATUS` after one ends the run there when it is the one that
+matched, and its STATUS is vncdo's [exit status](vncdo.md#exit-status). With no
+`exit`, the run carries on with the next command:
+
+```
+> vncdo key enter expect desktop.png or rexpect denied.png 200 150 exit 50 or expect expired.png 16 exit 51 type hello
+> case $? in
+>   0)  echo "logged in and typed hello" ;;
+>   40) echo "none of the three appeared" ;;
+>   50) echo "wrong password" ;;
+>   51) echo "password expired" ;;
+> esac
+```
+
+STATUS is from 50 to 125, which vncdo never uses for a failure of its own;
+anything else exits 2. In a script the alternatives can go on lines of their
+own. Each has its own FUZZ and position, and if several match at once the
+first one written wins. If none matches, the `--timeout` covers the whole
+wait, not each image. Every image must fit on the screen from the start, as
+for a single `expect`.
+
+To check the screen rather than wait for it, give a short
+[`--timeout`](vncdo.md#-t-timeout): `vncdo -t 2 expect login.png` exits 40
+within about two seconds of connecting. It limits connecting and every other wait in
+that run too.
+
 ## key KEY [N]
 
 Press and release KEY, N times if given: `key right 50`. N is a whole

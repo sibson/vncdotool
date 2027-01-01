@@ -1,0 +1,3 @@
+Add `or` and `exit N` to `expect` and `rexpect`, to wait for any of several
+images and exit with a status of its own for the one that matched; from
+Python, `expectAny` returns its index (@sibson, #223)

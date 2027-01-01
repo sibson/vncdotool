@@ -15,7 +15,7 @@ import sys
 import threading
 from fractions import Fraction
 from types import TracebackType
-from typing import Any, Callable, Concatenate, ParamSpec, TypeVar, overload
+from typing import Any, Callable, Concatenate, ParamSpec, Sequence, TypeVar, overload
 
 from PIL import Image
 from twisted.internet import reactor
@@ -26,7 +26,7 @@ from twisted.python.log import PythonLoggingObserver
 
 from . import websocket
 from .address import parse_server, split_vnc_url
-from .client import TClient, VNCDoToolClient, VNCDoToolFactory, factory_connect
+from .client import Target, TClient, VNCDoToolClient, VNCDoToolFactory, factory_connect
 from .const import Screen
 from .cursor import CursorMode
 
@@ -146,6 +146,11 @@ class ThreadedVNCClientProxy:
 
     def renderRegion(self, x: int, y: int, w: int, h: int) -> Image.Image:
         return self._call("renderRegion", x, y, w, h)
+
+    def expectAny(
+        self, targets: Sequence[Target], blur: int | None = None, timeout: float | None = None
+    ) -> int:
+        return self._call("expectAny", targets, blur, timeout)
 
     def __init__(self, factory: VNCDoToolFactory, timeout: float | None = 60 * 60) -> None:
         self.factory = factory

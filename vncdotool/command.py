@@ -43,6 +43,7 @@ from .client import (
     AuthenticationError,
     ConnectionLostError,
     ProtocolError,
+    Target,
     TClient,
     TFile,
     VNCDoToolClient,
@@ -83,6 +84,17 @@ class ExitStatus(enum.IntEnum):
 
     TIMEOUT = 40
 
+    MATCHED = 50
+
+
+SCRIPT_EXIT_STATUSES = range(ExitStatus.MATCHED, 126)
+
+
+class MatchedExit(Exception):
+    def __init__(self, filename: TFile, status: int) -> None:
+        super().__init__(f"{filename} matched: exit {status}")
+        self.status = status
+
 
 # more specific causes first; the first match decides the exit status
 EXIT_STATUS_FOR_ERROR: dict[type[BaseException], ExitStatus] = {
@@ -93,6 +105,7 @@ EXIT_STATUS_FOR_ERROR: dict[type[BaseException], ExitStatus] = {
     DNSLookupError: ExitStatus.CONNECTION_FAILED,
     ConnectionClosed: ExitStatus.CONNECTION_LOST,
     ConnectionLostError: ExitStatus.CONNECTION_LOST,
+    MatchedExit: ExitStatus.MATCHED,
 }
 
 
@@ -128,7 +141,7 @@ def has_terminal() -> bool:
 
 
 class VNCDoCLIFactory(VNCDoToolFactory):
-    exit_status: ExitStatus | None = None
+    exit_status: int | None = None
     server: str | None = None
     recorder: Recorder | None = None
     save_unmatched = False
@@ -194,9 +207,9 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         status = exit_status_for(reason.value, default)
         self.report.failed(status, message or reason.getErrorMessage())
         log.debug(reason.getTraceback())
-        self.done(status)
+        self.done(reason.value.status if isinstance(reason.value, MatchedExit) else status)
 
-    def done(self, exit_code: ExitStatus) -> None:
+    def done(self, exit_code: int) -> None:
         # first outcome wins; the expected close follows a completed run
         if self.exit_status is not None:
             return
@@ -221,7 +234,7 @@ class Report:
     def failed(self, status: ExitStatus, message: str) -> None:
         print(message, file=sys.stderr)
 
-    def emit(self, status: ExitStatus) -> None:
+    def emit(self, status: int) -> None:
         pass
 
 
@@ -254,7 +267,7 @@ class JSONReport(Report):
         if self.error is None:
             self.error = {"kind": status.name, "message": message, "command": self.command}
 
-    def render(self, status: ExitStatus) -> str:
+    def render(self, status: int) -> str:
         client = self.client
         desktop = pointer = None
         if client is not None:
@@ -276,7 +289,7 @@ class JSONReport(Report):
             }
         )
 
-    def emit(self, status: ExitStatus) -> None:
+    def emit(self, status: int) -> None:
         print(self.render(status), flush=True)
 
 
@@ -332,6 +345,8 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  downscale WxH|off\trun the whole script as --downscale does\n"
             "  rcapture FILE X Y W H\tcapture a region of the screen\n"
             "  rexpect FILE X Y [FUZZ]\texpect that matches a region of the screen\n"
+            "  expect ... or rexpect ...\twait until any one of them matches\n"
+            "  expect ... exit N\tif this one matched, stop there with exit status N, 50 to 125\n"
             "  rstable SECONDS X Y W H [FUZZ]\tstable for a region of the screen\n"
             "\n"
             "If a filename is given commands will be read from it, or stdin `-`\n"
@@ -349,6 +364,7 @@ class VNCDoToolArgumentParser(argparse.ArgumentParser):
             "  20\tserver spoke something vncdo could not understand\n"
             "  30\tan action failed, such as a capture to an unwritable path\n"
             "  40\ta wait on the server took longer than --timeout\n"
+            "  50\tto 125, the N of an `exit N` whose expect matched\n"
         )
         return result
 
@@ -373,6 +389,44 @@ def _trailing_fuzz(args: list[str], cmd: str = "expect") -> int | None:
             f"{cmd} takes a whole-number fuzz from 0 (exact) to 255, not {written}"
         )
     return int(fuzz)
+
+
+def _trailing_exit(args: list[str]) -> int | None:
+    if args[:1] != ["exit"]:
+        return None
+    args.pop(0)
+    status = int(args.pop(0))
+    if status not in SCRIPT_EXIT_STATUSES:
+        first, last = SCRIPT_EXIT_STATUSES[0], SCRIPT_EXIT_STATUSES[-1]
+        raise CommandParseError(f"exit takes a status from {first} to {last}, not {status}")
+    return status
+
+
+def _parse_expect(args: list[str], cmd: str) -> list[tuple[Target, int | None]]:
+    choices = []
+    while True:
+        filename = args.pop(0)
+        x, y = (int(args.pop(0)), int(args.pop(0))) if cmd == "rexpect" else (0, 0)
+        target = Target(filename, x, y, _trailing_fuzz(args, cmd))
+        choices.append((target, _trailing_exit(args)))
+        if args[:1] != ["or"]:
+            return choices
+        args.pop(0)
+        cmd = args.pop(0) if args else ""
+        if cmd not in ("expect", "rexpect"):
+            raise CommandParseError(f'or takes another expect or rexpect, not "{cmd}"')
+
+
+def _expect_any(
+    client: VNCDoToolClient, choices: list[tuple[Target, int | None]]
+) -> Deferred[VNCDoToolClient]:
+    def matched(index: int) -> VNCDoToolClient:
+        target, status = choices[index]
+        if status is not None:
+            raise MatchedExit(target.filename, status)
+        return client
+
+    return client.expectAny([target for target, _ in choices]).addCallback(matched)
 
 
 def _leading_ints(args: list[str], most: int) -> list[int]:
@@ -523,9 +577,15 @@ def build_command_list(
                 )
             factory.deferred.addCallback(client.captureScreen, filename)
             factory.deferred.addCallback(report.captured, filename)
-        elif cmd == "expect":
-            filename = args.pop(0)
-            factory.deferred.addCallback(client.expectScreen, filename, _trailing_fuzz(args))
+        elif cmd in ("expect", "rexpect"):
+            choices = _parse_expect(args, cmd)
+            target, status = choices[0]
+            if len(choices) > 1 or status is not None:
+                factory.deferred.addCallback(_expect_any, choices)
+            elif cmd == "expect":
+                factory.deferred.addCallback(client.expectScreen, target.filename, target.fuzz)
+            else:
+                factory.deferred.addCallback(client.expectRegion, *target)
         elif cmd == "rcapture":
             filename = args.pop(0)
             x = int(args.pop(0))
@@ -539,11 +599,6 @@ def build_command_list(
                 )
             factory.deferred.addCallback(client.captureRegion, filename, x, y, w, h)
             factory.deferred.addCallback(report.captured, filename)
-        elif cmd == "rexpect":
-            filename = args.pop(0)
-            x = int(args.pop(0))
-            y = int(args.pop(0))
-            factory.deferred.addCallback(client.expectRegion, filename, x, y, _trailing_fuzz(args))
         elif cmd == "stable":
             seconds = float(args.pop(0))
             factory.deferred.addCallback(client.stableScreen, seconds, _trailing_fuzz(args, cmd))

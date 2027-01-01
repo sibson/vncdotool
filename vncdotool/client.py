@@ -15,7 +15,19 @@ from fractions import Fraction
 from functools import partial
 from pathlib import Path
 from struct import pack
-from typing import IO, Any, Callable, Generator, Iterable, NoReturn, Sequence, TypeVar, Union, cast
+from typing import (
+    IO,
+    Any,
+    Callable,
+    Generator,
+    Iterable,
+    NamedTuple,
+    NoReturn,
+    Sequence,
+    TypeVar,
+    Union,
+    cast,
+)
 
 from PIL import Image, PngImagePlugin
 from twisted.internet import reactor
@@ -83,6 +95,21 @@ class DesktopResizeError(VNCDoException):
 class ConnectionLostError(VNCDoException):
     """The connection dropped before a command was sent, or while it was
     still waiting on the server"""
+
+
+class Target(NamedTuple):
+    filename: TFile
+    x: int = 0
+    y: int = 0
+    fuzz: int | None = None
+
+
+class _Reference(NamedTuple):
+    filename: TFile
+    image: Image.Image
+    region: tuple[int, int, int, int]
+    scale_factor: Fraction
+    fuzz: int
 
 
 class _StableWatch:
@@ -465,8 +492,8 @@ class VNCDoToolClient(rfb.RFBClient):
         )
 
     def _withServerTimeout(
-        self, d: Deferred[VNCDoToolClient], timeout: float | None, step: str, window: float = 0
-    ) -> Deferred[VNCDoToolClient]:
+        self, d: Deferred[T], timeout: float | None, step: str, window: float = 0
+    ) -> Deferred[T]:
         if timeout is None:
             timeout = self.factory.server_timeout
         return _with_timeout(d, None if timeout is None else window + timeout, step)
@@ -677,8 +704,9 @@ class VNCDoToolClient(rfb.RFBClient):
             display has not matched within this many seconds.
         """
         log.debug("expectScreen %s", filename)
-        d = self._expectFramebuffer(filename, 0, 0, fuzz, blur)
-        return self._withServerTimeout(d, timeout, f"expect {filename}: no match")
+        d = self._expectFramebuffer([Target(filename, fuzz=fuzz)], blur)
+        d = self._withServerTimeout(d, timeout, f"expect {filename}: no match")
+        return d.addCallback(lambda _: self)
 
     def expectRegion(
         self,
@@ -704,8 +732,22 @@ class VNCDoToolClient(rfb.RFBClient):
             region has not matched within this many seconds.
         """
         log.debug("expectRegion %s (%s, %s)", filename, x, y)
-        d = self._expectFramebuffer(filename, x, y, fuzz, blur)
-        return self._withServerTimeout(d, timeout, f"rexpect {filename}: no match")
+        d = self._expectFramebuffer([Target(filename, x, y, fuzz)], blur)
+        d = self._withServerTimeout(d, timeout, f"rexpect {filename}: no match")
+        return d.addCallback(lambda _: self)
+
+    def expectAny(
+        self,
+        targets: Sequence[Target],
+        blur: int | None = None,
+        timeout: float | None = None,
+    ) -> Deferred[int]:
+        names = " or ".join(str(target.filename) for target in targets)
+        log.debug("expectAny %s", names)
+        if not targets:
+            raise ValueError("expectAny takes at least one target")
+        d = self._expectFramebuffer(targets, blur)
+        return self._withServerTimeout(d, timeout, f"expect {names}: no match")
 
     def stableScreen(
         self,
@@ -762,23 +804,26 @@ class VNCDoToolClient(rfb.RFBClient):
             d, timeout, f"rstable {seconds:g}: never settled", window=seconds
         )
 
-    def _expectFramebuffer(
-        self, filename: TFile, x: int, y: int, fuzz: int | None, blur: int | None
-    ) -> Deferred[VNCDoToolClient]:
-        with Image.open(filename) as image:
-            scale_factor = self._referenceScaleFactor(image)
-            region = (x, y, *image.size)
-            self.expected_image = image.convert("RGB")
-
-        self._requireOnScreen(self._nativeBox(region, scale_factor))
-        matched: Deferred[VNCDoToolClient] = Deferred(self._cancelRefresh)
-        compared: Deferred[VNCDoToolClient] = succeed(None).addCallback(
-            self._expectCompare, region, self._fuzz(fuzz), self._blur(blur), scale_factor, filename
+    def _expectFramebuffer(self, targets: Sequence[Target], blur: int | None) -> Deferred[int]:
+        references = [self._openReference(target) for target in targets]
+        matched: Deferred[int] = Deferred(self._cancelRefresh)
+        compared: Deferred[int] = succeed(None).addCallback(
+            self._expectCompare, references, self._blur(blur)
         )
         compared.chainDeferred(matched)
         return matched
 
-    def _cancelRefresh(self, _: Deferred[VNCDoToolClient]) -> None:
+    def _openReference(self, target: Target) -> _Reference:
+        filename, x, y, fuzz = target
+        with Image.open(filename) as image:
+            scale_factor = self._referenceScaleFactor(image)
+            region = (x, y, *image.size)
+            expected = image.convert("RGB")
+
+        self._requireOnScreen(self._nativeBox(region, scale_factor))
+        return _Reference(filename, expected, region, scale_factor, self._fuzz(fuzz))
+
+    def _cancelRefresh(self, _: Deferred[int]) -> None:
         if self._refresh is not None:
             self._refresh.deferred.cancel()
 
@@ -802,28 +847,27 @@ class VNCDoToolClient(rfb.RFBClient):
         return self.blur if blur is None else blur
 
     def _expectCompare(
-        self,
-        data: object,
-        region: tuple[int, int, int, int],
-        fuzz: int,
-        blur: int,
-        scale_factor: Fraction = Fraction(1),
-        reference: TFile = "",
-    ) -> Deferred[VNCDoToolClient] | VNCDoToolClient:
+        self, data: object, references: Sequence[_Reference], blur: int
+    ) -> Deferred[int] | int:
         if self.screen:
-            actual = self._renderDownscaled(region, scale_factor)
-            if imagematch.matches(actual, self.expected_image, fuzz, blur):
-                return self
+            unmatched = []
+            for index, (filename, image, region, scale_factor, fuzz) in enumerate(references):
+                actual = self._renderDownscaled(region, scale_factor)
+                if imagematch.matches(actual, image, fuzz, blur):
+                    return index
+                unmatched.append((filename, actual))
             d = self.refreshScreen(incremental=True)
-            d.addErrback(self._expectFailed, reference, actual)
+            d.addErrback(self._expectFailed, unmatched)
         else:
             d = self.refreshScreen(incremental=False)
-        d.addCallback(self._expectCompare, region, fuzz, blur, scale_factor, reference)
-        return d
+        return d.addCallback(self._expectCompare, references, blur)
 
-    def _expectFailed(self, reason: Failure, reference: TFile, actual: Image.Image) -> Failure:
+    def _expectFailed(
+        self, reason: Failure, unmatched: Sequence[tuple[TFile, Image.Image]]
+    ) -> Failure:
         if reason.check(CancelledError):
-            self.factory.expectCancelled(self, reference, actual)
+            for filename, actual in unmatched:
+                self.factory.expectCancelled(self, filename, actual)
         return reason
 
     @property
