@@ -134,6 +134,10 @@ class TestDeclaring(unittest.TestCase):
             ("LOGIN", "cmd:op read op://vault/item?a=b"),
         )
 
+    def test_only_prefixed_variables_are_secrets(self) -> None:
+        environ = {"SOME_OTHER_PROGRAMS_LOGIN": "y", "VNCDOTOOL_SECRET_A": "x"}
+        self.assertEqual(Secrets.declared([], environ).values, {"A": "x"})
+
 
 REFUSED_DECLARATIONS: dict[str, str] = {
     "no_equals": VALUE,

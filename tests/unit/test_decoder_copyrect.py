@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from struct import pack
+from unittest import mock
 
 from vncdotool.const import Encoding
 
@@ -36,6 +37,15 @@ class TestCopyRect(unittest.TestCase):
                 expected[(2 + sy) * width + (2 + sx)] = GRID_4X4[sy * width + sx]
         self.assertIsNotNone(self.client.screen)
         assert_pixels(self, self.client.screen, expected)
+
+    def test_a_source_past_the_bottom_edge_is_refused(self) -> None:
+        client = self.client
+        handshake(client, 8, 8)
+        client.vncProtocolError = mock.Mock()
+        client.dataReceived(
+            framebuffer_update([rect(0, 0, 4, 4, Encoding.COPY_RECTANGLE, pack("!HH", 0, 6))])
+        )
+        client.vncProtocolError.assert_called_once()
 
 
 if __name__ == "__main__":

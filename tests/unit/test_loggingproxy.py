@@ -315,6 +315,27 @@ class TestClientCutText(ProxyPair):
         self.server_proxy.handle_clientCutText.assert_called_once_with(text)
 
 
+class TestRecordedEvents(ProxyPair):
+    def pointer(self, x: int, y: int, mask: int) -> None:
+        self.server_proxy.dataReceived(pack("!BBHH", MsgC2S.POINTER_EVENT, mask, x, y))
+
+    def test_a_click_is_recorded_with_its_button_and_the_time_since_the_last_event(self) -> None:
+        with mock.patch("vncdotool.loggingproxy.time") as clock:
+            clock.time.side_effect = [100.0, 101.5]
+            self.pointer(10, 20, 0)
+            self.pointer(10, 20, 0b100)
+        move, click = self.recorded().splitlines()
+        self.assertTrue(move.endswith("move 10 20 "), move)
+        self.assertEqual(click, "pause 1.5000 click 3 ")
+
+    def test_a_key_is_recorded_with_the_time_since_the_last_event(self) -> None:
+        with mock.patch("vncdotool.loggingproxy.time") as clock:
+            clock.time.side_effect = [100.0, 101.5]
+            self.server_proxy.dataReceived(KEY_A_DOWN)
+            self.server_proxy.dataReceived(KEY_A_DOWN)
+        self.assertIn("pause 1.5000 keydown a", self.recorded())
+
+
 class TestQemuClientMessage(ProxyPair):
     def test_extended_key_event_parses_without_raising(self) -> None:
         self.server_proxy.handle_keyEventExtended = mock.Mock()

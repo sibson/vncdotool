@@ -1205,6 +1205,16 @@ class TestVNCDoToolFactory(TestCase):
 
         assert not self.factory.deferred.called
 
+    def test_fuzz_and_blur_reach_the_client(self) -> None:
+        self.factory.fuzz, self.factory.blur = 64, 2
+        client = self.factory.buildProtocol(None)
+        self.assertEqual((client.fuzz, client.blur), (64, 2))
+
+    def test_the_dialled_name_is_the_one_a_certificate_is_checked_against(self) -> None:
+        with mock.patch("vncdotool.client.HostnameEndpoint"):
+            factory_connect(self.factory, "vnc.example.com", 5900, socket.AF_INET)
+        self.assertEqual(self.factory.tls_hostname, "vnc.example.com")
+
 
 class TestImageMode(TestCase):
     def setUp(self) -> None:
@@ -2324,6 +2334,21 @@ class JpegQualityLevel:
         offered = _connected(self.level)
 
         assert offered[-1] == -32 + self.level
+
+
+# RFC 6143 section 7.5.4.
+RFC_KEYSYMS = {
+    "bsp": 0xFF08, "tab": 0xFF09, "return": 0xFF0D, "enter": 0xFF0D, "esc": 0xFF1B,
+    "ins": 0xFF63, "del": 0xFFFF, "home": 0xFF50, "end": 0xFF57, "pgup": 0xFF55,
+    "pgdn": 0xFF56, "left": 0xFF51, "up": 0xFF52, "right": 0xFF53, "down": 0xFF54,
+    "shift": 0xFFE1, "ctrl": 0xFFE3, "alt": 0xFFE9,
+    **{f"f{n}": 0xFFBD + n for n in range(1, 13)},
+}  # fmt: skip
+
+
+class TestKeymap(TestCase):
+    def test_named_keys_are_the_rfc_keysyms(self) -> None:
+        self.assertEqual({name: int(keys.KEYMAP[name]) for name in RFC_KEYSYMS}, RFC_KEYSYMS)
 
 
 class TestKeymapImport(TestCase):

@@ -49,6 +49,22 @@ class TestCursor(unittest.TestCase):
 
         self.client.vncProtocolError.assert_called_once()
 
+    def test_the_hotspot_and_the_mask_place_the_shape(self) -> None:
+        client = self.client
+        handshake(client, 4, 4)
+        red, green = (255, 0, 0), (0, 255, 0)
+        body = b"".join(_pixel(*p) for p in (red, green, green, red)) + bytes([0x80, 0x40])
+        client.dataReceived(
+            framebuffer_update([
+                rect(0, 0, 4, 4, Encoding.RAW, _pixel(0, 0, 0) * 16),
+                rect(1, 0, 2, 2, Encoding.PSEUDO_CURSOR, body),
+            ])
+        )  # fmt: skip
+        client.x, client.y = 2, 1
+        expected = [(0, 0, 0)] * 16
+        expected[1 * 4 + 1] = expected[2 * 4 + 2] = red
+        assert_pixels(self, client.renderScreen(), expected)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -290,30 +290,29 @@ class TestHextile(unittest.TestCase):
         self.assertIsNotNone(self.client.screen)
         assert_pixels(self, self.client.screen, expected)
 
-    def test_hextile_subrect_past_tile_edge_is_a_protocol_error(self) -> None:
-        width = height = 8
-        handshake(self.client, width, height)
+    def assertSubrectRefused(self, subrect: bytes) -> None:
+        handshake(self.client, 32, 32)
         self.client.vncProtocolError = mock.Mock()
-
-        bg = (0, 0, 255)
-        fg = (255, 0, 0)
-        subencoding = (
+        tile = hextile_tile(
             HextileEncoding.BACKGROUND_SPECIFIED
             | HextileEncoding.FOREGROUND_SPECIFIED
-            | HextileEncoding.ANY_SUBRECTS
-        )
-        # x+w = 7+2 = 9 > 8
-        tile = hextile_tile(
-            subencoding,
-            background=_pixel(*bg),
-            foreground=_pixel(*fg),
+            | HextileEncoding.ANY_SUBRECTS,
+            background=_pixel(0, 0, 255),
+            foreground=_pixel(255, 0, 0),
             count=1,
-            subrects=hextile_subrect(7, 0, 2, 1),
+            subrects=subrect,
         )
-        self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, width, height, [tile])]))
+
+        self.client.dataReceived(framebuffer_update([hextile_rect(0, 0, 32, 32, [tile])]))
 
         self.client.vncProtocolError.assert_called_once()
         self.client.transport.loseConnection.assert_called_once()
+
+    def test_hextile_subrect_reaching_the_tile_to_the_right_is_a_protocol_error(self) -> None:
+        self.assertSubrectRefused(hextile_subrect(15, 0, 2, 1))
+
+    def test_hextile_subrect_reaching_the_tile_below_is_a_protocol_error(self) -> None:
+        self.assertSubrectRefused(hextile_subrect(0, 15, 1, 2))
 
     def test_hextile_first_tile_without_background_is_a_protocol_error(self) -> None:
         width = height = 8
