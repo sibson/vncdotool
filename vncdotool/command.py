@@ -484,7 +484,9 @@ def build_command_list(
             *actions, last = BUTTON_ACTIONS[cmd]
             for action in actions:
                 factory.deferred.addCallback(action, button)
-            if last is VNCDoToolClient.mouseUp and args and args[0] in PAUSE_COMMANDS:
+            paused = bool(args) and args[0] in PAUSE_COMMANDS
+            other_button = args[:1] == ["click"] and args[1:2] != [str(button)]
+            if last is VNCDoToolClient.mouseUp and (paused or other_button):
                 factory.deferred.addCallback(last, button, 0.0)
             else:
                 factory.deferred.addCallback(last, button)

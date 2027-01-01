@@ -85,12 +85,15 @@ class TestVNCDoToolClient(TestCase):
         self.client.pointerEvent.reset_mock()
 
         with mock.patch("vncdotool.client.reactor", clock):
-            self.client.mouseUp(1).addCallback(lambda client: client.mouseDown(1))
-            clock.advance(CLICK_GAP / 2)
-            self.assertEqual(self.client.pointerEvent.call_count, 1)
-            clock.advance(CLICK_GAP / 2)
+            released = self.client.mouseUp(1)
+            released.addCallback(lambda client: client.mousePress(1))
+            released.addCallback(lambda client: client.mouseDown(1))
+            sent = []
+            for _ in range(3):
+                sent.append(self.client.pointerEvent.call_count)
+                clock.advance(CLICK_GAP)
 
-        self.assertEqual(self.client.pointerEvent.call_count, 2)
+        self.assertEqual(sent, [1, 3, 4])
 
     def connect_over(self, transport_class: type) -> mock.Mock:
         transport = mock.Mock()

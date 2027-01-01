@@ -170,6 +170,20 @@ class TestBuildCommandList(unittest.TestCase):
             ],
         )
 
+    def test_clicks_of_different_buttons_have_no_gap_between(self) -> None:
+        self.call_build_commands_list("click 1 click 3 click 3")
+        self.assertEqual(
+            self.added(),
+            [
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1, 0.0),
+                (self.client.mouseDown, 3),
+                (self.client.mouseUp, 3),
+                (self.client.mouseDown, 3),
+                (self.client.mouseUp, 3),
+            ],
+        )
+
     def test_pause_after_release_replaces_gap(self) -> None:
         self.call_build_commands_list("dclick 1 pause 0.01")
         self.assertEqual(

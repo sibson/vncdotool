@@ -140,8 +140,8 @@ Release mouse BUTTON, at X,Y if given, as for `click`. `mup` is an alias.
 
 It then pauses 0.15 seconds, because a Linux guest on QEMU can drop a press
 that follows a release sooner than that. A `pause` straight after it replaces
-those 0.15 seconds, so a recorded script keeps its timing. The wheel's buttons,
-4 to 7, have none.
+those 0.15 seconds, and a `click` of another button needs none, so a recorded
+script keeps its timing. The wheel's buttons, 4 to 7, have none either.
 
 ## move X Y, mousemove X Y
 
