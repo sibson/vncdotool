@@ -1,0 +1,2 @@
+Raise `ReactorNotRestartable` from `api.connect()` after `api.shutdown()`,
+instead of returning a client whose first command never answers (@sibson)
