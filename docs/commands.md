@@ -27,9 +27,9 @@ moves there first, so `click 1 640 400` is the same as
 position: whatever a previous `move` set, or the server last reported, in
 this invocation. A single number after BUTTON is half a position and exits 2.
 
-The release follows the press at once, and is followed by the pause of
-[`mouseup`](#mouseup-button-x-y-mup-button-x-y). To hold the button, use
-`mousedown 1 pause 0.05 mouseup 1`.
+The release is sent straight after the press, then comes the pause of
+[`mouseup`](#mouseup-button-x-y-mup-button-x-y), so two clicks in a row are
+two clicks.
 
 With no position and no `move` before it, the first `click`, `dclick`,
 `mousedown`, `mouseup`, `scroll` or `drag` of an invocation waits for a
@@ -139,8 +139,7 @@ Press mouse BUTTON and leave it held, for dragging or for chording with
 Release mouse BUTTON, at X,Y if given, as for `click`. `mup` is an alias.
 
 It then pauses 0.15 seconds, because a Linux guest on QEMU can drop a press
-that follows a release sooner than that. `--warp` does not scale the pause,
-and the wheel's buttons, 4 to 7, have none.
+that follows a release sooner than that. The wheel's buttons, 4 to 7, have none.
 
 ## move X Y, mousemove X Y
 
