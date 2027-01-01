@@ -372,8 +372,9 @@ class TestFirstClickFromOnePixel(unittest.TestCase):
         captured: list = []
         self.client.captureScreen(io.BytesIO(), format="PNG").addCallback(captured.append)
 
-        for _ in range(2):
-            self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+        tile = rect(0, 0, 16, 16, Encoding.RAW, _pixel(0, 0, 0) * 16 * 16)
+        for late in (BLACK_PIXEL_AT_ORIGIN, tile, tile, cursor_rect()):
+            self.client.dataReceived(framebuffer_update([late]))
         self.assertEqual(captured, [])
 
         whole = rect(0, 0, 200, 200, Encoding.RAW, _pixel(0, 0, 0) * 200 * 200)
