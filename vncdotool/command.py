@@ -129,12 +129,6 @@ def has_terminal() -> bool:
         return False
 
 
-def has_unsent(client: VNCDoToolClient) -> bool:
-    # Twisted moves what is written from the second to the first as it sends
-    transport = cast(FileDescriptor, client.transport)
-    return bool(transport.dataBuffer or transport._tempDataLen)
-
-
 class VNCDoCLIFactory(VNCDoToolFactory):
     exit_status: ExitStatus | None = None
     server: str | None = None
@@ -211,14 +205,12 @@ class VNCDoCLIFactory(VNCDoToolFactory):
             "disconnect: the server did not take all the input and close",
         )
 
-        # closing a TLS connection or a WebSocket writes a message of its own,
-        # which a run with no input left does not need delivered
-        sending = has_unsent(client)
-
         def closed(_: None) -> None:
-            # the reason for the close cannot tell: a TLS server that skips the
-            # closing alert looks lost
-            if sending and has_unsent(client):
+            # The reason for the close cannot tell: a TLS server that skips the
+            # closing alert looks lost. Twisted moves what is written from the
+            # second buffer to the first as it sends.
+            transport = cast(FileDescriptor, client.transport)
+            if transport.dataBuffer or transport._tempDataLen:
                 raise ConnectionLostError("connection lost with input still to send")
             self.done(ExitStatus.SUCCESS)
 

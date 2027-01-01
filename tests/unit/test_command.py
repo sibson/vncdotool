@@ -912,17 +912,6 @@ class TestBuildTool(unittest.TestCase):
 
         assert factory.exit_status == command.ExitStatus.CONNECTION_LOST
 
-    def test_an_unsent_closing_message_is_not_unsent_input(self, reactor, connect) -> None:
-        factory = command.build_tool(self.options, [])
-        client = mock.Mock(transport=FileDescriptor(mock.Mock()))
-        client.transport.connected = 1
-        factory.deferred.callback(client)
-
-        client.transport.write(b"closing alert")
-        factory.clientConnectionLost(client, Failure(ConnectionDone()))
-
-        assert factory.exit_status == command.ExitStatus.SUCCESS
-
     def test_a_close_that_looks_lost_after_sending_everything_is_success(
         self, reactor, connect
     ) -> None:
