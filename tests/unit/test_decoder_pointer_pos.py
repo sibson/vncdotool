@@ -352,6 +352,17 @@ class TestFirstClickFromOnePixel(unittest.TestCase):
 
         self.assertIsNone(self.client.screen)
 
+    def test_a_whole_screen_after_a_click_is_kept(self) -> None:
+        self.client.mousePress(1)
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+        self.client.refreshScreen()
+        whole = rect(0, 0, 200, 200, Encoding.RAW, _pixel(0, 0, 0) * 200 * 200)
+        self.client.dataReceived(framebuffer_update([whole]))
+
+        self.client.dataReceived(framebuffer_update([BLACK_PIXEL_AT_ORIGIN]))
+
+        self.assertIsNotNone(self.client.screen)
+
     def test_a_capture_waits_past_pixels_still_to_come(self) -> None:
         self.client.mousePress(1)
         # Each of these asks for the pixel again.
