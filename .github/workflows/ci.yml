@@ -41,7 +41,7 @@ jobs:
         run: uv sync --locked
 
       - name: Run unittests
-        run: uv run coverage run --parallel-mode -m xmlrunner discover --output-file junit-${{ matrix.python-version }}.xml tests/unit
+        run: uv run coverage run --parallel-mode -m xmlrunner discover --outsuffix '' --output-file junit-${{ matrix.python-version }}.xml tests/unit
 
       - name: Upload coverage data
         if: always()
@@ -163,7 +163,7 @@ jobs:
         run: docker compose -f tests/servers/docker-compose.yml ps
 
       - name: Run functional tests
-        run: uv run coverage run --parallel-mode -m xmlrunner discover -v --output-file junit-fleet.xml -s tests/functional -t .
+        run: uv run coverage run --parallel-mode -m xmlrunner discover --outsuffix '' -v --output-file junit-fleet.xml -s tests/functional -t .
 
       - name: Check that goldens can still be captured
         run: |
