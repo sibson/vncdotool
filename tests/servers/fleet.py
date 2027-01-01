@@ -13,6 +13,8 @@ REPO = Path(__file__).resolve().parents[2]
 COMPOSE_FILE = REPO / "tests" / "servers" / "docker-compose.yml"
 ENV = Path("tests", "servers", ".env")
 DEFAULT_BLOCK = "59"
+# Ports 20000 to 29999 are below the default ephemeral ranges, which start at
+# 32768 on Linux and 49152 on macOS.
 WORKTREE_BLOCKS = range(200, 300)
 PORT_PROBE_TIMEOUT = 1.0
 
@@ -37,7 +39,6 @@ def container_name(service: str) -> str:
 
 
 def port_open(host: str, port: int, timeout: float = PORT_PROBE_TIMEOUT) -> bool:
-    """Cheap liveness check, not readiness -- see wait_until_ready()."""
     try:
         with socket.create_connection((host, port), timeout=timeout):
             return True
@@ -74,6 +75,8 @@ def holder(port: int, service: str) -> Optional[str]:
     if not container:
         return "a process outside Docker"
     name, _, started_from = container.partition(" ")
+    # Compose puts its project label on the images it builds, so a container
+    # started by hand from one of them carries this fleet's label too.
     if name == container_name(service):
         return None
     return f"container {name}" + (f", started from {started_from}" if started_from else "")
