@@ -248,7 +248,7 @@ macOS Screen Sharing differs from the others:
 
 The server in Apple's Virtualization framework (`_VZVNCServer`, which
 `tart run --vnc-experimental` starts) is not in CI. Measured with a Linux guest
-on the Intel runner for macOS 26; a macOS guest was not measured:
+on the Intel runners for macOS 15 and 26; a macOS guest was not measured:
 
 - After the first frame it leaves every FramebufferUpdateRequest, incremental
   or not, unanswered until the screen changes (#708), then answers a
