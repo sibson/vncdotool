@@ -1,5 +1,11 @@
+import asyncio
+import json
 import subprocess
+from typing import Any
 
+from mcp import Client, StdioServerParameters
+
+from .test_mcp import VNCDO_MCP
 from .utils import (
     FLEET_PROJECT,
     SUBPROCESS_TIMEOUT_HEADROOM,
@@ -89,3 +95,20 @@ class TestClipboard(FleetTestCase):
         self.start_vncdo("paste", "naïve", "pause", "0.5", "pointer", "pause", "20")
         out, err = self.start_in_server(X_READ).communicate(timeout=20)
         self.assertEqual(out, "b'na\\xefve'\n", err)
+
+    def test_mcp_tools_send_and_return_clipboard_text(self) -> None:
+        argv = vncdo_argv(self.server)[1:]
+
+        async def paste_then_copy() -> tuple[tuple[str, str], Any]:
+            async with Client(StdioServerParameters(command=VNCDO_MCP, args=argv)) as client:
+                await client.call_tool("paste", {"text": "naïve"})
+                reader = self.start_in_server(X_READ)
+                read = await asyncio.to_thread(reader.communicate, timeout=20)
+                self.start_in_server(X_COPY)
+                return read, await client.call_tool("clipboard", {})
+
+        (out, err), copied = asyncio.run(
+            asyncio.wait_for(paste_then_copy(), 20 + SUBPROCESS_TIMEOUT_HEADROOM)
+        )
+        self.assertEqual(out, "b'na\\xefve'\n", err)
+        self.assertEqual(json.loads(copied.content[0].text), {"text": "café", "vdo": "clipboard"})

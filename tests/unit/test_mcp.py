@@ -71,6 +71,9 @@ class RecordingClient(SessionClient):
     def keyEvent(self, key: int, down: bool = True) -> None:
         self.calls.append(("key", key, down))
 
+    def clientCutText(self, message: str) -> None:
+        self.calls.append(("cut", message))
+
     def pause(self, duration: float) -> Deferred:
         return succeed(self)
 
@@ -88,6 +91,7 @@ class FakeClient:
         self.factory = SimpleNamespace(disconnected=Deferred())
         self.timeout: float | None = 60.0
         self.timeouts_seen: list[float | None] = []
+        self.copied: str | None = None
 
     @property
     def pointer(self) -> tuple[int, int]:
@@ -120,6 +124,11 @@ class FakeClient:
 
     def captureRegion(self, fp: Any, x: int, y: int, w: int, h: int) -> None:
         self._capture(fp, w, h)
+
+    def readClipboard(self, timeout: float) -> str:
+        if self.copied is None:
+            raise TimeoutError(f"clipboard: the server copied no text within {timeout:g}s")
+        return self.copied
 
     def _capture(self, fp: Any, w: int, h: int) -> None:
         Image.new("RGB", (w, h)).save(fp)
@@ -253,6 +262,7 @@ BAD_ARGUMENTS: dict[str, Callable[[Session], Any]] = {
     "click_button_zero": lambda session: session.click(1, 1, 0, 1),
     "click_wheel_button": lambda session: session.click(1, 1, 4, 1),
     "drag_button_zero": lambda session: session.drag(1, 1, 2, 2, 0),
+    "paste_outside_latin_1": lambda session: session.paste("5€"),
     "stable_negative": lambda session: session.stable(-1, None),
     "stable_nan": lambda session: session.stable(float("nan"), None),
     "action_stable_negative": lambda session: session.act(lambda: session.key("a", 1), -1),
@@ -531,6 +541,7 @@ VDO_LINES: dict[str, tuple[str, dict[str, Any], str]] = {
     "key": ("key", {"combo": "ctrl-c", "stable": 1.5}, "key ctrl-c stable 1.5"),
     "type": ("type", {"text": "it's #1\r\n"}, "type 'it'\"'\"'s #1\n'"),
     "type_secret": ("type_secret", {"name": "LOGIN"}, "typesecret LOGIN"),
+    "paste": ("paste", {"text": "Grace Hopper"}, "paste 'Grace Hopper'"),
     "stable": ("stable", {"seconds": 2.0}, "stable 2"),
     "stable_region": ("stable", {"seconds": 1.0, "region": [1, 2, 3, 4]}, "rstable 1 1 2 3 4"),
     "resize": ("resize", {"width": 800, "height": 600}, "resize 800 600"),
@@ -582,6 +593,9 @@ class TakesStableAndScreenshot:
 class TestErrors(unittest.TestCase):
     def test_typed_text_stays_out_of_the_described_call(self) -> None:
         self.assertEqual(describe_call("type", {"text": "hunter2"}), "type(text='<7 characters>')")
+        self.assertEqual(
+            describe_call("paste", {"text": "hunter2"}), "paste(text='<7 characters>')"
+        )
         self.assertEqual(describe_call("key", {"combo": "a"}), "key(combo='a')")
 
 
@@ -668,9 +682,11 @@ class TestServer(unittest.TestCase):
             sorted(tool.name for tool in listed.tools),
             [
                 "click",
+                "clipboard",
                 "drag",
                 "key",
                 "move",
+                "paste",
                 "resize",
                 "screenshot",
                 "scroll",
@@ -779,6 +795,31 @@ class TestServer(unittest.TestCase):
         self.assertEqual(json.loads(lost.content[0].text)["command"], "type_secret(name='LOGIN')")
         for text in texts + logs.output + [tool.description for tool in listed.tools]:
             self.assertNotIn("hunter2", text)
+
+    def test_paste_puts_its_text_on_the_clipboard(self) -> None:
+        fake = FakeClient()
+        call_tools(session_for(fake), ("paste", {"text": "café"}))
+        self.assertIn(("cut", "café"), fake.calls)
+
+    def test_clipboard_returns_the_copied_text(self) -> None:
+        fake = FakeClient()
+        fake.copied = "café"
+        _, read = call_tools(session_for(fake), ("clipboard", {}))
+        self.assertEqual(json.loads(read.content[0].text), {"text": "café", "vdo": "clipboard"})
+
+    def test_an_empty_clipboard_times_out_and_keeps_the_connection(self) -> None:
+        _, read, key = call_tools(
+            session_for(FakeClient()), ("clipboard", {}), ("key", {"combo": "a"})
+        )
+        self.assertEqual(
+            json.loads(read.content[0].text),
+            {
+                "kind": "TIMEOUT",
+                "message": "clipboard: the server copied no text within 5s",
+                "command": "clipboard()",
+            },
+        )
+        self.assertFalse(key.is_error, key.content)
 
     def test_an_unsettled_action_is_not_a_tool_error(self) -> None:
         fake = FakeClient()
