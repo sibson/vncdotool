@@ -145,7 +145,7 @@ refused because a caller could not tell it from a finished run.
 
 **Python gets an index**, as `pexpect`'s `expect` returns:
 
-    expectAny([Target(filename, x=0, y=0, fuzz=None), ...], blur=None) -> int
+    expectAny([Target(filename, x=0, y=0, fuzz=None), ...], blur=None, timeout=None) -> int
 
 Rejected: a new command taking pairs, `expectany A 0 B 50 end`. It needs the
 closing word, a second way to give each image a position and fuzz, and a

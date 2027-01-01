@@ -192,7 +192,8 @@ viewer: no `vnclog` option reaches it.
 
 `factory.deferred` is the command queue for every front end. It fires with
 the connected protocol, and every command returns a Deferred firing with it,
-so callbacks run in order, each waiting for the last.
+so callbacks run in order, each waiting for the last. `expectAny` fires with
+an index instead, so a chain has to hand the protocol on after it.
 
 ```mermaid
 flowchart LR
