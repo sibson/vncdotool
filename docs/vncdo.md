@@ -549,7 +549,7 @@ a script can tell a server that is down from one that rejected the password:
 | 2    | `USAGE` | bad command line or unknown action |
 | 3    | `AUTHENTICATION_FAILED` | authentication failed, or no terminal to ask for credentials on |
 | 10   | `CONNECTION_FAILED` | could not connect: refused, unreachable, or name lookup failed |
-| 11   | `CONNECTION_LOST` | connection closed before the actions finished |
+| 11   | `CONNECTION_LOST` | connection closed before the actions finished or their input was all sent |
 | 20   | `PROTOCOL_ERROR` | server spoke something vncdo could not understand |
 | 30   | `COMMAND_FAILED` | an action failed, such as writing a capture to an unwritable path |
 | 40   | `TIMEOUT` | connecting, or a wait on the server, took longer than [`--timeout`](#-t-timeout) |

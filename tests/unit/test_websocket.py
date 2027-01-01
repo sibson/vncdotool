@@ -206,6 +206,12 @@ class TestTunnel(unittest.TestCase):
         tunnel.transport.loseConnection.assert_called_once_with()
         tunnel.transport.abortConnection.assert_not_called()
 
+    def test_what_the_socket_has_yet_to_send_shows_through(self) -> None:
+        tunnel = self.build()
+        tunnel.transport = mock.Mock(dataBuffer=b"sending", _tempDataLen=7)
+
+        assert (tunnel.dataBuffer, tunnel._tempDataLen) == (b"sending", 7)
+
     def test_a_close_over_tls_waits_for_the_server_only_once(self) -> None:
         tunnel = self.build()
         tunnel.transport = mock.Mock()
