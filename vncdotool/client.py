@@ -303,7 +303,6 @@ class VNCDoToolClient(rfb.RFBClient):
     # are believed again.
     POINTER_POS_SETTLE = 1.0
     _moved_at: float | None = None
-    _pointer_answered = False
     # RFB never says which request an update answers, so a pixel asked for to
     # find the pointer can turn up in the middle of a later refresh.
     _pixels_owed = 0
@@ -464,7 +463,7 @@ class VNCDoToolClient(rfb.RFBClient):
             self._moved_at is not None
             or self.screen is not None
             or self.factory.cursor is CursorMode.SERVER
-            or self._pointer_answered
+            or self._screen_partial
         ):
             return succeed(self)
         d = self._refreshPixel() if self.factory.pointer_from_pixel else self.refreshScreen()
@@ -1100,7 +1099,6 @@ class VNCDoToolClient(rfb.RFBClient):
         answers_pixel = painted and self._pixels_owed > 0
         if answers_pixel:
             self._pixels_owed -= 1
-            self._pointer_answered = True
         refresh = self._refresh
         awaiting_whole = refresh is not None and refresh.received.pending
         only_pixel = self._screen_partial and not awaiting_whole
