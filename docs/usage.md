@@ -80,17 +80,15 @@ by 250 high, is
 
 When you know what the screen should look like, wait for it with
 [`expect`](commands.md#expect-filename-fuzz), against an image captured
-earlier. Without a number it uses the default of
-[`--fuzz`](vncdo.md#-fuzz), an exact match on most screens. A number after it,
-from 0 to 255, lets the screen differ from the image by that much and
-still match: start at 16 when an exact match is too strict, or set it for
-every `expect` with `--fuzz`:
+earlier. The match is exact:
 
 ```
 > vncdo expect somescreen.png
-> vncdo expect somescreen.png 16
-> vncdo --fuzz 16 expect somescreen.png
 ```
+
+Erase a clock, or anything else that varies, from the image: `expect` ignores
+what is transparent. An image from another tool or color depth may need a
+[`--fuzz`](vncdo.md#-fuzz).
 
 When you do not know yet what the screen will look like, wait for it to
 stop changing with [`stable`](commands.md#stable-seconds-fuzz), giving the
@@ -113,8 +111,7 @@ A wait that is never satisfied gives up after
 [`--timeout`](vncdo.md#-t-timeout) seconds, 60 unless you set it.
 
 Screens sent as JPEG, which [`--jpeg-quality`](vncdo.md#-jpeg-quality)
-asks for to save bandwidth, are never exact, so match them with a larger
-fuzz:
+asks for to save bandwidth, are not exact, so match them with a fuzz:
 
 ```
 > vncdo --encodings tight --jpeg-quality 5 --fuzz 64 expect somescreen.png

@@ -6,8 +6,25 @@ Status: built. `docs/commands.md` (`expect`) says what a script writes. What a
 ## Problem
 
 `expect FILE FUZZ` blocks a script until the screen matches FILE. The comparison
-has to see a small change on a large screen, and must not mistake a lossy
-re-encoding or a reduced pixel format for one.
+has to see a small change on a large screen, and has to let a script leave out
+the parts of the screen that never repeat.
+
+A reference captured through vncdo comes back exactly. TigerVNC, x11vnc and
+wayvnc, five pictures each, and a 1080p Firefox desktop on TigerVNC, captured,
+switched away from and back to:
+
+| mode | fresh full capture | fuzz a live `expect` needed |
+|---|---|---|
+| 32-bit | exact | 0 |
+| `--pixel-format rgb565` | exact | 0 |
+| `--jpeg-quality 9` | exact | up to 8 |
+| `--jpeg-quality 5` | exact | up to 64 |
+| `--jpeg-quality 0` | exact | up to 128 |
+
+So the default is exact in every pixel format. JPEG is the exception because a
+capture fetches the whole screen while `expect` patches in the parts that
+changed, and those compress differently. The pictures were still and the network
+local, and wayvnc did not seem to use JPEG for every one.
 
 ## The comparison
 
@@ -42,6 +59,39 @@ a 3x3 Gaussian, in `ppmclibs/tinycv_impl.cc`).
 Pillow computes all of it -- `ImageMath` over F-mode bands for the YIQ delta,
 `ImageFilter.BoxBlur` for the low pass. No new dependency.
 
+## Transparent pixels
+
+`imagematch.as_reference` reads the reference once. A pixel with alpha 0 is not
+compared; `changed_box` copies the screen's own pixel there before it
+differences or blurs, so nothing ignored bleeds into its neighbours through a
+blur, and an opaque reference costs nothing extra.
+
+- **Only alpha 0 counts.** A partly transparent pixel is compared by its color.
+  Ignoring those too would forgive a soft-edged eraser, but an image saved with
+  a uniform alpha of 254 would then match every screen. Compared, a soft edge
+  over a clock times out, which the user sees.
+- **A fully transparent reference is refused.** Screenshot tools that leave the
+  unused fourth byte at zero write these, and it would match anything.
+- **A shrunk reference needs no margin.** `Image.resize` with `BOX` gives each
+  server pixel to the one shrunk pixel its centre falls in, so a server pixel
+  that an erased edge runs through is either compared whole or ignored whole.
+- **`NAME-actual.png` shows the whole region**, erased areas included: it is
+  there to show what was on the screen.
+
+## Text cursors
+
+`expect` has no rule for a cursor, unlike
+[`stable`](screen-stability.md#text-cursors). It compares after every update, so
+a cursor blinking where the reference has one matches as soon as the blink
+reaches the reference's phase.
+
+The blinks left over are those where neither phase is the reference. For a block
+that means the character under it is a different one, which is what `expect` must
+report. For a bar it can also mean the reference caught macOS mid-fade, on a
+shade that may not come round again. The box alone cannot tell that from a thin
+letter such as `l` standing where the bar blinks. Erasing the cursor from the
+reference covers it, and also a cursor that is somewhere else.
+
 ## What it costs
 
 Per comparison, and `expect` runs one per framebuffer update:
@@ -66,7 +116,9 @@ the "do not unblock on a half-painted screen" case. Every candidate rejected
 all of them, so blocking behaviour does not discriminate between metrics --
 lossy tolerance does.
 
-Captures are real wire bytes from tigervnc, `--jpeg-quality` as noted:
+Captures are real wire bytes from tigervnc, `--jpeg-quality` as noted, compared
+with the generated PNGs the server was shown. Those never went through VNC, so
+the worst-accepted figures are higher than a captured reference would give:
 
 | capture | histogram RMS | YIQ | YIQ + blur 2 |
 |---|---|---|---|
@@ -90,14 +142,16 @@ on a smooth screen reads 20 against a noise floor of 7.
 `expect` and `rexpect` keep their names and their arguments. Two options tune
 them, alongside `--jpeg-quality` and the rest:
 
-    --fuzz N   per-pixel bound, 0..255 [derived from the format]
+    --fuzz N   per-pixel bound, 0..255 [0]
     --blur R   box blur radius applied to both images [2 with
                       --jpeg-quality, 0 without]
 
-**Asking for JPEG asks for the blur.** A lossy frame does not match at any
-bound that still rejects a wrong screen, so `--jpeg-quality` without a blur
-would be a flag that quietly stops `expect` working. `--blur 0` turns
-it back off for anyone who wants the strictness.
+**Asking for JPEG asks for the blur.** At the lower levels a lossy frame does
+not match at any bound that still rejects a wrong screen. `--blur 0` turns
+it back off for anyone who wants the strictness. Fuzz and blur are kept for
+JPEG, and for references from another mode or tool. Two other answers for JPEG
+are open: fetching the compared area afresh once the screen is quiet and then
+matching exactly, or having `expect` require JPEG off.
 
 **Fuzz, not tolerance.** `fuzz` is already the word in vncdo's own help text
 (`expect FILE FUZZ`) and ImageMagick's for the same quantity, a per-pixel
@@ -106,9 +160,8 @@ the RGB quantization triple in `pixelformat.channel_tolerance` and in a
 fixture's `conditions.json`, a different number on a different scale, and
 overloading it would leave `tolerance_kind` ambiguous.
 
-The default fuzz is computed from the negotiated pixel format, not chosen: a
-format whose channel tolerance is (7, 3, 7) admits a worst-case YIQ delta of
-7.7, so rgb565 defaults to 8 and an 8-bit-per-channel format to 0.
+The default fuzz is 0. A 32-bit reference against an rgb565 screen needs at
+most 8: a channel tolerance of (7, 3, 7) admits a worst-case YIQ delta of 7.7.
 
 `expect FILE FUZZ` keeps its optional third token, meaning that same bound and
 **overriding `--fuzz` for that one command**. The option sets a run's

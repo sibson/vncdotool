@@ -7,8 +7,6 @@ from typing import Tuple
 
 from PIL import Image, ImageChops, ImageFilter, ImageMath, ImageStat
 
-from . import pixelformat
-
 # Perceived difference in YIQ, from Kotsarenko & Ramos (2010) by way of
 # pixelmatch.
 _Y = (0.29889531, 0.58662247, 0.11448223)
@@ -85,13 +83,25 @@ def bound_for_channels(channels: tuple[int, int, int]) -> int:
     )
 
 
-def fuzz_for_format(pixel_format: pixelformat.PixelFormat) -> int:
-    return bound_for_channels(pixelformat.channel_tolerance(pixel_format))
+def as_reference(image: Image.Image) -> Image.Image:
+    if not image.has_transparency_data:
+        return image.convert("RGB")
+    reference = image.convert("RGBA")
+    compared = reference.getchannel("A").point(lambda alpha: 255 if alpha else 0)
+    lowest, highest = compared.getextrema()
+    if not highest:
+        raise ValueError("the reference is fully transparent, so any screen would match it")
+    if lowest:
+        return reference.convert("RGB")
+    reference.putalpha(compared)
+    return reference
 
 
 def changed_box(actual: Image.Image, expected: Image.Image, fuzz: int, blur: int = 0) -> Box | None:
     if actual.size != expected.size:
         return (0, 0, *actual.size)
+    if expected.mode == "RGBA":
+        expected = Image.composite(expected, actual, expected.getchannel("A"))
     actual, expected = actual.convert("RGB"), expected.convert("RGB")
     difference = ImageChops.difference(actual, expected)
     differs = difference.getbbox()

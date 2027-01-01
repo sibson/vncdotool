@@ -124,10 +124,10 @@ It sequences on the same per-pixel match as any `expect`
 ([expect-matching.md](expect-matching.md)); the authoritative comparison
 against the same file is the golden test's.
 
-`scene.vdo` names no fuzz, so the capture runs at the default the negotiated
-pixel format derives and tolerates that format's quantization, nothing beyond
-it. A lossy capture passes `--fuzz` instead, which a number in the script would
-override.
+`scene.vdo` names no fuzz, because a number in the script would override
+`--fuzz`. The driver passes the bound `scene_fuzz` computes from the pixel
+format, which tolerates that format's quantization and nothing beyond it, or a
+wider one for a lossy capture.
 
 ## Capture
 

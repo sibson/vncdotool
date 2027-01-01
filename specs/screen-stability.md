@@ -73,11 +73,9 @@ not mistake a lossy re-encoding for one. Sharing it means FUZZ carries one
 meaning across both commands, `--fuzz` and `--blur` reach both,
 and the goldens that calibrated the metric calibrate this too.
 
-The default FUZZ differs. `expect` may compare the screen against a file written
-in another pixel format, so it allows for what the negotiated format cannot
-express. `stable` compares two frames from the same server in the same format,
-where that rounding cancels, so a small difference is a real change and the
-default is 0. A frame is scored only when a FUZZ or a blur is set: at 1920x1080
+The default FUZZ is 0: two frames from the same server in the same format round
+alike, so a small difference is a real change. A frame is scored only when a
+FUZZ or a blur is set: at 1920x1080
 the exact comparison takes under 1 ms, and scoring a whole-screen change takes
 about 60 ms.
 
@@ -209,8 +207,8 @@ caller through `api.connect()` can also rely on the proxy's `timeout`, which
 cancels the watch, but that bound covers the whole call rather than the time
 past `seconds`.
 
-Beside `expectScreen`/`expectRegion`, with the same `_blur` but a `_stableFuzz`
-that defaults to 0. `stableRegion` calls `_requireOnScreen`,
+Beside `expectScreen`/`expectRegion`, with the same `_fuzz` and `_blur`.
+`stableRegion` calls `_requireOnScreen`,
 so an off-screen region fails at once rather than settling against the black
 padding `Image.crop` supplies.
 

@@ -95,6 +95,27 @@ class TestExpect(FleetTestCase):
             f"mismatched expect exited {result.returncode}:\n{result.stderr}",
         )
 
+    def test_ignores_what_was_erased_from_a_capture(self) -> None:
+        box = (40, 40, 80, 60)
+        with tempfile.TemporaryDirectory() as tmp:
+            options = ("--timeout", "2", "-C", tmp)
+            captured = run_vncdo(
+                TIGERVNC, "key", "s", *awaiting("s"), "capture", "screen.png", options=options
+            )
+            self.assertEqual(captured.returncode, 0, captured.stderr)
+            with Image.open(Path(tmp, "screen.png")) as image:
+                edited = image.convert("RGBA")
+            edited.paste((1, 2, 3, 255), box)
+            edited.save(Path(tmp, "painted.png"))
+            edited.paste((1, 2, 3, 0), box)
+            edited.save(Path(tmp, "erased.png"))
+
+            painted = run_vncdo(TIGERVNC, "expect", "painted.png", options=options)
+            erased = run_vncdo(TIGERVNC, "expect", "erased.png", options=options)
+
+        self.assertEqual(painted.returncode, ExitStatus.TIMEOUT, painted.stderr)
+        self.assertEqual(erased.returncode, 0, erased.stderr)
+
 
 class PositionlessClick(TestCaseMixin):
     server: VNCServer

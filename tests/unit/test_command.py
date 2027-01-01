@@ -1151,7 +1151,7 @@ class TestVncdoExpectOptions(unittest.TestCase):
             command.vncdo(["-s", "127.0.0.1::5900", "key", "a"])
 
         factory = connect.call_args.args[0]
-        assert factory.fuzz is None
+        assert factory.fuzz == 0
         assert factory.blur == 0
 
     def test_a_jpeg_quality_blurs_without_being_asked(self, reactor, connect) -> None:

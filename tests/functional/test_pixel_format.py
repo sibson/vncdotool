@@ -27,6 +27,7 @@ from .utils import (
     VNCServer,
     awaiting,
     run_vncdo,
+    scene_fuzz,
 )
 
 # 32bpp throughout, so the only difference is the order of the channels and
@@ -45,7 +46,7 @@ def capture(
         path = Path(tmp) / "screen.png"
         result = run_vncdo(
             server, "-v", "--pixel-format", pixel_format,
-            "key", key, *awaiting(key), "capture", str(path),
+            "key", key, *awaiting(key), scene_fuzz(pixel_format), "capture", str(path),
         )  # fmt: skip
         if result.returncode != 0:
             test.fail(
@@ -106,6 +107,22 @@ class Negotiation(TestCaseMixin):
         )
 
 
+class CapturedReference(TestCaseMixin):
+    server: VNCServer
+    pixel_format: str
+
+    def run_ok(self, *args: str) -> None:
+        result = run_vncdo(self.server, *args, options=("--pixel-format", self.pixel_format))
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_capture_matches_exactly_when_its_scene_returns(self) -> None:
+        fuzz = scene_fuzz(self.pixel_format)
+        with tempfile.TemporaryDirectory() as tmp:
+            reference = str(Path(tmp) / "reference.png")
+            self.run_ok("key", "s", *awaiting("s"), fuzz, "capture", reference)
+            self.run_ok("key", "d", *awaiting("d"), fuzz, "key", "s", "expect", reference)
+
+
 def load_tests(
     loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object
 ) -> unittest.TestSuite:
@@ -120,6 +137,13 @@ def load_tests(
                 {"server": server, "pixel_format": pixel_format},
             )
             suite.addTest(case("test_the_server_sends_the_format_it_is_asked_for"))
+            name = f"TestCapturedReference_{label}_{pixel_format}"
+            case = type(
+                name,
+                (CapturedReference, FleetTestCase),
+                {"server": server, "pixel_format": pixel_format},
+            )
+            suite.addTest(case("test_a_capture_matches_exactly_when_its_scene_returns"))
         for pixel_format in FORMATS:
             for scene in SCENES:
                 name = f"TestRenders_{label}_{pixel_format}_scene_{scene}"

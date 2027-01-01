@@ -62,13 +62,20 @@ the screen is compared with the screen's top-left corner; use
 [`rexpect`](#rexpect-filename-x-y-fuzz) to compare it anywhere else.
 
 FUZZ is how far any one pixel may sit from the target, a whole number from 0
-(exact, the common case) to 255, measured as a perceived color difference
-where 255 is the furthest two pixels can be apart. Left out, the bound is
-whatever the negotiated pixel format cannot express, so a server sending
-5-bit red is not waited on to reproduce an 8-bit value. `--fuzz`
-sets the same bound for every `expect`. A FUZZ that is not a whole number
-in 0..255 exits 2; a trailing argument that is not a number at all is read as
-the next command rather than reported.
+(exact, the default) to 255, measured as a perceived color difference
+where 255 is the furthest two pixels can be apart. [`--fuzz`](vncdo.md#-fuzz)
+sets the same bound for every `expect`, and says when one is needed. A FUZZ
+that is not a whole number in 0..255 exits 2; a trailing argument that is not
+a number at all is read as the next command rather than reported.
+
+Fully transparent pixels in the image match anything, so erase a clock or
+anything else that varies from a captured PNG, in an editor that saves
+transparency. A partly transparent pixel is compared by its color, as if it
+were opaque. An image with nothing left to compare fails immediately, exit 30.
+
+A blinking text cursor needs no erasing where the image has the same cursor,
+lit or not: the screen matches when the blink gets there. Erase a cursor that
+fades, as on macOS, or that may be somewhere else.
 
 A screen that never matches gives up after `--timeout` seconds (60 unless
 set; `0` waits forever), exit 40, and [`-C`](vncdo.md#-c-workdir) saves what
@@ -174,8 +181,8 @@ fails with a message naming the region and the screen size, exit 30.
 ## rexpect FILENAME X Y [FUZZ]
 
 Wait until the region of the screen at X,Y matches the image in FILENAME.
-The region is the size of that image, so only X and Y are given. FUZZ, the
-default bound and the timeout behaviour are as for `expect`, and an
+The region is the size of that image, so only X and Y are given. FUZZ,
+transparent pixels and the timeout behaviour are as for `expect`, and an
 off-screen region fails as for `rcapture`, exit 30.
 
 ## resize WIDTH HEIGHT
@@ -220,8 +227,7 @@ update is compared against the screen as it last changed, and any difference
 starts the wait again.
 
 FUZZ allows each pixel to differ that much, on the scale `expect` uses.
-Unlike `expect`, the default is 0 in every pixel format; `--fuzz` and
-`--blur` apply to both.
+The default is 0; `--fuzz` and `--blur` apply here too.
 
 The wait takes at least SECONDS, because the absence of a change cannot be
 observed before the window has passed, and longer whenever a late update
