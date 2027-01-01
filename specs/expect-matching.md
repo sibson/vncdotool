@@ -61,10 +61,11 @@ Pillow computes all of it -- `ImageMath` over F-mode bands for the YIQ delta,
 
 ## Transparent pixels
 
-`imagematch.as_reference` reads the reference once. A pixel with alpha 0 is not
-compared; `changed_box` copies the screen's own pixel there before it
+`expect` keeps the reference as RGBA. A pixel with alpha 0 is not compared:
+`imagematch.changed_box` copies the screen's own pixel there before it
 differences or blurs, so nothing ignored bleeds into its neighbours through a
-blur, and an opaque reference costs nothing extra.
+blur. Every reference goes through that copy, opaque ones too, for about
+1.4 ms a comparison at 1920x1080. `stable` compares RGB frames and skips it.
 
 - **Only alpha 0 counts.** A partly transparent pixel is compared by its color.
   Ignoring those too would forgive a soft-edged eraser, but an image saved with

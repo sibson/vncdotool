@@ -766,7 +766,10 @@ class VNCDoToolClient(rfb.RFBClient):
         with Image.open(filename) as image:
             scale_factor = self._referenceScaleFactor(image)
             region = (x, y, *image.size)
-            self.expected_image = imagematch.as_reference(image)
+            self.expected_image = image.convert("RGBA")
+
+        if self.expected_image.getbbox() is None:
+            raise ValueError("the reference is fully transparent, so any screen would match it")
 
         self._requireOnScreen(self._nativeBox(region, scale_factor))
         matched: Deferred[VNCDoToolClient] = Deferred(self._cancelRefresh)

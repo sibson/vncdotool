@@ -83,25 +83,12 @@ def bound_for_channels(channels: tuple[int, int, int]) -> int:
     )
 
 
-def as_reference(image: Image.Image) -> Image.Image:
-    if not image.has_transparency_data:
-        return image.convert("RGB")
-    reference = image.convert("RGBA")
-    compared = reference.getchannel("A").point(lambda alpha: 255 if alpha else 0)
-    lowest, highest = compared.getextrema()
-    if not highest:
-        raise ValueError("the reference is fully transparent, so any screen would match it")
-    if lowest:
-        return reference.convert("RGB")
-    reference.putalpha(compared)
-    return reference
-
-
 def changed_box(actual: Image.Image, expected: Image.Image, fuzz: int, blur: int = 0) -> Box | None:
     if actual.size != expected.size:
         return (0, 0, *actual.size)
     if expected.mode == "RGBA":
-        expected = Image.composite(expected, actual, expected.getchannel("A"))
+        compared = expected.getchannel("A").point(bool, "1")
+        expected = Image.composite(expected, actual, compared)
     actual, expected = actual.convert("RGB"), expected.convert("RGB")
     difference = ImageChops.difference(actual, expected)
     differs = difference.getbbox()

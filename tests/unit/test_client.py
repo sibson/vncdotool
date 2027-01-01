@@ -501,7 +501,6 @@ class TestVNCDoToolClient(TestCase):
         image = image_open.return_value.__enter__.return_value
         image.size = region[2:]
         image.info = {}
-        image.has_transparency_data = False
 
         _ = client.expectScreen(fname, 5)
         assert client.framebufferUpdateRequest.called
