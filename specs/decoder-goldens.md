@@ -297,6 +297,10 @@ per fixture: replay `init.bin`, then each step in order, through one client on a
 transport, asserting the framebuffer against that step's oracle within the
 recorded tolerance. No fleet, no network, no reactor.
 
+A second case for each fixture replays it with two bytes of one update changed,
+60 times over from a fixed seed: whatever arrives, `dataReceived` raises
+nothing.
+
 Failure reports the fixture, the step, and the first differing pixel with
 coordinates and both values, or for a lossy fixture the worst difference. When the bytes themselves are in doubt, the
 source archive replays through `vncdo-replay --server`.

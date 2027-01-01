@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import random
 import unittest
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -21,6 +22,12 @@ FIXTURE_ROOT = Path(__file__).resolve().parent / "fixtures" / "goldens"
 SCENES_DIR = Path(__file__).resolve().parents[1] / "goldens" / "scenes"
 
 TOLERANCE_KINDS = ("format-quantization", "jpeg-lossy")
+
+CORRUPTIONS = 60
+# The first rectangle's geometry, then its data. Damage to the encoding number
+# between them would end almost every run at "unknown encoding". The first
+# update opens with a pseudo-rectangle instead, so it is always sent intact.
+NEAR_THE_START = (*range(4, 12), *range(16, 100))
 
 
 class Fixture:
@@ -144,6 +151,19 @@ class GoldenReplay:
             if mismatch is not None:
                 self.fail(f"{fixture.name} {step.name}: {mismatch}")
 
+    def test_corrupted_updates_raise_nothing(self) -> None:
+        corrupt = random.Random(self.fixture.name)
+        updates = [gzip.decompress(step.read_bytes()) for step in self.fixture.steps()]
+        for index in range(CORRUPTIONS):
+            client = self.fixture.client()
+            client.MAX_DESKTOP_PIXELS = 1 << 20
+            *intact, last = updates[: 2 + index % (len(updates) - 1)]
+            damaged = bytearray(last)
+            damaged[corrupt.choice(NEAR_THE_START)] = corrupt.randrange(256)
+            damaged[corrupt.randrange(len(last))] = corrupt.randrange(256)
+            client.dataReceived(b"".join(intact))
+            client.dataReceived(bytes(damaged))
+
 
 def load_tests(
     loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: object
@@ -153,8 +173,7 @@ def load_tests(
     for fixture in fixtures():
         name = f"TestGolden_{fixture.name.replace('-', '_')}"
         case = type(name, (GoldenReplay, unittest.TestCase), {"fixture": fixture})
-        suite.addTest(case("test_says_which_kind_of_tolerance_it_carries"))
-        suite.addTest(case("test_decodes_to_its_oracle"))
+        suite.addTests(loader.loadTestsFromTestCase(case))
     return suite
 
 
