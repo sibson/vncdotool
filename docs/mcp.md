@@ -42,6 +42,7 @@ with the same environment variables, and mean what
 |---|---|---|
 | [`-s`, `--server`](vncdo.md#-s-server) | `VNCDOTOOL_SERVER` | |
 | [`-p`, `--password`](vncdo.md#-p-password) | `VNCDOTOOL_PASSWORD` | never prompted for; see [Errors](#errors) |
+| [`--password-file`](vncdo.md#-password-file) | | |
 | [`-u`, `--username`](vncdo.md#-u-username) | `VNCDOTOOL_USERNAME` | never prompted for |
 | [`-t`, `--timeout`](vncdo.md#-t-timeout) | `VNCDOTOOL_TIMEOUT` | bounds each wait a tool makes |
 | [`--downscale`](vncdo.md#-downscale) | `VNCDOTOOL_DOWNSCALE` | `1920x1080` by default, where `vncdo`'s is off |
