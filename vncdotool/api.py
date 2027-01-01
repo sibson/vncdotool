@@ -220,6 +220,7 @@ def connect(
     timeout: float | None = ...,
     username: str | None = ...,
     cursor: CursorMode | str = ...,
+    force_caps: bool = ...,
 ) -> ThreadedVNCClientProxy: ...
 @overload
 def connect(
@@ -230,6 +231,7 @@ def connect(
     timeout: float | None = ...,
     username: str | None = ...,
     cursor: CursorMode | str = ...,
+    force_caps: bool = ...,
 ) -> TProxy: ...
 
 
@@ -241,6 +243,7 @@ def connect(
     timeout: float | None = None,
     username: str | None = None,
     cursor: CursorMode | str = CursorMode.OMIT,
+    force_caps: bool = False,
 ) -> ThreadedVNCClientProxy:
     """Connect to a VNCServer and return a Client instance that is usable
     in the main thread of non-Twisted Python Applications,
@@ -308,6 +311,9 @@ def connect(
     # 'local' and 'server' that's silently wrong rather than a raised error,
     # since 'none' happens to come out the same way by coincidence.
     factory.cursor = CursorMode(cursor)
+
+    if force_caps:
+        factory.force_caps = True
 
     family, host, port = parse_server(server)
     client = proxy(factory, timeout)

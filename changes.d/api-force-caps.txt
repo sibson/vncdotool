@@ -1,0 +1,2 @@
+Add `force_caps=True` to `api.connect`, which sends capitals and shifted
+symbols with Shift held, as `vncdo --force-caps` does (@sibson, #710)
