@@ -428,7 +428,9 @@ directory the reference is in, over any file of that name. It has the
 reference's size and scale factor, and for `rexpect` its region, so the two
 images compare pixel for pixel. Nothing is saved if the server sent no
 screen, or without `-C`; `-C .` asks for it in the current directory.
-[`--json`](#-json) lists the file in `captures`.
+[`--json`](#-json) lists the file in `captures`. A wait for
+[any of several images](commands.md#or-exit-status) saves one file for each of
+them; of two with the same name, only the last one's is kept.
 
 The MCP server takes `-C` too, with a different meaning: there it is the
 directory a `screenshot` or a `video` may save into ([`vncdo-mcp`](mcp.md#leaving-a-script-behind)).
@@ -455,7 +457,9 @@ written. On failure `error` is `{"kind", "message", "command"}`: `kind` is
 the exit status's name from [the table](#exit-status), `message` what
 stderr says, and `command` the command that failed as typed
 (`expect done.png 5`), or null when none had started, written back as a
-shell would quote it. A failing `type` gives the length of its text rather
+shell would quote it. A match that ends the run with its own
+[`exit STATUS`](commands.md#or-exit-status) fills `error` too, with `kind`
+`MATCHED` and the image's name in `message`. A failing `type` gives the length of its text rather
 than the text, which may be a password. A usage error found once the
 options are read, such as an unknown command, still prints the object, with
 `kind` `USAGE`; one in the options themselves, such as an unknown option,
@@ -553,6 +557,7 @@ a script can tell a server that is down from one that rejected the password:
 | 20   | `PROTOCOL_ERROR` | server spoke something vncdo could not understand |
 | 30   | `COMMAND_FAILED` | an action failed, such as writing a capture to an unwritable path |
 | 40   | `TIMEOUT` | connecting, or a wait on the server, took longer than [`--timeout`](#-t-timeout) |
+| 50 to 125 | `MATCHED` | an `expect` matched whose [`exit STATUS`](commands.md#or-exit-status) chose this code |
 
 The name is the `kind` that `--json` and the MCP server report. Apart from
 1, single digits are for things you supplied: the command line and the

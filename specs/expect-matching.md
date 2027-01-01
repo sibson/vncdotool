@@ -124,6 +124,33 @@ the run's own setting:
 Rejected: a deprecated alias for 1.x's `maxrms`. Accepting a root-mean-square
 number under any spelling would mean keeping the histogram comparison.
 
+## Any of several images
+
+    expect A [FUZZ] [exit N] or rexpect B X Y [FUZZ] [exit N] or ...
+
+One wait, one timeout. Each update is compared with every image in the order
+written, and the first match ends the wait: with its `exit N`, or by carrying
+on with the script.
+
+**Whole commands joined by a word.** vncdo's arguments are a flat list of
+words, in a `.vdo` file too, where line breaks are lost. `or` marks where the
+list goes on, so it needs no count, closing word or quoting, and each image
+keeps the arguments its command already has. Tcl `expect` pairs patterns with
+actions inside braces, which a shell would make the user quote. Playwright
+joins alternatives the same way, `a.or(b)`.
+
+**50 to 125 belong to the script.** vncdo's own codes stay below 50, so a new
+one cannot collide with a script's, and a shell uses 126 and up. `exit 0` is
+refused because a caller could not tell it from a finished run.
+
+**Python gets an index**, as `pexpect`'s `expect` returns:
+
+    expectAny([Target(filename, x=0, y=0, fuzz=None), ...], blur=None, timeout=None) -> int
+
+Rejected: a new command taking pairs, `expectany A 0 B 50 end`. It needs the
+closing word, a second way to give each image a position and fuzz, and a
+number for "carry on".
+
 ## The level-5 fixture
 
 `tigervnc-tight-jpeg5-bgrx8888` is what holds this comparison to a lossy

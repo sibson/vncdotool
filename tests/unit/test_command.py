@@ -29,6 +29,7 @@ from vncdotool.client import (
     ConnectionLostError,
     ProtocolError,
     RegionError,
+    Target,
 )
 from vncdotool.const import AuthTypes
 from vncdotool.cursor import CursorMode
@@ -362,6 +363,26 @@ class TestBuildCommandList(unittest.TestCase):
             with self.subTest(fuzz=fuzz):
                 with self.assertRaises(command.CommandParseError):
                     self.call_build_commands_list(f"expect foo.png {fuzz}")
+
+    def test_expect_or_collects_each_alternative(self) -> None:
+        self.call_build_commands_list(
+            "expect ok.png or rexpect error.png 10 20 5 exit 51 or expect late.png 8 key enter"
+        )
+        self.factory.deferred.addCallback.assert_any_call(
+            command._expect_any,
+            [
+                (Target("ok.png"), None),
+                (Target("error.png", 10, 20, 5), 51),
+                (Target("late.png", fuzz=8), None),
+            ],
+        )
+        self.factory.deferred.addCallback.assert_any_call(self.client.keyPress, "enter")
+
+    def test_expect_or_rejects_what_it_cannot_read(self) -> None:
+        for tail in ("or", "or key enter", "exit 0", "exit 40", "exit 126", "exit soon", "exit"):
+            with self.subTest(tail):
+                with self.assertRaises((command.CommandParseError, ValueError, IndexError)):
+                    self.call_build_commands_list(f"expect ok.png {tail}")
 
     def test_stable(self) -> None:
         self.call_build_commands_list("stable 1.5 10")
@@ -717,6 +738,7 @@ class TestExitStatus(unittest.TestCase):
             "PROTOCOL_ERROR": 20,
             "COMMAND_FAILED": 30,
             "TIMEOUT": 40,
+            "MATCHED": 50,
         }
 
 
@@ -2060,15 +2082,53 @@ class TestPerWaitTimeout(unittest.TestCase):
 
         assert factory.exit_status is None
 
-    def run_in_workdir(self, args, workdir=".", screen=None) -> command.JSONReport:
+    def run_in_workdir(
+        self, args, workdir=".", screen=None, status=command.ExitStatus.TIMEOUT
+    ) -> command.JSONReport:
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.enterContext(tempfile.TemporaryDirectory()))
         for name in ("ref.png", "other.png"):
             Image.new("RGB", (8, 4), "white").save(name)
         report = command.JSONReport()
         factory = self.run_for(60, 60, args, workdir, report, screen)
-        self.assertEqual(factory.exit_status, command.ExitStatus.TIMEOUT)
+        self.assertEqual(factory.exit_status, status)
         return report
+
+    def test_a_match_with_an_exit_ends_the_run_with_its_status(self, connect) -> None:
+        white = Image.new("RGB", (800, 600), "white")
+        args = "expect ref.png exit 51 or expect other.png exit 52 capture never.png".split()
+
+        report = self.run_in_workdir(args, screen=white, status=51)
+
+        self.assertEqual(
+            report.error,
+            {
+                "kind": "MATCHED",
+                "message": "ref.png matched: exit 51",
+                "command": "expect ref.png exit 51 or expect other.png exit 52",
+            },
+        )
+        self.assertEqual(report.captures, [])
+
+    def test_a_match_without_an_exit_carries_on(self, connect) -> None:
+        white = Image.new("RGB", (800, 600), "white")
+        args = "expect ref.png or expect other.png exit 52 move 1 2".split()
+
+        report = self.run_in_workdir(args, screen=white, status=command.ExitStatus.SUCCESS)
+
+        self.assertIsNone(report.error)
+        self.assertEqual(report.client.pointer, (1, 2))  # type: ignore[union-attr]
+
+    def test_a_timed_out_expect_or_saves_what_each_image_was_compared_with(self, connect) -> None:
+        black = Image.new("RGB", (800, 600), "black")
+        args = "expect ref.png or rexpect other.png 10 20 exit 51".split()
+
+        report = self.run_in_workdir(args, screen=black)
+
+        self.assertEqual(
+            [capture["path"] for capture in report.captures],
+            ["ref-actual.png", "other-actual.png"],
+        )
 
     def test_a_timed_out_expect_saves_the_screen_under_the_workdir(self, connect) -> None:
         for expect in (["expect", "ref.png"], ["rexpect", "ref.png", "10", "20"]):
