@@ -245,3 +245,23 @@ macOS Screen Sharing differs from the others:
   logging its key events, on the Intel runners for macOS 15 and 26. Hyper was
   recorded on 15 alone; Mode_switch, ISO_Level3_Shift, `§` and the spacing
   accents on 26 alone. Apple silicon was not measured.
+
+The server in Apple's Virtualization framework (`_VZVNCServer`, which
+`tart run --vnc-experimental` starts) is not in CI. Measured with a Linux guest
+on the Intel runner for macOS 26; a macOS guest was not measured:
+
+- After the first frame it leaves every FramebufferUpdateRequest, incremental
+  or not, unanswered until the screen changes (#708), then answers a
+  non-incremental one with the whole area, whether the change came before or
+  after the request. Sending SetEncodings or SetPixelFormat again, moving the
+  pointer or asking for another area draws no answer. So when a server named
+  `Virtualization` stays silent for `VNCDoToolClient.UNCHANGED_AFTER`, a full
+  refresh ends with the screen already held, which matched what a new
+  connection was sent. Each capture of a still screen therefore takes two
+  seconds. Other servers are waited for, since silence from them may mean they
+  are slow.
+- Silence also covers the time it takes to compress a frame, as it sends
+  nothing until that is done. With ZRLE, the one of our default encodings it
+  uses, random noise took 0.08 s at 1024x768, which scales to 0.9 s at 4K.
+- A client that does not offer DesktopSize crashes it, and the virtual machine
+  with it.
