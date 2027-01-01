@@ -145,9 +145,9 @@ Move the pointer to X,Y in one step. This is the position `click`,
 Send the contents of FILENAME to the server's clipboard in one message,
 rather than as keypresses -- much faster than `typefile` for a large body of
 text, and it needs the far side to paste. CRLF line endings are converted to
-LF. The text is encoded Latin-1, as RFB requires, so a character outside it
-fails. `-` reads from stdin. A server is free to ignore the message, and
-nothing reports that it did.
+LF. The file is read as UTF-8 and sent as Latin-1, as RFB requires, so a
+character outside Latin-1 fails. `-` reads from stdin. A server is free to
+ignore the message, and nothing reports that it did.
 
 ## pointer
 
@@ -253,10 +253,10 @@ has no key for.
 
 ## typefile FILENAME
 
-Type out the contents of FILENAME exactly as `type` would, with `--delay`
-between keypresses, so a CRLF file types the same as an LF one. `-` reads
-from stdin. Slow for anything large; `pastefile` sends the same text in one
-message, if it is all Latin-1.
+Type out the contents of FILENAME, read as UTF-8, exactly as `type` would,
+with `--delay` between keypresses, so a CRLF file types the same as an LF
+one. `-` reads from stdin. Slow for anything large; `pastefile` sends the
+same text in one message, if it is all Latin-1.
 
 ## typesecret NAME
 
@@ -278,7 +278,7 @@ commands on the same line:
 > vncdo login.vdo capture after-login.png
 ```
 
-The file is split like a shell command line: quotes group an argument, and
+The file is read as UTF-8 and split like a shell command line: quotes group an argument, and
 `#` begins a comment that runs to the end of the line. Line breaks are
 whitespace, so a script may be written one command per line or all on one.
 

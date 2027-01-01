@@ -1,0 +1,3 @@
+Fix `typefile`, `pastefile` and `.vdo` scripts on Windows reading a file as
+the system code page instead of UTF-8, which typed `é` as `Ã©`, and `vnclog`
+stopping its recording at a key outside that code page (@sibson)

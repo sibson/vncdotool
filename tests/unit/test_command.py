@@ -53,6 +53,11 @@ class TestBuildCommandList(unittest.TestCase):
     def call_build_commands_list(self, commands, **kwargs) -> None:
         command.build_command_list(self.factory, commands.split(), **kwargs)
 
+    def file(self, text: str) -> str:
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "text"
+        path.write_bytes(text.encode())
+        return str(path)
+
     def test_alphanum_key(self) -> None:
         self.call_build_commands_list("key a")
         self.assertCalled(self.client.keyPress, "a")
@@ -305,11 +310,18 @@ class TestBuildCommandList(unittest.TestCase):
         self.assertEqual(keys, ["a", "tab", "b", "enter", "minus"])
 
     def test_pastefile_sends_the_text_with_unix_line_endings(self) -> None:
-        with tempfile.NamedTemporaryFile("wb", suffix=".txt") as text:
-            text.write(b"a\r\nb")
-            text.flush()
-            self.call_build_commands_list(f"pastefile {text.name}")
+        path = self.file("a\r\nb")
+        self.call_build_commands_list(f"pastefile {path}")
         self.assertCalled(self.client.paste, "a\nb")
+
+    def test_a_file_is_read_as_utf8(self) -> None:
+        path = self.file("é")
+        self.call_build_commands_list(f"typefile {path} pastefile {path}")
+        self.assertEqual(self.added(), [(self.client.keyPress, "é"), (self.client.paste, "é")])
+
+    def test_a_script_is_read_as_utf8(self) -> None:
+        self.call_build_commands_list(self.file("key é"))
+        self.assertCalled(self.client.keyPress, "é")
 
     def test_typesecret_types_the_declared_value(self) -> None:
         secrets = Secrets(values={"LOGIN": "hunter2"})
@@ -522,8 +534,10 @@ class UsageMatchesParser:
     entry: command.Command
 
     def parse(self, usage: str) -> None:
-        with tempfile.NamedTemporaryFile("w", suffix=".txt") as text:
-            samples = {**SAMPLE_WORDS, "FILENAME": text.name}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "text"
+            path.touch()
+            samples = {**SAMPLE_WORDS, "FILENAME": str(path)}
             cmd, *words = usage.split()
             line = [cmd, *(samples[word] for word in words), "pointer"]
             factory = mock.Mock(protocol=command.VNCDoToolClient, downscale=None)
@@ -564,7 +578,7 @@ class TestSessionVdoRoundTrip(unittest.TestCase):
 
     def build_from_script(self, script_text: str) -> mock.Mock:
         factory = mock.Mock(protocol=command.VNCDoToolClient)
-        with tempfile.NamedTemporaryFile("w", suffix=".vdo", delete=False) as fh:
+        with tempfile.NamedTemporaryFile("w", suffix=".vdo", delete=False, encoding="utf-8") as fh:
             fh.write(script_text)
             path = fh.name
         self.addCleanup(os.unlink, path)
