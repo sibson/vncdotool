@@ -21,7 +21,13 @@ from PIL import Image, PngImagePlugin
 from twisted.internet import reactor
 from twisted.internet.defer import CancelledError, Deferred, inlineCallbacks, succeed
 from twisted.internet.endpoints import HostnameEndpoint, UNIXClientEndpoint
-from twisted.internet.interfaces import IAddress, IConnector, ITCPTransport, ITransport
+from twisted.internet.interfaces import (
+    IAddress,
+    IConnector,
+    ITCPTransport,
+    ITransport,
+    IUNIXTransport,
+)
 from twisted.internet.protocol import connectionDone
 from twisted.python.failure import Failure
 from zope.interface import implementer
@@ -54,6 +60,9 @@ log = logging.getLogger(__name__)
 SCROLL_BUTTONS = {"up": 4, "down": 5, "left": 6, "right": 7}
 DRAG_STEPS = 10
 DRAG_STEP_PAUSE = 0.02
+# Debian 12 guests on QEMU 7.2 lost presses sent within 0.1 s of a release, none at 0.12 s.
+# xterm stops counting two clicks as a double-click after 0.25 s.
+CLICK_GAP = 0.15
 
 
 class VNCDoException(Exception):
@@ -311,8 +320,10 @@ class VNCDoToolClient(rfb.RFBClient):
     def connectionMade(self) -> None:
         super().connectionMade()
 
-        if isinstance(self.transport, ITCPTransport):
-            self.transport.setTcpNoDelay(True)
+        transport = self.transport
+        # Twisted's Unix sockets provide ITCPTransport too, and older releases raise on the option.
+        if ITCPTransport.providedBy(transport) and not IUNIXTransport.providedBy(transport):
+            transport.setTcpNoDelay(True)
 
     def _doClientInitialization(self) -> None:
         super()._doClientInitialization()
@@ -444,14 +455,17 @@ class VNCDoToolClient(rfb.RFBClient):
         mask = self._buttonMask(button)
         return self._waitForPointer().addCallback(self._setButtons, mask, True)
 
-    def mouseUp(self, button: int) -> Deferred[VNCDoToolClient]:
+    def mouseUp(self, button: int, gap: float = CLICK_GAP) -> Deferred[VNCDoToolClient]:
         """Send mouse button released at the pointer's position
 
         :param button: [1-n]
         """
         log.debug("mouseUp %s", button)
         mask = self._buttonMask(button)
-        return self._waitForPointer().addCallback(self._setButtons, mask, False)
+        released = self._waitForPointer().addCallback(self._setButtons, mask, False)
+        if not gap or button in SCROLL_BUTTONS.values():
+            return released
+        return released.addCallback(lambda _: self.pause(gap))
 
     def _waitForPointer(self) -> Deferred[VNCDoToolClient]:
         if (

@@ -407,14 +407,27 @@ def _parse_scroll(args: list[str]) -> tuple[str, int, tuple[int, int] | None]:
     return direction, amount, position
 
 
+CLICK = (VNCDoToolClient.mouseDown, VNCDoToolClient.mouseUp)
+
 BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
-    "click": (VNCDoToolClient.mousePress,),
-    "dclick": (VNCDoToolClient.mousePress, VNCDoToolClient.mousePress),
+    "click": CLICK,
+    "dclick": CLICK * 2,
     "mdown": (VNCDoToolClient.mouseDown,),
     "mousedown": (VNCDoToolClient.mouseDown,),
     "mup": (VNCDoToolClient.mouseUp,),
     "mouseup": (VNCDoToolClient.mouseUp,),
 }
+
+PAUSE_COMMANDS = ("pause", "sleep")
+WHEEL_ARGS = tuple(str(b) for b in SCROLL_BUTTONS.values())
+
+
+def _needs_no_gap(args: list[str], button: int) -> bool:
+    while args[:1] == ["click"] and len(args) > 1 and args[1] in WHEEL_ARGS:
+        args = args[2:]
+    if args[:1] == ["click"] and len(args) > 1:
+        return int(args[1]) != button
+    return bool(args) and args[0] in PAUSE_COMMANDS
 
 
 KEY_ACTIONS: dict[str, Callable[..., object]] = {
@@ -477,8 +490,11 @@ def build_command_list(
             position = _trailing_position(args, cmd)
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
-            for action in BUTTON_ACTIONS[cmd]:
+            *actions, last = BUTTON_ACTIONS[cmd]
+            for action in actions:
                 factory.deferred.addCallback(action, button)
+            gap = (0.0,) if last is VNCDoToolClient.mouseUp and _needs_no_gap(args, button) else ()
+            factory.deferred.addCallback(last, button, *gap)
         elif cmd == "scroll":
             direction, amount, position = _parse_scroll(args)
             if position is not None:
@@ -556,7 +572,7 @@ def build_command_list(
             factory.deferred.addCallback(
                 client.stableRegion, seconds, x, y, w, h, _trailing_fuzz(args, cmd)
             )
-        elif cmd in ("pause", "sleep"):
+        elif cmd in PAUSE_COMMANDS:
             duration = float(args.pop(0)) / warp
             factory.deferred.addCallback(client.pause, duration)
         elif cmd == "resize":

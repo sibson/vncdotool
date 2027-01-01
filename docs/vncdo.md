@@ -370,8 +370,8 @@ for a server or an application that drops input sent too fast.
 `-w FACTOR` divides the duration of every `pause`, so `--warp 2` halves
 them and `--warp 0.5` doubles them, for replaying a recorded script faster
 or slower than it was recorded. FACTOR must be more than 0; anything else
-exits 2. It does not change `--delay`, the steps of `drag`, or any wait on
-the server.
+exits 2. It does not change `--delay`, the pauses of `mouseup` and `drag`, or any
+wait on the server.
 
 ### `--force-caps`
 

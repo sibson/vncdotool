@@ -91,12 +91,12 @@ A region is `[x, y, width, height]`. Every acting tool also takes
 
 | Call | Waits | Returns |
 |---|---|---|
-| `click(x, y)` | 50 ms | `vdo` |
+| `click(x, y)` | 50 ms after [the release's own pause](commands.md#mouseup-button-x-y-mup-button-x-y) | `vdo` |
 | `click(x, y, stable=2)` | until the screen has gone 2 seconds without changing | `vdo`, `stable` |
 | `click(x, y, screenshot=true)` | the same, for 0.5 seconds | the screenshot, `stable` and `vdo` |
-| `click(x, y, screenshot=true, stable=0)` | no wait | the screenshot and `vdo` |
+| `click(x, y, screenshot=true, stable=0)` | only for the release's own pause | the screenshot and `vdo` |
 
-`move` leaves the same 50 ms. On a slowed test desktop that was long enough
+`move` waits 50 ms. On a slowed test desktop that was long enough
 for a click to move the focus, but not for a dropdown to open.
 
 To batch, call several tools in one turn, with `screenshot=true` on the last.

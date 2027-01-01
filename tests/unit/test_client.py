@@ -12,6 +12,7 @@ import warnings
 from fractions import Fraction
 
 from PIL import Image, PngImagePlugin
+from twisted.internet import tcp
 from twisted.internet.address import IPv4Address, UNIXAddress
 from twisted.internet.defer import Deferred, maybeDeferred, succeed
 from twisted.internet.endpoints import HostnameEndpoint
@@ -19,6 +20,7 @@ from twisted.internet.error import ConnectionDone
 from twisted.internet.task import Clock
 from twisted.internet.testing import MemoryReactorClock, StringTransport
 from twisted.python.failure import Failure
+from zope.interface import directlyProvides, implementedBy
 
 from tests.unit.utils import handshake, make_client
 from vncdotool import decoders, keys, pixelformat, rfb, screensharing
@@ -26,6 +28,7 @@ from vncdotool.client import (
     AuthenticationError,
     ConnectionLostError,
     DesktopResizeError,
+    CLICK_GAP,
     DRAG_STEP_PAUSE,
     DRAG_STEPS,
     JPEG_QUALITY_ENCODINGS,
@@ -75,6 +78,37 @@ class TestVNCDoToolClient(TestCase):
         self.client.pointerEvent = mock.Mock()
         self.client.keyEvent = mock.Mock()
         self.client.setEncodings = mock.Mock()
+
+    def test_mouseUp_leaves_a_gap_before_the_next_press(self) -> None:
+        clock = Clock()
+        self.client.mouseMove(7, 8)
+        self.client.pointerEvent.reset_mock()
+
+        with mock.patch("vncdotool.client.reactor", clock):
+            released = self.client.mouseUp(1)
+            released.addCallback(lambda client: client.mousePress(1))
+            released.addCallback(lambda client: client.mouseDown(1))
+            self.assertEqual(self.client.pointerEvent.call_count, 1)
+            clock.advance(CLICK_GAP)
+            self.assertEqual(self.client.pointerEvent.call_count, 3)
+            clock.advance(CLICK_GAP)
+            self.assertEqual(self.client.pointerEvent.call_count, 4)
+
+    def connect_over(self, transport_class: type) -> mock.Mock:
+        transport = mock.Mock()
+        directlyProvides(transport, implementedBy(transport_class))
+        self.client.transport = transport
+        self.client.connectionMade()
+        return transport
+
+    def test_a_tcp_connection_sends_without_waiting_for_acks(self) -> None:
+        self.connect_over(tcp.Client).setTcpNoDelay.assert_called_once_with(True)
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "no unix sockets here")
+    def test_a_unix_socket_has_no_tcp_option_to_set(self) -> None:
+        from twisted.internet import unix
+
+        self.connect_over(unix.Client).setTcpNoDelay.assert_not_called()
 
     def test_mouseScroll_presses_and_releases_the_wheel_button_per_notch(self) -> None:
         self.client.mouseMove(7, 8)
@@ -2533,10 +2567,13 @@ class InputCommand:
         client.mouseMove(1, 1)
         client.transport.reset_mock()
 
-        returned = getattr(client, self.command)(*self.args)
+        clock = Clock()
+        with mock.patch("vncdotool.client.reactor", clock):
+            returned = getattr(client, self.command)(*self.args)
 
         client.transport.write.assert_called()
         self.assertIsInstance(returned, Deferred)
+        clock.advance(CLICK_GAP)
         self.assertIs(returned.result, client)
 
 

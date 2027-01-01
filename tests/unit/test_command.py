@@ -120,7 +120,7 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_click(self) -> None:
         self.call_build_commands_list("click 1")
-        self.assertCalled(self.client.mousePress, 1)
+        self.assertEqual(self.added(), [(self.client.mouseDown, 1), (self.client.mouseUp, 1)])
 
     def added(self) -> list[tuple]:
         return [
@@ -135,7 +135,8 @@ class TestBuildCommandList(unittest.TestCase):
             self.added(),
             [
                 (self.client.mouseMove, 640, 400),
-                (self.client.mousePress, 1),
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1),
                 (self.client.keyPress, "a"),
             ],
         )
@@ -162,8 +163,34 @@ class TestBuildCommandList(unittest.TestCase):
             self.added(),
             [
                 (self.client.mouseMove, 5, 6),
-                (self.client.mousePress, 1),
-                (self.client.mousePress, 1),
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1),
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1),
+            ],
+        )
+
+    def releases(self, commands: str) -> list[tuple]:
+        self.call_build_commands_list(commands)
+        return [added[1:] for added in self.added() if added[0] is self.client.mouseUp]
+
+    def test_a_recorded_line_with_several_buttons_has_no_gap(self) -> None:
+        released = self.releases("click 1 click 3 click 4 pause 0.01")
+        self.assertEqual(released, [(1, 0.0), (3, 0.0), (4, 0.0)])
+
+    def test_a_wheel_click_between_two_clicks_does_not_drop_the_gap(self) -> None:
+        self.assertEqual(self.releases("click 1 click 4 click 1"), [(1,), (4, 0.0), (1,)])
+
+    def test_pause_after_release_replaces_gap(self) -> None:
+        self.call_build_commands_list("dclick 1 pause 0.01")
+        self.assertEqual(
+            self.added(),
+            [
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1),
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1, 0.0),
+                (self.client.pause, 0.01),
             ],
         )
 
@@ -489,7 +516,8 @@ class TestBuildCommandList(unittest.TestCase):
         self.assertEqual(
             self.added(),
             [
-                (self.client.mousePress, 1),
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1),
                 (self.client.pause, 0.1),
                 (self.client.keyPress, "a"),
             ],
