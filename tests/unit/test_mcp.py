@@ -604,10 +604,7 @@ class TestParseArgs(unittest.TestCase):
         self.assertEqual(parse_args(["--downscale", "800x600"]).downscale, (800, 600))
         self.assertIsNone(parse_args(["--downscale", "off"]).downscale)
 
-    def test_a_dialect_is_spoken_by_the_session_client(self) -> None:
-        config = parse_args(["--dialect", "kasmvnc"])
-        protocol = Session(config).factory_class().protocol
-        self.assertTrue(issubclass(protocol, KasmVNCDialect))
+    def test_the_session_client_speaks_no_dialect_unless_asked(self) -> None:
         self.assertIs(
             Session(Config()).factory_class().protocol.pointerEvent, VNCDoToolClient.pointerEvent
         )
@@ -619,6 +616,7 @@ class TestParseArgs(unittest.TestCase):
         self.assertEqual(
             {name: getattr(factory, name) for name in SESSION_SETTINGS}, SESSION_SETTINGS
         )
+        self.assertTrue(issubclass(factory.protocol, KasmVNCDialect))
 
     def test_secrets_are_declared_by_flag_and_by_environment(self) -> None:
         with mock.patch.dict("os.environ", {"VNCDOTOOL_SECRET_CI_LOGIN": "hunter2"}, clear=True):

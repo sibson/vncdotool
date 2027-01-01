@@ -665,11 +665,11 @@ def parse_args(argv: list[str] | None = None) -> Config:
     resolve_server(parser, options)
     if options.workdir is not None and not os.path.isdir(options.workdir):
         parser.error(f"--workdir {options.workdir}: no such directory")
-    try:
-        if options.session_log is not None:
+    if options.session_log is not None:
+        try:
             options.session_log = SessionLog(options.session_log)
-    except OSError as exc:
-        parser.error(f"--session-log {options.session_log}: {exc.strerror}")
+        except OSError as exc:
+            parser.error(f"--session-log {options.session_log}: {exc.strerror}")
     return Config(**{f.name: getattr(options, f.name) for f in fields(Config)})
 
 
