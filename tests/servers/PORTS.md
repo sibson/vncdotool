@@ -3,6 +3,12 @@
 Every fleet service publishes on `127.0.0.1` only, and each one needs a host
 port nothing else in the fleet claims.
 
+The ports below are the defaults, for the main checkout and CI. A linked
+worktree replaces the leading `59` with its own block, 200 to 299, and keeps
+the last two digits: with `FLEET_PORTS=207` in `tests/servers/.env`,
+`tigervnc` is on 20731. A new port is written that way too,
+`${FLEET_PORTS:-59}31` in the compose file and `fleet_port(31)` in Python.
+
 **Adding a service:** take the next free port from the range its shape
 belongs to, add the row here in the same commit as the compose service, and
 say which pull request claims it. A port is claimed once it appears in this

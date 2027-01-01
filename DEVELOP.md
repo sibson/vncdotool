@@ -19,6 +19,17 @@ That tests four servers at a time; `FUNCTIONAL_JOBS=1 make functional-test`
 tests one at a time. `FUNCTIONAL_SERVER=x11vnc make functional-test` runs one
 server's tests.
 
+Each git worktree gets its own servers, on its own ports, so runs in two
+worktrees do not disturb each other. The main checkout keeps the default
+ports. Run `make servers-down` before removing a worktree: its containers
+outlive it. An idle fleet takes about 400 MB, and a run takes more. When Docker
+runs out of memory, a container in any fleet can be killed.
+
+To test against the main checkout's servers from a worktree instead, set
+`FLEET_PORTS=` (empty) in the environment of each test command. Start those
+servers from the main checkout only: `tigervnc-vencrypt` reads its certificates
+from the checkout that started it, and refuses X509 once that is deleted.
+
 The console scripts are named by full path, taken from the directory of
 the interpreter running the tests, so the CLI exercised is always the one
 installed alongside it -- no `PATH` setup, and no way for another

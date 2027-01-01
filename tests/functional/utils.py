@@ -20,7 +20,6 @@ import json
 import os
 import re
 import select
-import socket
 import subprocess
 import sys
 import tempfile
@@ -47,11 +46,12 @@ from unittest import TestCase
 from PIL import Image, ImageChops
 
 from tests import TestCaseMixin
+from tests.servers import fleet
+from tests.servers.fleet import container_name, fleet_port, port_open
 from vncdotool import api
 
 HOST = "127.0.0.1"
 CONNECT_TIMEOUT = 5.0
-PORT_PROBE_TIMEOUT = 1.0
 RETRY_DELAY = 2.0
 # Readiness budget for wait_until_ready(): how long one connection attempt
 # is given before it is abandoned, and how long to keep making them.
@@ -73,9 +73,6 @@ VNCLOG_CAPTURE_DEADLINE = 60.0
 
 DEFAULT_SCREENSHOT_DIR = Path(__file__).resolve().parents[1] / "servers" / "screenshots"
 
-# `name:` in tests/servers/docker-compose.yml, and so the prefix compose
-# gives every container it starts from that file.
-FLEET_PROJECT = "vncdo-test-servers"
 FLEET_TAG_SCRIPT = Path(__file__).resolve().parents[1] / "servers" / "fleet-tag.sh"
 FLEET_PROBE_TIMEOUT = 30.0
 
@@ -147,33 +144,33 @@ class VNCServer(NamedTuple):
 
 # Each container writes a fresh certificate at every start, into a bind mount
 # of whichever checkout started the fleet; fetch_fleet_cert() copies them here.
-FLEET_CERTS_DIR = Path(tempfile.gettempdir()) / "vncdotool-fleet-certs"
+FLEET_CERTS_DIR = Path(tempfile.gettempdir()) / f"{fleet.PROJECT}-certs"
 VENCRYPT_CA_CERT = FLEET_CERTS_DIR / "tigervnc-vencrypt.pem"
 WAYVNC_CA_CERT = FLEET_CERTS_DIR / "wayvnc.pem"
 
 # One constant per service in tests/servers/docker-compose.yml, named so a
 # test that needs a specific one can import it directly instead of
 # searching TCP_SERVERS by name.
-TIGERVNC = VNCServer("tigervnc", 5931, size=(256, 192))
-TIGERVNC_AUTH = VNCServer("tigervnc-auth", 5932, password="vncdotool")
-X11VNC = VNCServer("x11vnc", 5933, size=(256, 192), has_pointer=True)
+TIGERVNC = VNCServer("tigervnc", fleet_port(31), size=(256, 192))
+TIGERVNC_AUTH = VNCServer("tigervnc-auth", fleet_port(32), password="vncdotool")
+X11VNC = VNCServer("x11vnc", fleet_port(33), size=(256, 192), has_pointer=True)
 TIGERVNC_VENCRYPT = VNCServer(
     "tigervnc-vencrypt",
-    5941,
+    fleet_port(41),
     password="vncdotool",
     size=(256, 192),
     extra_args=("--tls-ca-cert", str(VENCRYPT_CA_CERT)),
 )
 TIGERVNC_VENCRYPT_ANON = VNCServer(
     "tigervnc-vencrypt-anon",
-    5951,
+    fleet_port(51),
     password="vncdotool",
     size=(256, 192),
     extra_args=("--tls-insecure-skip-verify",),
 )
 WAYVNC = VNCServer(
     "wayvnc",
-    5952,
+    fleet_port(52),
     username="vncdotool",
     password="vncdotool",
     size=(256, 192),
@@ -183,7 +180,7 @@ WAYVNC = VNCServer(
 # any client's arrow keys resize it for every later client.
 LIBVNCSERVER_EXAMPLE = VNCServer(
     "libvncserver-example",
-    5935,
+    fleet_port(35),
     size=(800, 600),
     normalize_size_keys=("up", "up", "down"),
     has_pointer=True,
@@ -238,7 +235,7 @@ def fetch_fleet_cert(server: VNCServer) -> None:
     staged = local.with_name(f"{local.name}.{os.getpid()}")
     try:
         result = subprocess.run(
-            ["docker", "cp", f"{FLEET_PROJECT}-{server.name}-1:{path}", str(staged)],
+            ["docker", "cp", f"{container_name(server.name)}:{path}", str(staged)],
             capture_output=True,
             timeout=FLEET_PROBE_TIMEOUT,
         )
@@ -250,12 +247,14 @@ def fetch_fleet_cert(server: VNCServer) -> None:
 
 
 # 1280x800 is the mode OVMF's UEFI shell settles in.
-QEMU = VNCServer("qemu", 5944, size=(1280, 800), address="ws://127.0.0.1:5944/")
+QEMU = VNCServer(
+    "qemu", fleet_port(44), size=(1280, 800), address=f"ws://127.0.0.1:{fleet_port(44)}/"
+)
 QEMU_TLS = VNCServer(
     "qemu-tls",
-    5945,
+    fleet_port(45),
     size=(1280, 800),
-    address="wss://localhost:5945/",
+    address=f"wss://localhost:{fleet_port(45)}/",
     tls_ca=QEMU_TLS_CA,
 )
 
@@ -293,17 +292,17 @@ def selenoid_session() -> Iterator[None]:
 SELENOID_SESSION_ID = "c2ec57a377e94f515b35b2a57caad26e"
 SELENOID = VNCServer(
     "selenoid",
-    5946,
+    fleet_port(46),
     size=(256, 192),
-    address=f"ws://127.0.0.1:5946/vnc/{SELENOID_SESSION_ID}?password=vncdotool",
+    address=f"ws://127.0.0.1:{fleet_port(46)}/vnc/{SELENOID_SESSION_ID}?password=vncdotool",
     session=selenoid_session,
 )
 
 KASMVNC = VNCServer(
     "kasmvnc",
-    5947,
+    fleet_port(47),
     size=(256, 192),
-    address="ws://vncdotool:p%40ss%2Fw@127.0.0.1:5947/?password=vncdotool",
+    address=f"ws://vncdotool:p%40ss%2Fw@127.0.0.1:{fleet_port(47)}/?password=vncdotool",
     skip_pointer_tests=True,
 )
 
@@ -335,11 +334,11 @@ CURSOR_TESTED_SERVERS = [s for s in TCP_SERVERS + WEBSOCKET_SERVERS if s is not 
 
 # An event sink rather than a rendering server, so it stays out of the smoke
 # grid; test_events.py still needs its host/port.
-VNCEV = VNCServer("vncev", 5934, renders_desktop=False, size=None)
+VNCEV = VNCServer("vncev", fleet_port(34), renders_desktop=False, size=None)
 
 # Its geometry is what test_desktop_resize.py changes, so it stays out of the
 # smoke grid and out of every test that asserts a size.
-TIGERVNC_RESIZE = VNCServer("tigervnc-resize", 5940, size=(256, 192))
+TIGERVNC_RESIZE = VNCServer("tigervnc-resize", fleet_port(40), size=(256, 192))
 
 # Credentials the OS-hosted server setup scripts configure. They are spike
 # credentials for a throwaway runner, deliberately visible; a permanent job
@@ -463,10 +462,9 @@ def fleet_tag() -> Optional[str]:
 
 def running_fleet_tag(server: VNCServer) -> Optional[str]:
     """The tag of the image `server`'s container was started from, or None."""
-    container = f"{FLEET_PROJECT}-{server.name}-1"
     try:
         result = subprocess.run(
-            ["docker", "inspect", "--format", "{{.Config.Image}}", container],
+            ["docker", "inspect", "--format", "{{.Config.Image}}", container_name(server.name)],
             capture_output=True,
             text=True,
             timeout=FLEET_PROBE_TIMEOUT,
@@ -489,6 +487,8 @@ def fleet_mismatch(server: VNCServer) -> Optional[str]:
     the same question a hundred times, and each answer costs two
     subprocesses.
     """
+    if fleet.unclaimed() and not server.skip_when_down:
+        return f"this worktree has no servers of its own -- {server.how_to_start}"
     if server.name in _FLEET_MISMATCHES:
         return _FLEET_MISMATCHES[server.name]
 
@@ -498,8 +498,8 @@ def fleet_mismatch(server: VNCServer) -> Optional[str]:
     else:
         mismatch = (
             f"{server.name} is running image tag {running!r}, but this checkout's server sources "
-            f"hash to {expected!r}: the fleet was started from a different checkout and serves "
-            f"that checkout's files. Run `make servers-down && make servers-up`."
+            f"hash to {expected!r}: the fleet was started from another checkout, or before an "
+            f"edit here, and serves those files. Run `make servers-down && make servers-up`."
         )
     _FLEET_MISMATCHES[server.name] = mismatch
     return mismatch
@@ -515,15 +515,6 @@ def screenshot_dir() -> Path:
     path = Path(os.environ.get("VNCDOTOOL_SCREENSHOT_DIR", DEFAULT_SCREENSHOT_DIR))
     path.mkdir(parents=True, exist_ok=True)
     return path
-
-
-def port_open(host: str, port: int, timeout: float = PORT_PROBE_TIMEOUT) -> bool:
-    """Cheap liveness check, not readiness -- see wait_until_ready()."""
-    try:
-        with socket.create_connection((host, port), timeout=timeout):
-            return True
-    except OSError:
-        return False
 
 
 SCENES_DIR = Path(__file__).resolve().parents[1] / "goldens" / "scenes"

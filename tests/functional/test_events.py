@@ -18,11 +18,10 @@ from typing import Any, List
 
 from mcp import Client, StdioServerParameters
 
+from tests.servers.fleet import COMPOSE_FILE
+
 from .test_mcp import VNCDO_MCP
 from .utils import SUBPROCESS_TIMEOUT_HEADROOM, VNCEV, X11VNC, FleetTestCase, run_vncdo, vncdo_argv
-
-ROOT = Path(__file__).resolve().parents[2]
-COMPOSE_FILE = ROOT / "tests" / "servers" / "docker-compose.yml"
 
 LOG_POLL_INTERVAL = 0.5
 LOG_POLL_DEADLINE = 15.0

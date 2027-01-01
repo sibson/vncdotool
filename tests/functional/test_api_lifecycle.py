@@ -33,6 +33,7 @@ from .utils import (
     HOST,
     LIBVNCSERVER_EXAMPLE as LIBVNC,
     SUBPROCESS_TIMEOUT_HEADROOM,
+    assert_fleet_current,
     connect,
     port_open,
     unreachable_message,
@@ -55,6 +56,7 @@ REACTOR_CALL_TIMEOUT = 2.0
 
 
 def setUpModule() -> None:
+    assert_fleet_current(LIBVNC)
     if not port_open(HOST, LIBVNC.port):
         raise RuntimeError(unreachable_message(LIBVNC))
     with connect(LIBVNC, timeout=HAPPY_TIMEOUT) as client:
@@ -67,7 +69,7 @@ def tearDownModule() -> None:
 
 
 class TestApiLifecycle(unittest.TestCase):
-    """Lifecycle cases against the libvncserver-example:5935 container.
+    """Lifecycle cases against the libvncserver-example container.
 
     Independent of each other and of run order: the one case that could
     wedge the shared reactor (the closed-port case) is bounded by its own

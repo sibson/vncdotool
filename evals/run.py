@@ -15,16 +15,21 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tests" / "servers"))
+
+from fleet import COMPOSE_FILE, fleet_port  # noqa: E402
+
 BIN = Path(sys.executable).parent
 SUBJECT = Path(subprocess.run([sys.executable, "-I", "-c", "import vncdotool; print(vncdotool.__file__)"],
                               capture_output=True, text=True, check=True).stdout.strip()).parents[1]
-COMPOSE = ["docker", "compose", "-f", str(REPO / "tests" / "servers" / "docker-compose.yml"), "--profile", "eval"]
-SERVER = "127.0.0.1::5960"
-WEB = "http://127.0.0.1:5961"
+COMPOSE = ["docker", "compose", "-f", str(COMPOSE_FILE), "--profile", "eval"]
+PORT = fleet_port(60)
+SERVER = f"127.0.0.1::{PORT}"
+WEB = f"http://127.0.0.1:{fleet_port(61)}"
 HISTORY = REPO / "evals" / "history.jsonl"
 UNRECORDED = {"answer", "replay_stderr", "replay_submissions"}
 
-DESKTOP = ("A Linux desktop is served over VNC at 127.0.0.1 port 5960, with no password. Firefox is open on it, "
+DESKTOP = (f"A Linux desktop is served over VNC at 127.0.0.1 port {PORT}, with no password. Firefox is open on it, "
            "showing a web app called Acme Portal.")
 
 SHELL_NOTE = ("Your shell runs `vncdo` and simple commands (ls, cat, mkdir, echo, sleep, which, pwd); "
@@ -123,7 +128,7 @@ FUZZ = 32
 
 
 def internet_task(page, url, prompt, solve, regions, settle=PARK, groups=None):
-    return {"desktop": "A Linux desktop is served over VNC at 127.0.0.1 port 5960, with no password. Firefox is "
+    return {"desktop": f"A Linux desktop is served over VNC at 127.0.0.1 port {PORT}, with no password. Firefox is "
                        f"open on it, showing the {page} page of a practice site called The Internet.",
             "prompt": prompt, "url": url, "solve": solve, "groups": groups or [regions], "settle": settle}
 
