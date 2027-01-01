@@ -408,8 +408,8 @@ def _parse_scroll(args: list[str]) -> tuple[str, int, tuple[int, int] | None]:
 
 
 BUTTON_ACTIONS: dict[str, tuple[Callable[..., object], ...]] = {
-    "click": (VNCDoToolClient.mousePress,),
-    "dclick": (VNCDoToolClient.mousePress, VNCDoToolClient.mousePress),
+    "click": (VNCDoToolClient.mouseDown, VNCDoToolClient.mouseUp),
+    "dclick": (VNCDoToolClient.mouseDown, VNCDoToolClient.mouseUp) * 2,
     "mdown": (VNCDoToolClient.mouseDown,),
     "mousedown": (VNCDoToolClient.mouseDown,),
     "mup": (VNCDoToolClient.mouseUp,),
@@ -477,8 +477,13 @@ def build_command_list(
             position = _trailing_position(args, cmd)
             if position is not None:
                 factory.deferred.addCallback(client.mouseMove, position[0], position[1])
-            for action in BUTTON_ACTIONS[cmd]:
+            *actions, last = BUTTON_ACTIONS[cmd]
+            for action in actions:
                 factory.deferred.addCallback(action, button)
+            if last is VNCDoToolClient.mouseUp and args[:1] in (["pause"], ["sleep"]):
+                factory.deferred.addCallback(last, button, 0.0)
+            else:
+                factory.deferred.addCallback(last, button)
         elif cmd == "scroll":
             direction, amount, position = _parse_scroll(args)
             if position is not None:

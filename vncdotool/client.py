@@ -455,7 +455,7 @@ class VNCDoToolClient(rfb.RFBClient):
         mask = self._buttonMask(button)
         return self._waitForPointer().addCallback(self._setButtons, mask, True)
 
-    def mouseUp(self, button: int) -> Deferred[VNCDoToolClient]:
+    def mouseUp(self, button: int, gap: float = CLICK_GAP) -> Deferred[VNCDoToolClient]:
         """Send mouse button released at the pointer's position
 
         :param button: [1-n]
@@ -463,9 +463,9 @@ class VNCDoToolClient(rfb.RFBClient):
         log.debug("mouseUp %s", button)
         mask = self._buttonMask(button)
         released = self._waitForPointer().addCallback(self._setButtons, mask, False)
-        if button in SCROLL_BUTTONS.values():
+        if not gap or button in SCROLL_BUTTONS.values():
             return released
-        return released.addCallback(lambda _: self.pause(CLICK_GAP))
+        return released.addCallback(lambda _: self.pause(gap))
 
     def _waitForPointer(self) -> Deferred[VNCDoToolClient]:
         if (

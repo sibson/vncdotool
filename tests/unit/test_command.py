@@ -120,7 +120,7 @@ class TestBuildCommandList(unittest.TestCase):
 
     def test_click(self) -> None:
         self.call_build_commands_list("click 1")
-        self.assertCalled(self.client.mousePress, 1)
+        self.assertEqual(self.added(), [(self.client.mouseDown, 1), (self.client.mouseUp, 1)])
 
     def added(self) -> list[tuple]:
         return [
@@ -135,7 +135,8 @@ class TestBuildCommandList(unittest.TestCase):
             self.added(),
             [
                 (self.client.mouseMove, 640, 400),
-                (self.client.mousePress, 1),
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1),
                 (self.client.keyPress, "a"),
             ],
         )
@@ -162,8 +163,23 @@ class TestBuildCommandList(unittest.TestCase):
             self.added(),
             [
                 (self.client.mouseMove, 5, 6),
-                (self.client.mousePress, 1),
-                (self.client.mousePress, 1),
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1),
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1),
+            ],
+        )
+
+    def test_a_pause_in_the_script_replaces_the_one_after_a_release(self) -> None:
+        self.call_build_commands_list("dclick 1 pause 0.01")
+        self.assertEqual(
+            self.added(),
+            [
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1),
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1, 0.0),
+                (self.client.pause, 0.01),
             ],
         )
 
@@ -489,7 +505,8 @@ class TestBuildCommandList(unittest.TestCase):
         self.assertEqual(
             self.added(),
             [
-                (self.client.mousePress, 1),
+                (self.client.mouseDown, 1),
+                (self.client.mouseUp, 1),
                 (self.client.pause, 0.1),
                 (self.client.keyPress, "a"),
             ],
