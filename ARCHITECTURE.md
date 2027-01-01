@@ -235,7 +235,7 @@ exit-status table.
 
 An exception nothing caught reaches the same `Report` through
 `Report.unhandled`, which `setup_logging` installs as `sys.excepthook`.
-Each console entry point calls `prepare_stderr` first, so `sys.stderr` is
+Each console entry point in `command.py` calls `prepare_stderr` first, so `sys.stderr` is
 never None and text that could not be written does not change the exit
 status. A direct write to `sys.stderr` still has to suppress `OSError`;
 `argparse` and `logging` already do.

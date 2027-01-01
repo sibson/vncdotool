@@ -202,9 +202,9 @@ class VNCDoCLIFactory(VNCDoToolFactory):
         if self.exit_status is not None:
             return
         status = exit_status_for(reason.value, default)
+        self.done(status)
         self.report.failed(status, message or reason.getErrorMessage())
         log.debug(reason.getTraceback())
-        self.done(status)
 
     def done(self, exit_code: ExitStatus) -> None:
         # first outcome wins; the expected close follows a completed run
