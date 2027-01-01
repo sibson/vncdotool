@@ -149,6 +149,12 @@ refresh and one pending resize at a time: a second `refreshScreen`
 overwrites the slot rather than queueing. A pointer action waiting for a
 position holds the slot too, so a caller that does not chain can lose it.
 
+`vncdo` asks for only the part it needs when no whole screen is held
+(`_refreshRegion`, behind `partial_refresh`). A partial `screen` is dropped
+once used, because everything else takes a `screen` for a whole one. A later
+refresh keeps asking after an update that stays inside a region asked for
+earlier (`_regions`), which may be the rest of that answer.
+
 `specs/expect-matching.md` and `specs/screen-stability.md` own the waits.
 
 **Scaling.** `--downscale` changes the coordinates and images a caller

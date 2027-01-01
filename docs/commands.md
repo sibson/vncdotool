@@ -171,6 +171,11 @@ failures are as for `capture`. The region must lie on the screen: one that
 runs off an edge, or that a mid-session desktop resize leaves off the screen,
 fails with a message naming the region and the screen size, exit 30.
 
+A region of up to half the screen is downloaded on its own. The whole screen
+is downloaded if an earlier command already has it, if the server sends the
+region in parts, or with `--dialect vmware`. A server that never answers for
+that part of the screen makes `rcapture` fail at `--timeout`, exit 40.
+
 ## rexpect FILENAME X Y [FUZZ]
 
 Wait until the region of the screen at X,Y matches the image in FILENAME.

@@ -310,7 +310,7 @@ class TestFirstClickFromOnePixel(unittest.TestCase):
     def setUp(self) -> None:
         self.client = make_client()
         handshake(self.client, 200, 200)
-        self.client.factory.pointer_from_pixel = True
+        self.client.factory.partial_refresh = True
         self.client.framebufferUpdateRequest = mock.Mock()
         self.client.pointerEvent = mock.Mock()
 
@@ -319,9 +319,7 @@ class TestFirstClickFromOnePixel(unittest.TestCase):
 
     def test_a_click_asks_for_one_pixel(self) -> None:
         self.client.mousePress(1)
-        self.client.framebufferUpdateRequest.assert_called_once_with(
-            incremental=False, width=1, height=1
-        )
+        self.client.framebufferUpdateRequest.assert_called_once_with(0, 0, 1, 1, incremental=False)
 
         self.client.dataReceived(framebuffer_update([POINTER_POS, BLACK_PIXEL_AT_ORIGIN]))
         self.assertEqual(self.clicks(), [(150, 120)])
@@ -341,9 +339,7 @@ class TestFirstClickFromOnePixel(unittest.TestCase):
         size = rect(0, 0, 200, 200, Encoding.PSEUDO_DESKTOP_SIZE)
         self.client.dataReceived(framebuffer_update([size]))
 
-        self.client.framebufferUpdateRequest.assert_called_with(
-            incremental=False, width=1, height=1
-        )
+        self.client.framebufferUpdateRequest.assert_called_with(0, 0, 1, 1, incremental=False)
 
     def test_a_second_answer_is_not_kept_as_a_screen(self) -> None:
         self.client.mousePress(1)

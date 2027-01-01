@@ -1,0 +1,3 @@
+`vncdo rcapture` of up to half the screen downloads only that region, when no
+earlier command has the whole screen, except with `--dialect vmware`
+(@sibson)
