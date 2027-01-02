@@ -900,6 +900,13 @@ class TestScale(TestCase):
         self.assertEqual(Image.open(out).size, (1280, 535))
         self.assertEqual(client.size, (1280, 535))
 
+    def test_the_size_covers_what_a_server_paints_past_its_desktop(self) -> None:
+        client = self.client(800, 600, (400, 400))
+        client.updateRectangle(800, 600, 224, 168, bytes(224 * 168 * 4), client.pixel_format)
+        client._captureSave(None, io.BytesIO(), format="PNG")
+        self.assertEqual(client.size, (512, 384))
+        self.assertEqual(client.captured_size, (512, 384))
+
     def test_a_region_capture_is_the_same_pixels_as_in_a_whole_one(self) -> None:
         client = self.client(172, 72, (64, 64))
         client.screen = Image.frombytes("RGB", (172, 72), random.Random(0).randbytes(172 * 72 * 3))

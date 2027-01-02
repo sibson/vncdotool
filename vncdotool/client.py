@@ -351,7 +351,10 @@ class VNCDoToolClient(rfb.RFBClient):
 
     @property
     def size(self) -> tuple[int, int]:
-        return self._scaledSize((self.width, self.height), self.scale_factor)
+        return self._scaledSize(self._screenSize(), self.scale_factor)
+
+    def _screenSize(self) -> tuple[int, int]:
+        return self.screen.size if self.screen else (self.width, self.height)
 
     @staticmethod
     def _scaledSize(size: tuple[int, int], scale_factor: Fraction) -> tuple[int, int]:
@@ -569,7 +572,7 @@ class VNCDoToolClient(rfb.RFBClient):
         rather than failing, so an off-screen region compares against black
         and captures it.
         """
-        width, height = self.screen.size if self.screen else (self.width, self.height)
+        width, height = self._screenSize()
         if box[0] < 0 or box[1] < 0 or box[2] > width or box[3] > height:
             raise RegionError(f"region {box} is not inside the {width}x{height} screen")
 

@@ -81,7 +81,8 @@ else:
 
 `client.size` is the screen size in the coordinates that commands such as
 `mouseMove` and `captureRegion` take. `client.width` and `client.height` are the
-server's own pixels, which differ from it only when the factory sets `downscale`.
+size the server declared, in its own pixels. They differ from `client.size` when
+the factory sets `downscale`, or once a server has painted past that size.
 `client.name` holds the desktop name the server declared during the handshake, as
 `bytes` -- decode it yourself, e.g. `client.name.decode()`. Reading any of these
 before the connection is made raises `AttributeError`.
