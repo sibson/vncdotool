@@ -1,0 +1,2 @@
+Fix `vncdo-mcp` refusing a click in a part of the screen its own screenshot
+shows, when a server paints past the desktop size it declared (@sibson)
