@@ -349,6 +349,18 @@ class VNCDoToolClient(rfb.RFBClient):
         max_width, max_height = self.downscale
         return max(Fraction(1), Fraction(self.width, max_width), Fraction(self.height, max_height))
 
+    @property
+    def size(self) -> tuple[int, int]:
+        return self._scaledSize(self._screenSize(), self.scale_factor)
+
+    def _screenSize(self) -> tuple[int, int]:
+        return self.screen.size if self.screen else (self.width, self.height)
+
+    @staticmethod
+    def _scaledSize(size: tuple[int, int], scale_factor: Fraction) -> tuple[int, int]:
+        w, h = size
+        return int(w / scale_factor), int(h / scale_factor)
+
     def toNative(self, x: int, y: int) -> tuple[int, int]:
         scale_factor = self.scale_factor
         return (2 * x + 1) * scale_factor // 2, (2 * y + 1) * scale_factor // 2
@@ -364,6 +376,12 @@ class VNCDoToolClient(rfb.RFBClient):
             math.ceil((x + w) * scale_factor),
             math.ceil((y + h) * scale_factor),
         )
+
+    def waitConnected(self) -> Deferred[VNCDoToolClient]:
+        log.debug("waitConnected")
+        if self.factory.disconnected.called:
+            raise ConnectionLostError("the connection was made, then lost")
+        return succeed(self)
 
     def pause(self, duration: float) -> Deferred[VNCDoToolClient]:
         d: Deferred[VNCDoToolClient] = Deferred()
@@ -554,7 +572,7 @@ class VNCDoToolClient(rfb.RFBClient):
         rather than failing, so an off-screen region compares against black
         and captures it.
         """
-        width, height = self.screen.size if self.screen else (self.width, self.height)
+        width, height = self._screenSize()
         if box[0] < 0 or box[1] < 0 or box[2] > width or box[3] > height:
             raise RegionError(f"region {box} is not inside the {width}x{height} screen")
 
@@ -615,12 +633,7 @@ class VNCDoToolClient(rfb.RFBClient):
     ) -> Image.Image:
         assert self.screen is not None
         if region is None:
-            region = (
-                0,
-                0,
-                int(self.screen.width / scale_factor),
-                int(self.screen.height / scale_factor),
-            )
+            region = (0, 0, *self._scaledSize(self.screen.size, scale_factor))
         box = self._nativeBox(region, scale_factor)
         self._requireOnScreen(box)
         image = self._render(box)

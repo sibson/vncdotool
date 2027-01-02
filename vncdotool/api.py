@@ -70,6 +70,7 @@ def blocking(
 
 
 class ThreadedVNCClientProxy:
+    waitConnected = blocking(VNCDoToolClient.waitConnected)
     pause = blocking(VNCDoToolClient.pause)
     keyPress = blocking(VNCDoToolClient.keyPress)
     keyDown = blocking(VNCDoToolClient.keyDown)
@@ -94,7 +95,7 @@ class ThreadedVNCClientProxy:
     @property
     def _client(self) -> VNCDoToolClient:
         if self.protocol is None:
-            raise AttributeError("not connected yet: pause(0) waits for the connection")
+            raise AttributeError("not connected yet: waitConnected() waits for the connection")
         return self.protocol
 
     @property
@@ -108,6 +109,10 @@ class ThreadedVNCClientProxy:
     @property
     def height(self) -> int:
         return self._client.height
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self._client.size
 
     @property
     def x(self) -> int:

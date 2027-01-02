@@ -85,6 +85,8 @@ class FakeClient:
         self.calls: list[tuple[Any, ...]] = []
         self.protocol: Any = RecordingClient(self.calls)
         self.scale_factor = self.protocol.scale_factor
+        self.size = self.protocol.size
+        self.width, self.height = self.protocol.width, self.protocol.height
         self.factory = SimpleNamespace(disconnected=Deferred())
         self.timeout: float | None = 60.0
         self.timeouts_seen: list[float | None] = []
@@ -116,7 +118,7 @@ class FakeClient:
         self.calls.append(("stableRegion", seconds, x, y, w, h))
 
     def captureScreen(self, fp: Any) -> None:
-        self._capture(fp, self.protocol.width // 2, self.protocol.height // 2)
+        self._capture(fp, *self.size)
 
     def captureRegion(self, fp: Any, x: int, y: int, w: int, h: int) -> None:
         self._capture(fp, w, h)
@@ -274,7 +276,7 @@ class RefusesBadArguments:
         fake = FakeClient()
         with self.assertRaises(CommandParseError):
             self.attempt(session_for(fake))
-        self.assertEqual([call for call in fake.calls if call[0] != "pause"], [])
+        self.assertEqual([call for call in fake.calls if call[0] != "waitConnected"], [])
 
 
 ERROR_KINDS: dict[str, tuple[BaseException, ExitStatus]] = {
@@ -1012,7 +1014,7 @@ class TestConnecting(unittest.TestCase):
 
     def test_a_handshake_that_timed_out_is_tried_again_by_the_next_call(self) -> None:
         first, second = FakeClient(), FakeClient()
-        first.pause = mock.Mock(
+        first.waitConnected = mock.Mock(
             side_effect=TimeoutError("connect to vnchost:5900: no handshake within 60s")
         )
         _, timed_out, worked = call_tools(
